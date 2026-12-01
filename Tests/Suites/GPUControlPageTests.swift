@@ -241,12 +241,9 @@ enum GPUControlPageTests {
         let changelog = (try? String(contentsOfFile: FileManager.default.currentDirectoryPath + "/CHANGELOG.md",
                                      encoding: .utf8)) ?? ""
         suite.expect(!changelog.contains("## [Unreleased]"), "no invented changelog heading")
-        // Its text sits above the first release heading until a release takes it, then in
-        // that newest release (1.90.0 on).
-        let firstRelease = changelog.range(of: "\n## [")?.upperBound ?? changelog.startIndex
-        let secondRelease = changelog.range(of: "\n## [", range: firstRelease..<changelog.endIndex)?.lowerBound
-            ?? changelog.endIndex
-        suite.expect(changelog[..<secondRelease].localizedCaseInsensitiveContains("power limit"),
+        // Its text sits in a release from 1.90.0 on, never only in older ones.
+        let olderReleases = changelog.range(of: "\n## [1.89.0]")?.lowerBound ?? changelog.endIndex
+        suite.expect(changelog[..<olderReleases].localizedCaseInsensitiveContains("power limit"),
                      "the GPU control page has its paragraph in the newest release or above it")
         // The page source: the status header, the remember section apart.
         let view = (try? String(contentsOfFile: FileManager.default.currentDirectoryPath

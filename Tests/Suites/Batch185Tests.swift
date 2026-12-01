@@ -774,8 +774,10 @@ enum Batch185Tests {
         let desktopApp = window(2, pid: 200, layer: 0, bounds: CGRect(x: 100, y: 100, width: 1200, height: 800))
         suite.expect(raises([exclusive, desktopApp], frontmost: game),
                      "a frontmost game covering the display at the shielding level hands the keys back")
-        suite.expect(raises([window(1, pid: game, layer: 3, bounds: display.insetBy(dx: 1, dy: 1))], frontmost: game),
-                     "any raised level counts, and a point of rounding on each edge still covers")
+        let statusBar = 25 // NSWindow.Level.statusBar
+        suite.expect(raises([window(1, pid: game, layer: statusBar, bounds: display.insetBy(dx: 1, dy: 1))], frontmost: game)
+                        && !raises([window(1, pid: game, layer: 3, bounds: display)], frontmost: game),
+                     "a window at the switcher's own level covers it, with a point of rounding on each edge; a lower one does not")
         suite.expect(raises([window(1, pid: game, layer: shielding, bounds: second)], frontmost: game),
                      "covering a secondary display alone counts")
 
