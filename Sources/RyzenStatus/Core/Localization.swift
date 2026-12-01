@@ -350,8 +350,15 @@ struct Strings {
     let micMuteName: String
     let micUnmuteName: String
     let micMuteCaption: String
+    let micMuteFollowCallAppsToggle: String
+    let micMuteFollowCallAppsCaption: String
     let micMutedHUD: String
     let micUnmutedHUD: String
+    let micMutePartialHUD: String
+    let micUnmutePartialHUD: String
+    let micRestoreExhaustedHUD: String
+    let micManualRestore: String
+    let micManualRestoreChecked: String
     let micMuteMenuBarToggle: String
     let micMuteMenuBarCaption: String
     let pastePlainName: String
@@ -1178,8 +1185,6 @@ struct Strings {
     let dimScreenOnLidCloseTitle: String
     let dimScreenOnLidCloseCaption: String
     let middleClickNoTrackpad: String
-    let micMutePartialHUD: String
-    let micUnmutePartialHUD: String
     let switcherTakeOverSystemShortcuts: String
     let switcherTakeOverSystemShortcutsCaption: String
     let switcherMaxColumns: String
@@ -1269,6 +1274,8 @@ struct Strings {
     let secureInputSwitcherHeldFormat: String
     let secureInputSwitcherUnattributed: String
     let secureInputSwitcherUnidentified: String
+    let secureInputSwitcherLimited: String
+    let secureInputSwitcherLimitedAppFormat: String
     let reviewHighlights: String
     let networkIPAddresses: String
     let networkLocalIP: String
@@ -1581,9 +1588,16 @@ extension Strings {
         colorPickerPickNow: "Capturar cor",
         micMuteName: "Silenciar microfone",
         micUnmuteName: "Reativar microfone",
-        micMuteCaption: "Usa os controles de silenciamento ou volume de entrada de cada microfone. A Siri e alguns apps ainda podem ouvir você. Não bloqueia todo acesso ao microfone.",
+        micMuteCaption: "Tenta acionar as chaves de silenciamento disponíveis e zerar o volume das entradas que permitem ajuste. Um aviso indica que algum microfone pode continuar captando. A Siri e alguns apps ainda podem ouvir você.",
+        micMuteFollowCallAppsToggle: "Permitir que apps de chamada reativem o microfone",
+        micMuteFollowCallAppsCaption: "Quando um app está gravando e o microfone em uso é reativado, o RyzenStatus restaura todos os microfones que silenciou. Um ajuste automático de ganho também pode causar isso.",
         micMutedHUD: "Silenciamento ativado",
         micUnmutedHUD: "Microfone reativado",
+        micMutePartialHUD: "Não foi possível confirmar o silenciamento em todos os microfones",
+        micUnmutePartialHUD: "Não foi possível confirmar a restauração de todos os microfones",
+        micRestoreExhaustedHUD: "Não foi possível confirmar a restauração automática. Confira se o microfone está mudo e ajuste o volume de entrada no mixer.",
+        micManualRestore: "Não foi possível confirmar todos os ajustes do microfone. Confira o botão de mudo e o nível de entrada de cada canal. Se precisar, use o mixer ou os ajustes de Som.",
+        micManualRestoreChecked: "Já conferi o microfone",
         micMuteMenuBarToggle: "Mostrar na barra de menus enquanto ativo",
         micMuteMenuBarCaption: "Um microfone cortado em vermelho aparece ao lado do ícone do app na barra de menus.",
         pastePlainName: "Colar como texto puro",
@@ -2313,7 +2327,7 @@ extension Strings {
         cleanerCatDeveloper: "Lixo de desenvolvimento",
         cleanerCatTrash: "Lixeira",
         cleanerLeftoversNote: "Encontrados por análise e começam desmarcados. Confira o caminho antes de marcar.",
-        cleanerLoginItemsNote: "A entrada em Itens de Início some depois de reiniciar o Mac.",
+        cleanerLoginItemsNote: "Itens que exigem autorização de administrador ficam no lugar. Depois de remover um item, pode ser preciso reiniciar o Mac para atualizar a lista.",
         cleanerTrashNote: "Esvaziar a Lixeira é permanente.",
         cleanerCatDeviceBackups: "Backups de iPhone",
         cleanerDeviceBackupsCaption: "Backups antigos de iPhone e iPad ocupam boa parte do que o macOS chama de Outros. Remova só os que você não precisa mais; um novo backup é feito quando o aparelho for conectado de novo.",
@@ -2376,8 +2390,6 @@ extension Strings {
         dimScreenOnLidCloseTitle: "Escurecer a tela completamente",
         dimScreenOnLidCloseCaption: "Escurece a tela quando a tampa fecha e restaura o brilho quando ela abre.",
         middleClickNoTrackpad: "Não é possível ler os toques no trackpad. Conecte um trackpad compatível.",
-        micMutePartialHUD: "Alguns microfones não puderam ser silenciados",
-        micUnmutePartialHUD: "Alguns microfones continuam silenciados",
         switcherTakeOverSystemShortcuts: "Substituir ⌘Tab e ⌘` do macOS",
         switcherTakeOverSystemShortcutsCaption: "Desativa os atalhos correspondentes de apps e janelas do macOS somente enquanto o alternador do RyzenStatus estiver ativo. Todos os apps abertos continuam acessíveis.",
         switcherMaxColumns: "Máximo de colunas",
@@ -2458,13 +2470,15 @@ extension Strings {
         includeBetaUpdatesCaption: "Versões beta incluem novidades em desenvolvimento e podem apresentar instabilidades ou comportamentos incompletos.",
         betaBadgeLabel: "Beta",
         secureInputTitle: "A entrada segura está ativa",
-        secureInputHeldFormat: "%@ está mantendo-a ativa, então o RyzenStatus não consegue digitar por você. Saia do campo de senha do app, ou encerre-o, para liberá-la.",
-        secureInputUnattributed: "Nenhum app em execução a reivindica. Encerre a sessão e entre novamente para limpá-la.",
+        secureInputHeldFormat: "%@ era o app em primeiro plano quando ela foi ligada e pode estar mantendo-a ativa, então o RyzenStatus não consegue digitar por você. Saia do campo de senha do app, ou encerre-o, para liberá-la.",
+        secureInputUnattributed: "Não é possível dizer qual app a está mantendo ativa, então o RyzenStatus não consegue digitar por você. Saia de qualquer campo de senha aberto, ou encerre a sessão e entre novamente, para limpá-la.",
         secureInputUnidentified: "Não foi possível identificar o app que a está mantendo ativa, então o RyzenStatus não consegue digitar por você.",
         secureInputRevealFormat: "Mostrar %@",
         secureInputSwitcherHeldFormat: "%@ era o app em primeiro plano quando ela foi ligada e pode estar mantendo-a ativa. Até ela ser desativada, o macOS esconde do alternador as teclas que você pressiona e o ⌘Tab abre o alternador do macOS. Saia do campo de senha do app, ou encerre-o, para liberá-la.",
         secureInputSwitcherUnattributed: "Não é possível dizer qual app a está mantendo ativa. Até ela ser desativada, o macOS esconde do alternador as teclas que você pressiona e o ⌘Tab abre o alternador do macOS. Saia de qualquer campo de senha aberto, ou encerre a sessão e entre novamente, para limpá-la.",
         secureInputSwitcherUnidentified: "Não foi possível identificar o app que a está mantendo ativa. Até ela ser desativada, o macOS esconde do alternador as teclas que você pressiona e o ⌘Tab abre o alternador do macOS.",
+        secureInputSwitcherLimited: "O alternador do RyzenStatus ainda abre. W, Q e S ficam pausadas até a entrada segura ser desativada.",
+        secureInputSwitcherLimitedAppFormat: "%@ estava em primeiro plano quando a entrada segura foi ativada e pode estar mantendo-a ativa.",
         reviewHighlights: "Rever novidades",
         networkIPAddresses: "Endereços IP",
         networkLocalIP: "IPv4 local",
@@ -2775,9 +2789,16 @@ extension Strings {
         colorPickerPickNow: "Pick color",
         micMuteName: "Mute microphone",
         micUnmuteName: "Unmute microphone",
-        micMuteCaption: "Cuts the Mac's microphone with a click or shortcut, across every app.",
+        micMuteCaption: "Tries to engage each available mute switch and set each adjustable input volume to zero. A warning means an input may still be live. Siri and some apps may still hear you.",
+        micMuteFollowCallAppsToggle: "Allow call apps to unmute the microphone",
+        micMuteFollowCallAppsCaption: "If a microphone reopens while an app is recording from it, RyzenStatus restores all microphones it muted. An automatic gain change can also trigger this.",
         micMutedHUD: "Mic Mute on",
         micUnmutedHUD: "Microphone back on",
+        micMutePartialHUD: "Couldn’t confirm mute on every microphone",
+        micUnmutePartialHUD: "Couldn’t confirm every microphone was restored",
+        micRestoreExhaustedHUD: "Automatic restore could not be confirmed. Check the microphone’s mute switch and adjust its input volume in the mixer.",
+        micManualRestore: "Some microphone settings could not be verified. Check the mute switch and each channel’s input level. Use the mixer or Sound settings as needed.",
+        micManualRestoreChecked: "I’ve checked the microphone",
         micMuteMenuBarToggle: "Show in the menu bar while Mic Mute is on",
         micMuteMenuBarCaption: "A red crossed-out mic appears beside the app's icon in the menu bar.",
         pastePlainName: "Paste as plain text",
@@ -3508,7 +3529,7 @@ extension Strings {
         cleanerCatDeveloper: "Developer junk",
         cleanerCatTrash: "Trash",
         cleanerLeftoversNote: "Found by analysis and left unchecked. Check the path before ticking.",
-        cleanerLoginItemsNote: "The entry under Login Items disappears after restarting the Mac.",
+        cleanerLoginItemsNote: "Items that need administrator approval stay in place. After an item is removed, you may need to restart your Mac to refresh the list.",
         cleanerTrashNote: "Emptying the Trash is permanent.",
         cleanerCatDeviceBackups: "iPhone backups",
         cleanerDeviceBackupsCaption: "Old iPhone and iPad backups take a big slice of the storage macOS calls Other. Remove only the ones you no longer need; a new backup is made when you plug the device in again.",
@@ -3571,8 +3592,6 @@ extension Strings {
         dimScreenOnLidCloseTitle: "Dim the display to zero",
         dimScreenOnLidCloseCaption: "Dims the display when the lid closes and brings the brightness back when it opens.",
         middleClickNoTrackpad: "Can’t read trackpad touches. Connect a supported trackpad.",
-        micMutePartialHUD: "Some microphones could not be muted",
-        micUnmutePartialHUD: "Some microphones are still muted",
         switcherTakeOverSystemShortcuts: "Replace macOS ⌘Tab and ⌘`",
         switcherTakeOverSystemShortcutsCaption: "Disables the matching macOS app and window shortcuts only while RyzenStatus’s switcher is active. All running apps stay reachable.",
         switcherMaxColumns: "Máximo de colunas",
@@ -3653,13 +3672,15 @@ extension Strings {
         includeBetaUpdatesCaption: "Beta versions include features in development and may contain bugs or incomplete behavior.",
         betaBadgeLabel: "Beta",
         secureInputTitle: "Secure input is on",
-        secureInputHeldFormat: "%@ is holding it, so RyzenStatus cannot type for you. Dismiss its password field, or quit it, to release it.",
-        secureInputUnattributed: "No running app claims it. Log out and back in to clear it.",
+        secureInputHeldFormat: "%@ was the active app when it turned on and may be holding it, so RyzenStatus cannot type for you. Dismiss its password field, or quit it, to release it.",
+        secureInputUnattributed: "The app holding it cannot be named, so RyzenStatus cannot type for you. Dismiss any open password field, or log out and back in, to clear it.",
         secureInputUnidentified: "The app holding it could not be identified, so RyzenStatus cannot type for you.",
         secureInputRevealFormat: "Show %@",
         secureInputSwitcherHeldFormat: "%@ was the active app when it turned on and may be holding it. Until it turns off, macOS hides your keystrokes from the switcher and ⌘Tab opens the macOS switcher instead. Dismiss its password field, or quit it, to release it.",
         secureInputSwitcherUnattributed: "The app holding it cannot be named. Until it turns off, macOS hides your keystrokes from the switcher and ⌘Tab opens the macOS switcher instead. Dismiss any open password field, or log out and back in, to clear it.",
         secureInputSwitcherUnidentified: "The app holding it could not be identified. Until it turns off, macOS hides your keystrokes from the switcher and ⌘Tab opens the macOS switcher instead.",
+        secureInputSwitcherLimited: "The RyzenStatus switcher still opens. W, Q and S are paused until secure input ends.",
+        secureInputSwitcherLimitedAppFormat: "%@ was active when secure input started and may be keeping it on.",
         reviewHighlights: "Review highlights",
         networkIPAddresses: "IP addresses",
         networkLocalIP: "Local IPv4",

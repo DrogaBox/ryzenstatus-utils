@@ -119,6 +119,16 @@ struct CommandBarView: View {
 
     private var shownAs: CommandBarPresentation { presentation ?? service.presentation }
 
+    /// The selected row's fill. The window's soft tint is all but lost on the
+    /// island's solid black, where it reads as a darker row rather than a
+    /// selected one, so the island gets enough of the row's own colour to be
+    /// seen at a glance. A destructive row keeps its red at that same weight.
+    private func selectionFill(isDestructive: Bool) -> Color {
+        let tint = isDestructive ? Color.red : Color.accentColor
+        return tint.opacity(CommandBarSelectionStyle.fillOpacity(isDestructive: isDestructive,
+                                                                 presentation: shownAs))
+    }
+
     /// Out of the island the bar is the island's: black, or the open island's
     /// own surface, and dark like it.
     @ViewBuilder private var backdrop: some View {
@@ -337,9 +347,7 @@ struct CommandBarView: View {
                         .background(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .fill(index == service.actionIndex
-                                      ? (action.isDestructive
-                                         ? Color.red.opacity(0.12)
-                                         : Color.accentColor.opacity(0.14))
+                                      ? selectionFill(isDestructive: action.isDestructive)
                                       : .clear)
                         )
                         // The results list's selected-row outline, in the
@@ -621,7 +629,7 @@ struct CommandBarView: View {
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? Color.accentColor.opacity(0.14) : .clear)
+                    .fill(isSelected ? selectionFill(isDestructive: false) : .clear)
             )
             // The fill alone drowns on the island's solid black, so the
             // selected row also carries the outline the active category
@@ -652,6 +660,7 @@ struct CommandBarView: View {
         switch entry.trouble {
         case .needsSetup(let feature, _): parts.append(String(format: text.needsSetupFormat, feature))
         case .needsPermission: parts.append(text.needsPermissionHint)
+        case .warning(let message): parts.append(message)
         case nil: break
         }
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
@@ -716,6 +725,11 @@ struct CommandBarView: View {
                 .font(.system(size: 10.5))
                 .foregroundStyle(.orange)
                 .lineLimit(1)
+        case .warning(let message):
+            Text(message)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.orange)
+                .lineLimit(2)
         case nil:
             // A row under a heading that already names its area carries no
             // caption at all, which makes the browse list read as one column
@@ -744,8 +758,9 @@ struct CommandBarView: View {
                     .frame(width: 30, height: 30)
             }
             if entry.isActive {
+                let statusColor: Color = if case .warning = entry.trouble { .orange } else { .green }
                 Circle()
-                    .fill(.green)
+                    .fill(statusColor)
                     .frame(width: 7, height: 7)
                     // A ring keeps the dot legible on top of a colorful icon.
                     .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 1.2))
@@ -1204,7 +1219,7 @@ struct CommandBarView: View {
             Text(service.isShowingSuggestions && !service.categoryChips.isEmpty ? "⌃P ⌃N ↑↓ ←→" : "⌃P ⌃N ↑↓")
                 .font(.system(size: 9, weight: .semibold, design: .rounded))
                 .foregroundStyle(.tertiary)
-            if service.selectedEntry?.id == "math.result" {
+            if service.selectedEntry?.reusableExpression != nil {
                 Text("⇥")
                     .font(.system(size: 9, weight: .semibold, design: .rounded))
                     .foregroundStyle(.tertiary)

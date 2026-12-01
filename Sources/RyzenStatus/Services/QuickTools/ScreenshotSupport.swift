@@ -374,6 +374,27 @@ enum ScreenshotSupport {
             defaultAction: ScreenshotDefaultAction(rawValue: raw) ?? .none)
     }
 
+    /// Whether `route` should start the background automatic copy. When the
+    /// default action already copies synchronously (`copy`, or `saveAndCopy`
+    /// once its save succeeds), a second background copy would encode the
+    /// capture twice and discard its temporary file once the synchronous copy
+    /// advances the pasteboard. If `saveAndCopy` fails before saving, it never
+    /// reaches `copyFile`, so background automatic copy still runs as fallback.
+    static func shouldRunBackgroundAutoCopy(autoCopyEnabled: Bool,
+                                            defaultAction: ScreenshotDefaultAction,
+                                            saved: Bool = false,
+                                            copied: Bool = false) -> Bool {
+        guard autoCopyEnabled else { return false }
+        switch defaultAction {
+        case .none, .save, .edit:
+            return true
+        case .copy:
+            return false
+        case .saveAndCopy:
+            return !saved && !copied
+        }
+    }
+
     /// Captures go to the shelf on their own only while the shelf is
     /// installed and on, so a switched-off shelf never fills up unseen.
     static func addsCapturesToShelf(in defaults: UserDefaults = .standard) -> Bool {
@@ -1982,9 +2003,24 @@ enum ScreenshotSupport {
 
     /// Immutable pixels shared by image annotations and undo snapshots.
     final class ImageAsset: Equatable {
+        /// Stable identity for saved-state comparisons after the pixels have been released.
+        let id = UUID()
         let image: CGImage
         init(image: CGImage) { self.image = image }
         static func == (lhs: ImageAsset, rhs: ImageAsset) -> Bool { lhs === rhs }
+    }
+
+    /// Dirty-state comparisons remember each image layer's identity without
+    /// keeping its potentially large image alive after it leaves history.
+    struct SavedAnnotation: Equatable {
+        private var annotation: Annotation
+        private let imageID: UUID?
+
+        init(_ source: Annotation) {
+            annotation = source
+            imageID = source.imageAsset?.id
+            annotation.imageAsset = nil
+        }
     }
 
     /// One annotation on the canvas. Geometry lives in image-point
@@ -2881,7 +2917,9 @@ enum ScreenshotSupport {
         }
 
         func encoded() -> String {
-            guard let data = try? JSONEncoder().encode(self) else { return "" }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            guard let data = try? encoder.encode(self) else { return "" }
             return String(data: data, encoding: .utf8) ?? ""
         }
 
@@ -3070,7 +3108,9 @@ enum ScreenshotSupport {
     }
 
     static func encodedBackdropPresets(_ presets: [BackdropStyle]) -> String {
-        guard let data = try? JSONEncoder().encode(Array(presets.suffix(backdropPresetLimit)))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(Array(presets.suffix(backdropPresetLimit)))
         else { return "[]" }
         return String(data: data, encoding: .utf8) ?? "[]"
     }

@@ -3,6 +3,7 @@
 
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import SwiftUI
 
 /// The command bar: one floating field, summoned by a global shortcut, that
@@ -68,6 +69,7 @@ final class CommandBarService: ObservableObject {
     @Published var query = "" {
         didSet {
             guard query != oldValue else { return }
+            stopClipboardSearch()
             uninstallWarning = nil
             uninstallFinderRequestID = nil
             if mode.isUninstallFlow {
@@ -144,7 +146,7 @@ final class CommandBarService: ObservableObject {
     private let menusHotkey = QuickToolHotkey(id: 190)
     @Published private(set) var menusShortcutRegistrationFailed = false
     private let hotkey = QuickToolHotkey(id: 20)
-    private var rowHotkeys: [QuickToolHotkey] = []
+    private var rowHotkeys: [String: QuickToolHotkey] = [:]
     private var panel: NSPanel?
     private var keyMonitor: Any?
     private var outsideClickMonitor: Any?
@@ -286,22 +288,6 @@ final class CommandBarService: ObservableObject {
             storageKey: DefaultsKey.commandBarMenusShortcut)
         reloadPreferenceCaches()
         syncRowHotkeys()
-        if enabled {
-            // Build the one view tree after launch, outside the keystroke that
-            // asks to see it for the first time, and lay it out: a window draws
-            // itself before it first appears, and keys typed meanwhile would
-            // still reach the app in front. With the shortcut off nothing holds
-            // a panel or its view tree; the first surface that opens the
-            // Command Bar (menu panel, island, Settings) builds it then.
-            DispatchQueue.main.async { [weak self] in
-                guard enabled, AppFeature.commandBar.isAvailable, let self else { return }
-                let panel = self.ensurePanel()
-                if !panel.isVisible {
-                    panel.contentViewController?.view.layoutSubtreeIfNeeded()
-                    panel.display()
-                }
-            }
-        }
         if !available {
             hide()
             panel = nil
@@ -337,8 +323,8 @@ final class CommandBarService: ObservableObject {
         pendingAppShortcut.cancel()
         menusHotkey.unregister()
         hotkey.unregister()
-        for hotkey in rowHotkeys { hotkey.unregister() }
-        rowHotkeys = []
+        for hotkey in rowHotkeys.values { hotkey.unregister() }
+        rowHotkeys = [:]
         hide()
         cancelPendingRestart()
     }
@@ -581,6 +567,8 @@ final class CommandBarService: ObservableObject {
     }
 
     func hide() {
+        stopClipboardSearch()
+        micMuteChanges = nil
         // Cleared first, so the island closing under the bar does not close it again.
         let presented = presentation
         presentation = .window
@@ -655,39 +643,18 @@ final class CommandBarService: ObservableObject {
 
     // MARK: - The bar's own keyboard layout
 
-    /// The input source the bar switched away from on open, put back on
-    /// close. Recorded whenever TIS accepts the switch: a switch that never
-    /// landed restores a source the bar never left — a no-op — while a
-    /// missing record would strand the typist on the borrowed layout.
-    private var suspendedInputSourceID: String?
-
-    var hasBorrowedInputSource: Bool {
-        suspendedInputSourceID != nil
-    }
-
     /// One-shot switch to the first enabled ASCII layout, read fresh on every
     /// open like every other preference on this path. TIS talks to the
     /// text-input server from the main thread, the way the Super key switch
-    /// already does.
+    /// already does. The layout itself belongs to InputSourceBorrow, so a
+    /// quit can give it back with this bar never built.
     private func adoptASCIIInputSource() {
         let apply = {
             guard UserDefaults.standard.bool(forKey: DefaultsKey.commandBarASCIILayoutEnabled) else {
                 self.restoreSuspendedInputSource()
                 return
             }
-            let currentID = InputSourceSelection.currentSourceID()
-            guard let target = InputSourceSelection.asciiLayoutID(
-                currentID: currentID,
-                snapshots: InputSourceSelection.snapshots())
-            else { return }
-            // The record belongs to acceptance, not the landing: a switch
-            // that never landed only restores a source the bar never left —
-            // a no-op — while a missed record strands the typist on the
-            // borrowed layout.
-            guard InputSourceSelection.select(sourceID: target) else { return }
-            // Borrowed, not chosen: the island keeps its layout notice quiet.
-            NotchService.shared.noteOwnInputSourceSwitch(to: target)
-            self.suspendedInputSourceID = currentID
+            InputSourceBorrow.borrow(restoreTo: InputSourceSelection.currentSourceID())
         }
         if Thread.isMainThread {
             apply()
@@ -697,7 +664,7 @@ final class CommandBarService: ObservableObject {
     }
 
     private func restoreSuspendedInputSource() {
-        guard let sourceID = suspendedInputSourceID else { return }
+        guard let sourceID = InputSourceBorrow.restoreTo else { return }
         // The switch waits for the next turn of the main loop. A close reached
         // through a key (Esc, Return, ⌘,) runs inside that key event's own
         // dispatch, and TIS quietly ignores a source switch asked for there —
@@ -709,18 +676,9 @@ final class CommandBarService: ObservableObject {
         let presentationID = self.presentationID
         DispatchQueue.main.async { [weak self] in
             guard let self, self.presentationID == presentationID,
-                  self.suspendedInputSourceID == sourceID else { return }
-            self.restoreBorrowedInputSource()
+                  InputSourceBorrow.restoreTo == sourceID else { return }
+            InputSourceBorrow.restoreAll()
         }
-    }
-
-    /// The termination path cannot wait for another main-loop turn. Keep a
-    /// refused restoration pending so a later close or termination can retry.
-    func restoreBorrowedInputSource() {
-        guard let sourceID = suspendedInputSourceID,
-              InputSourceSelection.select(sourceID: sourceID) else { return }
-        NotchService.shared.noteOwnInputSourceSwitch(to: sourceID)
-        suspendedInputSourceID = nil
     }
 
     /// Re-fits the panel to its content as the result list grows and
@@ -835,8 +793,8 @@ final class CommandBarService: ObservableObject {
     /// quick tools so the two can never collide.
     private func syncRowHotkeys() {
         let wanted = AppFeature.commandBar.isAvailable ? rowShortcuts : [:]
-        for hotkey in rowHotkeys { hotkey.unregister() }
-        rowHotkeys = []
+        for hotkey in rowHotkeys.values { hotkey.unregister() }
+        rowHotkeys = [:]
         var index: UInt32 = 0
         var refused: Set<String> = []
         for (key, shortcut) in wanted.sorted(by: { $0.key < $1.key })
@@ -849,10 +807,30 @@ final class CommandBarService: ObservableObject {
                             storageKey: CommandBarRowShortcuts.shortcutStorageKey(for: key)) {
                 refused.insert(key)
             }
-            rowHotkeys.append(hotkey)
+            rowHotkeys[key] = hotkey
             index += 1
         }
         if refused != refusedRowShortcutKeys { refusedRowShortcutKeys = refused }
+        // A shortcut can be pressed before the first panel and its field finish
+        // drawing. Prepare them now so immediate typing reaches the bar.
+        guard needsPreparedPanel else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.needsPreparedPanel else { return }
+            let panel = self.ensurePanel()
+            guard !panel.isVisible else { return }
+            panel.contentViewController?.view.layoutSubtreeIfNeeded()
+            panel.display()
+        }
+    }
+
+    private var needsPreparedPanel: Bool {
+        guard AppFeature.commandBar.isAvailable else { return false }
+        if hotkey.isRegistered && UserDefaults.standard.bool(forKey: DefaultsKey.commandBarShortcutEnabled) {
+            return true
+        }
+        // App shortcuts launch or hide their app directly. Treat other rows
+        // as possible prompts without building the catalog to find out.
+        return rowHotkeys.contains { $0.value.isRegistered && CommandBarPreferences.source(ofRowID: $0.key) != .apps }
     }
 
     /// Runs a row from its own combination, with no bar involved. Runnable
@@ -1324,8 +1302,22 @@ final class CommandBarService: ObservableObject {
         let accessibility: Bool
     }
     private var builtEmojiInputs: EmojiInputs?
+    private var micMuteChanges: AnyCancellable?
 
     private func rebuildCatalog(index: Bool = true) {
+        if isVisible && AppFeature.micMute.isAvailable {
+            if micMuteChanges == nil {
+                let mic = MicMuteService.shared
+                micMuteChanges = mic.$isMuted.combineLatest(mic.$warning)
+                    .dropFirst()
+                    .sink { [weak self] _ in
+                        guard let self else { return }
+                        self.scheduleAnswerRefresh(for: self.presentationID)
+                    }
+            }
+        } else {
+            micMuteChanges = nil
+        }
         catalog = CommandBarCatalog.build(automationDenied: finderAutomationDenied)
         // The emoji rows are most of the pool and depend on nothing the
         // catalog's other rebuild triggers touch, so they are kept until one
@@ -1457,6 +1449,10 @@ final class CommandBarService: ObservableObject {
 
     private func refreshResults() {
         guard !isTearingDown else { return }
+        if searchedClipboardHistory != nil,
+           !isEnabled(.clipboard) || mode != .search || (activeCategory != nil && activeCategory != .clipboard) {
+            stopClipboardSearch()
+        }
         if presentationLifecycle.isLoadingHome {
             rows = []
             sectionTitles = [:]
@@ -1719,6 +1715,41 @@ final class CommandBarService: ObservableObject {
             CommandBarLinks.rankingTitle(name: entry.title, query: query))
     }
 
+    private weak var searchedClipboardHistory: ClipboardHistoryService?
+    private var clipboardHistoryChanges: AnyCancellable?
+
+    private func observeClipboardSearch(_ history: ClipboardHistoryService) {
+        guard clipboardHistoryChanges == nil else { return }
+        searchedClipboardHistory = history
+        // Published entries change before didSet invalidates the result caches.
+        // Deliver on the next turn and coalesce changes from the same copy or edit.
+        clipboardHistoryChanges = history.$entries.dropFirst().map { _ in () }
+            .debounce(for: .milliseconds(15), scheduler: DispatchQueue.main)
+            .sink { [weak self] in self?.refreshClipboardSearch() }
+    }
+
+    private func refreshClipboardSearch() {
+        guard searchedClipboardHistory != nil, isVisible, mode == .search, isEnabled(.clipboard),
+              activeCategory == nil || activeCategory == .clipboard else { return }
+        refreshResults()
+    }
+
+    private func stopClipboardSearch() {
+        clipboardHistoryChanges = nil
+        searchedClipboardHistory?.cancelSearch(on: .commandBar)
+        searchedClipboardHistory = nil
+    }
+
+
+    private func clipboardRows(matching query: String, bar: CommandBarFeatureStrings,
+                               limit: Int = 4) -> [CommandBarEntry] {
+        guard isEnabled(.clipboard), AppFeature.clipboardHistory.isAvailable else { return [] }
+        observeClipboardSearch(ClipboardHistoryService.shared)
+        return CommandBarCatalog.clipboardEntries(matching: query, bar: bar, limit: limit,
+            onDeferredResults: { [weak self] in self?.refreshClipboardSearch() },
+            paste: { [weak self] in self?.paste($0) })
+    }
+
     private func searchRows(for trimmed: String) -> [CommandBarEntry] {
         let bar = FeatureStrings.commandBar(L10n.shared.language)
         // Inside a category, typing filters that category and nothing else:
@@ -1731,9 +1762,7 @@ final class CommandBarService: ObservableObject {
             fileSearch.cancelPending()
             let hidden = hiddenCache
             let pool = category == .clipboard
-                ? CommandBarCatalog.clipboardEntries(matching: trimmed, bar: bar, limit: 40) {
-                    [weak self] entry in self?.paste(entry)
-                }
+                ? clipboardRows(matching: trimmed, bar: bar, limit: 40)
                 // A row the person hid stays hidden here too; the browse path
                 // filters it and searching inside the category must agree.
                 .filter { !hidden.contains($0.stableKey) }
@@ -1795,9 +1824,7 @@ final class CommandBarService: ObservableObject {
         // A sum is answered, not searched: the result leads and the rest of
         // the list carries on underneath. Its row carries no id prefix of its
         // own, so the switch has to be read here or it would do nothing.
-        let answer = isEnabled(.calculator)
-            ? CommandBarCatalog.answerEntry(for: trimmed, bar: bar)
-            : nil
+        let answer = CommandBarCatalog.answerEntry(for: trimmed, bar: bar, enabled: isEnabled(.calculator))
         // A web address typed into the bar is opened, not searched: the row
         // leads so Return opens it at once, the way a sum's answer does.
         let openURL = CommandBarCatalog.openURLEntry(for: trimmed, bar: bar)
@@ -1856,10 +1883,7 @@ final class CommandBarService: ObservableObject {
 
         // The clipboard is searched with everything that was typed: digits
         // are part of what people look for.
-        let clipboard = CommandBarCatalog.clipboardEntries(matching: trimmed,
-                                                           bar: bar) { [weak self] entry in
-            self?.paste(entry)
-        }
+        let clipboard = clipboardRows(matching: trimmed, bar: bar)
 
         let names = aliasCache
         let pinnedKeys = pinCache
@@ -2009,8 +2033,7 @@ final class CommandBarService: ObservableObject {
     /// Tab reuses a calculator answer or completes the selected search result.
     func completeSelection() {
         guard case .search = mode, let entry = selectedEntry else { return }
-        if entry.id == "math.result", let result = CommandBarMath.evaluate(query) {
-            let completion = CommandBarMath.reusableExpression(for: result)
+        if let completion = entry.reusableExpression {
             if let editor = panel?.firstResponder as? NSTextView, editor.string == query {
                 // Native replacement keeps undo and puts the caret after the reused value.
                 editor.insertText(completion, replacementRange: NSRange(location: 0, length: (query as NSString).length))

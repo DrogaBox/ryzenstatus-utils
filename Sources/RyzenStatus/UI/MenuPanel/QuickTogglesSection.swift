@@ -72,6 +72,7 @@ struct QuickTogglesList: View {
     @ObservedObject private var toggles = QuickTogglesService.shared
     @ObservedObject private var micMute = MicMuteService.shared
     @ObservedObject private var brightness = BrightnessService.shared
+    @State private var windowVisible = false
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(DefaultsKey.panelToggleDarkMode) private var showDarkMode = true
     @AppStorage(DefaultsKey.panelToggleKeyboardLight) private var showKeyboardLight = true
@@ -103,10 +104,19 @@ struct QuickTogglesList: View {
                     .disabled(toggles.state(for: item) == .running)
             }
         }
-        .onAppear {
-            toggles.refreshPermissionStates()
-            brightness.refreshKeyboardLight()
+        .onAppear { toggles.refreshPermissionStates() }
+        .background(WindowVisibilityReader { windowVisible = $0 })
+        .task(id: shouldRefreshKeyboardLight) {
+            guard shouldRefreshKeyboardLight, BrightnessService.keyboardLightIsSupported else { return }
+            while !Task.isCancelled {
+                brightness.refreshKeyboardLight()
+                try? await Task.sleep(for: .milliseconds(500))
+            }
         }
+    }
+
+    private var shouldRefreshKeyboardLight: Bool {
+        windowVisible && (editing || showKeyboardLight) && QuickToggleAction.keyboardLight.feature.isAvailable
     }
 
     static func resetPanelDefaults() {
@@ -196,11 +206,12 @@ struct QuickTogglesList: View {
                            visibility: visibilityBinding(item))
         case .micMute:
             UtilityActionButton(title: micMute.isMuted ? l10n.s.micUnmuteName : l10n.s.micMuteName,
-                                caption: l10n.s.micMuteCaption,
-                                systemImage: micMute.isMuted ? "mic.slash.fill" : "mic",
+                                caption: micMute.warning?.message ?? l10n.s.micMuteCaption,
+                                systemImage: micMute.controlSymbol,
                                 isEditing: editing,
                                 showsDragHandle: true,
                                 visibility: $showMicMute,
+                                needsAttention: micMute.warning != nil,
                                 shortcutHint: shortcutHint(.micMute),
                                 action: {
                                     MicMuteService.shared.toggle()

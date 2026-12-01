@@ -178,7 +178,37 @@ enum ShelfTileLayout {
     }
 }
 
+/// What a finished tile click does, once a drag has been ruled out.
+enum ShelfTileClickAction: Equatable {
+    case openFile
+    case toggleBatchExpansion
+    case extendSelection
+    case toggleSelection
+    case ignore
+}
+
 enum ShelfInteractionSupport {
+    /// The second click opens a file tile. Only that click opens:
+    /// the mouse-up that ends a triple click must not launch the document
+    /// again, and it leaves the selection the double click kept alone. A
+    /// pile keeps using the second click to expand, and notes and links keep
+    /// the plain selection toggle they always had. Shift stays a
+    /// selection gesture.
+    static func tileClickAction(clickCount: Int,
+                                isBatch: Bool,
+                                holdsFile: Bool,
+                                extendingSelection: Bool) -> ShelfTileClickAction {
+        if isBatch, clickCount >= 2 { return .toggleBatchExpansion }
+        if holdsFile, !extendingSelection {
+            switch clickCount {
+            case 2: return .openFile
+            case 3...: return .ignore
+            default: break
+            }
+        }
+        return extendingSelection ? .extendSelection : .toggleSelection
+    }
+
     /// App exclusions only suppress automatic Shelf appearances. A deliberate
     /// shortcut or "Open now" action remains an escape hatch everywhere.
     static func allowsAutomaticOpen(sourceBundleIdentifier: String?,
@@ -246,14 +276,6 @@ enum ShelfInteractionSupport {
     static func offersMoveOutside(removeAfterDrop: Bool, dragIncludesPinned: Bool,
                                   dragIncludesPackageContent: Bool) -> Bool {
         removeAfterDrop && !dragIncludesPinned && !dragIncludesPackageContent
-    }
-
-    /// Whether a drag must be offered copy-only outside the app because one of
-    /// its files may belong to a package. A file whose package answer has not
-    /// been read yet counts as package content: copying it out cannot damage
-    /// the package that owns it, while a move could take it away.
-    static func dragProtectsPackageContent(knownStates: [Bool?]) -> Bool {
-        knownStates.contains { $0 != false }
     }
 
     /// Only ancestors count: a whole package or a symlink itself can move.

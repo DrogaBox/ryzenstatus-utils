@@ -1,5 +1,71 @@
 # Changelog
 
+## [1.91.0] — 2026-12-01 — kexts 3.42.0 (No kext changes)
+
+**A calculator in the Command Bar, Cursor in the AI Agents island, a faster window switcher, a Mic Mute that checks its work, and many fixes across monitor speakers, the clipboard, the shelf, screenshots and the cleaner.** The AMD processor kexts and the GPU parts stay as they are, so your EFI needs no change.
+
+### Command Bar
+
+- **Calculator**: the bar answers calculations, unit conversions (compound ones too, such as feet and inches) and rates as you type. Rounded amounts carry into the larger unit, and "to" works in upper case.
+- The selected row in the island's Command Bar stays readable.
+
+### AI Agents island
+
+- **Cursor**: Cursor's work and usage show beside the other agents, with its cost marked as partial when part of it cannot be priced, in the island, the trends and the activity list.
+- Claude limits stay current with periodic refreshes and renewal checks, Codex turns resumed after a quiet day are counted, and API estimates are corrected for specialized models, GPT‑6.2 (Amazon Bedrock included) and split Cursor responses.
+
+### Window switcher
+
+- **Faster**: the window list is kept up to date in the background, so ⌘Tab opens with it ready.
+- **Games**: while a game holds the display in its own full screen, ⌘Tab goes back to macOS, and the activation press is released so the game takes the mouse back.
+- The switcher keeps the window you just focused, including one it has not listed yet, keeps the focused window while it discovers others, and keeps your shortcuts during a refresh. Window titles come back when notifications are unavailable, and preview captures stop when the switcher closes.
+- Full-screen overlays that describe nothing about themselves stay out of the window cycle.
+- With secure input on, the switcher says which keys are paused and why.
+
+### Mic Mute
+
+- **Checked mute**: Mic Mute confirms that every input really reached zero before it says the microphone is muted, keeps reconnected inputs muted, and says so when it could not confirm the mute or the restore on every microphone.
+- **Call apps** (new, off by default): an option lets a call app unmute the microphone you muted.
+- Fewer audio writes and listener sweeps while muted.
+
+### Monitor speakers and displays
+
+- Monitor volume changes are confirmed on the physical speaker before the volume click plays, a speaker that latches silent at zero is unmuted, and the unmute is finished even when the volume keys move to another output.
+- The mute control appears only on monitors whose mute state can be read and safely restored. Monitors that never answer a reading keep a working mute: their volume drops to zero and comes back to the level it had.
+- Volume keys keep their native behaviour on USB outputs, and the volume feedback stays quiet right after an output change.
+- DDC reaches monitors behind an HDMI converter that needs its own address, and monitor discovery retries each display on its own schedule.
+
+### Island
+
+- The island stays clear of menu bar items, retries an incomplete menu bar measurement, and no longer takes clicks meant for menu bar items it has revealed.
+- When an app's full screen hides the island, notices show on another display.
+- A swipe skips songs over the new song notice, a silent banner can expire while the pointer rests on it, and the Explore search keeps what you type.
+- The camera mirror shows the whole image, and its messages scroll when the page is short.
+- Files dropped on the media workspace are accepted.
+
+### Clipboard, shelf and screenshots
+
+- Long clipboard entries are searched without folding the whole text, and a copy that carries rich text next to plain text is saved as text.
+- Shelf drags no longer read file information on the main thread and survive thumbnail updates, and a double click opens a file tile.
+- The screenshot editor frees pixels it no longer needs, can capture composited video in a window, keeps pending captions when it closes, and allows Undo while a caption is being edited. Copy stays available on previews without a duplicate automatic copy.
+
+### Cleaner, uninstaller and installers
+
+- Installed audio plugins keep their data, caches and logs out of the cleanup, login items are checked again right before removal, and Go, pip, Homebrew, uv, Ruby and Cargo developer caches are offered.
+- The uninstaller no longer skips the neighbours of symbolic links, and handles a Homebrew leftover without a Caskroom.
+- The disk image installer skips images mounted by scripts, and its alerts stay usable over full-screen apps.
+
+### Other
+
+- **Keep Awake**: an optional delay before the automation stops after unplugging power.
+- **Settings**: save your settings to the XDG file from the Backup section; the exported file is written the same way every run.
+- **Monitor alerts**: low disk space alerts repeat every six hours per volume, with one earlier alert if free space falls below half the chosen limit.
+- **Window layout**: the pointer layout, gestures and edge snapping share one event tap; edge snapping yields to macOS when Option starts a system tile; a shrinking window is resized before it moves; gaps below the menu bar are kept.
+- **Mixer and audio**: apps without a usable process id get their own row, an app's tap stays while its slider passes 100%, and AirPlay devices that reconnect keep one priority entry.
+- **Startup**: services for features that are off are no longer built at launch, and a borrowed keyboard layout is given back without starting disabled features.
+- The URL cleaner accepts `*` in site rules, the scratchpad scrolls with the wheel while you drag-select, and the keyboard light switch follows changes made elsewhere.
+- The menu bar panel closes when Settings opens, and the Dock click caption names the real window-cycle key on keyboards other than US.
+
 ## [1.90.1] — 2026-11-26 — kexts 3.42.0 (No kext changes)
 
 **Videos keep playing through a system sleep with every GPU decoder, GPU sensors keep their readings fresh while a GPU setting is held, and fixes in the GPU installer.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change. If you use the RyzenStatus GPU parts, open the RyzenStatus GPU installer in the disk image's "GPU RX 6000" folder to update the decoders to 0.3.9 and GPU sensors to 0.9.3.

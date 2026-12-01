@@ -40,6 +40,8 @@ struct NotchNoticeView: View {
         }
         .foregroundStyle(.white)
         .frame(height: geometry.stripHeight)
+        // A new song's notice answers a swipe that skips it, as the strip it covers does.
+        .modifier(NotchMusicSwipeFeedback(enabled: notice.event == .track))
         .offset(x: (wings.trailing - wings.leading) / 2)
         .animation(reduceMotion ? nil : .spring(duration: NotchMotion.steadyWidth.duration, bounce: 0),
                    value: notice.preferredWings)

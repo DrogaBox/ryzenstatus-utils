@@ -1530,6 +1530,17 @@ enum NotchEvent: String, CaseIterable {
         }
     }
 
+    /// Key feedback. While the island hides for a full-screen app the keys
+    /// go back to macOS, which shows its own indicator, so these never move
+    /// the island to another display.
+    var answersKeyPress: Bool {
+        switch self {
+        case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return true
+        case .battery, .clipboard, .capture, .systemNotification, .timer, .accessory, .download,
+             .agents, .track, .watch, .companion, .leave, .focus, .hardwareAlert: return false
+        }
+    }
+
     var duration: TimeInterval {
         switch self {
         case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return 1.6
@@ -2064,6 +2075,17 @@ enum NotchSupport {
 
     /// A notice the pointer holds open is being read. Only the same kind of
     /// message or something the user just did may take its place.
+    /// The display a notice moves the island to when a full-screen app hides
+    /// the island on its own display. With the island on every display, a copy
+    /// still showing elsewhere means that display can show the notice; the
+    /// first one in screen order takes it. Nil leaves the island where it is.
+    static func noticeDisplay(for event: NotchEvent, islandDisplay: CGDirectDisplayID?,
+                              hiddenInFullscreen: Bool, displays: [CGDirectDisplayID],
+                              visibleCopies: Set<CGDirectDisplayID>) -> CGDirectDisplayID? {
+        guard hiddenInFullscreen, !event.answersKeyPress else { return nil }
+        return displays.first { $0 != islandDisplay && visibleCopies.contains($0) }
+    }
+
     static func shouldReplace(_ current: NotchEvent?, with incoming: NotchEvent, held: Bool = false) -> Bool {
         guard let current else { return true }
         if held { return incoming == current || incoming.priority > current.priority }
@@ -2206,6 +2228,7 @@ struct NotchGeometry: Equatable {
     /// notice reaches further toward its wider side. Zero everywhere else.
     var surfaceShift: CGFloat = 0
     let cameraWidth: CGFloat
+    let physicalCamera: CGRect?
     /// The island's camera region, including optional menu-bar coverage,
     /// manual fit and outline clearance, rather than just the hardware inset.
     let cameraHeight: CGFloat
@@ -2251,7 +2274,7 @@ struct NotchGeometry: Equatable {
     /// Narrower wings than this are dropped rather than drawn cramped.
     private var minimumWing: CGFloat = 44
 
-    init(screen: CGRect, safeAreaTop: CGFloat, cameraWidth: CGFloat, layout: NotchSize = .compact,
+    init(screen: CGRect, safeAreaTop: CGFloat, cameraWidth: CGFloat, physicalCameraX: CGFloat? = nil, layout: NotchSize = .compact,
          menuBarHeight: CGFloat = 24, compactSideRoom: CGFloat? = nil,
          customWidth: Double = NotchSize.defaultWidth, customHeight: Double = NotchSize.defaultHeight,
          cameraFit: NotchCameraFit = .zero, silhouette: NotchSilhouette = .notch, capsuleFit: NotchCapsuleFit = .zero,
@@ -2262,6 +2285,8 @@ struct NotchGeometry: Equatable {
         self.customHeight = NotchSize.clamped(customHeight, to: NotchSize.heightRange, fallback: NotchSize.defaultHeight)
         let barHeight = menuBarHeight.isFinite ? min(64, max(16, menuBarHeight)) : 24
         isNotched = safeAreaTop.isFinite && safeAreaTop > 0 && cameraWidth.isFinite && cameraWidth > 0
+        physicalCamera = isNotched ? CGRect(x: physicalCameraX ?? (screen.midX - cameraWidth / 2),
+                                           y: screen.maxY - safeAreaTop, width: cameraWidth, height: safeAreaTop) : nil
         // Only a physical camera has an outline to match; a simulated one follows the bar.
         let fit = isNotched ? cameraFit : .zero
         // A capsule replaces only a simulated cutout. It is as wide as the
@@ -2338,7 +2363,7 @@ struct NotchGeometry: Equatable {
     }
 
     func hasSameMenuBar(as other: NotchGeometry) -> Bool {
-        screen == other.screen && cameraWidth == other.cameraWidth
+        screen == other.screen && cameraWidth == other.cameraWidth && physicalCamera == other.physicalCamera
             && menuBarHeight == other.menuBarHeight && isNotched == other.isNotched
     }
 
@@ -3127,12 +3152,55 @@ struct NotchGlassFade: Equatable {
 enum NotchMenuBarLayout {
     /// A successful AX read can contain menu items from another display.
     /// Without an item on this display, its menu space remains unknown.
-    static func measuredSideRoom(screen: CGRect, cameraWidth: CGFloat, barHeight: CGFloat,
-                                 menuItems: [CGRect], statusItems: [CGRect]) -> CGFloat? {
+    /// Only status windows actually centered inside this display's bar are evidence about its icons.
+    static func statusFrames(screen: CGRect, barHeight: CGFloat, windows: [CGRect],
+                             requiresExtras: Bool, extras: (CGRect) -> [CGRect]?) -> [CGRect]? {
         let bar = CGRect(x: screen.minX, y: screen.maxY - barHeight, width: screen.width, height: barHeight)
-        guard menuItems.contains(where: { $0.intersects(bar) }) else { return nil }
+        func onBar(_ rect: CGRect) -> Bool {
+            !rect.isEmpty && bar.contains(CGPoint(x: rect.midX, y: rect.midY))
+        }
+        let legacy = windows.filter(onBar)
+        if !requiresExtras, !legacy.isEmpty { return legacy }
+        guard let reported = extras(bar) else { return nil }
+        let visible = reported.filter(onBar)
+        guard !visible.isEmpty else { return nil }
+        return visible + legacy
+    }
+
+    /// A missing or unreadable item can be the one nearest the island.
+    static func completeFrames<Item>(_ items: [Item], limit: Int, read: (Item) -> CGRect?) -> [CGRect]? {
+        guard items.count <= limit else { return nil }
+        var frames: [CGRect] = []
+        for item in items {
+            guard let frame = read(item) else { return nil }
+            frames.append(frame)
+        }
+        return frames
+    }
+
+    static func measuredSideRoom(screen: CGRect, cameraWidth: CGFloat, barHeight: CGFloat,
+                                 menuItems: [CGRect], statusItems: [CGRect], physicalCamera: CGRect? = nil) -> CGFloat? {
+        let bar = CGRect(x: screen.minX, y: screen.maxY - barHeight, width: screen.width, height: barHeight)
+        guard menuItems.contains(where: { !$0.intersection(bar).isEmpty }) else { return nil }
+        let visibleStatus = statusItems.filter { physicalCamera?.contains($0.intersection(bar)) != true }
         return sideRoom(screen: screen, cameraWidth: cameraWidth, barHeight: barHeight,
-                        occupied: menuItems + statusItems)
+                        occupied: menuItems + visibleStatus)
+    }
+
+    /// A status item window that can take a click. A menu bar manager parks
+    /// its hidden section in one window as wide as the bar (Ice uses 10,000
+    /// points); that window is transparent, not a target, and would otherwise
+    /// look like it covers every island.
+    static func isClickableStatusItem(width: CGFloat, height: CGFloat, alpha: Double,
+                                      screen: CGRect, barHeight: CGFloat) -> Bool {
+        alpha > 0 && width > 0 && width < screen.width - 2
+            && height > 0 && height <= barHeight + 2
+    }
+
+    /// Whether any of `statusItems` covers `frame`.
+    static func statusItemOverlaps(_ frame: CGRect, statusItems: [CGRect]) -> Bool {
+        guard frame.width > 0, frame.height > 0 else { return false }
+        return statusItems.contains { $0.intersects(frame) }
     }
 
     static func sideRoom(screen: CGRect, cameraWidth: CGFloat, barHeight: CGFloat,

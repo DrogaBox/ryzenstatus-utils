@@ -810,7 +810,9 @@ enum MediaSupport {
             profiles[index].options.watermark.logoPath = original.logoPath
             restored = true
         }
-        guard restored, let data = try? JSONEncoder().encode(profiles) else { return portable }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard restored, let data = try? encoder.encode(profiles) else { return portable }
         return String(decoding: data, as: UTF8.self)
     }
 

@@ -186,6 +186,11 @@ enum MixerRoutingSupport {
         return Int((min(max(volume, -1000), 1000) * 100).rounded())
     }
 
+    static func inputPercentText(forVolume volume: Double) -> String {
+        let percent = displayPercent(forVolume: volume)
+        return percent == 0 && volume.isFinite && volume > 0 ? "<1%" : "\(percent)%"
+    }
+
     static func isUnity(_ volume: Double) -> Bool {
         abs(volume - 1) < 0.005
     }
@@ -548,6 +553,19 @@ enum MixerRoutingSupport {
             && targetOutputDeviceUID == defaultOutputDeviceUID
     }
 
+    /// Whether a tap already playing an app stays up when its slider lands on
+    /// 100% and nothing else needs it.
+    ///
+    /// The tapped copy runs about 28 ms behind the app's own output, and the
+    /// system switches between the two without a ramp, so dropping the tap
+    /// while the app plays cuts the sound for a moment every time a slider
+    /// passes through 100%. At unity the tap plays the app
+    /// untouched, so keeping it changes nothing audible; once the app goes
+    /// quiet the next pass removes it, where the switch cannot be heard.
+    static func keepsTapAtUnity(volume: Double, isPlaying: Bool, engineMatchesRoute: Bool) -> Bool {
+        isUnity(volume) && isPlaying && engineMatchesRoute
+    }
+
     /// The last gate before a tap is built: a row is tapped only when the user
     /// adjusted its volume, chose its output, or asked to move all audio to an
     /// output that this process did not follow. Merely listing an app never
@@ -788,10 +806,11 @@ enum MixerRoutingSupport {
     /// it gets its own row instead of being folded into Steam's.
     static func regularAppOwnerPid(of pid: pid_t,
                                    responsiblePid: pid_t,
+                                   preferProcessItself: Bool = true,
                                    isRegularApp: (pid_t) -> Bool,
                                    parentPid: (pid_t) -> pid_t) -> pid_t? {
         guard pid > 0 else { return nil }
-        if isRegularApp(pid) { return pid }
+        if preferProcessItself && isRegularApp(pid) { return pid }
         return owningRegularAppPid(responsiblePid: responsiblePid,
                                    isRegularApp: isRegularApp,
                                    parentPid: parentPid)
@@ -937,60 +956,42 @@ enum MixerRoutingSupport {
         return placed
     }
 
-    /// Matches devices by name when their UID changes. An AirPlay receiver,
-    /// such as another Mac, can come back with a new UID on every reconnect.
-    /// Without this step each reconnect adds another entry with the same name.
-    ///
-    /// A connected device the list does not hold yet takes the place of the
-    /// first disconnected entry stored under its name. When several entries
-    /// share a name, the first one keeps its slot and a connected member moves
-    /// into it. The other disconnected members go. Connected devices that
-    /// share a name, such as two identical USB interfaces, all stay.
-    static func mergingPriorityDevicesByName(_ list: [String],
-                                             connected: [(uid: String, name: String)],
-                                             storedNames: [String: String]) -> [String] {
-        var connectedNames: [String: String] = [:]
-        for device in connected where connectedNames[device.uid] == nil {
-            connectedNames[device.uid] = device.name
-        }
-        func name(of uid: String) -> String? {
-            guard let raw = connectedNames[uid] ?? storedNames[uid] else { return nil }
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
-        }
-        func isConnected(_ uid: String) -> Bool { connectedNames[uid] != nil }
+    /// The reported AirPlay session UIDs have the form <receiver UUID>-<session number>-Audio.
+    /// Unknown UID formats stay separate and can be removed manually.
+    private static func airPlayReceiverID(in uid: String) -> UUID? {
+        guard uid.hasSuffix("-Audio") else { return nil }
+        let session = uid.dropLast("-Audio".count)
+        guard let separator = session.lastIndex(of: "-") else { return nil }
+        let receiver = session[..<separator]
+        let number = session[session.index(after: separator)...]
+        guard receiver.utf8.count == 36, !number.isEmpty,
+              number.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        return UUID(uuidString: String(receiver))
+    }
 
-        var rebound = list
-        for device in connected where !rebound.contains(device.uid) {
-            guard let deviceName = name(of: device.uid),
-                  let slot = rebound.firstIndex(where: { !isConnected($0) && name(of: $0) == deviceName })
-            else { continue }
-            rebound[slot] = device.uid
-        }
-
-        var membersByName: [String: [String]] = [:]
-        for uid in rebound {
-            if let entryName = name(of: uid) { membersByName[entryName, default: []].append(uid) }
-        }
-        var result: [String] = []
-        var placed = Set<String>()
-        var startedNames = Set<String>()
-        for uid in rebound {
-            guard let entryName = name(of: uid),
-                  let members = membersByName[entryName], members.count > 1 else {
-                result.append(uid)
-                continue
-            }
-            if startedNames.insert(entryName).inserted {
-                let lead = members.first(where: isConnected) ?? uid
-                result.append(lead)
-                placed.insert(lead)
-            } else if isConnected(uid), !placed.contains(uid) {
-                result.append(uid)
-                placed.insert(uid)
+    /// Only a currently connected AirPlay output can reclaim a saved slot. Require
+    /// the same receiver UUID and name, and leave ambiguous live sessions untouched.
+    static func rebindingAirPlayOutputs(_ list: [String],
+                                        connected: [(uid: String, name: String, isAirPlay: Bool)],
+                                        storedNames: [String: String]) -> [String] {
+        var live: [UUID: (uid: String, name: String)] = [:]
+        var ambiguous = Set<UUID>()
+        for device in connected {
+            guard let receiver = airPlayReceiverID(in: device.uid) else { continue }
+            if !device.isAirPlay || device.name.isEmpty || live[receiver] != nil {
+                ambiguous.insert(receiver)
+            } else {
+                live[receiver] = (device.uid, device.name)
             }
         }
-        return result
+        guard !live.isEmpty else { return list }
+        var placed = Set<UUID>()
+        return list.compactMap { uid in
+            guard let receiver = airPlayReceiverID(in: uid), !ambiguous.contains(receiver),
+                  let device = live[receiver], device.uid == uid || storedNames[uid] == device.name
+            else { return uid }
+            return placed.insert(receiver).inserted ? device.uid : nil
+        }
     }
 
     /// Whether a CoreAudio write should be requested: only when the target

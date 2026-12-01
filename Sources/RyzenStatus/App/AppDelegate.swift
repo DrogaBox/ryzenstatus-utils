@@ -100,12 +100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // never turns the item off.
         LaunchAtLogin.repairAtStartup()
 
-        // Switch back on any display a previous run left off. A run that ends
-        // without putting one back leaves a screen dark with no app around to
-        // offer it back, so the repair happens before anything else can care
-        // about which displays are attached. Asked from the saved list, so a
-        // launch with nothing to restore (or with the feature uninstalled)
-        // never builds the service.
+        // Recover displays before other services read the screen layout. The
+        // saved list can outlive an uninstall, so it alone decides whether
+        // this launch needs the brightness service for recovery.
         if BrightnessService.hasDisplaysToRestore {
             BrightnessService.shared.restoreDisplaysLeftOff()
         }
@@ -298,14 +295,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// or they are left typing on the borrowed one after quit.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if inputSourceRestorationPending { return .terminateLater }
-        guard AppFeature.commandBar.isAvailable,
-              CommandBarService.shared.hasBorrowedInputSource else { return .terminateNow }
+        // The borrowed layout is the neutral owner's, not the bar's: quitting
+        // must not build a feature that is not installed just to give a
+        // keyboard layout back.
+        guard InputSourceBorrow.restoreTo != nil else { return .terminateNow }
         inputSourceRestorationPending = true
         // Terminate-later runs a modal loop, which may be nested inside a
         // main-queue callback. Schedule in both modes before approving quit.
         RunLoop.main.perform(inModes: [.default, .modalPanel]) { [weak self] in
             MainActor.assumeIsolated {
-                CommandBarService.shared.restoreBorrowedInputSource()
+                InputSourceBorrow.restoreAll()
                 self?.inputSourceRestorationPending = false
                 sender.reply(toApplicationShouldTerminate: true)
             }
@@ -315,9 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
-        if AppFeature.commandBar.isAvailable {
-            CommandBarService.shared.restoreBorrowedInputSource()
-        }
+        InputSourceBorrow.restoreAll()
         // Takes the island down without replaying a capture it was holding:
         // the process is going, so there is nowhere left to hand it back to.
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
@@ -1710,12 +1707,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     // MARK: - Windows
 
     func openSettingsWindow() {
-        // Intentionally does NOT close the panel: the panel uses applicationDefined
-        // dismissal, so it stays open beside Settings for a live preview.
         // Capture the destination before activation changes the key window.
         let targetScreen = (popover.isShown
             ? popover.contentViewController?.view.window?.screen
             : nil) ?? NSScreen.withMouse
+        // Settings takes over from the panel. Left open, the panel kept
+        // covering Settings until a click outside it dismissed it.
+        if popover.isShown { closePopover(preservingNotch: true) }
         let createdWindow = settingsWindow == nil
         if settingsWindow == nil {
             let host = NSHostingController(rootView: SettingsView())

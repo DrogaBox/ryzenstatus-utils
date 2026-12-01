@@ -5,23 +5,23 @@ import Foundation
 
 /// Unit conversion: what converts, what is refused, and how a number is read
 /// in each region's format. Expectations for the "Command bar unit
-/// conversion" section, run against `CommandBarUnits`.
+/// conversion" section, run against `CommandBarCalculator`.
 enum CommandBarUnitsCases {
     static func run(_ expect: CommandBarExpect) {
         func units(_ input: String,
                    decimal: String = ".",
                    grouping: String = ",",
                    locale: String = "en_US") -> String? {
-            CommandBarUnits.convert(input,
+            CommandBarCalculator.evaluate(input,
+                                    locale: Locale(identifier: locale),
                                     decimalSeparator: decimal,
-                                    groupingSeparator: grouping,
-                                    locale: Locale(identifier: locale))?.formatted
+                                    groupingSeparator: grouping)?.formatted
         }
         func unitValue(_ input: String) -> Double? {
-            CommandBarUnits.convert(input,
+            CommandBarCalculator.evaluate(input,
+                                    locale: Locale(identifier: "en_US"),
                                     decimalSeparator: ".",
-                                    groupingSeparator: ",",
-                                    locale: Locale(identifier: "en_US"))?.value
+                                    groupingSeparator: ",")?.value
         }
 
         // MARK: What converts
@@ -60,11 +60,11 @@ enum CommandBarUnitsCases {
 
         // MARK: A comma decimal
 
-        expect(CommandBarUnits.convert("1,5 m to cm",
+        expect(CommandBarCalculator.evaluate("1,5 m to cm",
+                                       locale: Locale(identifier: "pt_BR"),
                                        decimalSeparator: ",",
-                                       groupingSeparator: ".",
-                                       locale: Locale(identifier: "pt_BR"))
-                .map { abs($0.value - 150) < 0.001 } == true,
+                                       groupingSeparator: ".")
+                .map { abs(($0.value ?? 0) - 150) < 0.001 } == true,
                "a comma decimal converts where that is the custom")
 
         // A first group of 0 is never thousands, so "0,250" is a quarter where
@@ -94,15 +94,15 @@ enum CommandBarUnitsCases {
             ("fr_FR", ",", "\u{202F}", commaDecimalInputs),
         ] {
             for (number, expected) in inputs {
-                let converted = CommandBarUnits.convert("\(number) m to cm",
+                let converted = CommandBarCalculator.evaluate("\(number) m to cm",
+                                                        locale: Locale(identifier: "en_US"),
                                                         decimalSeparator: decimal,
-                                                        groupingSeparator: grouping,
-                                                        locale: Locale(identifier: "en_US"))
-                expect(converted.map { abs($0.value - expected) < 0.001 } == true,
+                                                        groupingSeparator: grouping)
+                expect(converted.map { abs(($0.value ?? 0) - expected) < 0.001 } == true,
                        "unit conversion in \(region) reads \(number) as \(expected) cm")
             }
             for number in ["1,,5", "1..5", "--1", "1-5"] {
-                expect(CommandBarUnits.convert("\(number) m to cm",
+                expect(CommandBarCalculator.evaluate("\(number) m to cm",
                                                decimalSeparator: decimal,
                                                groupingSeparator: grouping) == nil,
                        "unit conversion in \(region) refuses malformed number \(number)")

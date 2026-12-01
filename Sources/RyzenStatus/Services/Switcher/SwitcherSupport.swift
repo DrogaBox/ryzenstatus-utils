@@ -47,6 +47,12 @@ struct SwitcherPendingSessionStart {
     var additionalNavigation = 0
     var commitWhenReady = false
     var isSecureInputReplay = false
+    var awaitsWindowSelection = false
+    var activatingWindow: SwitcherItem?
+
+    var cancelsReleasedReplay: Bool {
+        isSecureInputReplay && (scope == .frontmostApp || awaitsWindowSelection)
+    }
 
     mutating func observeModifiers(_ flags: CGEventFlags) {
         if !shortcut.requiredModifiersHeld(in: flags) { commitWhenReady = true }
@@ -160,7 +166,8 @@ struct SwitcherWindowServerSnapshot: Sendable {
     let windowIDs: Set<CGWindowID>
     let normalLevelWindowIDs: Set<CGWindowID>
     let normalLevelOwnerPIDs: [pid_t]
-    private let ownerWindowIDs: [pid_t: Set<CGWindowID>]?
+    let windowIDsByOwner: [pid_t: Set<CGWindowID>]
+    private let hasCompleteOwnerBaseline: Bool
 
     init(windowInfo: [[String: Any]], capturesActivationBaseline: Bool) {
         var ids: Set<CGWindowID> = []
@@ -187,15 +194,16 @@ struct SwitcherWindowServerSnapshot: Sendable {
         windowIDs = ids
         normalLevelWindowIDs = normalIDs
         normalLevelOwnerPIDs = normalOwners
-        ownerWindowIDs = capturesActivationBaseline && complete ? owners : nil
+        windowIDsByOwner = owners
+        hasCompleteOwnerBaseline = capturesActivationBaseline && complete
     }
 
     func activationWindowIDs(ownerPID: pid_t, targetWindowID: CGWindowID,
                              currentWindowIDs: Set<CGWindowID>) -> Set<CGWindowID>? {
-        guard let ownerWindowIDs,
+        guard hasCompleteOwnerBaseline,
               currentWindowIDs.contains(targetWindowID),
               currentWindowIDs.isSubset(of: windowIDs),
-              let known = ownerWindowIDs[ownerPID],
+              let known = windowIDsByOwner[ownerPID],
               known.contains(targetWindowID) else { return nil }
         return known.intersection(currentWindowIDs)
     }
@@ -928,18 +936,18 @@ enum SwitcherSupport {
     /// (Xcode's Device Hub) as -1 while the process owning their windows is
     /// absent from it, so such an entry has no windows, no icon and nothing to
     /// activate. A window owner missing from the list is looked up
-    /// by pid instead, and only a regular app is admitted so helper processes
-    /// stay out.
+    /// by pid instead. Embedded helpers can contribute windows to a known host.
     static func usableApps<App>(_ apps: [App],
                                 windowOwnerPIDs: [pid_t],
                                 pid: (App) -> pid_t,
                                 isRegular: (App) -> Bool,
+                                isEmbeddedHelper: (App) -> Bool = { _ in false },
                                 resolve: (pid_t) -> App?) -> [App] {
         var usable = apps.filter { pid($0) > 0 }
         var known = Set(usable.map(pid))
         for owner in windowOwnerPIDs where owner > 0 && !known.contains(owner) {
             known.insert(owner)
-            if let app = resolve(owner), pid(app) == owner, isRegular(app) {
+            if let app = resolve(owner), pid(app) == owner, isRegular(app) || isEmbeddedHelper(app) {
                 usable.append(app)
             }
         }
@@ -1183,7 +1191,9 @@ enum SwitcherSupport {
     /// whoever shipped it. Compatibility-hosted windows
     /// keep their own exception for the surfaces that resolve to no window
     /// server id at all, and a screen-sized surface stays
-    /// switchable so full-screen playback on another desktop is not lost.
+    /// switchable so full-screen playback on another desktop is not lost —
+    /// unless it carries no sign of being an interactive window at all, which
+    /// is what a painted overlay looks like (see `isUndescribedScreenOverlay`).
     ///
     /// Every subrole the app did describe is left alone: a dialog, a sheet or
     /// a floating panel is filtered as before unless it fills the screen.
@@ -1202,15 +1212,49 @@ enum SwitcherSupport {
                                               hasNormalWindowLevel: Bool,
                                               acceptsUndescribedSubroles: Bool,
                                               canMinimize: Bool = false,
-                                              isExcludedFromWindowCycle: Bool = false) -> Bool {
+                                              isExcludedFromWindowCycle: Bool = false,
+                                              isMain: Bool = false,
+                                              hasWindowButtons: Bool = false,
+                                              title: String = "") -> Bool {
         guard role == "AXWindow", !isExcludedFromWindowCycle else { return false }
         if subrole == "AXUnknown" {
-            return hasNormalWindowLevel || acceptsUndescribedSubroles || fillsScreen
+            if acceptsUndescribedSubroles { return true }
+            // Only the normal level is ambiguous: a surface above it keeps
+            // the existing treatment.
+            if hasNormalWindowLevel,
+               isUndescribedScreenOverlay(fillsScreen: fillsScreen,
+                                          isMain: isMain,
+                                          hasWindowButtons: hasWindowButtons,
+                                          title: title) { return false }
+            return hasNormalWindowLevel || fillsScreen
         }
         if subrole == "AXDialog" {
             return hasNormalWindowLevel && canMinimize
         }
         return fillsScreen && subrole == "AXFloatingWindow"
+    }
+
+    /// Whether a screen-filling window that Accessibility left undescribed
+    /// (`AXUnknown`) offers nothing the user can work with.
+    ///
+    /// The window server cannot tell a borderless main window from a painted
+    /// overlay: both cover the screen at level 0. The app's own answer can. A
+    /// real window can be the app's main window, and it exposes window buttons
+    /// or a title; any one of those signs keeps it switchable. A watermark, a
+    /// scrim or a privacy shield owned by a service process has none of them:
+    /// it is never the main window, has no title bar controls, and carries no
+    /// title text.
+    ///
+    /// The shape alone never hides a window. Window enumeration resolves the
+    /// candidates against the app's assembled Accessibility snapshot and keeps
+    /// them when they are all the app has, so a lone borderless game or player
+    /// stays switchable.
+    static func isUndescribedScreenOverlay(fillsScreen: Bool,
+                                           isMain: Bool,
+                                           hasWindowButtons: Bool,
+                                           title: String) -> Bool {
+        guard fillsScreen, !isMain, !hasWindowButtons else { return false }
+        return title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Picks the entries that survive the visible cap, by index into `appPIDs`
@@ -2078,10 +2122,8 @@ enum SwitcherSupport {
         })
     }
 
-    /// Source app for the delayed focus guards only. A session source wins;
-    /// otherwise the app a caller saw in front when the activation began keeps
-    /// the handoff retry settling, without reclaiming focus after a later
-    /// unrelated activation. The target and this process are never a handoff.
+    /// Source app for delayed focus checks. Fall back to the foreground app
+    /// captured by the caller so an unrelated activation can end the retry.
     static func focusRetrySourcePID(sessionSourcePID: pid_t?,
                                     handoffSourcePID: pid_t?,
                                     targetPID: pid_t,
@@ -2160,10 +2202,11 @@ enum SwitcherSupport {
     static func pendingKeyDecision(sessionIsActive: Bool,
                                    hasPendingStart: Bool,
                                    commitWhenReady: Bool,
-                                   matchesShortcut: Bool) -> SwitcherPendingKeyDecision {
+                                   matchesShortcut: Bool,
+                                   isEscape: Bool = false) -> SwitcherPendingKeyDecision {
         if sessionIsActive { return .handleActiveSession }
         guard hasPendingStart, !matchesShortcut else { return .routeShortcut }
-        return commitWhenReady ? .cancelAndSwallow : .swallow
+        return isEscape || commitWhenReady ? .cancelAndSwallow : .swallow
     }
 
     /// The explicit takeover setting is the authority to change WindowServer's
@@ -2193,9 +2236,8 @@ enum SwitcherSupport {
     /// nothing then keeps ⌘Tab working instead of leaving it dead until the
     /// app holding it lets go.
     ///
-    /// A game's own exclusive full screen hands the keys back the same way
-    /// (`frontmostAppRaisesFullscreen`): the switcher's panel would open
-    /// beneath the game, and macOS's switcher still leaves such a game.
+    /// Full-screen games that can cover the panel also release the native
+    /// shortcuts so the user can switch apps through macOS.
     static func nativeHotkeyIDs(takeOverSystemShortcuts: Bool,
                                 secureInputEnabled: Bool,
                                 exclusiveFullscreen: Bool = false,
@@ -2216,25 +2258,20 @@ enum SwitcherSupport {
                                            nativeShortcuts: nativeShortcuts).map(\.rawValue))
     }
 
-    /// A game in its own exclusive full screen raises one window above normal
-    /// windows over the whole display; SDL and GLFW use the shielding level.
-    /// The switcher's panel sits at the status bar level, beneath such a
-    /// window, while macOS's own switcher is switched off for as long as the
-    /// switcher holds its keys, so ⌘Tab did nothing visible in League of
-    /// Legends. True when the frontmost app covers a display
-    /// that way, so the keys go back to macOS while it does. A window in a
-    /// macOS full-screen Space or a borderless game window stays at level 0
-    /// and never qualifies, nor does a raised window that covers only part of
-    /// a display, such as a tooltip, or one raised by another app, such as
-    /// the Dock. Any raised level counts, as GLFW stays just above the menu
-    /// bar, so a Keynote slideshow or a kiosk app also gets the macOS
-    /// switcher while it is in front: degraded to native, never a dead key.
-    static func frontmostAppRaisesFullscreen(windows: [NotchAppFullscreen.WindowInfo],
+    /// A frontmost game can cover the switcher with a window at or above its
+    /// status-bar level. An incomplete snapshot leaves the last decision in effect.
+    static func frontmostAppRaisesFullscreen(windows: [NotchAppFullscreen.WindowInfo]?,
                                              frontmostPID: pid_t?, ownPID: pid_t,
-                                             displays: [CGRect]) -> Bool {
-        guard let frontmostPID, frontmostPID != ownPID else { return false }
+                                             displays: [CGRect]) -> Bool? {
+        guard let windows, let frontmostPID, !displays.isEmpty,
+              displays.allSatisfy({ frame in
+                  !frame.isInfinite && frame.origin.x.isFinite && frame.origin.y.isFinite
+                      && frame.size.width.isFinite && frame.size.height.isFinite
+                      && frame.size.width > 0 && frame.size.height > 0
+              }) else { return nil }
+        guard frontmostPID != ownPID else { return false }
         return windows.contains { window in
-            window.ownerPID == frontmostPID && window.layer > 0 && window.alpha > 0
+            window.ownerPID == frontmostPID && window.layer >= NSWindow.Level.statusBar.rawValue && window.alpha > 0
                 && displays.contains { NotchAppFullscreen.covers(window.bounds, $0) }
         }
     }
