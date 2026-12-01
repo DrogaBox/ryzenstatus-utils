@@ -2,7 +2,7 @@
 
 ## [1.91.0] — 2026-12-01 — kexts 3.42.0 (No kext changes)
 
-**A calculator in the Command Bar, Cursor in the AI Agents island, a faster window switcher, a Mic Mute that checks its work, and many fixes across monitor speakers, the clipboard, the shelf, screenshots and the cleaner.** The AMD processor kexts and the GPU parts stay as they are, so your EFI needs no change.
+**A calculator in the Command Bar, Cursor in the AI Agents island, a faster window switcher, a Mic Mute that checks its work, and many fixes across monitor speakers, the clipboard, the shelf, screenshots and the cleaner.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change. If you use FaceTime and Continuity Camera on the GPU, open the RyzenStatus GPU installer in the disk image's "GPU RX 6000" folder to update the encoding fix to 1.3.1.
 
 ### Command Bar
 
@@ -54,6 +54,11 @@
 - Installed audio plugins keep their data, caches and logs out of the cleanup, login items are checked again right before removal, and Go, pip, Homebrew, uv, Ruby and Cargo developer caches are offered.
 - The uninstaller no longer skips the neighbours of symbolic links, and handles a Homebrew leftover without a Caskroom.
 - The disk image installer skips images mounted by scripts, and its alerts stay usable over full-screen apps.
+
+### Encoding fix (1.3.1)
+
+- **FaceTime after a lost packet**: with FaceTime decoded on the GPU, a lost packet left the other person's video broken or frozen until the next full picture, which could take several seconds. FaceTime was never told a picture was missing, so it never asked the caller for a new one. The installer now turns on that report for every user when the FaceTime decoding fix is on, so FaceTime asks for a fresh picture right away and the video recovers within a frame or two.
+- Uninstalling the encoding fix, or installing it with `--no-cc`, removes the setting again, and `doctor.sh` shows whether it is set.
 
 ### Other
 
