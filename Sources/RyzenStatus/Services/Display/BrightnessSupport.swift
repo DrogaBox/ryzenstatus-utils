@@ -962,6 +962,20 @@ enum BrightnessSupport {
         return (min(level, blindSpeakerMaximum), blindSpeakerMaximum)
     }
 
+    /// Mute on a monitor with no mute control and no readable level: the
+    /// volume drops to zero and the level it had is kept, then comes back on
+    /// unmute. `mute` nil toggles. Nil when the monitor is already there.
+    static func blindMutePlan(level: UInt16, savedLevel: UInt16?, mute: Bool?)
+        -> (target: UInt16, saved: UInt16?)? {
+        let wantsMute = mute ?? (level > 0)
+        if wantsMute {
+            guard level > 0 else { return nil }
+            return (0, level)
+        }
+        guard level == 0 else { return nil }
+        return (min(savedLevel ?? blindSpeakerStart, blindSpeakerMaximum), nil)
+    }
+
     struct SpeakerLevel: Equatable {
         let raw: UInt16
         let maximum: UInt16

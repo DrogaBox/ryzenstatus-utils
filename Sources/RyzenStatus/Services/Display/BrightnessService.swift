@@ -223,6 +223,9 @@ final class BrightnessService: ObservableObject {
     /// The level and unmute are separate DDC writes. A newer slider request
     /// inherits the unfinished unmute only on this physical connection.
     private var pendingSpeakerUnmutes: [String: UInt64] = [:]
+    /// Work queue only. The level a monitor that cannot be read had before
+    /// this app muted it by zeroing its volume, per connection path.
+    private var blindMuteLevels: [String: UInt16] = [:]
     private struct PendingAudio {
         let target: BrightnessSupport.SpeakerTarget
         let change: BrightnessSupport.SpeakerChange
@@ -3301,6 +3304,7 @@ final class BrightnessService: ObservableObject {
             }
         }
         guard current() else { return nil }
+        if route.blind, let blind = writeBlindMute(pending, route: route, current: current) { return blind }
         sliderWrites?.begin(on: route.sliderEndpoint)
         var needsUnmute = pendingSpeakerUnmutes[target.path] == target.connectionGeneration
         var confirmedZeroUnmute = knownZeroUnmute
@@ -3603,10 +3607,40 @@ final class BrightnessService: ObservableObject {
         guard let level else { return nil }
         let target = BrightnessSupport.SpeakerTarget(displayID: id, path: path,
                                                      connectionGeneration: stateLock.withLock { audioLifetime })
-        // Without a mute control there is no mute state to report, the same
-        // as any monitor that has none.
-        return (false, false, true, nil, BrightnessDisplay.Audio(target: target, volume: level.volume, muted: nil,
-                                                                 canToggleMute: false))
+        // Muting zeroes the volume and keeps the level (see writeBlindMute),
+        // so a zero level is this monitor's mute.
+        return (false, false, true, nil, BrightnessDisplay.Audio(target: target, volume: level.volume,
+                                                                 muted: level.raw == 0, canToggleMute: true))
+    }
+
+    /// A mute request for a monitor that cannot be read and has no mute
+    /// control: its volume goes to zero and back. Nil when the change is not a
+    /// mute request, so the ordinary volume path takes it.
+    private func writeBlindMute(_ pending: PendingAudio, route: AudioRoute, current: () -> Bool)
+        -> (audio: BrightnessDisplay.Audio, accepted: Bool, sliderConfirmation: SpeakerSliderFeedback.Confirmation?)? {
+        let requested: Bool?
+        switch pending.change {
+        case .toggleMute: requested = nil
+        case let .set(volume, muted) where volume == nil && muted != nil: requested = muted
+        default: return nil
+        }
+        let target = pending.target
+        let reading = blindReading(route.path)
+        var level = reading.current
+        if let plan = BrightnessSupport.blindMutePlan(level: level, savedLevel: blindMuteLevels[route.path],
+                                                      mute: requested) {
+            let packet = BrightnessSupport.writePacket(code: BrightnessSupport.audioVolumeCode, value: plan.target)
+            guard ddcSend(to: target.displayID, service: route.service, chip: route.chipAddress,
+                          packet: packet, whileCurrent: current) else { return nil }
+            rememberBlindLevel(plan.target, path: route.path)
+            blindMuteLevels[route.path] = plan.saved
+            level = plan.target
+        }
+        let panel = BrightnessSupport.SpeakerTarget(displayID: target.displayID, path: target.path,
+                                                   connectionGeneration: target.connectionGeneration)
+        let volume = Double(level) / Double(max(reading.maximum, 1))
+        return (BrightnessDisplay.Audio(target: panel, volume: volume, muted: level == 0, canToggleMute: true),
+                true, nil)
     }
 
     /// The level last written to a monitor that cannot be read.
