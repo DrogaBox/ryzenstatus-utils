@@ -64,6 +64,7 @@
 - **Mixer and audio**: apps without a usable process id get their own row, an app's tap stays while its slider passes 100%, and AirPlay devices that reconnect keep one priority entry.
 - **Startup**: services for features that are off are no longer built at launch, and a borrowed keyboard layout is given back without starting disabled features.
 - The URL cleaner accepts `*` in site rules, the scratchpad scrolls with the wheel while you drag-select, and the keyboard light switch follows changes made elsewhere.
+- The menu bar panel closes when Settings opens, and the Dock click caption names the real window-cycle key on keyboards other than US.
 
 ## [1.90.1] — 2026-11-26 — kexts 3.42.0 (No kext changes)
 
