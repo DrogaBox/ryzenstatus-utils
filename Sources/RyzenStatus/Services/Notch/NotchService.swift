@@ -211,6 +211,15 @@ final class NotchService: ObservableObject {
     private var volumeDeviceUID: String?
     /// System uptime until which an output change counts as the island's own.
     private var ownVolumeAdjustmentUntil: TimeInterval = 0
+    private struct NativeVolumeKey {
+        let key: PreciseVolumeMediaKey
+        let volume: Double
+        let muted: Bool?
+        let lifetime: UUID
+        let generation: Int
+        let expiresAt: TimeInterval
+    }
+    private var pendingNativeVolumeKey: NativeVolumeKey?
     /// When the output last moved its own level, so the rest of that ramp
     /// stays quiet with it.
     private var lastVolumeRide: TimeInterval = -.infinity
@@ -4920,6 +4929,7 @@ final class NotchService: ObservableObject {
     /// Shows the output's current level. False when there is no level to show.
     @discardableResult
     func showCurrentVolume() -> Bool {
+        pendingNativeVolumeKey = nil
         let mixer = AppVolumeMixer.shared
         guard let volume = mixer.systemOutputVolume else { return false }
         return showVolume(volume, muted: mixer.systemOutputMuted)
@@ -4929,10 +4939,16 @@ final class NotchService: ObservableObject {
     /// Their changes, and the device's reading that follows, leave the open
     /// header's title in place instead of covering it with the same level.
     func noteOwnVolumeAdjustment() {
+        pendingNativeVolumeKey = nil
         ownVolumeAdjustmentUntil = ProcessInfo.processInfo.systemUptime + 1
     }
 
+    private func ownsVolumeAdjustment() -> Bool {
+        expanded && ProcessInfo.processInfo.systemUptime < ownVolumeAdjustmentUntil
+    }
+
     private func bindVolumeEvents() {
+        pendingNativeVolumeKey = nil
         let mixer = AppVolumeMixer.shared
         volumeDeviceUID = mixer.currentOutputDeviceUID
         volumeBaseline = mixer.systemOutputVolume
@@ -4943,6 +4959,7 @@ final class NotchService: ObservableObject {
                 self.volumeDeviceUID = deviceUID
                 self.volumeBaseline = nil
                 self.muteBaseline = nil
+                self.pendingNativeVolumeKey = nil
             })
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak mixer] _ in
@@ -4954,12 +4971,51 @@ final class NotchService: ObservableObject {
             .store(in: &subscriptions)
     }
 
+    /// A native press has no level to show yet. Allow its next matching
+    /// change to announce even when the hardware reports less than a fine step.
+    func noteNativeVolumeKey(_ key: PreciseVolumeMediaKey) {
+        pendingNativeVolumeKey = nil
+        let mixer = AppVolumeMixer.shared
+        guard key != .play, volumeBaseline != nil, let device = volumeDeviceUID,
+              device == mixer.currentOutputDeviceUID, let volume = mixer.systemOutputVolume, volume.isFinite else { return }
+        pendingNativeVolumeKey = NativeVolumeKey(key: key, volume: volume, muted: mixer.systemOutputMuted,
+                                                lifetime: mixer.currentOutputControlLifetime,
+                                                generation: mixer.currentOutputKeyGeneration,
+                                                expiresAt: ProcessInfo.processInfo.systemUptime + 1)
+    }
+
+    private func confirmsNativeVolumeKey(volume: Double, muted: Bool?) -> Bool {
+        guard let press = pendingNativeVolumeKey else { return false }
+        let mixer = AppVolumeMixer.shared
+        guard mixer.currentOutputControlLifetime == press.lifetime,
+              mixer.currentOutputKeyGeneration == press.generation,
+              ProcessInfo.processInfo.systemUptime < press.expiresAt else {
+            pendingNativeVolumeKey = nil
+            return false
+        }
+        // A publication already queued when the key arrived can repeat the
+        // starting level. It says nothing about the effect of this press.
+        guard volume != press.volume || muted != press.muted else { return false }
+        pendingNativeVolumeKey = nil
+        let before = press.muted == true ? 0 : press.volume
+        let after = muted == true ? 0 : volume
+        switch press.key {
+        case .volumeUp: return after > before
+        case .volumeDown: return after < before
+        case .mute: return muted != nil && press.muted != nil && muted != press.muted
+        case .play: return false
+        }
+    }
+
     private func volumeChanged(_ volume: Double?, muted: Bool?) {
         defer { volumeBaseline = volume; muteBaseline = muted }
-        guard volumeDeviceUID != nil, let volume, let baseline = volumeBaseline,
-              volume != baseline || (muteBaseline != nil && muted != muteBaseline) else { return }
-        // Volume keys still announce themselves through showCurrentVolume.
-        guard !expanded || ProcessInfo.processInfo.systemUptime >= ownVolumeAdjustmentUntil else { return }
+        guard volumeDeviceUID != nil, let volume, let baseline = volumeBaseline else {
+            pendingNativeVolumeKey = nil
+            return
+        }
+        let nativeKey = confirmsNativeVolumeKey(volume: volume, muted: muted)
+        guard nativeKey || volume != baseline || (muteBaseline != nil && muted != muteBaseline) else { return }
+        guard nativeKey || !ownsVolumeAdjustment() else { return }
         // A level the output set on its own carries no news: adaptive volume
         // rides the level for as long as the room is noisy, and each step
         // used to reschedule the indicator's dismissal, so it never left the
@@ -4967,7 +5023,7 @@ final class NotchService: ObservableObject {
         // brightness change raises no notice of its own. Muting always
         // reports, and so does a key step.
         let muteChanged = muteBaseline != nil && muted != muteBaseline
-        if !muteChanged {
+        if !nativeKey && !muteChanged {
             let origin = NotchSupport.volumeChangeOrigin(
                 from: baseline, to: volume,
                 sinceRide: ProcessInfo.processInfo.systemUptime - lastVolumeRide)
@@ -4976,7 +5032,7 @@ final class NotchService: ObservableObject {
                 return
             }
         }
-        lastVolumeRide = -.infinity
+        if !nativeKey { lastVolumeRide = -.infinity }
         showVolume(volume, muted: muted)
     }
 
