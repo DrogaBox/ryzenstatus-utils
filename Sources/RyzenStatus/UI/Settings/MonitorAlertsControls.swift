@@ -6,6 +6,7 @@ import UserNotifications
 
 struct MonitorAlertsControls: View {
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var features = FeatureRuntime.shared
     let compact: Bool
     @State private var notificationsDenied = false
     @AppStorage(DefaultsKey.monitorAlertCPU) private var alertCPU = false
@@ -145,6 +146,8 @@ struct MonitorAlertsControls: View {
                     Text(text.sustain60).tag(60)
                 }
                 .pickerStyle(.menu)
+            }
+            if repeatSettingApplies {
                 Picker(text.cooldown, selection: $alertCooldown) {
                     Text(text.cooldown2).tag(2)
                     Text(text.cooldown5).tag(5)
@@ -207,6 +210,14 @@ struct MonitorAlertsControls: View {
     }
     private var anyAlertEnabled: Bool {
         alertCPU || alertCPUTemperature || alertCPUPower || alertGPUTemperature || alertGPUPower || alertMemory || alertDisk
+            || alertGPUMemoryTemperature || alertGPUThrottle
+            || (PowerSampler.hasInternalBattery && alertBattery)
+    }
+
+    /// The repeat interval covers every alert but the disk one, which repeats
+    /// per volume on its own schedule.
+    private var repeatSettingApplies: Bool {
+        alertCPU || alertCPUTemperature || alertCPUPower || alertGPUTemperature || alertGPUPower || alertMemory
             || alertGPUMemoryTemperature || alertGPUThrottle
             || (PowerSampler.hasInternalBattery && alertBattery)
     }
