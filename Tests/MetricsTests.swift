@@ -3129,18 +3129,18 @@ struct MetricsTests {
                "launch plists yield their absolute executables and skip relative ones")
         expect(CleanerSupport.launchPlistIsRemovableOrphan(label: "com.vendor.editor.launchdaemon",
                                                            executables: ["/Applications/Gone.app/x"],
-                                                           executableExists: { _ in false }),
+                                                           executableIsConfirmedAbsent: { _ in true }),
                "a plist whose executables are all gone is a removable orphan")
         expect(!CleanerSupport.launchPlistIsRemovableOrphan(label: "com.vendor.editor.launchdaemon",
                                                             executables: ["/bin/ls"],
-                                                            executableExists: { _ in true }),
+                                                            executableIsConfirmedAbsent: { _ in false }),
                "a plist with a living executable is never an orphan")
         expect(!CleanerSupport.launchPlistIsRemovableOrphan(label: "com.apple.something",
                                                             executables: ["/gone"],
-                                                            executableExists: { _ in false })
+                                                            executableIsConfirmedAbsent: { _ in true })
                && !CleanerSupport.launchPlistIsRemovableOrphan(label: nil,
                                                                executables: [],
-                                                               executableExists: { _ in false }),
+                                                               executableIsConfirmedAbsent: { _ in true }),
                "system agents and undecidable plists are never offered")
         expect(registeredDefaults[DefaultsKey.mediaLastTool] as? String == MediaTool.videoCompressor.rawValue,
                "Media defaults to video compressor")
