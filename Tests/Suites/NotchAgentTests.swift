@@ -2816,6 +2816,8 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.rows([limits, codex], width: 330) == [[limits], [codex]],
                      "a narrow island stacks every card")
         suite.expect(NotchAgentSupport.contentHeight([[limits, codex], [trend]])
+                        == NotchAgentSupport.accountCardHeight + NotchAgentSupport.spacing + NotchAgentSupport.chartHeight
+                        && NotchAgentSupport.contentHeight([[codex], [trend]])
                         == NotchAgentSupport.cardHeight + NotchAgentSupport.spacing + NotchAgentSupport.chartHeight
                         && NotchAgentSupport.contentHeight([]) == 0,
                      "the page is as tall as its rows")
