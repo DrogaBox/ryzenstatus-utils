@@ -1537,7 +1537,7 @@ enum NotchEvent: String, CaseIterable {
         switch self {
         case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return true
         case .battery, .clipboard, .capture, .systemNotification, .timer, .accessory, .download,
-             .agents, .track, .watch: return false
+             .agents, .track, .watch, .companion, .leave, .focus, .hardwareAlert: return false
         }
     }
 
