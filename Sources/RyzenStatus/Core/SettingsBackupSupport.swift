@@ -148,6 +148,8 @@ enum SettingsBackupSupport {
             // A Bluetooth restore owed by one sleeping Mac means nothing on another.
             DefaultsKey.bluetoothSleepRestorePending,
             DefaultsKey.micMuteActive,
+            DefaultsKey.micMuteReleasePending,
+            DefaultsKey.micMuteReleasedUIDs,
             DefaultsKey.micMuteSavedVolume,
             // Run counts and learned picks are what this Mac did, not a preference.
             DefaultsKey.commandBarUsage,
@@ -157,6 +159,10 @@ enum SettingsBackupSupport {
             DefaultsKey.micMuteSavedVolumes,
             DefaultsKey.micMuteSavedChannelVolumes,
             DefaultsKey.micMuteSavedControls,
+            DefaultsKey.micMuteProtectedChannels,
+            DefaultsKey.micMutePendingLegacyControls,
+            DefaultsKey.micMuteMixerHandoffUID,
+            DefaultsKey.micMuteManualCheckNeeded,
             DefaultsKey.micMuteMutedDevices,
             DefaultsKey.cleanerLastAutoRun,
             DefaultsKey.cleanerLastAutoFreed,

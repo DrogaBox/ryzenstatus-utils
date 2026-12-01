@@ -354,6 +354,11 @@ struct Strings {
     let micMuteFollowCallAppsCaption: String
     let micMutedHUD: String
     let micUnmutedHUD: String
+    let micMutePartialHUD: String
+    let micUnmutePartialHUD: String
+    let micRestoreExhaustedHUD: String
+    let micManualRestore: String
+    let micManualRestoreChecked: String
     let micMuteMenuBarToggle: String
     let micMuteMenuBarCaption: String
     let pastePlainName: String
@@ -1180,8 +1185,6 @@ struct Strings {
     let dimScreenOnLidCloseTitle: String
     let dimScreenOnLidCloseCaption: String
     let middleClickNoTrackpad: String
-    let micMutePartialHUD: String
-    let micUnmutePartialHUD: String
     let switcherTakeOverSystemShortcuts: String
     let switcherTakeOverSystemShortcutsCaption: String
     let switcherMaxColumns: String
@@ -1583,11 +1586,16 @@ extension Strings {
         colorPickerPickNow: "Capturar cor",
         micMuteName: "Silenciar microfone",
         micUnmuteName: "Reativar microfone",
-        micMuteCaption: "Usa os controles de silenciamento ou volume de entrada de cada microfone. A Siri e alguns apps ainda podem ouvir você. Não bloqueia todo acesso ao microfone.",
+        micMuteCaption: "Tenta acionar as chaves de silenciamento disponíveis e zerar o volume das entradas que permitem ajuste. Um aviso indica que algum microfone pode continuar captando. A Siri e alguns apps ainda podem ouvir você.",
         micMuteFollowCallAppsToggle: "Permitir que apps de chamada reativem o microfone",
         micMuteFollowCallAppsCaption: "Quando um app está gravando e o microfone em uso é reativado, o RyzenStatus restaura todos os microfones que silenciou. Um ajuste automático de ganho também pode causar isso.",
         micMutedHUD: "Silenciamento ativado",
         micUnmutedHUD: "Microfone reativado",
+        micMutePartialHUD: "Não foi possível confirmar o silenciamento em todos os microfones",
+        micUnmutePartialHUD: "Não foi possível confirmar a restauração de todos os microfones",
+        micRestoreExhaustedHUD: "Não foi possível confirmar a restauração automática. Confira se o microfone está mudo e ajuste o volume de entrada no mixer.",
+        micManualRestore: "Não foi possível confirmar todos os ajustes do microfone. Confira o botão de mudo e o nível de entrada de cada canal. Se precisar, use o mixer ou os ajustes de Som.",
+        micManualRestoreChecked: "Já conferi o microfone",
         micMuteMenuBarToggle: "Mostrar na barra de menus enquanto ativo",
         micMuteMenuBarCaption: "Um microfone cortado em vermelho aparece ao lado do ícone do app na barra de menus.",
         pastePlainName: "Colar como texto puro",
@@ -2380,8 +2388,6 @@ extension Strings {
         dimScreenOnLidCloseTitle: "Escurecer a tela completamente",
         dimScreenOnLidCloseCaption: "Escurece a tela quando a tampa fecha e restaura o brilho quando ela abre.",
         middleClickNoTrackpad: "Não é possível ler os toques no trackpad. Conecte um trackpad compatível.",
-        micMutePartialHUD: "Alguns microfones não puderam ser silenciados",
-        micUnmutePartialHUD: "Alguns microfones continuam silenciados",
         switcherTakeOverSystemShortcuts: "Substituir ⌘Tab e ⌘` do macOS",
         switcherTakeOverSystemShortcutsCaption: "Desativa os atalhos correspondentes de apps e janelas do macOS somente enquanto o alternador do RyzenStatus estiver ativo. Todos os apps abertos continuam acessíveis.",
         switcherMaxColumns: "Máximo de colunas",
@@ -2779,11 +2785,16 @@ extension Strings {
         colorPickerPickNow: "Pick color",
         micMuteName: "Mute microphone",
         micUnmuteName: "Unmute microphone",
-        micMuteCaption: "Uses each microphone’s mute or input-volume controls. Siri and some apps may still hear you. This is not a privacy lock.",
+        micMuteCaption: "Tries to engage each available mute switch and set each adjustable input volume to zero. A warning means an input may still be live. Siri and some apps may still hear you.",
         micMuteFollowCallAppsToggle: "Allow call apps to unmute the microphone",
         micMuteFollowCallAppsCaption: "If a microphone reopens while an app is recording from it, RyzenStatus restores all microphones it muted. An automatic gain change can also trigger this.",
         micMutedHUD: "Mic Mute on",
         micUnmutedHUD: "Microphone back on",
+        micMutePartialHUD: "Couldn’t confirm mute on every microphone",
+        micUnmutePartialHUD: "Couldn’t confirm every microphone was restored",
+        micRestoreExhaustedHUD: "Automatic restore could not be confirmed. Check the microphone’s mute switch and adjust its input volume in the mixer.",
+        micManualRestore: "Some microphone settings could not be verified. Check the mute switch and each channel’s input level. Use the mixer or Sound settings as needed.",
+        micManualRestoreChecked: "I’ve checked the microphone",
         micMuteMenuBarToggle: "Show in the menu bar while Mic Mute is on",
         micMuteMenuBarCaption: "A red crossed-out mic appears beside the app's icon in the menu bar.",
         pastePlainName: "Paste as plain text",
@@ -3577,8 +3588,6 @@ extension Strings {
         dimScreenOnLidCloseTitle: "Dim the display to zero",
         dimScreenOnLidCloseCaption: "Dims the display when the lid closes and brings the brightness back when it opens.",
         middleClickNoTrackpad: "Can’t read trackpad touches. Connect a supported trackpad.",
-        micMutePartialHUD: "Some microphones could not be muted",
-        micUnmutePartialHUD: "Some microphones are still muted",
         switcherTakeOverSystemShortcuts: "Replace macOS ⌘Tab and ⌘`",
         switcherTakeOverSystemShortcutsCaption: "Disables the matching macOS app and window shortcuts only while RyzenStatus’s switcher is active. All running apps stay reachable.",
         switcherMaxColumns: "Máximo de colunas",
