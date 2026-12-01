@@ -527,7 +527,7 @@ struct GlobalShortcut: Equatable, Hashable {
     /// What the window-cycling key of the macOS "Move focus to next window"
     /// shortcut prints on the current keyboard. It is the same physical key on
     /// every layout, but only a US one prints a backtick on it: German and
-    /// other ISO layouts print `<` there (issue #4325). Falls back to the
+    /// other ISO layouts print `<` there. Falls back to the
     /// backtick when the layout has no printable cap for it.
     static func windowCycleKeyLabel() -> String {
         layoutKeyLabel(for: Int64(kVK_ANSI_Grave), usesCommand: true) ?? "`"

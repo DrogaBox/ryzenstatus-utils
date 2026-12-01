@@ -1344,8 +1344,8 @@ enum WindowEnumerator {
     private enum WindowReading: Equatable {
         case userFacing
         /// A screen-filling undescribed surface with no interactive signal.
-        /// It stays out only while the app has another switchable window
-        /// (issue #4428), which the app's whole snapshot decides.
+        /// It stays out only while the app has another switchable window,
+        /// which the app's whole snapshot decides.
         case overlayCandidate(CGWindowID?)
         case notUserFacing
         case unanswered
@@ -1565,7 +1565,7 @@ enum WindowEnumerator {
         // An undescribed screen-filling surface is an overlay only while its
         // app keeps another switchable window. A borderless game or player can
         // look exactly the same and be the app's only surface; hiding it would
-        // take the whole app out of the switcher (issue #4428). The sibling
+        // take the whole app out of the switcher. The sibling
         // check uses the snapshot already assembled above, so no window is
         // asked a second time. The app's own main or focused window is a real
         // window even when it has no title, buttons or per-window main flag.
@@ -1765,7 +1765,7 @@ enum WindowEnumerator {
                 hasWindowButtons: attributes.hasCloseButton,
                 title: attributes.string(.title) ?? "") { return .userFacing }
             // The overlay verdict waits for the app's whole answer: a lone
-            // borderless window keeps the app switchable (issue #4428). An
+            // borderless window keeps the app switchable. An
             // excluded surface never becomes a candidate, and a timed-out
             // field does not count as a "no" either: a slow window joins the
             // app's unanswered windows instead of disappearing beside a

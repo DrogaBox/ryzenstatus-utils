@@ -188,11 +188,11 @@ enum ShelfTileClickAction: Equatable {
 }
 
 enum ShelfInteractionSupport {
-    /// The second click opens a file tile (#4433). Only that click opens:
+    /// The second click opens a file tile. Only that click opens:
     /// the mouse-up that ends a triple click must not launch the document
     /// again, and it leaves the selection the double click kept alone. A
     /// pile keeps using the second click to expand, and notes and links keep
-    /// the plain selection toggle they always had (#2453). Shift stays a
+    /// the plain selection toggle they always had. Shift stays a
     /// selection gesture.
     static func tileClickAction(clickCount: Int,
                                 isBatch: Bool,

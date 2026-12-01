@@ -422,7 +422,7 @@ enum SpaceWindowBridge {
     /// key, both aimed far past the bottom-right of any window, on screen and
     /// relative to the window. The release always follows: SDL holds back
     /// mouse capture after a press outside the content until the button comes
-    /// up (issue #3705). Wine receives neither event. A point just outside the
+    /// up. Wine receives neither event. A point just outside the
     /// frame lands on the invisible resize border, and the repeated focus pass
     /// then finished a resize that dragged the window's top-left corner to the
     /// screen's own. An all-ones (NaN) point is turned back into (0, 0) by
