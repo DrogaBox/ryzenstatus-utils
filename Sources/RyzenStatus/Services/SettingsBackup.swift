@@ -234,8 +234,7 @@ enum SettingsBackup {
     /// writes it on its own; this is the same complete snapshot as an export,
     /// with the same refusal to replace a read-only or non-regular target.
     static func writeConfigFile() -> Bool {
-        ScratchpadService.shared.prepareForSettingsBackup()
-        return write(to: configFileURL)
+        write(to: configFileURL)
     }
 
     /// A normal app launch overlays the declared keys after migrating local
@@ -258,10 +257,24 @@ enum SettingsBackup {
         if settings[DefaultsKey.mediaImageWatermarkKind] != nil { comparisonKeys.insert(DefaultsKey.mediaImageWatermarkText) }
         let local = comparisonKeys.reduce(into: [String: Any]()) { $0[$1] = defaults.object(forKey: $1) }
         let portable = SettingsBackupSupport.portableSettings(local)
-        if settings.contains(where: { portable[$0.key] as? NSObject != $0.value as? NSObject }) {
-            apply(settings: SettingsBackupSupport.keepingLocalMediaLogos(settings, local: local),
-                  replacingMissing: false, in: defaults)
-            if settings[DefaultsKey.appVolumes] != nil {
+        var changed = settings.filter { key, value in
+            !SettingsBackupSupport.matchesPortableValue(value, local: portable[key], key: key)
+        }
+        // Treat mixer values and their units as one declaration. A file that
+        // explicitly stores slider positions can compare them without a gain conversion.
+        if let positions = settings[DefaultsKey.appVolumesArePositions] as? Bool, positions,
+           local[DefaultsKey.appVolumesArePositions] as? Bool == true,
+           settings[DefaultsKey.appVolumes] as? NSDictionary == local[DefaultsKey.appVolumes] as? NSDictionary {
+            changed.removeValue(forKey: DefaultsKey.appVolumes)
+            changed.removeValue(forKey: DefaultsKey.appVolumesArePositions)
+        } else if changed[DefaultsKey.appVolumes] != nil || changed[DefaultsKey.appVolumesArePositions] != nil {
+            changed[DefaultsKey.appVolumes] = settings[DefaultsKey.appVolumes]
+            changed[DefaultsKey.appVolumesArePositions] = settings[DefaultsKey.appVolumesArePositions]
+        }
+        if !changed.isEmpty {
+            let incoming = SettingsBackupSupport.keepingLocalMediaLogos(changed, local: local)
+            apply(settings: incoming, replacingMissing: false, in: defaults)
+            if incoming[DefaultsKey.appVolumes] != nil {
                 Defaults.migrateAppVolumesToPositions(in: defaults)
             }
         }
