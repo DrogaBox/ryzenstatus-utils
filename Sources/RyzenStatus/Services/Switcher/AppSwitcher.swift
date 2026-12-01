@@ -118,11 +118,9 @@ final class AppSwitcher: ObservableObject {
     private var secureInputActionHotKeys: [GlobalShortcut: EventHotKeyRef] = [:]
     private var secureInputGuardedModifiers: Set<GlobalShortcutModifiers> = []
     private var secureInputRegistrationFailed = false
-    /// Alive only while the switcher takes macOS's keys over; see
-    /// `readExclusiveFullscreen`. Written on the main thread only.
-    private var exclusiveFullscreenObservers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
-    private var exclusiveFullscreenRechecks: [DispatchWorkItem] = []
-    private var exclusiveFullscreenPoll: Timer?
+    private lazy var exclusiveFullscreenWatch = SwitcherExclusiveFullscreenWatch { [weak self] in
+        self?.setYieldsToExclusiveFullscreen($0)
+    }
     private var yieldsToExclusiveFullscreen = false
 
     /// The little state the tap thread needs to route an event without
@@ -258,7 +256,7 @@ final class AppSwitcher: ObservableObject {
                 restoreNativeHotkeys()
             } else {
                 secureInputWatch.start()
-                startObservingExclusiveFullscreen()
+                exclusiveFullscreenWatch.start()
                 applyNativeHotkeySuppressionIfTapLive()
             }
             // Build the panel and its SwiftUI tree now: the first hosting-view
@@ -287,8 +285,6 @@ final class AppSwitcher: ObservableObject {
     /// resets its own permissions, so a revoked Accessibility grant can never
     /// leave a live tap behind.
     func suspend() {
-        // Closed first: the hand-backs below reapply the take-over through
-        // this gate, and a release path must never take a key over.
         routeLock.withLock { routeCanStartSession = false }
         windowInventory.stop()
         secureInputWatch.stop()
@@ -321,90 +317,28 @@ final class AppSwitcher: ObservableObject {
 
     // MARK: - Exclusive full screen
 
-    /// A game's own full screen can start after its process comes forward,
-    /// and can end while the game stays frontmost, with no Space or app
-    /// change to announce either. The window list is read when an app
-    /// activates and again shortly after, when the display mode changes, when
-    /// the Space changes, and once a second only while the keys are with
-    /// macOS, so a steady desktop costs nothing between activations.
-    private func startObservingExclusiveFullscreen() {
-        guard exclusiveFullscreenObservers.isEmpty else { return }
-        let workspace = NSWorkspace.shared.notificationCenter
-        exclusiveFullscreenObservers = [
-            (workspace, workspace.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
-                                              object: nil, queue: .main) { [weak self] _ in
-                self?.exclusiveFullscreenApplicationDidActivate()
-            }),
-            (workspace, workspace.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
-                                              object: nil, queue: .main) { [weak self] _ in
-                self?.readExclusiveFullscreen()
-            }),
-            (.default, NotificationCenter.default.addObserver(
-                forName: NSApplication.didChangeScreenParametersNotification,
-                object: nil, queue: .main) { [weak self] _ in
-                self?.readExclusiveFullscreen()
-            }),
-        ]
-        readExclusiveFullscreen()
-    }
-
     private func stopObservingExclusiveFullscreen() {
-        for (center, token) in exclusiveFullscreenObservers { center.removeObserver(token) }
-        exclusiveFullscreenObservers.removeAll()
-        for work in exclusiveFullscreenRechecks { work.cancel() }
-        exclusiveFullscreenRechecks.removeAll()
+        exclusiveFullscreenWatch.stop()
         setYieldsToExclusiveFullscreen(false)
     }
 
-    /// A game raises its full-screen window a moment after it activates.
-    private static let exclusiveFullscreenRecheckDelays: [TimeInterval] = [1, 3]
-
-    private func exclusiveFullscreenApplicationDidActivate() {
-        readExclusiveFullscreen()
-        for work in exclusiveFullscreenRechecks { work.cancel() }
-        exclusiveFullscreenRechecks = Self.exclusiveFullscreenRecheckDelays.map { delay in
-            let work = DispatchWorkItem { [weak self] in self?.readExclusiveFullscreen() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-            return work
-        }
-    }
-
-    private func readExclusiveFullscreen() {
-        // No answer is no news: a transient failure must not hand the keys
-        // back to the switcher for the rest of the game.
-        guard let windows = NotchAppFullscreen.onScreenWindows() else { return }
-        let yields = SwitcherSupport.frontmostAppRaisesFullscreen(
-            windows: windows,
-            frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-            ownPID: ProcessInfo.processInfo.processIdentifier,
-            displays: Array(NotchAppFullscreen.activeDisplays().values))
-        setYieldsToExclusiveFullscreen(yields)
-    }
-
-    /// Mirrors `secureInputChanged`: the keys go back to macOS and an open or
-    /// pending session is dropped, and the tap stops answering the shortcut
-    /// until the game's full screen ends.
     private func setYieldsToExclusiveFullscreen(_ yields: Bool) {
-        if yields, exclusiveFullscreenPoll == nil {
-            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.readExclusiveFullscreen() }
-            timer.tolerance = 0.3
-            exclusiveFullscreenPoll = timer
-            RunLoop.main.add(timer, forMode: .common)
-        } else if !yields {
-            exclusiveFullscreenPoll?.invalidate()
-            exclusiveFullscreenPoll = nil
-        }
         guard yields != yieldsToExclusiveFullscreen else { return }
         yieldsToExclusiveFullscreen = yields
         routeLock.withLock {
             routeYieldsToExclusiveFullscreen = yields
-            if yields { routePendingSessionStart = nil }
+            if yields {
+                routePendingSessionStart = nil
+                secureInputReplays.invalidate()
+            }
         }
         if yields {
-            invalidateSecureInputReplays()
             if sessionActive { cancelSession() }
+            // A disabled tap can still own Dock hotkeys from before its timeout.
+            restoreNativeHotkeys()
+        } else {
+            applyNativeHotkeySuppressionIfTapLive()
         }
-        applyNativeHotkeySuppressionIfTapLive()
     }
 
     // MARK: - Event tap
@@ -806,7 +740,7 @@ final class AppSwitcher: ObservableObject {
         // enumeration can be delayed. A click can cancel this queued start.
         guard let accepted = routeLock.withLock({ () -> (generation: UInt64, shortcut: GlobalShortcut,
                                                         requestedShortcut: GlobalShortcut)? in
-            guard routeCanStartSession, !routeCapturing,
+            guard routeCanStartSession, !routeCapturing, !routeYieldsToExclusiveFullscreen,
                   let match = SwitcherSupport.shortcutMatch(event: event, appsShortcut: routeShortcut,
                                                              windowShortcut: routeWindowShortcut,
                                                              allWindowsShortcut: routeAllWindowsShortcut)
@@ -872,6 +806,8 @@ final class AppSwitcher: ObservableObject {
                 guard let self else { return }
                 if self.sessionActive { self.cancelSession() }
                 self.releaseSecureInputActionsIfIdle()
+                // Full screen may have ended while the tap was disabled.
+                self.applyNativeHotkeySuppressionIfTapLive()
             }
             return Unmanaged.passUnretained(event)
         }
@@ -884,11 +820,9 @@ final class AppSwitcher: ObservableObject {
         // A shortcut field in Settings has the keyboard: hand every key
         // straight through so the user can record this feature's own
         // combination instead of opening the switcher with it.
-        if capturing { return Unmanaged.passUnretained(event) }
+        if capturing || yieldsToExclusiveFullscreen { return Unmanaged.passUnretained(event) }
         if !active {
-            // With a game in its own full screen the keys are macOS's again;
-            // starting a session here would swallow the press it answers.
-            guard canStartSession, !yieldsToExclusiveFullscreen else { return Unmanaged.passUnretained(event) }
+            guard canStartSession else { return Unmanaged.passUnretained(event) }
             if type == .flagsChanged {
                 let stillInactive = routeLock.withLock { () -> Bool in
                     guard !routeSessionActive else { return false }
@@ -946,24 +880,13 @@ final class AppSwitcher: ObservableObject {
                                                        appsShortcut: shortcut,
                                                        windowShortcut: windowShortcut,
                                                        allWindowsShortcut: allWindowsShortcut)
-            let matchesShortcut = match != nil
-            guard matchesShortcut || hasPendingStart else {
+            guard match != nil || hasPendingStart else {
                 return Unmanaged.passUnretained(event)
             }
-            let pendingKeyDecision = routeLock.withLock { () -> SwitcherPendingKeyDecision in
-                let decision = SwitcherSupport.pendingKeyDecision(
-                    sessionIsActive: routeSessionActive,
-                    hasPendingStart: routePendingSessionStart != nil,
-                    commitWhenReady: routePendingSessionStart?.commitWhenReady ?? false,
-                    matchesShortcut: matchesShortcut
-                )
-                if decision == .cancelAndSwallow {
-                    routePendingSessionStart = nil
-                    secureInputReplays.invalidate()
-                }
-                return decision
+            guard let claim = claimPendingKey(match: match, secureInputReplay: secureInputReplay) else {
+                return Unmanaged.passUnretained(event)
             }
-            switch pendingKeyDecision {
+            switch claim.decision {
             case .cancelAndSwallow:
                 DispatchQueue.main.async { [weak self] in self?.releaseSecureInputActionsIfIdle() }
                 return nil
@@ -972,55 +895,13 @@ final class AppSwitcher: ObservableObject {
             case .handleActiveSession:
                 break
             case .routeShortcut:
-                guard let match else { return Unmanaged.passUnretained(event) }
-                let (requestedShortcut, requestedScope, reversed) = match
-
-                var generationToSchedule: UInt64?
-                let claimedWhileInactive = routeLock.withLock { () -> Bool in
-                    guard !routeSessionActive else { return false }
-                    if var pending = routePendingSessionStart {
-                        if pending.commitWhenReady {
-                            sessionStartGeneration &+= 1
-                            let generation = sessionStartGeneration
-                            routePendingSessionStart = SwitcherPendingSessionStart(
-                                generation: generation,
-                                shortcut: requestedShortcut,
-                                scope: requestedScope,
-                                reversed: reversed,
-                                isSecureInputReplay: secureInputReplay
-                            )
-                            generationToSchedule = generation
-                            return true
-                        }
-                        if pending.scope == requestedScope {
-                            let next = pending.additionalNavigation + (reversed ? -1 : 1)
-                            pending.additionalNavigation = max(-64, min(64, next))
-                            routePendingSessionStart = pending
-                        }
-                        return true
+                if let generation = claim.generation {
+                    // The active tap returns before main performs TCC or window enumeration.
+                    DispatchQueue.main.async { [weak self] in
+                        self?.beginPendingSession(generation: generation)
                     }
-                    sessionStartGeneration &+= 1
-                    let generation = sessionStartGeneration
-                    routePendingSessionStart = SwitcherPendingSessionStart(
-                        generation: generation,
-                        shortcut: requestedShortcut,
-                        scope: requestedScope,
-                        reversed: reversed,
-                        isSecureInputReplay: secureInputReplay
-                    )
-                    generationToSchedule = generation
-                    return true
                 }
-                if claimedWhileInactive {
-                    if let generationToSchedule {
-                        // The active tap returns before the main queue performs
-                        // any TCC, window-server or Accessibility work.
-                        DispatchQueue.main.async { [weak self] in
-                            self?.beginPendingSession(generation: generationToSchedule)
-                        }
-                    }
-                    return nil
-                }
+                return nil
             }
         }
 
@@ -1031,9 +912,42 @@ final class AppSwitcher: ObservableObject {
         return verdict
     }
 
+    /// The window scan can hand the keyboard back while the tap is matching
+    /// a shortcut. Check ownership under the same lock that claims the press.
+    private func claimPendingKey(match: (shortcut: GlobalShortcut, scope: SwitcherSessionScope, reversed: Bool)?,
+                                 secureInputReplay: Bool) -> (decision: SwitcherPendingKeyDecision, generation: UInt64?)? {
+        routeLock.withLock {
+            guard routeCanStartSession, !routeCapturing, !routeYieldsToExclusiveFullscreen else { return nil }
+            let decision = SwitcherSupport.pendingKeyDecision(
+                sessionIsActive: routeSessionActive, hasPendingStart: routePendingSessionStart != nil,
+                commitWhenReady: routePendingSessionStart?.commitWhenReady ?? false, matchesShortcut: match != nil)
+            if decision == .cancelAndSwallow {
+                routePendingSessionStart = nil
+                secureInputReplays.invalidate()
+            }
+            guard decision == .routeShortcut else { return (decision, nil) }
+            guard let match else { return nil }
+            if var pending = routePendingSessionStart, !pending.commitWhenReady {
+                if pending.scope == match.scope {
+                    let next = pending.additionalNavigation + (match.reversed ? -1 : 1)
+                    pending.additionalNavigation = max(-64, min(64, next))
+                    routePendingSessionStart = pending
+                }
+                return (.swallow, nil)
+            }
+            sessionStartGeneration &+= 1
+            routePendingSessionStart = SwitcherPendingSessionStart(
+                generation: sessionStartGeneration, shortcut: match.shortcut, scope: match.scope,
+                reversed: match.reversed, isSecureInputReplay: secureInputReplay)
+            return (.routeShortcut, sessionStartGeneration)
+        }
+    }
+
     /// Main-thread side of the tap; reached only for events `route` decided
     /// the switcher may care about.
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        // A hand-back on main can precede an active-session event dispatched by the tap.
+        guard !yieldsToExclusiveFullscreen else { return Unmanaged.passUnretained(event) }
         // With Accessibility revoked the AX lookups behind a session would hang
         // and freeze input; pass events through and drop any session that was
         // open. Cached flag: a live TCC round-trip is too heavy per key.
@@ -1281,17 +1195,6 @@ final class AppSwitcher: ObservableObject {
         guard !windows.isEmpty else {
             discardPendingSessionStart(generation: generation, reason: "empty_window_list")
             return
-        }
-        // A game can enter its own full screen from its settings, with no
-        // activation, Space or display change to announce it. One read here,
-        // once per opening, catches it: this press is lost, but the keys are
-        // macOS's before the next one instead of never.
-        if !exclusiveFullscreenObservers.isEmpty {
-            readExclusiveFullscreen()
-            if yieldsToExclusiveFullscreen {
-                discardPendingSessionStart(generation: generation, reason: "exclusive_fullscreen")
-                return
-            }
         }
         // The foreground window is what a session is measured against, and it
         // does not always exist: an app left with no windows, or with all of
