@@ -157,10 +157,11 @@ struct MixerSection: View {
             }
 
             if let volume = mixer.systemOutputVolume {
+                let showsMute = mixer.systemOutputMuted == true || (!mixer.outputIsMonitorSpeakers && volume <= 0.001)
                 HStack(spacing: 8) {
                     // A button rather than a picture: one click mutes or
                     // unmutes the output, the same way each app row does.
-                    let silent = mixer.systemOutputMuted == true || volume <= 0.001
+                    let silent = showsMute
                     Button {
                         mixer.toggleCurrentOutputMute()
                     } label: {
