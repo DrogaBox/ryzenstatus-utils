@@ -192,6 +192,8 @@ extension Strings {
         micMuteName: "マイクを消音",
         micUnmuteName: "マイクを再開",
         micMuteCaption: "各マイクの消音または入力音量の設定を使用します。Siriや一部のアプリには声が届く場合があります。プライバシーを守るためにマイクへのアクセスを遮断する機能ではありません。",
+        micMuteFollowCallAppsToggle: "通話アプリによるマイクのミュート解除を許可",
+        micMuteFollowCallAppsCaption: "アプリが録音に使っているマイクの入力が再開すると、RyzenStatus はミュートしたすべてのマイクを元に戻します。ゲインの自動調整でもミュートが解除されることがあります。",
         micMutedHUD: "マイク消音機能がオン",
         micUnmutedHUD: "マイクを再開しました",
         micMuteMenuBarToggle: "機能がオンの間はメニューバーに表示",
