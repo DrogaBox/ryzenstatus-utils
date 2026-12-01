@@ -532,7 +532,7 @@ final class WindowLayoutService: ObservableObject {
         guard hasRequiredCapability else { return nil }
         let key = WindowLayoutWindowKey(
             processID: app.processIdentifier,
-            processLaunchTime: app.launchDate?.timeIntervalSinceReferenceDate ?? 0,
+            processLaunchTime: WindowLayoutProcessStartTime(of: app.processIdentifier),
             windowID: windowID
         )
         return WindowLayoutTarget(window: window, key: key, frame: frame)
@@ -550,7 +550,11 @@ final class WindowLayoutService: ObservableObject {
     /// Removes histories whose process or window no longer exists. This runs
     /// only for an explicit layout action, never from a timer or input tap.
     private func pruneWindowState(keeping current: WindowLayoutWindowKey) {
-        guard var activeWindows = activeWindowKeys() else { return }
+        // A fresh session has nothing to prune, and the window-server and
+        // launch-time lookups below cost more than the placement itself.
+        guard !frameHistory.isEmpty || !lastActions.isEmpty
+                || !settledFrames.isEmpty || !restoreFrames.isEmpty else { return }
+        guard var activeWindows = activeWindows() else { return }
         activeWindows.insert(current)
         frameHistory.removeStaleWindows(keeping: activeWindows)
         lastActions = lastActions.filter { activeWindows.contains($0.key) }
@@ -558,28 +562,30 @@ final class WindowLayoutService: ObservableObject {
         restoreFrames = restoreFrames.filter { activeWindows.contains($0.key) }
     }
 
-    private func activeWindowKeys() -> Set<WindowLayoutWindowKey>? {
+    private func activeWindows() -> WindowLayoutActiveWindows? {
         guard let windows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements],
                                                        kCGNullWindowID) as? [[String: Any]]
         else { return nil }
         var launchTimes: [pid_t: TimeInterval] = [:]
-        var keys = Set<WindowLayoutWindowKey>()
+        var unidentified: Set<pid_t> = []
+        var active = WindowLayoutActiveWindows()
         for window in windows {
             guard (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
                   let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
                   let windowID = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value
             else { continue }
-            if launchTimes[pid] == nil {
-                guard let app = NSRunningApplication(processIdentifier: pid),
-                      app.activationPolicy == .regular else { continue }
-                launchTimes[pid] = app.launchDate?.timeIntervalSinceReferenceDate ?? 0
+            if launchTimes[pid] == nil, !unidentified.contains(pid) {
+                if let startTime = WindowLayoutProcessStartTime(of: pid) {
+                    launchTimes[pid] = startTime
+                } else {
+                    unidentified.insert(pid)
+                }
             }
-            guard let launchTime = launchTimes[pid] else { continue }
-            keys.insert(WindowLayoutWindowKey(processID: pid,
-                                              processLaunchTime: launchTime,
-                                              windowID: windowID))
+            active.insert(processID: pid,
+                          windowID: windowID,
+                          processLaunchTime: launchTimes[pid])
         }
-        return keys.isEmpty ? nil : keys
+        return active.isEmpty ? nil : active
     }
 
     private func placement(for action: WindowLayoutAction,
@@ -2057,9 +2063,12 @@ final class WindowLayoutService: ObservableObject {
     }
 
     private func edgeSnapWindowIsEligible(_ drag: WindowEdgeSnapDrag) -> Bool {
+        // A key recorded while the start time was unreadable has no lifetime
+        // to compare; the live pid and window id are the evidence left.
+        let launchTime = drag.key.processLaunchTime
         guard let app = NSRunningApplication(processIdentifier: drag.key.processID),
               !app.isTerminated,
-              (app.launchDate?.timeIntervalSinceReferenceDate ?? 0) == drag.key.processLaunchTime,
+              launchTime == nil || WindowLayoutProcessStartTime(of: drag.key.processID) == launchTime,
               !WindowLayoutIgnoredApps.shared.contains(bundleID: app.bundleIdentifier,
                                                        executablePath: app.executableURL?.path)
         else { return false }
