@@ -54,36 +54,31 @@ enum Batch185Tests {
 
     // MARK: One pointer tap for the window layout
 
-    /// One tap serves the pointer layout, the move and resize gesture and
-    /// edge snapping, so the route decides who sees an event and in what order.
+    /// The shared tap watches only the events the running features use: the
+    /// move and resize gesture both buttons, edge snapping the left button and
+    /// the modifier flags it needs to hand a drag to macOS.
     private static func pointerRouteChecks(_ suite: TestSuite) {
-        typealias Route = WindowLayoutPointerRoute
-        let every: WindowLayoutPointerDemand = [.directional, .gesture, .edgeSnap]
-        suite.expect(Route.consumers(for: .leftMouseDown, active: every) == [.directional, .gesture, .edgeSnap],
-                     "a press reaches the pointer layout, the gesture and edge snapping in that order")
-        suite.expect(Route.consumers(for: .scrollWheel, active: every) == [.directional]
-                        && Route.consumers(for: .keyDown, active: every) == [.directional],
-                     "the wheel and the keyboard belong to the pointer layout alone")
-        suite.expect(Route.consumers(for: .leftMouseDragged, active: every) == [.gesture, .edgeSnap]
-                        && Route.consumers(for: .rightMouseUp, active: every) == [.gesture],
-                     "each consumer still sees exactly the events its own tap watched")
-        for disabled in [CGEventType.tapDisabledByTimeout, .tapDisabledByUserInput] {
-            suite.expect(Route.consumers(for: disabled, active: every) == [.directional, .gesture, .edgeSnap]
-                            && Route.consumers(for: disabled, active: .edgeSnap) == [.edgeSnap],
-                         "a tap the system switched off reaches every consumer left to recover from it")
+        let leftButton: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        let rightButton: [CGEventType] = [.rightMouseDown, .rightMouseDragged, .rightMouseUp]
+        let cases: [(demand: WindowLayoutPointerDemand, events: [CGEventType])] = [
+            ([], []),
+            (.gesture, leftButton + rightButton),
+            (.edgeSnap, leftButton + [.flagsChanged]),
+            ([.gesture, .edgeSnap], leftButton + rightButton + [.flagsChanged]),
+        ]
+        let inputTypes = leftButton + rightButton + [.flagsChanged, .mouseMoved, .keyDown, .scrollWheel, .otherMouseDown]
+        for (demand, events) in cases {
+            let mask = events.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
+            suite.expect(demand.eventMask == mask,
+                         "pointer demand \(demand.rawValue) subscribes only to the events its features use")
+            suite.expect(inputTypes.allSatisfy { demand.observes($0) == events.contains($0) },
+                         "pointer demand \(demand.rawValue) sees exactly its own events")
         }
-        suite.expect(Route.consumers(for: .leftMouseDown, active: []) == []
-                        && Route.consumers(for: .leftMouseDown, active: .edgeSnap) == [.edgeSnap],
-                     "an idle layout routes nothing and a lone consumer hears its own press")
-        suite.expect(Route.consumers(for: .leftMouseDragged, active: .directional) == [],
-                     "a stopped consumer never borrows another's events")
-        suite.expect(Route.consumers(for: .flagsChanged, active: every) == [],
-                     "the modifier chord keeps its own passive tap and stays out of the shared one")
-        let union = WindowLayoutPointerConsumer.directional.eventMask
-            | WindowLayoutPointerConsumer.gesture.eventMask
-            | WindowLayoutPointerConsumer.edgeSnap.eventMask
-        suite.expect(Route.sharedEventMask == union,
-                     "the shared tap watches the union of the three masks it replaced")
+        for disabled in [CGEventType.tapDisabledByTimeout, .tapDisabledByUserInput] {
+            suite.expect(WindowLayoutPointerDemand.edgeSnap.observes(disabled)
+                            && !WindowLayoutPointerDemand([]).observes(disabled),
+                         "a tap the system switched off is heard while anything still runs on it")
+        }
     }
 
     // MARK: A crop owns its pixels
@@ -195,7 +190,7 @@ enum Batch185Tests {
         // The limit counts grapheme clusters: a cut inside a Character would
         // break the text it indexes.
         let clusterText = String(repeating: "a👨‍👩‍👧‍👦", count: 3_000)
-        let clusterIndex = ClipboardHistoryEntry(text: clusterText).indexText(imageLabel: "Image")
+        let clusterIndex = ClipboardHistoryEntry.indexedText(clusterText).text
         suite.expect(clusterIndex.count == ClipboardHistoryEntry.indexCharacters
                         && clusterIndex.unicodeScalars.count > ClipboardHistoryEntry.indexCharacters,
                      "the index limit counts whole Characters")
@@ -222,43 +217,12 @@ enum Batch185Tests {
     // MARK: Microphone mute
 
     private static func micMuteChecks(_ suite: TestSuite) {
-        suite.expect(MicMuteSupport.controlValuesMatch(0.5, 0.48, isMute: false)
-                        && !MicMuteSupport.controlValuesMatch(0.5, 0.4, isMute: false),
-                     "restored gain may settle near the saved level")
-        suite.expect(MicMuteSupport.controlValuesMatch(1, 1, isMute: true)
-                        && !MicMuteSupport.controlValuesMatch(1, 0, isMute: true),
-                     "mute switches stay exact")
-
-        // A call app that opens the microphone is followed; everything else
-        // is still put back.
-        suite.expect(MicMuteSupport.isExternalUnmute(wasSilenced: true, silenced: false,
-                                                     switchWasEngaged: true, muteSwitch: 0,
-                                                     capturedByOtherProcess: true),
-                     "a call app that raises a muted microphone's level while recording from it is followed")
-        suite.expect(MicMuteSupport.isExternalUnmute(wasSilenced: true, silenced: true,
-                                                     switchWasEngaged: true, muteSwitch: 0,
-                                                     capturedByOtherProcess: true),
-                     "a call app that only clears the mute switch, level still zero, is followed too")
-        suite.expect(!MicMuteSupport.isExternalUnmute(wasSilenced: true, silenced: false,
-                                                      switchWasEngaged: true, muteSwitch: 0,
-                                                      capturedByOtherProcess: false),
-                     "with nobody recording, a raised level is an app nudging gain and is put back")
-        suite.expect(!MicMuteSupport.isExternalUnmute(wasSilenced: false, silenced: false,
-                                                      switchWasEngaged: false, muteSwitch: 0,
-                                                      capturedByOtherProcess: true),
-                     "a microphone the mute never silenced is not reported as unmuted by a call app")
-        suite.expect(!MicMuteSupport.isExternalUnmute(wasSilenced: true, silenced: true,
-                                                      switchWasEngaged: false, muteSwitch: 0,
-                                                      capturedByOtherProcess: true),
-                     "a driver that reads its mute switch as 0 whatever it is told never looks like an unmute")
-        suite.expect(!MicMuteSupport.isExternalUnmute(wasSilenced: true, silenced: true,
-                                                      switchWasEngaged: true, muteSwitch: 1,
-                                                      capturedByOtherProcess: true),
-                     "a microphone still quiet stays muted")
-        suite.expect(!MicMuteSupport.isExternalUnmute(wasSilenced: true, silenced: true,
-                                                      switchWasEngaged: true, muteSwitch: nil,
-                                                      capturedByOtherProcess: true),
-                     "a switch that cannot be read stays muted")
+        suite.expect(SettingsBackupSupport.machineStateKeys.isSuperset(of: [
+                        DefaultsKey.micMuteReleasePending, DefaultsKey.micMuteProtectedChannels,
+                        DefaultsKey.micMutePendingLegacyControls, DefaultsKey.micMuteManualCheckNeeded]),
+                     "a microphone's pending restore state belongs to this Mac, never to a backup")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.micMuteFollowCallApps] as? Bool == false,
+                     "call apps may unmute the microphone only after the person allows it")
     }
 
     // MARK: Displays: routes, virtual displays and capture detection
@@ -329,24 +293,26 @@ enum Batch185Tests {
     /// the one this app last wrote.
     private final class BlindMonitor {
         var level: Int?
-        var restore: BrightnessSupport.SpeakerLevel?
         var writes: [(code: UInt8, value: UInt16)] = []
 
         func change(_ change: BrightnessSupport.SpeakerChange, failWrites: Bool = false)
             -> (level: BrightnessSupport.SpeakerLevel, muted: Bool?)? {
-            BrightnessSupport.applySpeakerChange(
-                change, hasNativeMute: false, unmutesLeavingZero: false,
-                keySettings: MonitorVolumeKeySettings(), restore: &restore,
+            var needsUnmute = false
+            var confirmedZeroUnmute = false
+            return BrightnessSupport.applySpeakerChange(
+                change, hasNativeMute: false, unmutesLeavingZero: false, muteVersion: nil, hasEndpointID: false,
+                keySettings: MonitorVolumeKeySettings(), unmuteCeiling: { $0 }, canVerifyUnmute: { false },
+                needsUnmute: &needsUnmute, confirmedZeroUnmute: &confirmedZeroUnmute,
                 read: { code in
                     code == BrightnessSupport.audioVolumeCode
                         ? BrightnessSupport.blindSpeakerReading(remembered: self.level) : nil
                 },
                 write: { code, value in
                     self.writes.append((code: code, value: value))
-                    if failWrites { return false }
+                    if failWrites { return nil }
                     if code == BrightnessSupport.audioVolumeCode { self.level = Int(value) }
-                    return true
-                })
+                    return value
+                }).map { ($0.level, $0.muted) }
         }
 
         var writesOnlyVolume: Bool {
@@ -380,15 +346,20 @@ enum Batch185Tests {
         suite.expect(Int(lowered?.level.raw ?? 100) < beforeLowering && first.writesOnlyVolume,
                      "a lower steps down from the remembered level and only ever writes the volume control")
 
-        let muting = BlindMonitor()
-        muting.level = 40
-        let mute = muting.change(.toggleMute)
-        suite.expect(mute?.level.raw == 0 && mute?.muted == true && muting.level == 0,
-                     "muting a blind monitor drops its volume to zero")
-        suite.expect(muting.writesOnlyVolume, "muting a blind monitor never writes the mute control")
-        let unmute = muting.change(.toggleMute)
-        suite.expect(unmute?.level.raw == 40 && unmute?.muted == false && muting.level == 40,
+        // A blind monitor has no mute control: muting zeroes the volume and
+        // keeps the level, unmuting brings that level back.
+        let mute = BrightnessSupport.blindMutePlan(level: 40, savedLevel: nil, mute: nil)
+        suite.expect(mute?.target == 0 && mute?.saved == 40,
+                     "muting a blind monitor drops its volume to zero and keeps its level")
+        let unmute = BrightnessSupport.blindMutePlan(level: 0, savedLevel: 40, mute: nil)
+        suite.expect(unmute?.target == 40 && unmute?.saved == nil,
                      "unmuting a blind monitor brings back the level it had before")
+        suite.expect(BrightnessSupport.blindMutePlan(level: 0, savedLevel: nil, mute: false)?.target
+                        == BrightnessSupport.blindSpeakerStart,
+                     "unmuting with no level kept starts from the low blind level, never a loud one")
+        suite.expect(BrightnessSupport.blindMutePlan(level: 0, savedLevel: 40, mute: true) == nil
+                        && BrightnessSupport.blindMutePlan(level: 30, savedLevel: nil, mute: false) == nil,
+                     "a request for the state the monitor is already in writes nothing")
 
         let refused = BlindMonitor()
         refused.level = 30
@@ -696,44 +667,32 @@ enum Batch185Tests {
     // MARK: Audio priority: one entry per device name
 
     private static func audioPriorityChecks(_ suite: TestSuite) {
-        let desktop = "Studio iMac"
-        let speakers = (uid: "speakers", name: "Speakers")
-        suite.expect(MixerRoutingSupport.mergingPriorityDevicesByName(
-            ["speakers", "airplay-old", "display"],
-            connected: [speakers, (uid: "airplay-new", name: desktop)],
-            storedNames: ["airplay-old": desktop, "display": "Display"])
-            == ["speakers", "airplay-new", "display"],
-            "an AirPlay device that reconnects with a new UID takes its old slot instead of adding an entry")
-        suite.expect(MixerRoutingSupport.mergingPriorityDevicesByName(
-            ["airplay-1", "speakers", "airplay-2", "airplay-3", "airplay-4"],
-            connected: [speakers, (uid: "airplay-4", name: desktop)],
-            storedNames: ["airplay-1": desktop, "airplay-2": desktop, "airplay-3": desktop])
-            == ["airplay-4", "speakers"],
-            "existing duplicates collapse into the highest slot, held by the connected device")
-        suite.expect(MixerRoutingSupport.mergingPriorityDevicesByName(
-            ["airplay-1", "speakers", "airplay-2"],
-            connected: [speakers],
-            storedNames: ["airplay-1": desktop, "airplay-2": desktop])
-            == ["airplay-1", "speakers"],
-            "disconnected duplicates keep only the highest entry")
-        suite.expect(MixerRoutingSupport.mergingPriorityDevicesByName(
-            ["usb-a", "speakers", "usb-b"],
-            connected: [(uid: "usb-a", name: "USB Audio"), speakers, (uid: "usb-b", name: "USB Audio")],
-            storedNames: [:])
-            == ["usb-a", "speakers", "usb-b"],
-            "two connected devices with the same name both keep their places")
-        suite.expect(MixerRoutingSupport.mergingPriorityDevicesByName(
-            ["speakers", "offline"],
-            connected: [speakers, (uid: "headphones", name: "Headphones")],
-            storedNames: ["offline": "Display"])
-            == ["speakers", "offline"],
-            "a device with a new name is left for normal placement")
-        suite.expect(MixerRoutingSupport.mergingPriorityDevicesByName(
-            ["speakers", "unnamed"],
-            connected: [speakers, (uid: "other", name: " ")],
-            storedNames: [:])
-            == ["speakers", "unnamed"],
-            "entries without a known name are never matched")
+        let imac = "Studio iMac"
+        let receiver = "E8C4B808-3A80-4A04-A1C2-61F7A8526DF9"
+        let older = "\(receiver)-1-Audio"
+        let previous = "\(receiver)-15-Audio"
+        let current = "\(receiver)-123-Audio"
+        let other = "9620E146-7914-4CA3-876D-B0199343C994-1-Audio"
+        let ranked = [older, "speakers", previous, other]
+        let names = [older: imac, previous: imac, other: imac]
+        typealias Output = (uid: String, name: String, isAirPlay: Bool)
+        func rebound(_ list: [String], _ devices: [Output]) -> [String] {
+            MixerRoutingSupport.rebindingAirPlayOutputs(list, connected: devices, storedNames: names)
+        }
+        let live: Output = (current, imac, true)
+        suite.expect(rebound(ranked, [live]) == [current, "speakers", other],
+                     "a reconnected AirPlay receiver reclaims its highest rank while a namesake keeps its place")
+        suite.expect(rebound(ranked + [current], [live]) == [current, "speakers", other],
+                     "a live session already ranked lower moves to the oldest slot without duplication")
+        suite.expect(rebound(ranked, []) == ranked,
+                     "an empty device list never prunes offline entries")
+        suite.expect(rebound(ranked, [(current, imac, false)]) == ranked,
+                     "a matching name and session-like UID cannot merge a non-AirPlay output")
+        suite.expect(rebound(ranked, [live, (previous, imac, true)]) == ranked,
+                     "two sessions connected at once are ambiguous and keep their positions")
+        let usb = ["usb-a", "speakers", "usb-b"]
+        suite.expect(rebound(usb, [("usb-b", "USB Audio", false)]) == usb,
+                     "one of two same-named interfaces unplugging cannot reorder the other")
     }
 
     // MARK: Switcher preview cards follow the preview size
@@ -808,7 +767,7 @@ enum Batch185Tests {
         }
         func raises(_ windows: [NotchAppFullscreen.WindowInfo], frontmost: pid_t?) -> Bool {
             SwitcherSupport.frontmostAppRaisesFullscreen(windows: windows, frontmostPID: frontmost,
-                                                         ownPID: own, displays: [display, second])
+                                                         ownPID: own, displays: [display, second]) == true
         }
 
         let exclusive = window(1, pid: game, layer: shielding, bounds: display)

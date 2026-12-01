@@ -7,20 +7,20 @@ import Foundation
 /// how it writes the answer back in the person's own number format.
 ///
 /// Expectations for the "Command bar calculator" section, run against
-/// `CommandBarMath`.
+/// `CommandBarCalculator`.
 enum CommandBarMathCases {
     static func run(_ expect: CommandBarExpect) {
         func math(_ input: String, decimal: String = ".", grouping: String = ",") -> String? {
-            CommandBarMath.evaluate(input,
+            CommandBarCalculator.evaluate(input,
+                                    locale: Locale(identifier: "en_US"),
                                     decimalSeparator: decimal,
-                                    groupingSeparator: grouping,
-                                    locale: Locale(identifier: "en_US"))?.formatted
+                                    groupingSeparator: grouping)?.formatted
         }
         func value(_ input: String, decimal: String = ".", grouping: String = ",") -> Double? {
-            CommandBarMath.evaluate(input,
+            CommandBarCalculator.evaluate(input,
+                                    locale: Locale(identifier: "en_US"),
                                     decimalSeparator: decimal,
-                                    groupingSeparator: grouping,
-                                    locale: Locale(identifier: "en_US"))?.value
+                                    groupingSeparator: grouping)?.value
         }
 
         // MARK: Ordinary arithmetic
@@ -88,15 +88,15 @@ enum CommandBarMathCases {
 
         // MARK: The same numbers as this Mac writes them
 
-        expect(CommandBarMath.evaluate("1.234,5 + 1",
+        expect(CommandBarCalculator.evaluate("1.234,5 + 1",
+                                       locale: Locale(identifier: "pt_BR"),
                                        decimalSeparator: ",",
-                                       groupingSeparator: ".",
-                                       locale: Locale(identifier: "pt_BR"))?.formatted == "1.235,5",
+                                       groupingSeparator: ".")?.formatted == "1.235,5",
                "a comma decimal parses and prints back in the same shape")
-        expect(CommandBarMath.evaluate("1,5*2",
+        expect(CommandBarCalculator.evaluate("1,5*2",
+                                       locale: Locale(identifier: "pt_BR"),
                                        decimalSeparator: ",",
-                                       groupingSeparator: ".",
-                                       locale: Locale(identifier: "pt_BR"))?.value == 3,
+                                       groupingSeparator: ".")?.value == 3,
                "the comma is the decimal point where that is the custom")
         expect(math("1.500+1", decimal: ",", grouping: ".") == "1,501",
                "three digits after the grouping separator read as thousands")
@@ -156,15 +156,15 @@ enum CommandBarMathCases {
 
         // MARK: Virtual brackets and named functions
 
-        expect(CommandBarMath.evaluate("([2+3")?.closingBrackets == "])"
-                && CommandBarMath.evaluate("2+3")?.closingBrackets == "",
+        expect(CommandBarCalculator.evaluate("([2+3")?.closingBrackets == "])"
+                && CommandBarCalculator.evaluate("2+3")?.closingBrackets == "",
                "virtual closers preserve bracket kind and nesting")
         expect(value("sqrt(81") == 9 && value("2*(3+[4") == 14,
                "functions and nested brackets evaluate before closers are typed")
         for expression in ["(2+3]", "2+3)", "2*(3+", "sqrt(", "sin2", "log100(2)",
                            "sqrt(-1)", "log(0)", "acos(2)", "1e309+0", "7=+3", "7+3=="] {
             expect(value(expression) == nil
-                    && CommandBarMath.evaluate(expression)?.closingBrackets == nil,
+                    && CommandBarCalculator.evaluate(expression)?.closingBrackets == nil,
                    "invalid calculator input has neither an answer nor ghost brackets: \(expression)")
         }
         for (expression, expected) in [
@@ -192,10 +192,10 @@ enum CommandBarMathCases {
         // MARK: An answer put back into the field
 
         for expression in ["0.1+0.2", "1/3", "-2^2", "1e-9+0", "2^100"] {
-            if let result = CommandBarMath.evaluate(expression,
-                                                    decimalSeparator: ".",
-                                                    groupingSeparator: ",") {
-                let reusable = CommandBarMath.reusableExpression(for: result, decimalSeparator: ".")
+            if let result = CommandBarCalculator.evaluate(expression,
+                                                          decimalSeparator: ".",
+                                                          groupingSeparator: ","),
+               let reusable = result.reusableExpression {
                 expect(value(reusable + "+0") == result.value,
                        "reusing \(expression) preserves its stored value")
                 if result.value == 0.3 {
@@ -205,8 +205,10 @@ enum CommandBarMathCases {
                     expect(value(reusable + "^2") == 16,
                            "negative reuse preserves power precedence")
                 }
-                let comma = CommandBarMath.reusableExpression(for: result, decimalSeparator: ",")
-                expect(value(comma + "+0", decimal: ",", grouping: ".") == result.value,
+                let comma = CommandBarCalculator.evaluate(expression,
+                                                          decimalSeparator: ",",
+                                                          groupingSeparator: ".")?.reusableExpression ?? ""
+                expect(!comma.isEmpty && value(comma + "+0", decimal: ",", grouping: ".") == result.value,
                        "reused answers also round-trip in decimal-comma locales")
             } else {
                 expect(false, "calculator produces an answer to reuse for \(expression)")
