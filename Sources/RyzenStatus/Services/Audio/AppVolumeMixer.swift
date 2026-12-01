@@ -1776,7 +1776,6 @@ final class AppVolumeMixer: ObservableObject {
                                    lowered: lowered)
         }
 
-        let ownPid = request.ownPid
         let saved = request.savedVolumes
         let savedOutputs = request.savedOutputs
         let showFinder = request.showFinder
@@ -1787,15 +1786,64 @@ final class AppVolumeMixer: ObservableObject {
                                                subDeviceUIDs: subDeviceUIDs(of:),
                                                deviceForUID: deviceID(forUID:))
         } ?? [] : Set<AudioObjectID>()
+        let processObjects = audioProcessObjects()
+        var next = processRows(for: processObjects, request: request,
+                               availableUIDs: availableUIDs, defaultUID: defaultUID)
+        if MixerRoutingSupport.needsPersistentFinderRow(
+            showFinder: showFinder,
+            hasFinderRow: next.contains { $0.id == MixerRoutingSupport.finderBundleIdentifier }
+        ), let finder = NSRunningApplication.runningApplications(
+            withBundleIdentifier: MixerRoutingSupport.finderBundleIdentifier
+        ).first {
+            let id = MixerRoutingSupport.finderBundleIdentifier
+            next.append(MixerApp(id: id,
+                                 persistenceID: id,
+                                 ownerPid: finder.processIdentifier,
+                                 name: finder.localizedName ?? "Finder",
+                                 audioObjects: [],
+                                 isPlaying: false,
+                                 selectedOutputDeviceUID: savedOutputs[id],
+                                 effectiveOutputDeviceUID: MixerRoutingSupport.effectiveDeviceUID(
+                                    selectedUID: savedOutputs[id],
+                                    availableUIDs: availableUIDs,
+                                    defaultUID: defaultUID),
+                                 outputDeviceUnavailable: MixerRoutingSupport.selectedDeviceUnavailable(
+                                    selectedUID: savedOutputs[id],
+                                    availableUIDs: availableUIDs),
+                                 volume: saved[id] ?? 1))
+        }
+        next.sort {
+            MixerRoutingSupport.displayOrderedBefore(name: $0.name, id: $0.id,
+                                                     otherName: $1.name, otherID: $1.id)
+        }
+        next = coalescingAppsWithDuplicateIDs(next)
+        next = applyingUniversalOutputRoute(to: next,
+                                            requestedUID: request.universalOutputDeviceUID,
+                                            defaultUID: defaultUID,
+                                            defaultDevices: defaultDevices,
+                                            previouslyRoutedObjects: request.previouslyRoutedObjects)
+
+        return RefreshSnapshot(defaultUID: defaultUID,
+                               systemSoundUID: systemSoundUID,
+                               outputDevices: nextOutputDevices,
+                               defaultDeviceID: defaultDevice?.audioObjectID,
+                               systemOutputVolume: systemOutputVolume,
+                               systemOutputMuted: systemOutputMuted,
+                               apps: next,
+                               processObjects: processObjects,
+                               lowered: lowered)
+    }
+
+    private static func processRows(for processObjects: [AudioObjectID], request: RefreshRequest,
+                                    availableUIDs: Set<String>, defaultUID: String?) -> [MixerApp] {
         var groups: [pid_t: [AudioObjectID]] = [:]
         var playing: Set<pid_t> = []
         var bypassed: Set<pid_t> = []
         var bundleHints: [pid_t: String] = [:]
         var unownedAudioObjects: [AudioObjectID] = []
-        let processObjects = audioProcessObjects()
         for object in processObjects {
             var pid: pid_t = -1
-            guard Self.read(object, kAudioProcessPropertyPID, &pid), pid > 0, pid != ownPid else { continue }
+            guard Self.read(object, kAudioProcessPropertyPID, &pid), pid > 0, pid != request.ownPid else { continue }
 
             var running: UInt32 = 0
             _ = Self.read(object, kAudioProcessPropertyIsRunningOutput, &running)
@@ -1852,7 +1900,7 @@ final class AppVolumeMixer: ObservableObject {
                                                      hiddenIDs: request.hiddenRowIDs) { continue }
             let isBypassed = bypassed.contains(owner)
             let route = isBypassed ? nil : storedRoute(for: identity,
-                                                       saved: savedOutputs,
+                                                       saved: request.savedOutputs,
                                                        session: request.sessionRoutes)
             next.append(MixerApp(id: identity.rowID,
                                  persistenceID: identity.persistenceID,
@@ -1872,7 +1920,7 @@ final class AppVolumeMixer: ObservableObject {
                                     selectedUID: route,
                                     availableUIDs: availableUIDs),
                                  volume: isBypassed ? 1 : (storedVolume(for: identity,
-                                                                       saved: saved,
+                                                                       saved: request.savedVolumes,
                                                                        session: request.sessionVolumes) ?? 1)))
         }
         if !unownedAudioObjects.isEmpty {
@@ -1881,7 +1929,7 @@ final class AppVolumeMixer: ObservableObject {
             if !MixerRoutingSupport.isHiddenFromMixer(persistenceID: identity.persistenceID,
                                                       hiddenIDs: request.hiddenRowIDs) {
                 let route = storedRoute(for: identity,
-                                        saved: savedOutputs,
+                                        saved: request.savedOutputs,
                                         session: request.sessionRoutes)
                 next.append(MixerApp(id: identity.rowID,
                                      persistenceID: identity.persistenceID,
@@ -1900,53 +1948,11 @@ final class AppVolumeMixer: ObservableObject {
                                         selectedUID: route,
                                         availableUIDs: availableUIDs),
                                      volume: storedVolume(for: identity,
-                                                          saved: saved,
+                                                          saved: request.savedVolumes,
                                                           session: request.sessionVolumes) ?? 1))
             }
         }
-        if MixerRoutingSupport.needsPersistentFinderRow(
-            showFinder: showFinder,
-            hasFinderRow: next.contains { $0.id == MixerRoutingSupport.finderBundleIdentifier }
-        ), let finder = NSRunningApplication.runningApplications(
-            withBundleIdentifier: MixerRoutingSupport.finderBundleIdentifier
-        ).first {
-            let id = MixerRoutingSupport.finderBundleIdentifier
-            next.append(MixerApp(id: id,
-                                 persistenceID: id,
-                                 ownerPid: finder.processIdentifier,
-                                 name: finder.localizedName ?? "Finder",
-                                 audioObjects: [],
-                                 isPlaying: false,
-                                 selectedOutputDeviceUID: savedOutputs[id],
-                                 effectiveOutputDeviceUID: MixerRoutingSupport.effectiveDeviceUID(
-                                    selectedUID: savedOutputs[id],
-                                    availableUIDs: availableUIDs,
-                                    defaultUID: defaultUID),
-                                 outputDeviceUnavailable: MixerRoutingSupport.selectedDeviceUnavailable(
-                                    selectedUID: savedOutputs[id],
-                                    availableUIDs: availableUIDs),
-                                 volume: saved[id] ?? 1))
-        }
-        next.sort {
-            MixerRoutingSupport.displayOrderedBefore(name: $0.name, id: $0.id,
-                                                     otherName: $1.name, otherID: $1.id)
-        }
-        next = coalescingAppsWithDuplicateIDs(next)
-        next = applyingUniversalOutputRoute(to: next,
-                                            requestedUID: request.universalOutputDeviceUID,
-                                            defaultUID: defaultUID,
-                                            defaultDevices: defaultDevices,
-                                            previouslyRoutedObjects: request.previouslyRoutedObjects)
-
-        return RefreshSnapshot(defaultUID: defaultUID,
-                               systemSoundUID: systemSoundUID,
-                               outputDevices: nextOutputDevices,
-                               defaultDeviceID: defaultDevice?.audioObjectID,
-                               systemOutputVolume: systemOutputVolume,
-                               systemOutputMuted: systemOutputMuted,
-                               apps: next,
-                               processObjects: processObjects,
-                               lowered: lowered)
+        return next
     }
 
     /// Runs in the HAL snapshot after rows with the same identity have been
