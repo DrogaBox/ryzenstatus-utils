@@ -651,7 +651,7 @@ enum WindowEdgeSnapSupport {
     ///
     /// When displays span (Separate Spaces off) those switches are greyed
     /// out and the system's own tiling is inert, even if a key was written
-    /// as enabled. The warning's instruction is unreachable then (issue #1079).
+    /// as enabled. The warning's instruction is unreachable then.
     static func systemTilingEnabled(valueFor: (String) -> Bool?,
                                     displaysSpan: Bool = false,
                                     optionHeld: Bool = false) -> Bool {

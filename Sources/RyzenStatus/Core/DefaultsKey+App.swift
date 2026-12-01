@@ -331,7 +331,7 @@ extension DefaultsKey {
     static let micMuteSavedControls = "micMuteSavedControls"
     // Channel elements to preserve on a pending master restore, by UID.
     static let micMuteProtectedChannels = "micMuteProtectedChannels"
-    static let micMutePendingLegacyControls = "micMutePendingLegacyControls" // unresolved pre-3.2 default input and its controls
+    static let micMutePendingLegacyControls = "micMutePendingLegacyControls" // unresolved default input and controls saved by older builds
     static let micMuteMixerHandoffUID = "micMuteMixerHandoffUID" // legacy UID of an interrupted mixer handoff
     static let micMuteManualCheckNeeded = "micMuteManualCheckNeeded" // previous input settings need a manual check
     static let micMuteMutedDevices = "micMuteMutedDevices"   // uids of the devices this app muted

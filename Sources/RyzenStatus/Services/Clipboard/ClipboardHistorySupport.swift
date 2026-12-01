@@ -1139,7 +1139,7 @@ enum ClipboardHistoryCapturePolicy {
 
 enum ClipboardHistoryPasteboardText {
     /// RTFD and HTML can describe a copied image too. Look for cells on a
-    /// single item before preferring its text over the bitmap. Refs #3818.
+    /// single item before preferring its text over the bitmap.
     static func cellText(from pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> String? {
         let tabular = types.first { $0 == .tabularText || $0.rawValue == "public.tab-separated-values-text" }
         let hasPreview = types.contains(.tiff) || types.contains(.png)

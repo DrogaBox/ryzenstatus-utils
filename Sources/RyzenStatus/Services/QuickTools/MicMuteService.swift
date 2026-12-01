@@ -826,7 +826,7 @@ final class MicMuteService: ObservableObject {
         var protectedChannels = claimed(savedProtection)
         var initialControls = claimed(savedControls).merging(recoveredControls) { _, recovered in recovered }
         let pending = Self.pendingLegacyRestore
-        // Before 3.2 the default input had no persisted identity. Even the
+        // In older builds the default input had no persisted identity. Even the
         // first UID read after an upgrade could already belong to a replacement.
         let unidentified = pending.map { $0.uid == nil }
             ?? (mutedDevices == nil && defaults.bool(forKey: DefaultsKey.micMuteActive))
@@ -2411,7 +2411,7 @@ final class MicMuteService: ObservableObject {
             .flatMap { try? JSONDecoder().decode(LegacyDefaultRestore.self, from: $0) }
     }
 
-    /// Before 3.2 only the default input was touched. A successful master
+    /// Older builds touched only the default input. A successful master
     /// mute ended the operation. Its fallback wrote scalar elements 0, 1, 2.
     private struct LegacyDefaultRestore: Codable, Equatable {
         let uid: String?

@@ -498,7 +498,7 @@ enum WindowEnumerator {
         let expectedPrevious = list.items.first { $0.windowID != sourceID }?.windowID
         list.capturedVisibleSpaces = captured.capturedVisibleSpaces
         let focusStillCurrent = {
-            // A different app taking focus clears this app's hint (#4393).
+            // A different app taking focus clears this app's hint.
             let latest = tracker.frontAppFocus(for: frontmostPID, appPID: appPID)
             guard let change = latest.latest, change.confirmation != observed.latest?.confirmation else { return true }
             let focus = nonRejectedID(change.windowID)
