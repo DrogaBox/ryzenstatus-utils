@@ -607,7 +607,9 @@ enum SettingsBackupSupport {
             let id = presets[index].id
             presets[index].images = localPresets.first { $0.id == id }?.images
         }
-        return (try? JSONEncoder().encode(presets)) ?? restored
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return (try? encoder.encode(presets)) ?? restored
     }
 
     /// A backup is a file the user can hand around and edit, so a value has to
