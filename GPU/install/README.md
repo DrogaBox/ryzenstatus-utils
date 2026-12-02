@@ -159,18 +159,36 @@ runs. So `install` works on a second, writable mount of it and makes a new boot 
    the one it was built with replaces the older one. The script can delete these folders and
    nothing else.
 3. It checks again, in place, that each plug-in has that code signature hash.
-4. It deletes a copy of the two plug-ins in `/Library/Video/Plug-Ins`, if there is one.
+4. It puts one link per plug-in in `System/Volumes/macOS/System/Library/Video/Plug-Ins`
+   on that mount, pointing at the copy in `/System/Library/Video/Plug-Ins` (see "Apps that
+   also encode" below).
+5. It deletes a copy of the two plug-ins in `/Library/Video/Plug-Ins`, if there is one.
    macOS ignores our plug-ins there. This step takes effect at once.
-5. It runs `bless --create-snapshot`. That makes a snapshot of the changed volume and
+6. It runs `bless --create-snapshot`. That makes a snapshot of the changed volume and
    tells the Mac to boot from it next time.
 
-You must reboot. Until then the running system is the old snapshot. Apart from step 4,
+You must reboot. Until then the running system is the old snapshot. Apart from step 5,
 nothing has changed for it. The script unmounts `/System/Volumes/Update/mnt1` when it
 ends, if it mounted it.
 
 Why the system folder: macOS loads video plug-ins from `/System/Library/Video/Plug-Ins`
 without checking who signed them. In `/Library/Video/Plug-Ins` it only accepts plug-ins
 signed by Apple.
+
+### Apps that also encode
+
+CoreMedia reads each plug-in folder once per app and keeps the rules of the first reader.
+VideoToolbox's encoder side reads `/System/Library/Video/Plug-Ins` demanding Apple's
+signature, so in an app that looks at the encoders before it decodes (DaVinci Resolve does
+at launch) our decoders are dropped until the app quits, and it decodes AV1, VP9 and the
+rest in software. The decoder side also reads
+`/System/Volumes/macOS/System/Library/Video/Plug-Ins` without a signature check (Sequoia
+and Tahoe), and the encoder side never reads it. The links there keep our decoders in those
+apps. VideoToolbox lists each plug-in once even when both folders lead to it.
+
+The folders on the way to the links are made by `install` when they are missing. If one of
+them holds anything that is not ours, `install` leaves the links out and says so. `check`
+warns when plug-ins of ours run without their links (an install made before this change).
 
 `--force` installs on a macOS build that is not in the list. Do not use it unless you have
 checked that build's driver yourself. The plug-ins also carry their own list of drivers
@@ -194,8 +212,8 @@ Use it only when `check` says that Apple's plug-ins are damaged or missing.
 
 ### What `uninstall` does
 
-It deletes the two decoder plug-ins from the mounted system volume and makes a new boot
-snapshot. Reboot. Apple's plug-ins are not touched. When neither plug-in is there it says so
+It deletes the two decoder plug-ins and their links from the mounted system volume, and the
+folders the links were in once they are empty, and makes a new boot snapshot. Reboot. Apple's plug-ins are not touched. When neither plug-in is there it says so
 and makes no snapshot.
 
 ### How to undo

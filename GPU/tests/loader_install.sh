@@ -342,7 +342,7 @@ dspy $T/other 'd["pending"] == "none"' && ok "a removal from another boot sessio
 #     (put_decoders and what it uses) run on a made-up system volume and /Library folder;
 #     chown is left out (not root), everything else is the script's own code.
 LEG=(MPEG2VCNDecoder.bundle VC1VCNDecoder.bundle MPEG4VCNDecoder.bundle)
-put_fns=$(for f in safe_rm_bundle source_ok install_one drop_stale_legacy drop_stale_jpeg put_decoders; do sed -n "/^$f() {/,/^}/p" $D; done)
+put_fns=$(for f in safe_rm_bundle source_ok install_one drop_stale_legacy drop_stale_jpeg alias_room safe_rm_alias link_aliases drop_aliases put_decoders; do sed -n "/^$f() {/,/^}/p" $D; done)
 SYS=$T/leg-sys/System/Library/Video/Plug-Ins
 LIBP=$T/leg-lib/Library/Video/Plug-Ins
 mkdir -p $SYS $LIBP
@@ -350,6 +350,7 @@ dput() { # [legacy|jpeg]: put_decoders as decoders.sh install runs it, with or w
   VCNVT_LEGACY_DECODERS=$([[ ${1:-} == legacy ]] && print 1 || print 0) VCNVT_JPEG_DECODER=$([[ ${1:-} == jpeg ]] && print 1 || print 0) \
   /bin/zsh -c 'emulate -L zsh; setopt no_unset; ROOT=$1; source $ROOT/install/common.zsh
     BUNDLES=$ROOT/decode/build; MNT=$2; PLUGDIR=System/Library/Video/Plug-Ins; LIBPLUG=$3
+    ALIASDIR=System/Volumes/macOS/System/Library/Video/Plug-Ins
     AV1=AV1VCNDecoder.bundle; VP9=VP9VCNDecoder.bundle; WANT=($AV1 $VP9); legacy_on && WANT+=($LEGACY_BUNDLES)
     jpeg_on && WANT+=($JPEG_BUNDLE)
     ALL=($AV1 $VP9 $LEGACY_BUNDLES $JPEG_BUNDLE); chown() { :; }; eval "$4"; put_decoders' \
@@ -393,6 +394,57 @@ dlcheck $SYS --json | spy 'd["installed"] == "outdated" and [c for c in d["check
   ok "check without --jpeg sees the JPEG plug-in left over: a warning, installed outdated" || bad "check jpeg stale: $(dlcheck $SYS --json)"
 dput > $T/lj2.out 2>&1 && [[ ! -e $SYS/JPEGVCNDecoder.bundle && -d $SYS/AV1VCNDecoder.bundle ]] && grep -q "removed .*JPEGVCNDecoder.bundle (an earlier install with --jpeg put it there)" $T/lj2.out &&
   ok "install without --jpeg takes the JPEG plug-in off, keeps AV1 and VP9" || bad "install drops jpeg: $(cat $T/lj2.out; ls $SYS)"
+
+# 17b. The folder of links only the decoder side of VideoToolbox reads
+#      (System/Volumes/macOS/System/Library/Video/Plug-Ins): install links each plug-in of the
+#      run and unlinks the ones it leaves out, keeps away from a folder holding anything not
+#      ours, and uninstall takes the links and the empty folders off. The check warns when
+#      plug-ins run without their links.
+AL=$T/leg-sys/System/Volumes/macOS/System/Library/Video/Plug-Ins
+lnk() { [[ -L $AL/$1 && $(readlink $AL/$1) == /System/Library/Video/Plug-Ins/$1 ]]; }
+[[ -L $AL/AV1VCNDecoder.bundle ]] && lnk AV1VCNDecoder.bundle && lnk VP9VCNDecoder.bundle && [[ ! -e $AL/JPEGVCNDecoder.bundle && ! -L $AL/JPEGVCNDecoder.bundle ]] &&
+  [[ $(ls $AL | wc -l | tr -d ' ') == 2 ]] &&
+  ok "install links AV1 and VP9 from the decoder-only folder, to their system copies, and unlinks JPEG" || bad "links: $(ls -l $AL 2>&1)"
+dput legacy > $T/la1.out 2>&1 && lnk MPEG2VCNDecoder.bundle && lnk VC1VCNDecoder.bundle && lnk MPEG4VCNDecoder.bundle &&
+  dput > $T/la2.out 2>&1 && [[ ! -L $AL/MPEG2VCNDecoder.bundle && ! -L $AL/VC1VCNDecoder.bundle ]] && lnk AV1VCNDecoder.bundle &&
+  grep -q "removed .*/System/Volumes/macOS/.*/MPEG4VCNDecoder.bundle" $T/la2.out &&
+  ok "install --legacy links the three, an install without it unlinks them" || bad "legacy links: $(cat $T/la1.out $T/la2.out; ls -l $AL)"
+dput > $T/la3.out 2>&1 && ! grep -q "linked\|removed" $T/la3.out && ok "a second install leaves good links as they are" || bad "relink: $(cat $T/la3.out)"
+rm $AL/VP9VCNDecoder.bundle && ln -s /elsewhere $AL/VP9VCNDecoder.bundle && dput > $T/la4.out 2>&1 && lnk VP9VCNDecoder.bundle &&
+  ok "a link pointing elsewhere is put right" || bad "wrong link: $(cat $T/la4.out; ls -l $AL)"
+# something not ours in the folders on the way: nothing is touched, the install still goes on
+mkdir -p $T/al2/System/Volumes/macOS && print x > $T/al2/System/Volumes/macOS/apple-thing
+dalias() { # mnt fn-to-run: the folder-of-links functions alone on another made-up volume
+  /bin/zsh -c 'emulate -L zsh; setopt no_unset; ROOT=$1; source $ROOT/install/common.zsh
+    MNT=$2; PLUGDIR=System/Library/Video/Plug-Ins; ALIASDIR=System/Volumes/macOS/System/Library/Video/Plug-Ins
+    AV1=AV1VCNDecoder.bundle; VP9=VP9VCNDecoder.bundle; WANT=($AV1 $VP9); ALL=($AV1 $VP9 $LEGACY_BUNDLES $JPEG_BUNDLE)
+    eval "$3"; $4' dalias "$ROOT" $1 "$put_fns" $2
+}
+dalias $T/al2 link_aliases > $T/la5.out 2>&1 && grep -q "holds something that is not ours; no links made" $T/la5.out &&
+  [[ ! -e $T/al2/System/Volumes/macOS/System ]] && ok "a folder on the way with something not ours: no links, a note, no failure" || bad "foreign: $(cat $T/la5.out)"
+mkdir -p $T/al3/System/Volumes/macOS/System/Library/Video/Plug-Ins && print x > $T/al3/System/Volumes/macOS/System/Library/Video/Plug-Ins/Other.bundle
+dalias $T/al3 link_aliases > $T/la6.out 2>&1 && [[ ! -e $T/al3/System/Volumes/macOS/System/Library/Video/Plug-Ins/AV1VCNDecoder.bundle ]] &&
+  ok "a folder of links holding something not ours: left alone" || bad "foreign inside: $(cat $T/la6.out)"
+mkdir -p $T/al4/System/Volumes/macOS/System/Library/Video/Plug-Ins/AV1VCNDecoder.bundle
+dalias $T/al4 link_aliases > $T/la7.out 2>&1; [[ -d $T/al4/System/Volumes/macOS/System/Library/Video/Plug-Ins/AV1VCNDecoder.bundle ]] &&
+  ok "a real folder where a link of ours goes: not deleted" || bad "dir kept: $(cat $T/la7.out)"
+dalias $T/leg-sys drop_aliases > $T/la8.out 2>&1 && [[ ! -e $T/leg-sys/System/Volumes/macOS ]] && [[ -d $T/leg-sys/System/Volumes ]] &&
+  ok "uninstall takes the links and the folders it made off" || bad "drop: $(cat $T/la8.out; ls -R $T/leg-sys/System/Volumes)"
+mkdir -p $AL && print x > $T/leg-sys/System/Volumes/macOS/apple-thing && ln -s /System/Library/Video/Plug-Ins/AV1VCNDecoder.bundle $AL/AV1VCNDecoder.bundle
+dalias $T/leg-sys drop_aliases > $T/la9.out 2>&1 && [[ ! -L $AL/AV1VCNDecoder.bundle && -f $T/leg-sys/System/Volumes/macOS/apple-thing ]] &&
+  ok "uninstall keeps a folder that holds something else" || bad "drop keeps: $(cat $T/la9.out)"
+rm -rf $T/leg-sys/System/Volumes/macOS
+# the check: plug-ins running with and without their links
+mkdir -p $T/alive/links
+cp -R $B/AV1VCNDecoder.bundle $B/VP9VCNDecoder.bundle $T/alive/
+acheck() { GPU_CHECK_CACHE=$T/check-cache VCNVT_FAKE_LIVE=$T/alive VCNVT_FAKE_LIVE_ALIAS=$T/alive/links $D check "$@" 2>&1; }
+acheck --json | spy 'd["installed"] == "outdated" and [c for c in d["checks"] if c["id"] == "aliases" and c["status"] == "warn" and "AV1VCNDecoder.bundle, VP9VCNDecoder.bundle" in c["detail"]]' &&
+  ok "plug-ins running without their links: a warning, installed outdated (an update puts them in place)" || bad "check no links: $(acheck --json)"
+ln -s /System/Library/Video/Plug-Ins/AV1VCNDecoder.bundle $T/alive/links/ && ln -s /System/Library/Video/Plug-Ins/VP9VCNDecoder.bundle $T/alive/links/
+acheck --json | spy 'd["installed"] == "current" and [c for c in d["checks"] if c["id"] == "aliases" and c["status"] == "ok"]' &&
+  ok "with both links: current, the links check passes" || bad "check links: $(acheck --json)"
+GPU_CHECK_CACHE=$T/check-cache VCNVT_FAKE_LIVE=$T/nolive VCNVT_FAKE_LIVE_ALIAS=$T/alive/links $D check --json 2>&1 | spy 'not [c for c in d["checks"] if c["id"] == "aliases"]' &&
+  ok "no plug-in running: no links check" || bad "check links none"
 
 # 18. encoder.sh takes only a partition like disk0s1, or auto, for --efi (b8e36c28 made it
 #     the check install.sh and undo.sh make). A wrong value stops with a usage error before

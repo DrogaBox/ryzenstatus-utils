@@ -39,6 +39,11 @@
 # /System/Library/Video/Plug-Ins without checking their signature. In /Library/Video/Plug-Ins
 # it only accepts plug-ins signed by Apple.
 #
+# install also puts one link per plug-in in /System/Volumes/macOS/System/Library/Video/Plug-Ins,
+# a folder only the decoder side of VideoToolbox reads (see ALIASDIR below): without it, apps
+# that look at the encoders before they decode, such as DaVinci Resolve, do not see the
+# decoders. uninstall removes the links too.
+#
 # Exit status: 0 done, or check passed; 1 error; 2 a blocking check failed; 3 this macOS
 # build is not validated (--force overrides); 4 the system plug-in folder looks damaged
 # (use repair); 5 Apple's original snapshot was not found or did not mount; 6 Apple's
@@ -66,6 +71,15 @@ MNT=/System/Volumes/Update/mnt1
 SEALMNT=""
 # VideoToolbox ignores our plug-ins here; a copy left in it is removed by install
 LIBPLUG=/Library/Video/Plug-Ins
+# A second way to our plug-ins, read by the decoder side of VideoToolbox only: one link per
+# plug-in, to its copy in PLUGDIR. CoreMedia keeps one list per plug-in folder, made with the
+# rules of the first part of the process that reads the folder. The encoder side reads
+# /System/Library/Video/Plug-Ins too, demanding Apple's signature, so an app that looks at
+# the encoders before it decodes (DaVinci Resolve does at launch) loses every decoder of ours
+# until it quits. The decoder side reads this folder without a signature check (Sequoia and
+# Tahoe; Sonoma demands Apple's signature in every folder) and the encoder side never reads it.
+ALIASDIR=System/Volumes/macOS/System/Library/Video/Plug-Ins
+LIVE_ALIAS=/$ALIASDIR
 
 show_help() { help_of "$SELF_DIR/decoders.sh"; }
 usage_error() {
@@ -113,15 +127,31 @@ stale_jpeg() { # folder
   [[ -e $1/$JPEG_BUNDLE || -L $1/$JPEG_BUNDLE ]] && print -r -- $JPEG_BUNDLE
   return 0
 }
+# The plug-ins of this run that run now (in LIVE) without their link in the running system's
+# folder of links (LIVE_ALIAS), one name per line. Nothing when the links are not looked at.
+missing_aliases() {
+  [[ -n $LIVE_ALIAS ]] || return 0
+  local b
+  for b in $WANT; do
+    [[ -d $LIVE/$b ]] || continue
+    [[ -L $LIVE_ALIAS/$b && $(readlink "$LIVE_ALIAS/$b") == /$PLUGDIR/$b ]] || print -r -- $b
+  done
+  return 0
+}
 [[ $JSON -eq 1 && $CMD != check ]] && usage_error "--json goes with check only"
 [[ $FORCE -eq 1 && $CMD != install && $CMD != repair ]] && usage_error "--force goes with install and repair only"
 # VCNVT_FAKE_RECORDS and VCNVT_FAKE_LIVE are for testing only (tests/loader_install.sh), and
 # like VCNVT_FAKE_BUILD they count for check only, which changes nothing: a folder of the
 # user's for the install record (common.zsh), and a folder that stands in for the plug-ins
-# of the running system.
+# of the running system. VCNVT_FAKE_LIVE_ALIAS stands in for its folder of links; with a
+# stand-in for the plug-ins and none for the links, the links are not looked at.
 if [[ $CMD == check ]]; then
   RECORD_FAKE_OK=1
-  [[ -n ${VCNVT_FAKE_LIVE:-} ]] && LIVE=${VCNVT_FAKE_LIVE:A}
+  if [[ -n ${VCNVT_FAKE_LIVE:-} ]]; then
+    LIVE=${VCNVT_FAKE_LIVE:A}
+    LIVE_ALIAS=""
+    [[ -n ${VCNVT_FAKE_LIVE_ALIAS:-} ]] && LIVE_ALIAS=${VCNVT_FAKE_LIVE_ALIAS:A}
+  fi
 fi
 
 # ---- small helpers -------------------------------------------------------------------------
@@ -374,6 +404,21 @@ preflight() {
     HARD_FAIL=1; HARD_OTHER=1
   fi
 
+  # 7b. the links that keep our decoders in apps that look at the encoders first (not
+  #     blocking: install puts them in place). Looked at when plug-ins of ours run now.
+  local -a running=( $LIVE/${^WANT}(N/) ) noalias=( ${(f)"$(missing_aliases)"} )
+  local alabel="Decoders in apps that also encode"
+  if [[ -n $LIVE_ALIAS ]] && (( ${#running} )); then
+    look_installed
+    if (( ! ${#noalias} )); then
+      add_check aliases "$alabel" ok "linked from $LIVE_ALIAS, so apps that look at the encoders first (DaVinci Resolve, for one) keep them"
+    elif [[ $PENDING == install ]]; then
+      add_check aliases "$alabel" ok "the links are in the next boot's snapshot and count from the reboot"
+    else
+      add_check aliases "$alabel" warn "no link in $LIVE_ALIAS for ${(j:, :)noalias}: apps that look at the encoders first (DaVinci Resolve, for one) decode in software. $(pick "'sudo install/decoders.sh install'" "Decoder plug-ins > Update in this window") puts the links in place."
+    fi
+  fi
+
   # 8. MPEG-2, VC-1 and MPEG-4 plug-ins left by an earlier install with --legacy (not
   #    blocking: install takes them off)
   local -a stale=( ${(f)"$(stale_legacy $LIVE)"} )
@@ -421,6 +466,8 @@ installed_state() {
   done
   # left over from an install with --legacy, which this one would take off
   [[ -n $(stale_legacy "$LIVE") || -n $(stale_jpeg "$LIVE") ]] && { any=1; same=0; }
+  # installed before the folder of links existed: an install puts the links in place
+  [[ -n $(missing_aliases) ]] && same=0
   if [[ $any -eq 0 ]]; then echo none
   elif ! all_built; then echo unknown
   elif [[ $same -eq 1 ]]; then echo current
@@ -529,6 +576,12 @@ emit_check_text() {
     outdated) now="one or both plug-ins, not the same code as the ones to install" ;;
     unknown)  now="decoder plug-ins in $LIVE; none built in $BUNDLES to compare them with" ;;
   esac
+  # the same code, only the links missing (an install made before they existed)
+  if [[ $INSTALLED == outdated && -n $(missing_aliases) ]]; then
+    local b same=1
+    for b in $WANT; do [[ $(cdhash_of "$LIVE/$b") == "$(cdhash_of "$BUNDLES/$b")" ]] || same=0; done
+    (( same )) && now="the same code as the ones to install, without their links in $LIVE_ALIAS"
+  fi
   local -a stale=( ${(f)"$(stale_legacy "$LIVE")"} )
   (( ${#stale} )) && now+=", and ${(j:, :)stale} from an earlier install with --legacy"
   [[ -n $(stale_jpeg "$LIVE") ]] && now+=", and $JPEG_BUNDLE from an earlier install with --jpeg"
@@ -741,13 +794,85 @@ drop_stale_jpeg() {
   return 0
 }
 
-# The plug-ins of this run onto the mounted system volume, and the legacy ones it leaves out
-# off it.
+# ---- the folder of links (ALIASDIR) ----------------------------------------------------------
+# Each folder on the way to it must be missing, empty or hold only the next one, and the
+# folder itself only links of ours. If macOS ever puts something of its own in
+# /System/Volumes/macOS, the links are left out rather than mixed with it.
+alias_room() {
+  local d=$MNT/System/Volumes n i
+  local -a levels=(macOS System Library Video Plug-Ins) inside
+  for (( i = 1; i <= ${#levels}; i++ )); do
+    d=$d/$levels[i]
+    [[ -e $d || -L $d ]] || return 0
+    [[ -d $d && ! -L $d ]] || return 1
+    inside=( $d/*(DN:t) )
+    if (( i < ${#levels} )); then
+      (( ${#inside} == 0 )) || [[ ${#inside} -eq 1 && $inside[1] == $levels[i+1] ]] || return 1
+    else
+      for n in $inside; do (( ${ALL[(Ie)$n]} )) && [[ -L $d/$n ]] || return 1; done
+    fi
+  done
+  return 0
+}
+
+# Deletes one link of ours in the folder of links, and nothing else.
+safe_rm_alias() { # path
+  local p=$1
+  [[ ${p:h} == */$ALIASDIR && -n ${p:t} ]] && (( ${ALL[(Ie)${p:t}]} )) \
+    || { echo "REFUSING to delete unexpected path: '$p'" >&2; return 1; }
+  if [[ -L $p ]]; then rm -f -- "$p"
+  elif [[ -e $p ]]; then echo "REFUSING to delete $p: it is not a link" >&2; return 1
+  fi
+}
+
+# One link per plug-in of this run, to its copy in the system folder, and no link of ours
+# for the plug-ins it leaves out.
+link_aliases() {
+  local dir=$MNT/$ALIASDIR b
+  if ! alias_room; then
+    echo "note: $MNT/System/Volumes/macOS holds something that is not ours; no links made, so apps that look at the encoders first (DaVinci Resolve, for one) decode in software" >&2
+    return 0
+  fi
+  ( umask 022; mkdir -p "$dir" ) || return 1
+  for b in $ALL; do
+    if (( ${WANT[(Ie)$b]} )); then
+      [[ -L $dir/$b && $(readlink "$dir/$b") == /$PLUGDIR/$b ]] && continue
+      safe_rm_alias "$dir/$b" || return 1
+      ln -s "/$PLUGDIR/$b" "$dir/$b" || return 1
+      [[ $(readlink "$dir/$b") == /$PLUGDIR/$b ]] || { echo "could not link $dir/$b" >&2; return 1; }
+      echo "linked $dir/$b"
+    elif [[ -e $dir/$b || -L $dir/$b ]]; then
+      safe_rm_alias "$dir/$b" || return 1
+      echo "removed $dir/$b"
+    fi
+  done
+}
+
+# Every link of ours, then the folders the install made once they are empty (rmdir takes
+# empty folders only).
+drop_aliases() {
+  local dir=$MNT/$ALIASDIR b d
+  for b in $ALL; do
+    [[ -e $dir/$b || -L $dir/$b ]] || continue
+    safe_rm_alias "$dir/$b" || return 1
+    echo "removed $dir/$b"
+  done
+  d=$dir
+  while [[ $d == $MNT/System/Volumes/?* && -d $d && ! -L $d ]]; do
+    rmdir "$d" 2>/dev/null || break
+    d=${d:h}
+  done
+  return 0
+}
+
+# The plug-ins of this run onto the mounted system volume with their links, and the legacy
+# ones it leaves out off it.
 put_decoders() {
   local b
   for b in $WANT; do install_one "$BUNDLES/$b" "$b" || return 1; done
   drop_stale_legacy || return 1
-  drop_stale_jpeg
+  drop_stale_jpeg || return 1
+  link_aliases
 }
 
 # Creates the boot snapshot that makes the changes take effect at the next boot.
@@ -825,12 +950,13 @@ do_uninstall() {
   authroot_disabled || { echo "authenticated-root must be disabled" >&2; exit 1; }
   mount_system || exit 1
   local b any=0
-  for b in $ALL; do [[ -e "$MNT/$PLUGDIR/$b" ]] && any=1; done
+  for b in $ALL; do [[ -e "$MNT/$PLUGDIR/$b" || -L "$MNT/$ALIASDIR/$b" ]] && any=1; done
   if (( ! any )); then
     echo "no decoder plug-in is installed; nothing to remove"
     exit 0
   fi
   for b in $ALL; do safe_rm_bundle "$MNT/$PLUGDIR/$b" || exit 1; done
+  drop_aliases || exit 1
   echo "removed the decoder bundles"
   bless_snapshot || exit 1
   dec_record_write remove
