@@ -2,7 +2,7 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
-## Decoder installer: apps that also encode (host tests only)
+## Decoder installer: apps that also encode (checked on Tahoe 26.7.3 with DaVinci Resolve)
 
 - **Apps that look at the encoders before they decode lost every decoder of ours.** CoreMedia
   reads each plug-in folder once per process and keeps the rules of the first reader.
@@ -23,6 +23,11 @@ The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 - `decoders.sh check` reports plug-ins of ours running without their links ("Decoders in
   apps that also encode", a warning) and calls such an install outdated, so the app offers
   the update. `check.sh` lists a link whose plug-in is gone as a leftover.
+- Checked on Tahoe 26.7.3 (25G342) after the install and a reboot: a process that lists the
+  encoders or opens an HEVC compression session first still gets AV1, MPEG-2 and JPEG by
+  hardware (before: AV1 refused), and DaVinci Resolve Studio 21.2 renders a 3840x2160 AV1
+  clip with `com.droga.vtav1vcn` (no firmware errors) instead of its software decoder.
+  Sequoia 15 is not checked on a machine; its VideoToolbox and CoreMedia were read only.
 
 ## GPU loader (VCNVTLoader 1.1.0, list only)
 
