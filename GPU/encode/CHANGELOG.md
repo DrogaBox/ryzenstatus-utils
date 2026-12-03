@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.4.1
+
+- *hevc10* now knows the `AMDRadeonVADriver2` that 15.8.2 and 15.8.3 share (`5D90FED3-BCBF-3475-9F4B-8FC00026D3AB`,
+  at the same place in both dyld caches), so with `-vcnhevc10` the kext publishes Main10 on Sequoia too instead of
+  restoring the stock properties. Read in IDA: `Vcn3Encoder::setInputAndOutputFormatParams` and
+  `AVDVcn3HevcEncDataProcessor::setupDeblocking` match 26.7.3 apart from rip-relative displacements, and every function
+  that uses the 0x784 slice QP offsets uses it at the same place (`AvdVcn3HevcHeaderEncode::encodeSliceHeader`
+  included). The format site's replacement keeps this build's own two constant loads (both in `__TEXT`); the
+  deblocking replacement is the same as 26.7.3's. The same entry is in vcn-video-decoders since its VCNEncodeFix
+  1.5.1 and RyzenStatus never had it; this one was built from the binaries again and is byte-identical. Not run on 15.8
+  by us. Reported by warick: Main10 worked on Sequoia with the vcn-video-decoders release and stopped with 1.4.0.
+- The cc table entry for 15.8.2 is named for 15.8.3 too: VideoProcessing sits at the same address with the same size
+  in both caches, and the 15.8.3 copy passes the entry's site check (all four sites found once), so cc was already
+  active on 15.8.3.
+- README: 26.7.4 listed under Requirements and Limitations (cc stays off there: its VideoProcessing is not in the
+  table), and what testers ran on 15.8.3 and Sequoia.
+- Tests: `tests/hevc10_test.c` checks that every table entry equals 26.7.3 outside rip displacements, and with
+  `HEVC10_IMAGES` (copies of the driver taken out of other dyld caches) that both sites are found once; run on the
+  15.8.3 and 26.7.3 copies.
+
 ## 1.4.0
 
 - New service fix, *async* (on by default; `--no-async` turns it off), in every `VTEncoderXPCService` that loads the
