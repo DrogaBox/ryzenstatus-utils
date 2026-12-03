@@ -7,3 +7,7 @@
 #
 ffffe68c454cd2c2f55e263f0f6a06a6033480d0 AV1VCNDecoder 0.3.3 RyzenStatus 1.86.0 and 1.87.0
 1ee3bcc0dc42e507c9565716d12e300fd76c3a57 VP9VCNDecoder 0.3.3 RyzenStatus 1.86.0 and 1.87.0
+539103c584fa1152524de16b1d9c14ffd5366229 AV1VCNDecoder 0.3.3 vcn-video-decoders release 1.1.2
+f64f35a1093a7ff9563711686b052de17d6bbf49 VP9VCNDecoder 0.3.3 vcn-video-decoders release 1.1.2
+3daeca674282e13c54d739e33039cf250ea1728b AV1VCNDecoder 0.3.5 vcn-video-decoders release 1.1.3
+292427e5d9d2133763092fe0e24e2fb9ad925eac VP9VCNDecoder 0.3.5 vcn-video-decoders release 1.1.3

@@ -106,6 +106,9 @@ if [[ -n $efi ]]; then
   say "OpenCore with Lilu $lilu; the config entry can be written"
 fi
 
+# A service installed before 1.4.2 set TempSVCER without recording what was there (see the cc step below)
+had_service=0
+[[ -e $bin_dst ]] && had_service=1
 step "Installing the service ($label)"
 if [[ -e /Library/LaunchDaemons/com.droga.vcnpreset.plist ]] || launchctl print system/com.droga.vcnpreset >/dev/null 2>&1; then
   say "removing the earlier test version (com.droga.vcnpreset)"
@@ -156,13 +159,36 @@ step "FaceTime on the GPU: keyframe request after a lost packet"
 # up to the next keyframe (-17694). VideoProcessing hides that error from FaceTime (preference TempSVCER, on
 # when unset), so FaceTime never asks the other side for a keyframe and the picture freezes. Off here, for
 # every user: the error reaches AVConference, which requests a keyframe (PLI) and the picture comes back.
+# What was there before is kept once in $svcer_saved (none, 1 or 0), so --no-cc and uninstall.sh put it back
+# instead of deleting a value the user had set (as Izzy's vcn-video-decoders does since VCNEncodeFix 1.5.2).
 vp_prefs=/Library/Preferences/com.apple.VideoProcessing
+svcer_saved=/usr/local/libexec/vcnencodefix.svcer
 if (( ${args[(Ie)--no-cc]} )); then
-  defaults delete $vp_prefs TempSVCER 2>/dev/null && say "cc is off: removed TempSVCER from $vp_prefs.plist"
-elif defaults write $vp_prefs TempSVCER -bool false && [[ $(defaults read $vp_prefs TempSVCER 2>/dev/null) == 0 ]]; then
-  say "set TempSVCER = false in $vp_prefs.plist"
+  if [[ -f $svcer_saved ]]; then
+    case $(<$svcer_saved) in
+      none) defaults delete $vp_prefs TempSVCER 2>/dev/null; say "cc is off: TempSVCER removed again from $vp_prefs.plist" ;;
+      1) defaults write $vp_prefs TempSVCER -bool true && say "cc is off: TempSVCER back to true in $vp_prefs.plist" ;;
+      0) defaults write $vp_prefs TempSVCER -bool false && say "cc is off: TempSVCER back to false in $vp_prefs.plist" ;;
+      *) say "warning: unexpected content in $svcer_saved; TempSVCER was left as it is" ;;
+    esac
+    rm -f -- $svcer_saved
+  elif (( had_service )); then
+    # set by an older install, which kept no record: the old behaviour (remove it)
+    defaults delete $vp_prefs TempSVCER 2>/dev/null && say "cc is off: removed TempSVCER from $vp_prefs.plist"
+  fi
 else
-  say "warning: cannot set TempSVCER in $vp_prefs.plist; on the GPU a FaceTime call freezes after a lost packet until the next keyframe"
+  if [[ ! -f $svcer_saved ]]; then
+    prev=$(defaults read $vp_prefs TempSVCER 2>/dev/null) || prev=none
+    # an older install set it to false and kept no record: what was there before that is unknown, take "unset"
+    [[ $prev == 0 ]] && (( had_service )) && prev=none
+    [[ $prev == (none|0|1) ]] || prev=none
+    print -r -- $prev > $svcer_saved
+  fi
+  if defaults write $vp_prefs TempSVCER -bool false && [[ $(defaults read $vp_prefs TempSVCER 2>/dev/null) == 0 ]]; then
+    say "set TempSVCER = false in $vp_prefs.plist (before: $(<$svcer_saved))"
+  else
+    say "warning: cannot set TempSVCER in $vp_prefs.plist; on the GPU a FaceTime call freezes after a lost packet until the next keyframe"
+  fi
 fi
 
 step "Kernel half (VCNEncodeFloor.kext, VCN clock floor)"

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.2
+
+- cc also patches `AirPlayXPCHelper`, the AirPlay sender's encoder host. For an extended or mirrored display it asks
+  VideoProcessing for the usage-42 encoder, which on a MacPro7,1 / iMacPro1,1 board-id was sent to the T2 ("No
+  bridgeOS device available", err -18, black screen on the receiver). The same three cc changes apply; from Izzy's
+  vcn-video-decoders (VCNEncodeFix 1.5.1). Not run with a real AirPlay receiver here. `status`, `patch` and the usage
+  text name it.
+- TempSVCER: install.sh records what `/Library/Preferences/com.apple.VideoProcessing.plist` held (unset, true or
+  false) once, in `/usr/local/libexec/vcnencodefix.svcer`, and `--no-cc` and uninstall.sh put that back instead of
+  deleting the key; as in vcn-video-decoders' VCNEncodeFix 1.5.2. An install from before 1.4.2 kept no record: its
+  `false` is taken as "unset". Checked with a temporary plist for fresh installs, a value the user had set, an
+  upgrade, a reinstall and `--no-cc`.
+
 ## 1.4.1
 
 - *hevc10* now knows the `AMDRadeonVADriver2` that 15.8.2 and 15.8.3 share (`5D90FED3-BCBF-3475-9F4B-8FC00026D3AB`,

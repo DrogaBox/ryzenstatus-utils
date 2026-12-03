@@ -127,7 +127,7 @@ A healthy doctor output shows `VCNEncodeFloor: loaded <version>, active: encode`
 To check the cc fix: start the iPhone camera in any app, or a FaceTime video call, then
 
 ```
-grep -E "ContinuityCaptureAgent|avconferenced" /var/log/vcnencodefix.log | tail -4   # "cc: patched (...)"
+grep -E "ContinuityCaptureAgent|avconferenced|AirPlayXPCHelper" /var/log/vcnencodefix.log | tail -4   # "cc: patched (...)"
 /usr/bin/log show --last 3m --predicate 'eventMessage CONTAINS "VCPDec" OR eventMessage CONTAINS "VCPEnc" OR eventMessage CONTAINS "bridgeOS"' | grep -E "Created|unsuccesful|GVA ERROR|bridgeOS"
 ```
 
@@ -189,7 +189,10 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
     Pro and iMac Pro board-ids VideoProcessing sends FaceTime's encoder (usage 42) to the T2 and tells FaceTime that
     H.264 is unsupported; the patch jumps over the two board-id compares of that check, so H.264 is offered and the
     encoder is a local VideoToolbox one (the GPU's when FaceTime asks for hardware). Apple's `BridgeEncode`
-    preference, which also needs a real bridge device, still works. Every other process keeps Apple's code.
+    preference, which also needs a real bridge device, still works. `AirPlayXPCHelper` (the AirPlay sender) gets the
+    same changes: for an extended or mirrored display it asks for the same usage-42 encoder, which on those board-ids
+    went to the T2 too (`err -18`, a black screen on the receiver); from Izzy's vcn-video-decoders. Not run with a real
+    AirPlay receiver here. Every other process keeps Apple's code.
 
   Before writing, it checks that the file is the validated build, that the bytes to change are exactly the expected
   ones, and that no thread is running them at that moment. For *async* no thread may be anywhere inside the

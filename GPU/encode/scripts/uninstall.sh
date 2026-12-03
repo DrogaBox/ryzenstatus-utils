@@ -45,9 +45,20 @@ done
 for f in /usr/local/libexec/vcnencodefix /usr/local/libexec/vcnencodefix.new /etc/newsyslog.d/vcnencodefix.conf /usr/local/libexec/vcnpreset; do
   if exists $f; then rm -f -- $f && say "removed $f" || say "warning: cannot remove $f"; fi
 done
-# set by install.sh for cc (FaceTime asks for a keyframe after a lost packet)
-if defaults delete /Library/Preferences/com.apple.VideoProcessing TempSVCER 2>/dev/null; then
-  say "removed TempSVCER from /Library/Preferences/com.apple.VideoProcessing.plist"
+# set by install.sh for cc (FaceTime asks for a keyframe after a lost packet): put back what it found
+vp_prefs=/Library/Preferences/com.apple.VideoProcessing
+svcer_saved=/usr/local/libexec/vcnencodefix.svcer
+if [[ -f $svcer_saved ]]; then
+  case $(<$svcer_saved) in
+    none) defaults delete $vp_prefs TempSVCER 2>/dev/null && say "removed TempSVCER from $vp_prefs.plist" ;;
+    1) defaults write $vp_prefs TempSVCER -bool true && say "TempSVCER back to true in $vp_prefs.plist" ;;
+    0) defaults write $vp_prefs TempSVCER -bool false && say "TempSVCER back to false in $vp_prefs.plist" ;;
+    *) say "warning: unexpected content in $svcer_saved; TempSVCER was left as it is" ;;
+  esac
+  rm -f -- $svcer_saved
+elif defaults delete $vp_prefs TempSVCER 2>/dev/null; then
+  # an install before 1.4.2 kept no record
+  say "removed TempSVCER from $vp_prefs.plist"
 fi
 say "the log /var/log/vcnencodefix.log was kept"
 
