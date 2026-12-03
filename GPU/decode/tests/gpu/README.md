@@ -35,6 +35,8 @@ Mac has to be reset. Before any run marked "can hang" below:
 | `tools/driver/dscdiff.py`, `vcnmsg.py`, `mk4k.py`, `mkvp9.py`, `rawpatch` | no | no | none |
 | `mkfield.py` | no | no | none |
 | `av1hdr.py` | no | no | none |
+| `tools/diag/selftest.py --gpu` | the decoders' integration test: every stream in `tests/media` on the GPU with the freshly built plug-ins (`decode/build`), each required to be `BIT-EXACT` against a CPU decode (PyAV), the spatial-SVC stream `REFUSED` ([tools/diag/README.md](../../../tools/diag/README.md)) | **yes** | none; exit 3 when PyAV is missing |
+| `vtdiag` (`tools/vtdiag.c`) | yes, through VideoToolbox: hardware H.264 and HEVC encodes (up to 7680x4320) and an AV1 decoder session; `-psnr10` adds a Main10 round trip | low risk | none; exit 2 when a path that is offered fails |
 
 The switches must have exactly these values. Anything else leaves the program unarmed: it
 stops with "GPU submission disabled" before it sends anything.
@@ -141,6 +143,8 @@ VCNVP9_SESSION=vp9 VCNVP9_ALLOW_GPU=yes-i-know-it-can-hang \
 - `-v` prints what the session does. `-n N` stops after N frames. `-b` is a benchmark: no
   pixels are read, it prints speed and memory. `-png dir N` saves every Nth frame as a
   half size PNG, for clips with no reference.
+- `VCNVP9_DUMP_YUV=<file>` also appends every frame as planar I420 (8-bit), and
+  `tools/diag/pixdiff.py` shows where those pixels differ from a CPU decode.
 - Apple's driver has no VP9. This decoder borrows the driver's AV1 session and writes the
   VP9 messages itself. It only runs on driver builds listed in `decode/vp9/vcnvp9.c`, with
   no override.

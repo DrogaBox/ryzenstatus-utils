@@ -21,6 +21,7 @@
 #   vp9dump       VP9 parser check, no driver and no GPU
 #   vc1info       what a VC-1 stream holds (field-interlaced frames or not), no driver and no GPU
 #   rawpatch      tools/driver/rawpatch.c, unpacks a macOS update image
+#   vtdiag        tools/vtdiag.c, the hardware decoders and encoders VideoToolbox offers (no switch)
 #
 # decode_ivf and decode_vp9 are built from the same sources as the two plug-ins, at the same
 # optimisation level, plus -DVCN_DRYRUN_TOOLS: that adds the memory dump helpers the lldb dry
@@ -90,5 +91,7 @@ build driveruuid $T/driveruuid.c common/vcndriver.c $CF $IOKIT
 build vp9dump $T/vp9dump.c vp9/vp9parse.c
 build vc1info -Ivc1 $T/vc1info.c vc1/vc1parse.c
 build rawpatch ../tools/driver/rawpatch.c
+# tools/vtdiag.c: what VideoToolbox offers each codec and whether it works (opens the GPU to encode)
+build vtdiag ../tools/vtdiag.c $CF $VT
 
 print "built the GPU test programs in decode/$B (nothing was run)"
