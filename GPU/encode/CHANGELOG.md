@@ -4,7 +4,10 @@
 
 - New service fix, *async* (on by default; `--no-async` turns it off), in every `VTEncoderXPCService` that loads the
   HEVC plug-in `AppleGVAHEVCEncoder` of 26.7.3 (`D2B848E1-ACD9-396B-8948-0882C65F601F`) or 26.7.4
-  (`01F6B94A-A77D-3549-B18B-CBA81F4630B3`, `__TEXT` byte-identical). `EncodeFrame` waited for each frame's statistics
+  (`01F6B94A-A77D-3549-B18B-CBA81F4630B3`, `__TEXT` byte-identical), and the one shared by 15.8.2 and 15.8.3
+  (`FD24EB7C-0B0E-3438-A43B-133E93E94EFA`): its `EncodeFrame`, the entries of `CompleteFrames` and the destructor, the
+  record push and the worker dispatch are byte-identical apart from rel32 fields, the object fields are the same and
+  every reference to them has a counterpart; not run on 15.8. `EncodeFrame` waited for each frame's statistics
   job and encode before returning, so the app could prepare the next frame only after the GPU was done. Six sites and
   a code page allocated within 1 GB of the plug-in move that wait to the next `EncodeFrame`, to `CompleteFrames` and
   to the destructor. On the statistics path the presentation-time push now follows the wait, and the record push and
@@ -18,7 +21,9 @@
 - The service writes async only while no thread is inside the encoder's frame, flush or teardown code (return
   addresses on the stacks are checked), retries for up to 30 s, and never removes it from a running process.
 - Tests: `tests/async_test.c` checks the eight pieces against the plug-in on disk and writes the generated code;
-  `tests/async_listing.sh` disassembles it and compares it with `tests/async_listing.txt`. `tests/async_inject.c`
+  `tests/async_listing.sh` disassembles it and compares it with `tests/async_listing.txt`, for 26.7.3 and, with each
+  target renamed to its 26.7.3 counterpart, for 15.8.2/15.8.3. `ASYNC_IMAGES` adds plug-in copies of other builds to
+  the disk check. `tests/async_inject.c`
   (built, not run by `build.sh`) runs the service's own code on a test process.
 - The kext's code is unchanged from 1.3.1 (only its version number moves); a booted 1.3.1 kext keeps working with this
   service.

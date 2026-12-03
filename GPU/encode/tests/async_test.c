@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <mach-o/loader.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -18,10 +19,10 @@
 
 #include "../tool/patches.h"
 
-static int disk_check(void) {
-  int fd = open(kWideImage, O_RDONLY);
+static int disk_check(const char* path, const char* where) {
+  int fd = open(path, O_RDONLY);
   if (fd < 0) {
-    printf("async: no plug-in on this Mac, disk check skipped\n");
+    printf("async: no plug-in at %s, disk check skipped\n", where);
     return 0;
   }
   struct stat st;
@@ -50,8 +51,8 @@ static int disk_check(void) {
     fails += memcmp(m + b->site[k].off, b->site[k].orig, b->site[k].len) != 0;
   fails += memcmp(m + b->pushOff, b->push, kAsyncPushLen) != 0;
   fails += memcmp(m + b->dispOff, b->disp, kAsyncDispLen) != 0;
-  printf("async: plug-in %s (%s) on this Mac: %d of %d pieces differ\n", uuid,
-         b->macos, fails, kAsyncSites + 2);
+  printf("async: plug-in %s (%s) at %s: %d of %d pieces differ\n", uuid,
+         b->macos, where, fails, kAsyncSites + 2);
   return fails;
 }
 
@@ -60,20 +61,34 @@ static void put(FILE* f, const char* name, const uint8_t* p, size_t n) {
   for (size_t i = 0; i < n; i++) fprintf(f, ".byte 0x%02x\n", p[i]);
 }
 
+// async_test [<out.s> [<uuid>]]: the listing is written for the 26.7.3 build
+// unless another validated build's UUID is given. ASYNC_IMAGES: optional
+// copies of other plug-in builds (space-separated paths) checked as well.
 int main(int argc, char** argv) {
-  int fails = disk_check();
+  int fails = disk_check(kWideImage, "this Mac");
+  const char* extra = getenv("ASYNC_IMAGES");
+  if (extra && *extra) {
+    char list[4096];
+    snprintf(list, sizeof(list), "%s", extra);
+    for (char* t = strtok(list, " "); t; t = strtok(NULL, " "))
+      fails += disk_check(t, t);
+  }
   if (argc > 1) {
     FILE* f = fopen(argv[1], "w");
     if (!f) return 1;
-    const AsyncBuild* b = async_build("D2B848E1-ACD9-396B-8948-0882C65F601F");
+    const AsyncBuild* b = async_build(
+        argc > 2 ? argv[2] : "D2B848E1-ACD9-396B-8948-0882C65F601F");
     uint8_t cave[kAsyncCaveLen], site[kAsyncSites][kAsyncMaxSite];
-    if (!async_make(b, 0, 0x40000, cave, site)) return 1;
+    if (!b || !async_make(b, 0, 0x40000, cave, site)) return 1;
     // the build tables of 26.7.3 and 26.7.4 must agree (same __TEXT)
+    const AsyncBuild* b3 = async_build("D2B848E1-ACD9-396B-8948-0882C65F601F");
     const AsyncBuild* b4 =
         async_build("01F6B94A-A77D-3549-B18B-CBA81F4630B3");
+    uint8_t cave3[kAsyncCaveLen], site3[kAsyncSites][kAsyncMaxSite];
     uint8_t cave4[kAsyncCaveLen], site4[kAsyncSites][kAsyncMaxSite];
-    if (!b4 || !async_make(b4, 0, 0x40000, cave4, site4) ||
-        memcmp(cave, cave4, sizeof(cave)) || memcmp(site, site4, sizeof(site)))
+    if (!b3 || !b4 || !async_make(b3, 0, 0x40000, cave3, site3) ||
+        !async_make(b4, 0, 0x40000, cave4, site4) ||
+        memcmp(cave3, cave4, sizeof(cave3)) || memcmp(site3, site4, sizeof(site3)))
       fails++;
     put(f, "cave", cave, kAsyncCaveLen);
     static const char* names[kAsyncSites] = {"s_enc", "s_skip", "s_wait",

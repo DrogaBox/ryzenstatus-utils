@@ -170,7 +170,7 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   - *wide*: just before the statistics job is sent to the GPU, the work is split into more, smaller thread groups
     (for example 2 x 160 threads instead of 1 x 320 for 5120 wide). The total work is the same, and below 4097 pixels
     wide nothing changes at all.
-  - *async* (HEVC, 26.7.3 and 26.7.4): Apple's HEVC plug-in hands each frame to its worker and then waits for that
+  - *async* (HEVC; 26.7.3, 26.7.4, 15.8.2 and 15.8.3): Apple's HEVC plug-in hands each frame to its worker and then waits for that
     frame to be encoded before returning to the app, so the app prepares frame N+1 only after the GPU finished frame
     N. The patch moves that wait to the start of the next call, and to the flush and the end of the session, so the
     two overlap. Apple's own steps keep their order: each frame's statistics job and encode still run together, and
@@ -215,8 +215,8 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   failed with -18; after, H.264 supported and the session, with hardware required, encoded 30 frames. No FaceTime
   call was tested. A process already running when the service starts is patched then, and the fix applies to the
   next decoder or encoder it creates (the next call, or stop and start the camera).
-- async knows the HEVC plug-in of 26.7.3 and 26.7.4 only (identical code; run on 26.7.3 only); elsewhere it stays
-  off and `status` says why. `--no-async` or stopping the service does not remove it from an encoder process that
+- async knows the HEVC plug-in of 26.7.3 and 26.7.4 (identical code) and the one 15.8.2 and 15.8.3 share, whose
+  code is the same apart from addresses; only 26.7.3 was run. Elsewhere it stays off and `status` says why. `--no-async` or stopping the service does not remove it from an encoder process that
   already has it, because removing it with a frame in flight would race with Apple's code: it lasts until that
   process exits. It was run with vtenc and OBS only; other apps (Final Cut Pro, Compressor, HandBrake, FaceTime)
   were not tried.
