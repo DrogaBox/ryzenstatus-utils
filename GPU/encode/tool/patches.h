@@ -2,6 +2,7 @@
 // VTEncoderXPCService (preset, wide, hevc10), one inside ContinuityCaptureAgent
 // and avconferenced (cc).
 #pragma once
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -119,3 +120,90 @@ typedef struct {
 } Hevc10Build;
 const Hevc10Build* hevc10_build(
     const char* uuid);  // NULL if the build was not validated
+
+// ---- async: AppleGVAHEVCEncoder (the same image as wide) ----
+// "async": AppleGVAHEVCEncoder's EncodeFrame returns once the
+// frame is handed to the GPU instead of waiting for the GPU to finish it. The
+// wait moves to the start of the next EncodeFrame (and of CompleteFrames and
+// the destructor), so the GPU encodes frame N while the client copies and
+// sends frame N+1. At most one frame is in the GPU, as before.
+//
+// The plug-in's C++ encoder (26.7.3/26.7.4 offsets, IDA):
+//   EncodeFrame    0xB280  builds the frame record (a __block stack variable),
+//                          pushes the frame's pts into the deque at +0xABA90
+//                          (popped by the worker when it emits a frame, so the
+//                          worker must be idle here), then:
+//     plain path   pushes the record into the deque at +0xABAE8, dispatches
+//                  the worker (block sub_C79B: pops one record once the deque
+//                  holds the reorder depth and encodes it) and waits.
+//     stats path   (flag byte +0xABB28 or dword +0xABAD0 set at session start,
+//                  taken by vtenc and OBS): dispatches the frame statistics
+//                  block (sub_C647, Metal, writes into the record) and the
+//                  worker together on the concurrent queue, waits for both,
+//                  then pushes the record.
+//   CompleteFrames 0xB5BE  drains the deque on the calling thread.
+//   destructor     0xBDD6  frees what the worker uses.
+//   group +0xABB18, queue +0xABB20 ("Main Concurrent Task Queue").
+// Patched:
+//   entry waits    CompleteFrames and the destructor first wait for the group
+//                  (the frame the last EncodeFrame handed over); EncodeFrame
+//                  too on the plain path.
+//   0xB2AA         the pts push: stays here on the plain path; on the stats
+//                  path it moves after the wait, so the statistics of frame N
+//                  are computed while the worker still encodes the frame
+//                  before, as in the original.
+//   0xB437         stats path: no worker dispatch before the wait.
+//   0xB4F7         the wait. Plain path: nothing (return). Stats path: wait
+//                  for the statistics block and the worker, push the pts and
+//                  the record (the original code at 0xB51C), dispatch the
+//                  worker (the original code at 0xB4B1), return.
+// What the stats path still does before its wait while the worker runs: the
+// stack record, the frame counter (+0xABA18, read by the worker only in
+// sub_800C, a statistics report when +0xABA04 == 1) and the frame rate float
+// (+0xABA0C); the original also ran the statistics block beside the worker.
+// With the record pushed before the worker runs, the worker pops a frame one
+// call earlier than before but with the same statistics available (those of
+// every record in the deque); the plain path already worked that way.
+// The deque push is a plain memcpy of a 240-byte record whose CVPixelBuffer
+// and output block were retained before it (the byref dispose helper is
+// empty), so returning early frees nothing the worker still needs.
+enum { kAsyncSites = 6, kAsyncMaxSite = 19, kAsyncCaveLen = 384 };
+enum { kAsyncPushLen = 77, kAsyncDispLen = 70 };
+
+typedef struct {
+  uint32_t off;  // in the image (vmaddr space, the image starts at 0)
+  uint8_t len;
+  uint8_t orig[kAsyncMaxSite];
+} AsyncSite;
+
+// site order
+enum {
+  kAsyncEncEntry,
+  kAsyncStatsSkip,
+  kAsyncWait,
+  kAsyncCompleteEntry,
+  kAsyncDtorEntry,
+  kAsyncPts
+};
+
+typedef struct {
+  const char* macos;
+  const char* uuid;
+  AsyncSite site[kAsyncSites];
+  uint32_t pushOff;  // 0xB51C: the stats path's record push (copied)
+  uint8_t push[kAsyncPushLen];
+  uint32_t dispOff;  // 0xB4B1: the worker dispatch (copied)
+  uint8_t disp[kAsyncDispLen];
+  uint32_t fastExit;  // 0xB569: EncodeFrame's dispose-and-return
+} AsyncBuild;
+
+const AsyncBuild* async_build(const char* uuid);  // NULL if not validated
+
+// image: where the plug-in is loaded (its slide + 0); cave: kAsyncCaveLen
+// bytes of executable memory within +-2 GB of it. Fills the cave's bytes and
+// the bytes for each site (site[k].len of them). false if a displacement does
+// not fit in 32 bits. The caller checks that the image holds site[k].orig,
+// push and disp before writing anything.
+bool async_make(const AsyncBuild* b, uint64_t image, uint64_t cave,
+                uint8_t outCave[kAsyncCaveLen],
+                uint8_t outSite[kAsyncSites][kAsyncMaxSite]);

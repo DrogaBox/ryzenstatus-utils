@@ -90,6 +90,14 @@ xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror tests/ftenc_test.c tool/pa
 xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror -fblocks -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   tests/hevc10_test.c tool/patches.c -o $B/obj/hevc10_test
 $B/obj/hevc10_test | tail -1
+xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+  tests/async_test.c tool/patches.c -o $B/obj/async_test
+# ASYNC_IMAGES: optional copies of other AppleGVAHEVCEncoder builds whose async pieces are checked too
+ASYNC_IMAGES=${ASYNC_IMAGES:-} $B/obj/async_test
+zsh tests/async_listing.sh $B/obj/async_test $B/obj
+# async_inject runs the service's own async code inside vtenc on the GPU: built here, run by hand
+xcrun clang $TFLAGS -O1 -g -Wno-unused-function -I../install -dynamiclib tests/async_inject.c tool/patches.c \
+  tool/efi.c ../install/ocentry.c -framework CoreFoundation -o $B/obj/async_inject.dylib
 xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/floor_test.cpp -o $B/obj/floor_test
 $B/obj/floor_test | tail -1
 xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/hevc10_gate_test.cpp -o $B/obj/hevc10_gate_test

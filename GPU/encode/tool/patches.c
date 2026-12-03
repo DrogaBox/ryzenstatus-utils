@@ -770,3 +770,244 @@ const Hevc10Build* hevc10_build(const char* uuid) {
     if (!strcmp(kHevc10Builds[i].uuid, uuid)) return &kHevc10Builds[i];
   return NULL;
 }
+
+// ---- async ----
+
+#define ASYNC_ENTRY_R15 {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57}  // push rbp; mov rbp,rsp; push r15
+#define ASYNC_ENTRY_R14 {0x55, 0x48, 0x89, 0xe5, 0x41, 0x56}  // ...; push r14
+#define SITES_267                                                          \
+  {{0xB280, 6, ASYNC_ENTRY_R15},                                                 \
+   {0xB437, 6, {0x49, 0x83, 0xfe, 0x01, 0x75, 0x74}}, /* cmp r14,1; jne */ \
+   {0xB4F7, 19, {0x48, 0x8b, 0xbb, 0x18, 0xbb, 0x0a, 0x00, /* rdi=group */ \
+                 0x48, 0xc7, 0xc6, 0xff, 0xff, 0xff, 0xff, /* rsi=-1 */    \
+                 0xe8, 0x46, 0xcf, 0x01, 0x00}}, /* dispatch_group_wait */  \
+   {0xB5BE, 6, ASYNC_ENTRY_R15},                                                 \
+   {0xBDD6, 6, ASYNC_ENTRY_R14},                                                 \
+   {0xB2AA, 19, {0x48, 0x81, 0xc7, 0x90, 0xba, 0x0a, 0x00, /* rdi+=pts */  \
+                 0x4c, 0x8d, 0x7e, 0x54,       /* lea r15, [rsi+0x54] */    \
+                 0x4c, 0x89, 0xfe,             /* mov rsi, r15 */          \
+                 0xe8, 0xc9, 0x2f, 0x00, 0x00}}} /* call the pts push */
+#define PUSH_267                                                             \
+  {0x48, 0x8b, 0xb5, 0xc8, 0xfe, 0xff, 0xff, 0x80, 0x7e, 0x50, 0x01, 0x75,   \
+   0x2d, 0x48, 0x8b, 0x46, 0x30, 0x48, 0x3b, 0x83, 0x50, 0xba, 0x0a, 0x00,   \
+   0x76, 0x19, 0x48, 0x83, 0xc6, 0x30, 0x48, 0x8d, 0xbb, 0x48, 0xbb, 0x0a,   \
+   0x00, 0xe8, 0x4e, 0x3b, 0x00, 0x00, 0x48, 0x8b, 0xb5, 0xc8, 0xfe, 0xff,   \
+   0xff, 0xeb, 0x07, 0x48, 0x89, 0x83, 0x50, 0xba, 0x0a, 0x00, 0x48, 0x81,   \
+   0xc3, 0xe8, 0xba, 0x0a, 0x00, 0x48, 0x83, 0xc6, 0x28, 0x48, 0x89, 0xdf,   \
+   0xe8, 0x39, 0x34, 0x00, 0x00}
+#define DISP_267                                                             \
+  {0x48, 0x8b, 0xbb, 0x18, 0xbb, 0x0a, 0x00, 0x48, 0x8b, 0xb3, 0x20, 0xbb,   \
+   0x0a, 0x00, 0x48, 0x8b, 0x05, 0x8a, 0x7c, 0x02, 0x00, 0x48, 0x8d, 0x95,   \
+   0x98, 0xfe, 0xff, 0xff, 0x48, 0x89, 0x02, 0x48, 0xc7, 0x42, 0x08, 0x00,   \
+   0x00, 0x00, 0x40, 0x48, 0x8d, 0x05, 0xbc, 0x12, 0x00, 0x00, 0x48, 0x89,   \
+   0x42, 0x10, 0x48, 0x8d, 0x05, 0xd6, 0x86, 0x02, 0x00, 0x48, 0x89, 0x42,   \
+   0x18, 0x48, 0x89, 0x5a, 0x20, 0xe8, 0x4d, 0xcf, 0x01, 0x00}
+
+// 15.8.2 and 15.8.3 share one plug-in. Its EncodeFrame, the first bytes of
+// CompleteFrames and the destructor, the record push and the worker dispatch
+// are byte-identical to 26.7.3 apart from rel32 fields (code moved by 0x27C,
+// the destructor by 0x26E); the object fields they use are the same, and
+// every reference to those fields in the plug-in has a counterpart at the
+// same place in the other build. The worker, the statistics block, the pts
+// push and the emit match too up to their first return.
+#define SITES_158                                                          \
+  {{0xB4FC, 6, ASYNC_ENTRY_R15},                                                 \
+   {0xB6B3, 6, {0x49, 0x83, 0xfe, 0x01, 0x75, 0x74}}, /* cmp r14,1; jne */ \
+   {0xB773, 19, {0x48, 0x8b, 0xbb, 0x18, 0xbb, 0x0a, 0x00, /* rdi=group */ \
+                 0x48, 0xc7, 0xc6, 0xff, 0xff, 0xff, 0xff, /* rsi=-1 */    \
+                 0xe8, 0xb4, 0xd8, 0x01, 0x00}}, /* dispatch_group_wait */  \
+   {0xB83A, 6, ASYNC_ENTRY_R15},                                                 \
+   {0xC044, 6, ASYNC_ENTRY_R14},                                                 \
+   {0xB526, 19, {0x48, 0x81, 0xc7, 0x90, 0xba, 0x0a, 0x00, /* rdi+=pts */  \
+                 0x4c, 0x8d, 0x7e, 0x54,       /* lea r15, [rsi+0x54] */    \
+                 0x4c, 0x89, 0xfe,             /* mov rsi, r15 */          \
+                 0xe8, 0xc5, 0x2f, 0x00, 0x00}}} /* call the pts push */
+#define PUSH_158                                                             \
+  {0x48, 0x8b, 0xb5, 0xc8, 0xfe, 0xff, 0xff, 0x80, 0x7e, 0x50, 0x01, 0x75,   \
+   0x2d, 0x48, 0x8b, 0x46, 0x30, 0x48, 0x3b, 0x83, 0x50, 0xba, 0x0a, 0x00,   \
+   0x76, 0x19, 0x48, 0x83, 0xc6, 0x30, 0x48, 0x8d, 0xbb, 0x48, 0xbb, 0x0a,   \
+   0x00, 0xe8, 0xbe, 0x3d, 0x00, 0x00, 0x48, 0x8b, 0xb5, 0xc8, 0xfe, 0xff,   \
+   0xff, 0xeb, 0x07, 0x48, 0x89, 0x83, 0x50, 0xba, 0x0a, 0x00, 0x48, 0x81,   \
+   0xc3, 0xe8, 0xba, 0x0a, 0x00, 0x48, 0x83, 0xc6, 0x28, 0x48, 0x89, 0xdf,   \
+   0xe8, 0x69, 0x35, 0x00, 0x00}
+#define DISP_158                                                             \
+  {0x48, 0x8b, 0xbb, 0x18, 0xbb, 0x0a, 0x00, 0x48, 0x8b, 0xb3, 0x20, 0xbb,   \
+   0x0a, 0x00, 0x48, 0x8b, 0x05, 0x0e, 0x7a, 0x02, 0x00, 0x48, 0x8d, 0x95,   \
+   0x98, 0xfe, 0xff, 0xff, 0x48, 0x89, 0x02, 0x48, 0xc7, 0x42, 0x08, 0x00,   \
+   0x00, 0x00, 0x40, 0x48, 0x8d, 0x05, 0xb4, 0x12, 0x00, 0x00, 0x48, 0x89,   \
+   0x42, 0x10, 0x48, 0x8d, 0x05, 0x62, 0x84, 0x02, 0x00, 0x48, 0x89, 0x42,   \
+   0x18, 0x48, 0x89, 0x5a, 0x20, 0xe8, 0xbb, 0xd8, 0x01, 0x00}
+
+static const AsyncBuild kAsyncBuilds[] = {
+    {"26.7.3 (25G342)", "D2B848E1-ACD9-396B-8948-0882C65F601F", SITES_267,
+     0xB51C, PUSH_267, 0xB4B1, DISP_267, 0xB569},
+    // __TEXT byte-identical to 26.7.3 (see the wide table)
+    {"26.7.4 (25G422)", "01F6B94A-A77D-3549-B18B-CBA81F4630B3", SITES_267,
+     0xB51C, PUSH_267, 0xB4B1, DISP_267, 0xB569},
+    {"15.8.2 (24H232), 15.8.3 (24H241)", "FD24EB7C-0B0E-3438-A43B-133E93E94EFA",
+     SITES_158, 0xB798, PUSH_158, 0xB72D, DISP_158, 0xB7E5},
+};
+
+const AsyncBuild* async_build(const char* uuid) {
+  for (size_t i = 0; i < sizeof(kAsyncBuilds) / sizeof(kAsyncBuilds[0]); i++)
+    if (!strcmp(kAsyncBuilds[i].uuid, uuid)) return &kAsyncBuilds[i];
+  return NULL;
+}
+
+static bool async_put_rel(uint8_t* at, uint64_t end, uint64_t to) {
+  int64_t d = (int64_t)to - (int64_t)end;
+  if (d != (int32_t)d) return false;
+  int32_t x = (int32_t)d;
+  memcpy(at, &x, 4);
+  return true;
+}
+
+// rel32 of a 5-byte jmp/call written at `at`
+static bool async_rel(uint8_t* p, uint64_t at, uint64_t to) {
+  return async_put_rel(p + 1, at + 5, to);
+}
+
+// A copied instruction's rel32 (at copy offset pos, instruction ending at copy
+// offset end) re-aimed at its original target.
+static bool async_reloc(uint8_t* copy, uint64_t origVm, uint64_t newVm, size_t pos,
+                  size_t end) {
+  int32_t d;
+  memcpy(&d, copy + pos, 4);
+  return async_put_rel(copy + pos, newVm + end, origVm + end + (int64_t)d);
+}
+
+bool async_make(const AsyncBuild* b, uint64_t image, uint64_t cave,
+                uint8_t outCave[kAsyncCaveLen],
+                uint8_t outSite[kAsyncSites][kAsyncMaxSite]) {
+  memset(outCave, 0xcc, kAsyncCaveLen);
+  uint8_t* c = outCave;
+  size_t n = 0;
+  bool ok = true;
+  const AsyncSite* w = &b->site[kAsyncWait];
+  int32_t d;
+  memcpy(&d, w->orig + 15, 4);
+  const uint64_t waitStub = image + w->off + 19 + (int64_t)d;
+
+  // wait(this in rdi): dispatch_group_wait(this->group, FOREVER) if the group
+  // exists. Keeps the argument registers. Called from a function's first
+  // instruction plus one call, so rsp is 16-aligned here and after 6 pushes.
+  static const uint8_t waitHead[] = {
+      0x57, 0x56, 0x52, 0x51, 0x41, 0x50, 0x41, 0x51,  // push rdi rsi rdx rcx r8 r9
+      0x48, 0x8b, 0xbf, 0x18, 0xbb, 0x0a, 0x00,  // mov rdi, [rdi+0xABB18]
+      0x48, 0x85, 0xff,                          // test rdi, rdi
+      0x74, 0x0c,                                // jz +12
+      0x48, 0xc7, 0xc6, 0xff, 0xff, 0xff, 0xff,  // mov rsi, -1
+  };
+  const size_t waitAt = n;
+  memcpy(c + n, waitHead, sizeof(waitHead));
+  n += sizeof(waitHead);
+  c[n] = 0xe8;  // call dispatch_group_wait
+  ok &= async_rel(c + n, cave + n, waitStub);
+  n += 5;
+  static const uint8_t waitTail[] = {0x41, 0x59, 0x41, 0x58, 0x59,
+                                     0x5a, 0x5e, 0x5f, 0xc3};  // pops, ret
+  memcpy(c + n, waitTail, sizeof(waitTail));
+  n += sizeof(waitTail);
+
+  // flag check on the object in rdi (EncodeFrame entry, pts site) or rbx (the
+  // wait site): jne +skip when either flag is set
+#define FLAGS(reg, skip)                                                 \
+  do {                                                                   \
+    static const uint8_t f[] = {0x80, reg, 0x28, 0xbb, 0x0a, 0x00, 0x00, \
+                                0x75, (uint8_t)((skip) + 9),             \
+                                0x83, reg, 0xd0, 0xba, 0x0a, 0x00, 0x00, \
+                                0x75, (uint8_t)(skip)};                  \
+    memcpy(c + n, f, sizeof(f));                                         \
+    n += sizeof(f);                                                      \
+  } while (0)
+  enum { kRdi = 0xbf, kRbx = 0xbb };  // ModRM of [reg+disp32], /7
+
+  // entries: call wait (EncodeFrame: plain path only), the 6 replaced bytes,
+  // jmp back
+  uint64_t to[kAsyncSites] = {0};
+  static const int entries[] = {kAsyncEncEntry, kAsyncCompleteEntry,
+                                kAsyncDtorEntry};
+  for (size_t i = 0; i < sizeof(entries) / sizeof(entries[0]); i++) {
+    const AsyncSite* s = &b->site[entries[i]];
+    to[entries[i]] = cave + n;
+    if (entries[i] == kAsyncEncEntry) FLAGS(kRdi, 5);
+    c[n] = 0xe8;
+    ok &= async_rel(c + n, cave + n, cave + waitAt);
+    n += 5;
+    memcpy(c + n, s->orig, 6);
+    n += 6;
+    c[n] = 0xe9;
+    ok &= async_rel(c + n, cave + n, image + s->off + 6);
+    n += 5;
+  }
+
+  // the pts push: lea r15 always; the push itself on the plain path only
+  const AsyncSite* pt = &b->site[kAsyncPts];
+  memcpy(&d, pt->orig + 15, 4);
+  const uint64_t ptsPush = image + pt->off + 19 + (int64_t)d;
+  to[kAsyncPts] = cave + n;
+  memcpy(c + n, pt->orig + 7, 4);  // lea r15, [rsi+0x54]
+  n += 4;
+  FLAGS(kRdi, 15);
+  memcpy(c + n, pt->orig, 7);  // add rdi, 0xABA90
+  n += 7;
+  memcpy(c + n, pt->orig + 11, 3);  // mov rsi, r15
+  n += 3;
+  c[n] = 0xe8;
+  ok &= async_rel(c + n, cave + n, ptsPush);
+  n += 5;
+  c[n] = 0xe9;  // skip: back after the site
+  ok &= async_rel(c + n, cave + n, image + pt->off + 19);
+  n += 5;
+
+  // the wait site
+  to[kAsyncWait] = cave + n;
+  FLAGS(kRbx, 5);
+  c[n] = 0xe9;  // plain path: jmp fastExit
+  ok &= async_rel(c + n, cave + n, image + b->fastExit);
+  n += 5;
+  // stats path: the original wait (rel32 re-aimed)
+  memcpy(c + n, w->orig, w->len);
+  ok &= async_reloc(c + n, image + w->off, cave + n, 15, 19);
+  n += w->len;
+  // the pts push moved here: rdi = this + 0xABA90, rsi = r15 (a2 + 0x54, kept
+  // in r15 since the entry)
+  static const uint8_t ptsArgs[] = {0x48, 0x8d, 0xbb, 0x90, 0xba, 0x0a, 0x00,
+                                    0x4c, 0x89, 0xfe};
+  memcpy(c + n, ptsArgs, sizeof(ptsArgs));
+  n += sizeof(ptsArgs);
+  c[n] = 0xe8;
+  ok &= async_rel(c + n, cave + n, ptsPush);
+  n += 5;
+  // the record push (two calls re-aimed); it leaves rbx = this + 0xABAE8
+  memcpy(c + n, b->push, kAsyncPushLen);
+  ok &= async_reloc(c + n, image + b->pushOff, cave + n, 0x26, 0x2a);
+  ok &= async_reloc(c + n, image + b->pushOff, cave + n, 0x49, 0x4d);
+  n += kAsyncPushLen;
+  static const uint8_t back[] = {0x48, 0x81, 0xeb, 0xe8, 0xba, 0x0a,
+                                 0x00};  // sub rbx, 0xABAE8
+  memcpy(c + n, back, sizeof(back));
+  n += sizeof(back);
+  // the worker dispatch (GOT load, two leas and the call re-aimed)
+  memcpy(c + n, b->disp, kAsyncDispLen);
+  ok &= async_reloc(c + n, image + b->dispOff, cave + n, 0x11, 0x15);
+  ok &= async_reloc(c + n, image + b->dispOff, cave + n, 0x2a, 0x2e);
+  ok &= async_reloc(c + n, image + b->dispOff, cave + n, 0x35, 0x39);
+  ok &= async_reloc(c + n, image + b->dispOff, cave + n, 0x42, 0x46);
+  n += kAsyncDispLen;
+  c[n] = 0xe9;
+  ok &= async_rel(c + n, cave + n, image + b->fastExit);
+  n += 5;
+  if (n > kAsyncCaveLen) return false;
+
+  // the stats path's early worker dispatch: straight to the wait site
+  to[kAsyncStatsSkip] = image + w->off;
+
+  for (int k = 0; k < kAsyncSites; k++) {
+    const AsyncSite* s = &b->site[k];
+    memset(outSite[k], 0x90, kAsyncMaxSite);
+    outSite[k][0] = 0xe9;
+    ok &= async_rel(outSite[k], image + s->off, to[k]);
+  }
+  return ok;
+}

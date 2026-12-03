@@ -128,7 +128,8 @@ in [install/README.md](install/README.md#undo-everything).
 
 Written by DrogaBox. Izzy ([wh0ami7](https://github.com/wh0ami7)) published and maintained
 the decoders as *vcn-video-decoders*, tested them on an RX 6900 XT and wrote most of the
-input checks in the parsers. Third-party material is listed in [NOTICE.md](NOTICE.md).
+input checks in the parsers. warick tested the encoding fix on an RX 6900 XT and on Apple
+Silicon Macs; his OBS reports at 5K and 8K led to the *async* fix. Third-party material is listed in [NOTICE.md](NOTICE.md).
 
 ## License
 
