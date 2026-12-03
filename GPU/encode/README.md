@@ -54,9 +54,11 @@ From 1.3.0 the service also fixes video calls (*cc*):
 
 ## Requirements
 
-- A Navi 21 GPU (device ID 0x73A0-0x73AF or 0x73BF). Only an RX 6800 XT has been tested.
-- macOS **14.8.9 (23J631)**, **15.8.2 (24H232)**, **15.8.3 (24H241)** or **26.7.3 (25G342)**. Only 26.7.3 has been run
-  on a GPU; the others were checked in IDA (same code and offsets) and with the CPU test of the wide patch. Every part
+- A Navi 21 GPU (device ID 0x73A0-0x73AF or 0x73BF). Tested here on an RX 6800 XT; testers have run it on an RX 6900 XT.
+- macOS **14.8.9 (23J631)**, **15.8.2 (24H232)**, **15.8.3 (24H241)**, **26.7.3 (25G342)** or **26.7.4 (25G422)**. 26.7.3
+  was run here on a GPU; testers ran preset and wide on 15.8.3 and report async at 5K60 in OBS on Sequoia and Tahoe
+  (RX 6900 XT). The rest was checked in IDA (same code and offsets) and with the CPU test of the wide patch. cc stays
+  off on 14.8.9 and 26.7.4 (their VideoProcessing is not in its table). Every part
   checks the exact build of the Apple file it changes and stays off on any other build, so a macOS update cannot break
   anything; it only switches the fix off until a new version supports it.
 - OpenCore with **Lilu 1.7.0 or newer** (for the kext).
@@ -151,7 +153,7 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   service fixes off.
 - Boot arguments for the kext: `-vcnflooroff` turns it off; `-vcnfloorall` also applies the floor to hardware
   *decoding* (not tested); `vcnfloor=N` replaces the floor value the kext requests (default 132297; 0 is ignored;
-  only the default was measured); `-vcnhevc10` (off by default; with the 1.2.6 service it gives a correct 10-bit picture on 26.7.3, see `hevc10` below) prepares
+  only the default was measured); `-vcnhevc10` (off by default; with the service's `hevc10` fix it gives a correct 10-bit picture, measured on 26.7.3, see `hevc10` below) prepares
   `IOGVAHEVCEncode` = `"2"` and profile 2 (HEVC Main10) in `IOGVAHEVCEncodeCapabilities` on supported AMD
   accelerators, and with the 1.2.6 kext publishes Main10 only while the running `vcnencodefix` service reports the `hevc10` driver patch active through `hw.vcnhevc10` (waiting at `waiting for vcnencodefix service` or restoring the originals at `off: service says the driver patch is not active` if the macOS build is not validated, `--no-hevc10` is set, or the service stops; needs the 1.2.6 kext on the EFI and a reboot, and without the new kext nothing changes). Its state is in `VCNHEVC10` on `IOResources`; `-vcnfloordbg` and `-vcnfloorbeta` are
   Lilu's usual debug and newer-macOS switches.
@@ -166,7 +168,7 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   process (where macOS runs hardware encoders) it changes a few instructions in that process's memory, the way a
   debugger sets a breakpoint. Files on disk, the system volume and other processes are never touched.
   - *preset*: the driver reads the preset from a field nobody sets; the read becomes the constant "speed".
-  - *hevc10* (26.7.3 only): the AMD library told the video engine the input was 8-bit NV12 for a 10-bit session and never passed the chroma quantizer offset the stream header declares for 10 bits (Cr -3). The service changes those two places in the driver, together or not at all. 8-bit and H.264 sessions are unaffected.
+  - *hevc10* (26.7.3, 26.7.4, 15.8.2 and 15.8.3; only 26.7.3 was run on a GPU): the AMD library told the video engine the input was 8-bit NV12 for a 10-bit session and never passed the chroma quantizer offset the stream header declares for 10 bits (Cr -3). The service changes those two places in the driver, together or not at all. 8-bit and H.264 sessions are unaffected.
   - *wide*: just before the statistics job is sent to the GPU, the work is split into more, smaller thread groups
     (for example 2 x 160 threads instead of 1 x 320 for 5120 wide). The total work is the same, and below 4097 pixels
     wide nothing changes at all.
@@ -195,9 +197,10 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
 
 ## Limitations
 
-- Only the four macOS builds listed under Requirements, and only 26.7.3 was run on a GPU. Other builds: both halves
-  stay off (`doctor.sh` says why).
-- Only tested on one RX 6800 XT. Other Navi 21 cards use the same driver code but were not tested.
+- Only the five macOS builds listed under Requirements (see there for what was run on a GPU). Other builds: both
+  halves stay off (`doctor.sh` says why).
+- Tested here on one RX 6800 XT, and by testers on an RX 6900 XT. Other Navi 21 cards use the same driver code but
+  were not tested.
 - With NootRX, macOS loads AMDRadeonX6800HWLibs instead of AMDRadeonX6000HWLibs. The kext hooks both (the function
   it changes is the same code), but it was only run with AMDRadeonX6000HWLibs.
 - Power use while encoding was not measured; the clock floor keeps the video engine at full speed during an encode
@@ -208,7 +211,7 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   first frame about 260 ms after the start (measured with 1.0.1 in OBS: patched 148 ms after the start). If a frame wider than 4096 is sent before the patch, that frame stalls
   the GPU for a few seconds (version 1.0.0 looked for new processes only every 250 ms and lost that race in OBS at
   5120x2160).
-- cc knows the VideoProcessing of macOS 15.8.2 and 26.7.2/26.7.3 only; elsewhere it stays off and `status` says
+- cc knows the VideoProcessing of macOS 15.8.2/15.8.3 (the same file) and 26.7.2/26.7.3 only; elsewhere (26.7.4 included) it stays off and `status` says
   why. The decoder part was run with a real iPhone camera on an RX 6900 XT (15.8.2): `Created HW video decoder`, HEVC
   1920x1088 decoded in 5 to 9 ms a frame. The encoder part was run on its exact code in a test process on a
   MacPro7,1 SMBIOS (26.7.3, RX 6800 XT, `tests/ftenc_test.c`): before, H.264 reported unsupported and the session
@@ -220,7 +223,7 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   already has it, because removing it with a frame in flight would race with Apple's code: it lasts until that
   process exits. It was run with vtenc and OBS only; other apps (Final Cut Pro, Compressor, HandBrake, FaceTime)
   were not tried.
-- HEVC Main only unless `-vcnhevc10` is set and the `hevc10` service fix applies (26.7.3 only; measured PSNR Y 47.0, U 43.7, V 46.1 dB). Sizes accepted by macOS are unchanged.
+- HEVC Main only unless `-vcnhevc10` is set and the `hevc10` service fix applies (26.7.3, 26.7.4, 15.8.2 and 15.8.3; measured on 26.7.3 only, PSNR Y 47.0, U 43.7, V 46.1 dB). Sizes accepted by macOS are unchanged.
 - The wide fix was checked by running its exact code on the CPU for every width up to 16384 (arguments identical
   to the original up to 4096 wide, the same total work above), and on the GPU at 5120x2160 only. Other widths above
   4096 were not encoded, and whether rate control behaves exactly as below 4096 was not checked.
