@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.4.0
+
+- New service fix, *async* (on by default; `--no-async` turns it off), in every `VTEncoderXPCService` that loads the
+  HEVC plug-in `AppleGVAHEVCEncoder` of 26.7.3 (`D2B848E1-ACD9-396B-8948-0882C65F601F`) or 26.7.4
+  (`01F6B94A-A77D-3549-B18B-CBA81F4630B3`, `__TEXT` byte-identical). `EncodeFrame` waited for each frame's statistics
+  job and encode before returning, so the app could prepare the next frame only after the GPU was done. Six sites and
+  a code page allocated within 1 GB of the plug-in move that wait to the next `EncodeFrame`, to `CompleteFrames` and
+  to the destructor. On the statistics path the presentation-time push now follows the wait, and the record push and
+  worker dispatch are Apple's own instructions copied after it, so every step keeps its order.
+- Measured on 26.7.3 through the encoder service, the same evening, installed with and without `--no-async` (vtenc,
+  every frame copied into a pool buffer, as fast as possible): 3840x2160 83 -> 106 fps, 5120x2880 48 -> 62 fps,
+  7680x4320 22 -> 28 fps; 5120x2880 paced at 60 fps 48 -> 60.6 fps. With 8 reused, untouched buffers: no change.
+  Bitstream byte-identical with and without, in a test process (3840x2160, 7680x4320, reordering, real time, Main10).
+  OBS 33.0.1 with async: 5120x2880 @ 60 fps repeated 31 of 1210 frames (first 2 s only), 7680x4320 @ 25 fps 6 of 380,
+  7680x4320 @ 30 fps still behind.
+- The service writes async only while no thread is inside the encoder's frame, flush or teardown code (return
+  addresses on the stacks are checked), retries for up to 30 s, and never removes it from a running process.
+- Tests: `tests/async_test.c` checks the eight pieces against the plug-in on disk and writes the generated code;
+  `tests/async_listing.sh` disassembles it and compares it with `tests/async_listing.txt`. `tests/async_inject.c`
+  (built, not run by `build.sh`) runs the service's own code on a test process.
+- The kext's code is unchanged from 1.3.1 (only its version number moves); a booted 1.3.1 kext keeps working with this
+  service.
+
 ## 1.3.1
 
 - FaceTime on the GPU after a lost packet: `install.sh` sets `TempSVCER = false` in

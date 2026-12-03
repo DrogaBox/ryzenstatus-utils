@@ -5,13 +5,14 @@ Faster, glitch-free HEVC/H.264 hardware encoding on AMD Navi 21 GPUs (RX 6800, 6
 them as `0x73BF`, never run; see [docs/hardware.md](../docs/hardware.md)) in macOS
 hackintoshes with OpenCore. Fixes the slow or stuttering OBS recordings at 4K60 and above.
 
-macOS's hardware encoder for AMD leaves three things wrong on these cards:
+macOS's hardware encoder for AMD leaves four things wrong on these cards:
 
 | Problem | What you see | Fixed by |
 |---|---|---|
 | The video engine (VCN) is never asked for clocks, so it often stays at its lowest speed (362 instead of 1400 MHz) for the whole recording | 3840x4320 and similar sizes encode at about 10 fps; OBS falls behind and takes a minute to stop | **VCNEncodeFloor.kext** (kernel half) |
 | The encoder never selects a speed preset, so the VCN runs its slowest default mode | 4K60 in OBS repeats about half of the frames ("skipped frames due to encoding lag") | **vcnencodefix** service (user-space half) |
 | Every HEVC frame runs a small GPU statistics job sized by the width; above 4096 pixels wide it asks the GPU for more threads per group than it allows | Widths like 5120 or 7680 stall the GPU for seconds per frame; screen glitches | **vcnencodefix** service |
+| Each HEVC frame call returns only after that frame is fully encoded, so the app prepares the next frame while the GPU waits | 5120x2880 encodes at 48 fps and 7680x4320 at 22 fps, so 5K60 in OBS cannot keep up | **vcnencodefix** service (*async*, from 1.4.0) |
 
 Measured on an RX 6800 XT, macOS 26.7.3, OBS 33.0.1 (HEVC, 30 s recordings):
 
@@ -26,6 +27,23 @@ Measured on an RX 6800 XT, macOS 26.7.3, OBS 33.0.1 (HEVC, 30 s recordings):
 
 In OBS, "skipped frames due to encoding lag" means OBS re-sent the previous picture because the encoder was busy:
 the file has every frame, but those are duplicates. That number is the one to watch.
+
+From 1.4.0 the service also lets the HEVC encoder take the next frame while the GPU is still encoding the previous
+one (*async*). Measured the same evening on the same RX 6800 XT (macOS 26.7.3) through macOS's encoder process, with
+the service installed with and without `--no-async`; VideoToolbox, every frame copied into one of the encoder's own
+buffers (as OBS does), as fast as possible:
+
+| VideoToolbox, HEVC | Without async | With async |
+|---|---|---|
+| 3840x2160, 50 Mbps | 83 fps | 106 fps |
+| 5120x2880, 60 Mbps | 48 fps | 62 fps |
+| 5120x2880, 60 Mbps, one frame every 1/60 s | 48 fps (falls behind) | 60.6 fps |
+| 7680x4320, 40 Mbps | 22 fps | 28 fps |
+
+With the same 8 buffers reused untouched the rate barely changed (3840x2160: 105 and 107 fps). In OBS 33.0.1 with
+async (HEVC, 40 Mbps): 5120x2880 @ 60 fps repeated 31 of 1210 frames, all in the first 2 s; 7680x4320 @ 25 fps 6 of
+380, also in the first 2 s; 7680x4320 @ 30 fps still falls behind (370 of 493 repeated), as the encoder tops out
+near 28 fps.
 
 From 1.3.0 the service also fixes video calls (*cc*):
 
@@ -129,8 +147,8 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
 
 - `sudo ./install.sh --preset balance` (or `quality`): a slower preset with better quality per bit than `speed`.
   The default `speed` is the one measured above; the others were not measured.
-- `sudo ./install.sh --no-wide`, `--no-preset`, `--no-cc` or `--no-hevc10`: install with one of the four service fixes
-  off.
+- `sudo ./install.sh --no-wide`, `--no-preset`, `--no-async`, `--no-cc` or `--no-hevc10`: install with one of the five
+  service fixes off.
 - Boot arguments for the kext: `-vcnflooroff` turns it off; `-vcnfloorall` also applies the floor to hardware
   *decoding* (not tested); `vcnfloor=N` replaces the floor value the kext requests (default 132297; 0 is ignored;
   only the default was measured); `-vcnhevc10` (off by default; with the 1.2.6 service it gives a correct 10-bit picture on 26.7.3, see `hevc10` below) prepares
@@ -152,6 +170,13 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   - *wide*: just before the statistics job is sent to the GPU, the work is split into more, smaller thread groups
     (for example 2 x 160 threads instead of 1 x 320 for 5120 wide). The total work is the same, and below 4097 pixels
     wide nothing changes at all.
+  - *async* (HEVC, 26.7.3 and 26.7.4): Apple's HEVC plug-in hands each frame to its worker and then waits for that
+    frame to be encoded before returning to the app, so the app prepares frame N+1 only after the GPU finished frame
+    N. The patch moves that wait to the start of the next call, and to the flush and the end of the session, so the
+    two overlap. Apple's own steps keep their order: each frame's statistics job and encode still run together, and
+    frames reach the worker one at a time. The bitstream was byte-identical with and without the patch in every mode
+    tried (3840x2160, 7680x4320, frame reordering, real time, Main10). The added code goes into a page the service
+    allocates next to the plug-in.
   - *cc*: for every `ContinuityCaptureAgent` (started when an app opens an iPhone camera) and `avconferenced`
     (FaceTime's call daemon, always running), three changes in its copy of VideoProcessing. Both decode the other
     side's video through AVConference and VideoProcessing's VCPDec, and both put `DecoderUsage = 1` in the decoder
@@ -165,7 +190,8 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
     preference, which also needs a real bridge device, still works. Every other process keeps Apple's code.
 
   Before writing, it checks that the file is the validated build, that the bytes to change are exactly the expected
-  ones, and that no thread is running them at that moment.
+  ones, and that no thread is running them at that moment. For *async* no thread may be anywhere inside the
+  encoder's frame, flush or teardown code, return addresses on each thread's stack included.
 
 ## Limitations
 
@@ -189,6 +215,11 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   failed with -18; after, H.264 supported and the session, with hardware required, encoded 30 frames. No FaceTime
   call was tested. A process already running when the service starts is patched then, and the fix applies to the
   next decoder or encoder it creates (the next call, or stop and start the camera).
+- async knows the HEVC plug-in of 26.7.3 and 26.7.4 only (identical code; run on 26.7.3 only); elsewhere it stays
+  off and `status` says why. `--no-async` or stopping the service does not remove it from an encoder process that
+  already has it, because removing it with a frame in flight would race with Apple's code: it lasts until that
+  process exits. It was run with vtenc and OBS only; other apps (Final Cut Pro, Compressor, HandBrake, FaceTime)
+  were not tried.
 - HEVC Main only unless `-vcnhevc10` is set and the `hevc10` service fix applies (26.7.3 only; measured PSNR Y 47.0, U 43.7, V 46.1 dB). Sizes accepted by macOS are unchanged.
 - The wide fix was checked by running its exact code on the CPU for every width up to 16384 (arguments identical
   to the original up to 4096 wide, the same total work above), and on the GPU at 5120x2160 only. Other widths above

@@ -1,0 +1,132 @@
+== cave
+pushq %rdi
+pushq %rsi
+pushq %rdx
+pushq %rcx
+pushq %r8
+pushq %r9
+movq 0xabb18(%rdi), %rdi
+testq %rdi, %rdi
+je 0x40020
+movq $-0x1, %rsi
+callq 0x28450
+popq %r9
+popq %r8
+popq %rcx
+popq %rdx
+popq %rsi
+popq %rdi
+retq
+cmpb $0x0, 0xabb28(%rdi)
+jne 0x40040
+cmpl $0x0, 0xabad0(%rdi)
+jne 0x40040
+callq 0x40000
+pushq %rbp
+movq %rsp, %rbp
+pushq %r15
+jmp 0xb286
+callq 0x40000
+pushq %rbp
+movq %rsp, %rbp
+pushq %r15
+jmp 0xb5c4
+callq 0x40000
+pushq %rbp
+movq %rsp, %rbp
+pushq %r14
+jmp 0xbddc
+leaq 0x54(%rsi), %r15
+cmpb $0x0, 0xabb28(%rdi)
+jne 0x40090
+cmpl $0x0, 0xabad0(%rdi)
+jne 0x40090
+addq $0xaba90, %rdi
+movq %r15, %rsi
+callq 0xe286
+jmp 0xb2bd
+cmpb $0x0, 0xabb28(%rbx)
+jne 0x400ac
+cmpl $0x0, 0xabad0(%rbx)
+jne 0x400ac
+jmp 0xb569
+movq 0xabb18(%rbx), %rdi
+movq $-0x1, %rsi
+callq 0x28450
+leaq 0xaba90(%rbx), %rdi
+movq %r15, %rsi
+callq 0xe286
+movq -0x138(%rbp), %rsi
+cmpb $0x1, 0x50(%rsi)
+jne 0x40108
+movq 0x30(%rsi), %rax
+cmpq 0xaba50(%rbx), %rax
+jbe 0x40101
+addq $0x30, %rsi
+leaq 0xabb48(%rbx), %rdi
+callq 0xf094
+movq -0x138(%rbp), %rsi
+jmp 0x40108
+movq %rax, 0xaba50(%rbx)
+addq $0xabae8, %rbx
+addq $0x28, %rsi
+movq %rbx, %rdi
+callq 0xe9a2
+subq $0xabae8, %rbx
+movq 0xabb18(%rbx), %rdi
+movq 0xabb20(%rbx), %rsi
+movq [0x33150], %rax
+leaq -0x168(%rbp), %rdx
+movq %rax, (%rdx)
+movq $0x40000000, 0x8(%rdx)
+leaq [0xc79b], %rax
+movq %rax, 0x10(%rdx)
+leaq [0x33bc0], %rax
+movq %rax, 0x18(%rdx)
+movq %rbx, 0x20(%rdx)
+callq 0x28444
+jmp 0xb569
+== s_enc
+jmp 0x40029
+nop
+== s_skip
+jmp 0xb4f7
+nop
+== s_wait
+jmp 0x40095
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+== s_complete
+jmp 0x4004b
+nop
+== s_dtor
+jmp 0x4005b
+nop
+== s_pts
+jmp 0x4006b
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop

@@ -1,6 +1,6 @@
 // vcnencodefix - user-space half of VCNEncodeFix.
 //
-// Applies three patches inside every VTEncoderXPCService (the process where
+// Applies four patches inside every VTEncoderXPCService (the process where
 // macOS runs hardware video encoders):
 //   preset  AMDRadeonVADriver2: the VCN encoder gets a speed (or
 //           balance/quality) preset on every frame
@@ -8,6 +8,9 @@
 //           the GPU's compute channel
 //   hevc10  AMDRadeonVADriver2: VCN 3 10-bit HEVC gets 10-bit P010 input
 //           format packets and the slice's Cr QP offset
+//   async   AppleGVAHEVCEncoder: EncodeFrame returns once the frame is handed
+//           to the GPU, so the GPU encodes one frame while the client copies
+//           and sends the next one (VCN0 was idle during that time)
 // and one inside every ContinuityCaptureAgent (an iPhone used as a camera) and
 // avconferenced (FaceTime calls), the processes that handle video calls:
 //   cc      VideoProcessing: the incoming HEVC stream is decoded by the GPU
@@ -34,7 +37,11 @@
 // validated builds (patches.c), the site's bytes must occur exactly once in its
 // __text, the target must hold the original (or already the patched) bytes, and
 // no thread of the target may be executing inside them. Anything else is left
-// alone.
+// alone. async also needs no thread anywhere inside the encoder's EncodeFrame,
+// CompleteFrames or destructor (return addresses on each thread's stack are
+// checked too), and its code goes into a page allocated next to the plug-in.
+// async is not undone by unpatch: a session with a frame in flight would race
+// with the original code, so it stays until the service exits.
 //
 // It also edits OpenCore's config.plist for the kernel half
 // (VCNEncodeFloor.kext); see efi.c.
@@ -116,6 +123,13 @@ static struct {
   uint64_t callVm, caveVm;  // image addresses before the slide
   uint8_t call[kWideCallLen], cave[kWideCaveLen];
 } gWide;
+
+static struct {
+  bool enabled, available;
+  char reason[200];
+  uuid_t uuid;
+  const AsyncBuild* build;  // the validated build of the plug-in on disk
+} gAsync;
 
 static struct {
   bool enabled, available;
@@ -459,6 +473,59 @@ static void locate_wide(void) {
   munmap(map, (size_t)st.st_size);
 }
 
+static void locate_async(void) {
+  gAsync.available = false;
+  int fd = open(kWideImage, O_RDONLY);
+  if (fd < 0) {
+    snprintf(gAsync.reason, sizeof(gAsync.reason), "%s: %s", kWideImage,
+             strerror(errno));
+    return;
+  }
+  struct stat st;
+  void* map = MAP_FAILED;
+  if (fstat(fd, &st) == 0 && st.st_size > 0)
+    map = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+  close(fd);
+  if (map == MAP_FAILED) {
+    snprintf(gAsync.reason, sizeof(gAsync.reason),
+             "cannot read the HEVC plug-in");
+    return;
+  }
+  const struct mach_header_64* mh = map;
+  const uint8_t* uuid = NULL;
+  const struct section_64* text = macho_text(mh, (size_t)st.st_size, &uuid);
+  char uuidStr[40] = "?";
+  if (uuid) uuid_unparse_upper(uuid, uuidStr);
+  const AsyncBuild* b = NULL;
+  if (!text || !uuid)
+    snprintf(gAsync.reason, sizeof(gAsync.reason),
+             "HEVC plug-in: not a single-architecture x86_64 image");
+  else if (!(b = async_build(uuidStr)))
+    snprintf(gAsync.reason, sizeof(gAsync.reason),
+             "AppleGVAHEVCEncoder build %s is not a validated build", uuidStr);
+  else {
+    // __TEXT starts at file offset 0 / vmaddr 0 in this image
+    const uint8_t* m = map;
+    uint64_t end = text->addr + text->size;
+    bool same = end <= (uint64_t)st.st_size && b->pushOff + kAsyncPushLen <= end &&
+                b->dispOff + kAsyncDispLen <= end &&
+                !memcmp(m + b->pushOff, b->push, kAsyncPushLen) &&
+                !memcmp(m + b->dispOff, b->disp, kAsyncDispLen);
+    for (int k = 0; same && k < kAsyncSites; k++)
+      same = b->site[k].off + b->site[k].len <= end &&
+             !memcmp(m + b->site[k].off, b->site[k].orig, b->site[k].len);
+    if (!same)
+      snprintf(gAsync.reason, sizeof(gAsync.reason),
+               "HEVC plug-in: the async sites hold other bytes");
+    else {
+      memcpy(gAsync.uuid, uuid, 16);
+      gAsync.build = b;
+      gAsync.available = true;
+    }
+  }
+  munmap(map, (size_t)st.st_size);
+}
+
 // ---- target processes ----
 
 typedef enum {
@@ -763,6 +830,175 @@ static int do_wide(task_t task, bool remove, char* msg, size_t len) {
   return 0;
 }
 
+// async: kOriginal when every site holds its original bytes, kPatched when
+// every site jumps into one cave page (found from the EncodeFrame entry jump)
+// holding exactly the code async_make makes for that page.
+static State async_state(task_t task, uint64_t base, uint64_t* caveOut) {
+  *caveOut = 0;
+  if (!base) return kNotLoaded;
+  uint8_t hdr[4096];
+  const uint8_t* uuid = NULL;
+  if (!rd(task, base, hdr, sizeof(hdr))) return kUnreadable;
+  if (!macho_text((const void*)hdr, sizeof(hdr), &uuid) || !uuid ||
+      memcmp(uuid, gAsync.uuid, 16) != 0)
+    return kOther;
+  const AsyncBuild* b = gAsync.build;
+  uint8_t cur[kAsyncSites][kAsyncMaxSite];
+  bool orig = true;
+  for (int k = 0; k < kAsyncSites; k++) {
+    if (!rd(task, base + b->site[k].off, cur[k], b->site[k].len))
+      return kUnreadable;
+    orig = orig && !memcmp(cur[k], b->site[k].orig, b->site[k].len);
+  }
+  if (orig) return kOriginal;
+  if (cur[kAsyncEncEntry][0] != 0xe9) return kOther;
+  int32_t d;
+  memcpy(&d, cur[kAsyncEncEntry] + 1, 4);
+  uint64_t cave = (base + b->site[kAsyncEncEntry].off + 5 + (int64_t)d) &
+                  ~(uint64_t)(vm_page_size - 1);
+  uint8_t want[kAsyncCaveLen], wantSite[kAsyncSites][kAsyncMaxSite],
+      have[kAsyncCaveLen];
+  if (!async_make(b, base, cave, want, wantSite)) return kOther;
+  for (int k = 0; k < kAsyncSites; k++)
+    if (memcmp(cur[k], wantSite[k], b->site[k].len)) return kOther;
+  if (!rd(task, cave, have, sizeof(have))) return kUnreadable;
+  if (memcmp(have, want, sizeof(have))) return kOther;
+  *caveOut = cave;
+  return kPatched;
+}
+
+// A page within 1 GB of the plug-in (the cave is reached with rel32 jumps).
+static uint64_t async_alloc(task_t task, uint64_t base) {
+  for (uint64_t d = 0x100000; d < 0x40000000; d += 0x100000)
+    for (int up = 0; up < 2; up++) {
+      mach_vm_address_t a = up ? base + d : base - d;
+      if (mach_vm_allocate(task, &a, vm_page_size, VM_FLAGS_FIXED) ==
+          KERN_SUCCESS)
+        return a;
+    }
+  return 0;
+}
+
+// No thread executes in [lo, hi) or returns into it: rip, the word at rsp (a
+// callee that has not pushed its frame yet) and the return address of every
+// frame on the rbp chain.
+static bool no_frame_inside(task_t task, uint64_t lo, uint64_t hi) {
+  thread_act_array_t threads;
+  mach_msg_type_number_t count = 0;
+  if (task_threads(task, &threads, &count) != KERN_SUCCESS) return false;
+  bool clear = true;
+  for (mach_msg_type_number_t i = 0; i < count; i++) {
+    x86_thread_state64_t st;
+    mach_msg_type_number_t sn = x86_THREAD_STATE64_COUNT;
+    if (clear && thread_get_state(threads[i], x86_THREAD_STATE64,
+                                  (thread_state_t)&st, &sn) != KERN_SUCCESS)
+      clear = false;
+    if (clear) {
+      uint64_t w;
+      if (st.__rip >= lo && st.__rip < hi) clear = false;
+      if (clear && rd(task, st.__rsp, &w, 8) && w >= lo && w < hi)
+        clear = false;
+      uint64_t fp = st.__rbp;
+      for (int f = 0; clear && fp && f < 256; f++) {
+        uint64_t fr[2];  // saved rbp, return address
+        if (!rd(task, fp, fr, sizeof(fr))) break;
+        if (fr[1] >= lo && fr[1] < hi) clear = false;
+        if (fr[0] <= fp) break;
+        fp = fr[0];
+      }
+    }
+    mach_port_deallocate(mach_task_self(), threads[i]);
+  }
+  vm_deallocate(mach_task_self(), (vm_address_t)threads,
+                count * sizeof(thread_act_t));
+  return clear;
+}
+
+// Returns 0 when patched (or already), 1 to retry later (plug-in not loaded,
+// not readable, or a thread inside the encoder), -1 on anything else.
+static int do_async(task_t task, bool remove, char* msg, size_t len) {
+  uint64_t base = wide_base(task, NULL), cave = 0;
+  State st = async_state(task, base, &cave);
+  if (st == kNotLoaded) {
+    snprintf(msg, len, "async: waiting for the HEVC plug-in");
+    return 1;
+  }
+  if (st == kUnreadable) {
+    snprintf(msg, len, "async: HEVC plug-in not readable yet");
+    return 1;
+  }
+  if (st == kOther) {
+    snprintf(msg, len, "async: %s, left alone", state_str(st));
+    return -1;
+  }
+  if (remove) {
+    snprintf(msg, len,
+             st == kPatched ? "async: stays until the service exits"
+                            : "async: already original");
+    return 0;
+  }
+  if (st == kPatched) {
+    snprintf(msg, len, "async: already patched");
+    return 0;
+  }
+  const AsyncBuild* b = gAsync.build;
+  cave = async_alloc(task, base);
+  uint8_t code[kAsyncCaveLen], site[kAsyncSites][kAsyncMaxSite];
+  if (!cave || !async_make(b, base, cave, code, site)) {
+    if (cave) mach_vm_deallocate(task, cave, vm_page_size);
+    snprintf(msg, len, "async: no memory near the plug-in");
+    return -1;
+  }
+  uint8_t back[kAsyncCaveLen];
+  if (mach_vm_write(task, cave, (vm_offset_t)code, kAsyncCaveLen) !=
+          KERN_SUCCESS ||
+      mach_vm_protect(task, cave, vm_page_size, FALSE,
+                      VM_PROT_READ | VM_PROT_EXECUTE) != KERN_SUCCESS ||
+      !rd(task, cave, back, sizeof(back)) || memcmp(back, code, sizeof(back))) {
+    mach_vm_deallocate(task, cave, vm_page_size);
+    snprintf(msg, len, "async: cannot write the cave");
+    return -1;
+  }
+  // The sites, with the task suspended and no thread inside the encoder. The
+  // cave first and the jumps last: until then nothing reaches the cave.
+  Region r[kAsyncSites];
+  for (int k = 0; k < kAsyncSites; k++)
+    r[k] = (Region){base + b->site[k].off, b->site[k].len, site[k]};
+  const uint64_t lo = base + b->site[kAsyncEncEntry].off,
+                 hi = base + b->site[kAsyncDtorEntry].off + 0xfc;
+  for (int attempt = 0; attempt < 20; attempt++) {
+    if (task_suspend(task) != KERN_SUCCESS) break;
+    if (!no_frame_inside(task, lo, hi) || !no_thread_inside(task, r, kAsyncSites)) {
+      task_resume(task);
+      usleep(1000);
+      continue;
+    }
+    kern_return_t kr = KERN_SUCCESS;
+    int done = 0;
+    for (int k = 0; k < kAsyncSites && kr == KERN_SUCCESS; k++) {
+      kr = poke(task, r[k].addr, r[k].bytes, r[k].len);
+      if (kr == KERN_SUCCESS) done++;
+    }
+    if (kr != KERN_SUCCESS)  // put back what was written
+      for (int k = done - 1; k >= 0; k--)
+        poke(task, r[k].addr, b->site[k].orig, b->site[k].len);
+    task_resume(task);
+    if (kr != KERN_SUCCESS) {
+      snprintf(msg, len, "async: write failed (%s)", mach_error_string(kr));
+      return -1;
+    }
+    if (async_state(task, base, &cave) != kPatched) {
+      snprintf(msg, len, "async: write did not stick");
+      return -1;
+    }
+    snprintf(msg, len, "async: patched (cave 0x%llx)", cave);
+    return 0;
+  }
+  mach_vm_deallocate(task, cave, vm_page_size);  // no site jumps into it
+  snprintf(msg, len, "async: encoder busy, will retry");
+  return 1;
+}
+
 // State of the cc sites in a target: kOriginal / kPatched when all are,
 // kPartial when some are patched and the others original (a process patched
 // by an older version, which had fewer sites), kOther when any site holds
@@ -905,14 +1141,17 @@ static pid_t* list_pids(int* count, bool (*is)(pid_t)) {
 static pid_t* list_services(int* count) { return list_pids(count, is_service); }
 static pid_t* list_agents(int* count) { return list_pids(count, is_agent); }
 
-static void setup(bool preset, uint32_t op, bool wide, bool cc, bool hevc10) {
+static void setup(bool preset, uint32_t op, bool wide, bool async, bool cc,
+                  bool hevc10) {
   gPreset.enabled = preset;
   gPreset.op = op;
   gWide.enabled = wide;
+  gAsync.enabled = async;
   gCc.enabled = cc;
   gHevc10.enabled = hevc10;
   locate_preset();
   locate_wide();
+  locate_async();
   locate_cc();
   locate_hevc10();
 }
@@ -965,6 +1204,13 @@ static int cmd_status(void) {
         gWide.enabled ? "available" : "off      ", gWide.callVm, gWide.caveVm);
   else
     printf("  wide    unavailable  %s\n", gWide.reason);
+  if (gAsync.available)
+    printf(
+        "  async   %s    HEVC: the next frame is taken while the GPU encodes "
+        "the previous one (plug-in %s)\n",
+        gAsync.enabled ? "available" : "off      ", gAsync.build->macos);
+  else
+    printf("  async   unavailable  %s\n", gAsync.reason);
   if (gCc.available)
     printf(
         "  cc      %-12s Continuity Camera and FaceTime HEVC on the GPU, "
@@ -1030,6 +1276,12 @@ static int cmd_status(void) {
              state_str(wide_state(task, wide_base(task, NULL))));
       sep = ";";
     }
+    if (gAsync.available) {
+      uint64_t cave;
+      printf("%s async %s", sep,
+             state_str(async_state(task, wide_base(task, NULL), &cave)));
+      sep = ";";
+    }
     if (gHevc10.available)
       printf("%s hevc10 %s", sep, state_str(hevc10_state(task)));
     printf("\n");
@@ -1060,6 +1312,7 @@ static int cmd_status(void) {
   }
   return ((gPreset.enabled && gPreset.available) ||
           (gWide.enabled && gWide.available) ||
+          (gAsync.enabled && gAsync.available) ||
           (gCc.enabled && gCc.available) ||
           (gHevc10.enabled && gHevc10.available))
              ? 0
@@ -1105,6 +1358,16 @@ static int cmd_one(pid_t pid, bool remove) {
                                 0);  // "not loaded yet" is not a failure here
     logf_("pid %d: %s", pid, msg);
   }
+  if (gAsync.enabled && gAsync.available) {
+    int r = 1;
+    for (int i = 0; i < 200 && r == 1; i++) {  // up to ~2 s while busy
+      r = do_async(task, remove, msg, sizeof(msg));
+      if (r == 1 && wide_base(task, NULL) == 0) break;
+      if (r == 1) usleep(10000);
+    }
+    fails += r < 0 || (r == 1 && wide_base(task, NULL) != 0);
+    logf_("pid %d: %s", pid, msg);
+  }
   if (gHevc10.enabled && gHevc10.available) {
     fails += do_hevc10(task, remove, msg, sizeof(msg)) != 0;
     logf_("pid %d: %s", pid, msg);
@@ -1126,6 +1389,8 @@ typedef struct {
   uint32_t lastCount;
   unsigned
       presetUntil;  // tick after which an unreadable driver site is given up
+  bool asyncPending;
+  unsigned asyncBusy;  // ticks spent waiting for the encoder to be idle
 } Svc;
 static unsigned gTick;
 
@@ -1138,7 +1403,8 @@ static Svc gSvc[kMaxSvc];
 // Patches a service the first time it is seen (pid and start time). The HEVC
 // plug-in is usually not loaded yet; such a service is then watched every tick
 // until it is.
-static void consider(pid_t pid, bool preset, bool wide, bool hevc10) {
+static void consider(pid_t pid, bool preset, bool wide, bool async,
+                     bool hevc10) {
   uint64_t st = start_time(pid);
   int k, freeSlot = -1;
   for (k = 0; k < kMaxSvc; k++) {
@@ -1153,14 +1419,19 @@ static void consider(pid_t pid, bool preset, bool wide, bool hevc10) {
           sip_blocks_access() ? ": SIP Debugging Restrictions are on" : "");
     // Remembered like a patched service, so it is not asked again (and logged
     // again) on every scan while it runs: the refusal holds until a reboot.
-    gSvc[freeSlot] = (Svc){pid, st, false, false, false, 0, 0};
+    gSvc[freeSlot] = (Svc){.pid = pid, .start = st};
     return;
   }
   char line[1024] = "", msg[300];
-  int wr = 0, pr = 0, hr = 0;
+  int wr = 0, ar = 0, pr = 0, hr = 0;
   if (wide) {  // first: the plug-in may already be loaded and about to send a
                // frame
     wr = do_wide(task, false, msg, sizeof(msg));
+    strlcat(line, msg, sizeof(line));
+  }
+  if (async) {
+    ar = do_async(task, false, msg, sizeof(msg));
+    strlcat(line, line[0] ? "; " : "", sizeof(line));
     strlcat(line, msg, sizeof(line));
   }
   if (preset) {
@@ -1175,7 +1446,13 @@ static void consider(pid_t pid, bool preset, bool wide, bool hevc10) {
   }
   mach_port_deallocate(mach_task_self(), task);
   logf_("pid %d: %s", pid, line);
-  gSvc[freeSlot] = (Svc){pid, st, wr == 1, pr == 1, hr == 1, 0, gTick + 500};
+  gSvc[freeSlot] = (Svc){.pid = pid,
+                         .start = st,
+                         .widePending = wr == 1,
+                         .presetPending = pr == 1,
+                         .hevc10Pending = hr == 1,
+                         .presetUntil = gTick + 500,
+                         .asyncPending = ar == 1};
 }
 // Video-call processes (ContinuityCaptureAgent, started with the camera, and
 // avconferenced, which keeps running between calls): patched once each, the
@@ -1262,14 +1539,14 @@ static void remember_new(pid_t pid, unsigned tick) {
       return;
     }
 }
-static void check_new(unsigned tick, bool preset, bool wide, bool cc,
+static void check_new(unsigned tick, bool preset, bool wide, bool async, bool cc,
                       bool hevc10) {
   for (int k = 0; k < kMaxNew; k++) {
     if (!gNew[k].pid) continue;
-    bool svc = (preset || wide || hevc10) && is_service(gNew[k].pid);
+    bool svc = (preset || wide || async || hevc10) && is_service(gNew[k].pid);
     if (svc || (cc && is_agent(gNew[k].pid))) {
       if (svc)
-        consider(gNew[k].pid, preset, wide, hevc10);
+        consider(gNew[k].pid, preset, wide, async, hevc10);
       else
         consider_agent(gNew[k].pid);
       gNew[k].pid = 0;
@@ -1286,6 +1563,7 @@ static int cmd_watch(unsigned intervalMs) {
   logf_("vcnencodefix %s started on %s", VERSION, os);
   bool preset = gPreset.enabled && gPreset.available,
        wide = gWide.enabled && gWide.available,
+       async = gAsync.enabled && gAsync.available,
        cc = gCc.enabled && gCc.available,
        hevc10 = gHevc10.enabled && gHevc10.available;
   if (!gPreset.enabled)
@@ -1298,6 +1576,11 @@ static int cmd_watch(unsigned intervalMs) {
   else
     logf_(wide ? "wide: active%s" : "wide: unavailable, %s",
           wide ? "" : gWide.reason);
+  if (!gAsync.enabled)
+    logf_("async: off");
+  else
+    logf_(async ? "async: active%s" : "async: unavailable, %s",
+          async ? "" : gAsync.reason);
   if (!gCc.enabled)
     logf_("cc: off");
   else
@@ -1309,7 +1592,7 @@ static int cmd_watch(unsigned intervalMs) {
           hevc10 ? "" : gHevc10.reason);
   bool accessOk = !sip_blocks_access();
   set_hevc10_gate(hevc10 && accessOk ? 1 : 0);
-  if (!preset && !wide && !cc && !hevc10) {
+  if (!preset && !wide && !async && !cc && !hevc10) {
     logf_("nothing to do on this system; exiting");
     return 0;
   }  // 0: launchd does not restart it
@@ -1346,8 +1629,8 @@ static int cmd_watch(unsigned intervalMs) {
            i++) {  // merge walk: pids in cur but not in prev
         while (j < prevN && prev[j] < cur[i]) j++;
         if (tick > 0 && (j >= prevN || prev[j] != cur[i])) {
-          if ((preset || wide || hevc10) && is_service(cur[i]))
-            consider(cur[i], preset, wide, hevc10);
+          if ((preset || wide || async || hevc10) && is_service(cur[i]))
+            consider(cur[i], preset, wide, async, hevc10);
           else if (cc && is_agent(cur[i]))
             consider_agent(cur[i]);
           else if (is_spawning(cur[i]))
@@ -1359,7 +1642,7 @@ static int cmd_watch(unsigned intervalMs) {
       cur = t;
       prevN = n;
     }
-    check_new(tick, preset, wide, cc, hevc10);
+    check_new(tick, preset, wide, async, cc, hevc10);
     if (tick % ticksPerScan == 0) {
       for (int k = 0; k < kMaxSvc; k++)  // forget services that exited
         if (gSvc[k].pid && (kill(gSvc[k].pid, 0) != 0 ||
@@ -1371,9 +1654,10 @@ static int cmd_watch(unsigned intervalMs) {
           gAgent[k].pid = 0;
       int sn;
       pid_t* pids;
-      if (preset || wide || hevc10) {
+      if (preset || wide || async || hevc10) {
         pids = list_services(&sn);
-        for (int i = 0; i < sn; i++) consider(pids[i], preset, wide, hevc10);
+        for (int i = 0; i < sn; i++)
+          consider(pids[i], preset, wide, async, hevc10);
         free(pids);
       }
       if (cc) {
@@ -1387,12 +1671,12 @@ static int cmd_watch(unsigned intervalMs) {
          k++) {  // services found before their memory was ready, or waiting for
                  // the plug-in
       if (!gSvc[k].pid || (!gSvc[k].widePending && !gSvc[k].presetPending &&
-                           !gSvc[k].hevc10Pending))
+                           !gSvc[k].hevc10Pending && !gSvc[k].asyncPending))
         continue;
       task_t task;
       if (task_for_pid(mach_task_self(), gSvc[k].pid, &task) != KERN_SUCCESS) {
         gSvc[k].widePending = gSvc[k].presetPending = gSvc[k].hevc10Pending =
-            false;
+            gSvc[k].asyncPending = false;
         continue;
       }
       if (gSvc[k].presetPending) {
@@ -1413,7 +1697,7 @@ static int cmd_watch(unsigned intervalMs) {
           gSvc[k].hevc10Pending = false;
         }
       }
-      if (!gSvc[k].widePending) {
+      if (!gSvc[k].widePending && !gSvc[k].asyncPending) {
         mach_port_deallocate(mach_task_self(), task);
         continue;
       }
@@ -1426,13 +1710,27 @@ static int cmd_watch(unsigned intervalMs) {
         rd(task, di.all_image_info_addr, count, sizeof(count));
       // re-read when the image count changes, and on every scan in case a read
       // raced with dyld
-      if (count[1] != gSvc[k].lastCount || tick % ticksPerScan == 0) {
-        gSvc[k].lastCount = count[1];
+      bool changed = count[1] != gSvc[k].lastCount || tick % ticksPerScan == 0;
+      if (changed) gSvc[k].lastCount = count[1];
+      if (gSvc[k].widePending && changed) {
         char msg[300];
         int wr = do_wide(task, false, msg, sizeof(msg));
         if (wr != 1) {
           logf_("pid %d: %s", gSvc[k].pid, msg);
           gSvc[k].widePending = false;
+        }
+      }
+      // async: once the plug-in is loaded (wide_base), every tick while the
+      // encoder is busy, for up to 30 s
+      if (gSvc[k].asyncPending && (changed || gSvc[k].asyncBusy)) {
+        char msg[300];
+        int ar = do_async(task, false, msg, sizeof(msg));
+        bool loaded = ar != 1 || wide_base(task, NULL) != 0;
+        if (ar == 1 && loaded) gSvc[k].asyncBusy++;
+        if (ar != 1 || gSvc[k].asyncBusy > 3000) {
+          logf_("pid %d: %s%s", gSvc[k].pid, msg,
+                ar == 1 ? ", gave up after 30 s" : "");
+          gSvc[k].asyncPending = false;
         }
       }
       mach_port_deallocate(mach_task_self(), task);
@@ -1469,7 +1767,7 @@ static void usage(void) {
           "entry is there (read-only)\n"
           "  vcnencodefix version\n"
           "options: --preset speed|balance|quality (default speed), "
-          "--no-preset, --no-wide, --no-cc, --no-hevc10\n",
+          "--no-preset, --no-wide, --no-async, --no-cc, --no-hevc10\n",
           VERSION);
 }
 
@@ -1492,7 +1790,7 @@ int main(int argc, char** argv) {
     }
     return efi_command(cmd + 4, argv[2]);
   }
-  bool preset = true, wide = true, cc = true, hevc10 = true;
+  bool preset = true, wide = true, async = true, cc = true, hevc10 = true;
   uint32_t op = kPresetSpeed;
   unsigned interval = 250;
   pid_t pid = 0;
@@ -1523,6 +1821,8 @@ int main(int argc, char** argv) {
       preset = false;
     else if (!strcmp(argv[i], "--no-wide"))
       wide = false;
+    else if (!strcmp(argv[i], "--no-async"))
+      async = false;
     else if (!strcmp(argv[i], "--no-cc"))
       cc = false;
     else if (!strcmp(argv[i], "--no-hevc10"))
@@ -1539,7 +1839,7 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  setup(preset, op, wide, cc, hevc10);
+  setup(preset, op, wide, async, cc, hevc10);
   if (!strcmp(cmd, "status")) return cmd_status();
   if (!strcmp(cmd, "watch")) {
     logFollow();
