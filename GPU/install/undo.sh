@@ -4,6 +4,10 @@
 #   install/undo.sh --dry-run            say what would be removed; changes nothing, no sudo
 #   sudo install/undo.sh [--efi diskNsM] remove it all, after one confirmation; then reboot
 #   sudo install/undo.sh --yes ...       the same without the question
+#   sudo install/undo.sh --sealed ...    step 4 sets the Mac back to Apple's own sealed snapshot
+#                                        of this macOS instead of editing the system volume
+#                                        (install/decoders.sh uninstall --sealed): for a volume
+#                                        that the plain step refuses (exit status 7)
 #
 # It only removes what it finds installed, each part with its own tool:
 #   1. GPUSensors.kext from the EFI, and gpucontrol and gpusensors from /usr/local/bin
@@ -31,11 +35,13 @@ ROOT=${SELF_DIR:h}
 source $SELF_DIR/common.zsh
 DRY=0
 YES=0
+SEALED=0
 EFI_ID=""
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
     --yes) YES=1 ;;
+    --sealed) SEALED=1 ;;
     --efi) (( $# >= 2 )) || { print -ru2 -- "--efi needs a partition, for example disk0s1"; exit 64; }
            [[ $2 =~ '^disk[0-9]+s[0-9]+$' ]] || { print -ru2 -- "--efi takes a partition like disk0s1, not '$2'"; exit 64; }
            EFI_ID=$2; shift ;;
@@ -129,7 +135,10 @@ if [[ $encoder == yes ]]; then
   if [[ -n $enc_efi ]]; then steps+=("install/encoder.sh uninstall --efi $enc_efi")
   elif (( ! enc_efi_refused )); then steps+=("install/encoder.sh uninstall"); fi
 fi
-[[ $decoders == yes ]] && steps+=("install/decoders.sh uninstall")
+if [[ $decoders == yes ]]; then
+  if (( SEALED )); then steps+=("install/decoders.sh uninstall --sealed")
+  else steps+=("install/decoders.sh uninstall"); fi
+fi
 
 print
 print -r -- "Steps, in this order:"

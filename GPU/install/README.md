@@ -66,9 +66,13 @@ install/undo.sh --dry-run                      # list what would be removed; cha
 sudo install/undo.sh [--efi diskNsM]           # remove all installed parts, then reboot (--yes skips the prompt)
 ```
 
+`--sealed` makes the decoder step `decoders.sh uninstall --sealed` (see
+[What `uninstall --sealed` does](#what-uninstall---sealed-does)), for a system volume that the
+plain uninstall refuses.
+
 Or remove individual parts (then reboot after any EFI or system-volume change):
 
-- Decoders: `sudo install/decoders.sh uninstall`
+- Decoders: `sudo install/decoders.sh uninstall` (or `uninstall --sealed`, see below)
 - Loader kext: `sudo install/loader.sh uninstall [--efi diskNsM]`
 - GPU sensors kext: `sudo install/sensors.sh uninstall [--efi diskNsM]`
 - JPEG kext: `sudo install/jpeg.sh uninstall [--efi diskNsM]`
@@ -80,9 +84,10 @@ If the Mac does not boot after a change:
   saved next to `EFI/OC/config.plist` before each EFI edit) back over `EFI/OC/config.plist`.
 - Or add the kext off switches to OpenCore `boot-args`: `-vcnflooroff` (encoding kext),
   `-vcnvtoff` (loader kext), `-gpusensoff` (GPU sensors kext), `-vcnjpegoff` (JPEG kext).
-- To revert the system volume to Apple's original snapshot:
-  `sudo bless --mount / --last-sealed-snapshot`, then reboot. **Warning:** this drops
-  every other change made to the system volume, not only the decoder plug-ins.
+- To boot Apple's original sealed snapshot again: `sudo install/decoders.sh uninstall
+  --sealed`, then reboot. It checks that snapshot first (see
+  [What `uninstall --sealed` does](#what-uninstall---sealed-does)). **Warning:** the Mac then
+  boots without every other change made to the system volume, not only the decoder plug-ins.
 
 ## The decoders
 
@@ -90,6 +95,7 @@ If the Mac does not boot after a change:
 install/decoders.sh check                 # is this Mac ready? changes nothing
 sudo install/decoders.sh install          # then reboot
 sudo install/decoders.sh uninstall        # then reboot
+sudo install/decoders.sh uninstall --sealed   # boot Apple's own sealed snapshot again instead; then reboot
 sudo install/decoders.sh repair           # only if check tells you to
 ```
 
@@ -122,6 +128,7 @@ The checks run in this order. `install` runs the same checks and stops if one fa
 | Supported AMD GPU | A warning only. Radeon RX 6800, 6800 XT and 6900 XT (Navi 21), plus RX 6950 XT and RX 6900 XT XTXH when OpenCore presents them as `0x73BF` (never run); see [docs/hardware.md](../docs/hardware.md) |
 | System video plug-ins intact | Apple's own plug-ins must all be in `/System/Library/Video/Plug-Ins`. If some are missing, `repair` puts them back |
 | Decoder bundles present | `decode/build` must hold both plug-ins. Run `./build.sh decode` |
+| No macOS update staged | A warning only. Software Update has staged a macOS update (a `com.apple.os.update-MSUPrepareUpdate` snapshot), or it downloads updates by itself (`AutomaticDownload`). A staged update sets the system volume back at the next boot and undoes an install; see [Why a change can be undone at the next boot](#why-a-change-can-be-undone-at-the-next-boot). `install` and `repair` refuse while an update is staged |
 
 How **macOS accepts the plug-ins** is checked:
 
@@ -152,19 +159,24 @@ is in the way, and 2 for anything else.
 The system volume is the read-only disk macOS boots from. It cannot be changed while it
 runs. So `install` works on a second, writable mount of it and makes a new boot snapshot:
 
-1. It mounts the system volume at `/System/Volumes/Update/mnt1`.
-2. It copies `AV1VCNDecoder.bundle` and `VP9VCNDecoder.bundle` into
+1. It mounts the system volume at `/System/Volumes/Update/mnt1`. A mount that is already
+   there is used only when it is the system volume and writable.
+2. It checks that the volume is the system this Mac boots next, and that no macOS update is
+   staged; otherwise it stops before any change (see
+   [What the scripts check around `bless`](#what-the-scripts-check-around-bless)).
+3. It copies `AV1VCNDecoder.bundle` and `VP9VCNDecoder.bundle` into
    `System/Library/Video/Plug-Ins` on that mount, each first under a temporary name
    (`.bundle.new`). Only a copy that is complete and has the same code signature hash as
    the one it was built with replaces the older one. The script can delete these folders and
    nothing else.
-3. It checks again, in place, that each plug-in has that code signature hash.
-4. It deletes a copy of the two plug-ins in `/Library/Video/Plug-Ins`, if there is one.
+4. It checks again, in place, that each plug-in has that code signature hash.
+5. It deletes a copy of the two plug-ins in `/Library/Video/Plug-Ins`, if there is one.
    macOS ignores our plug-ins there. This step takes effect at once.
-5. It runs `bless --create-snapshot`. That makes a snapshot of the changed volume and
-   tells the Mac to boot from it next time.
+6. It runs `bless --create-snapshot`. That makes a snapshot of the changed volume and
+   tells the Mac to boot from it next time. It then checks that snapshot; when it is not
+   right, the Mac is set back to the snapshot it was going to boot, and `install` fails.
 
-You must reboot. Until then the running system is the old snapshot. Apart from step 4,
+You must reboot. Until then the running system is the old snapshot. Apart from step 5,
 nothing has changed for it. The script unmounts `/System/Volumes/Update/mnt1` when it
 ends, if it mounted it.
 
@@ -181,28 +193,97 @@ gives you plug-ins that do nothing.
 
 Use it only when `check` says that Apple's plug-ins are damaged or missing.
 
-1. It finds Apple's original snapshot of the system volume (its name starts with
-   `com.apple.os.update-`) and mounts it read-only in a new folder of root's (made with
-   `mktemp`), which it removes afterwards.
+1. It finds Apple's original snapshot of the system volume (`com.apple.os.update-` and 64
+   hexadecimal digits; never `com.apple.os.update-MSUPrepareUpdate`), checks the system
+   volume as `install` does, and mounts that snapshot read-only in a new folder of root's
+   (made with `mktemp`), which it removes afterwards. A snapshot of another macOS build than
+   the one that runs is not used (exit status 5).
 2. It copies every Apple plug-in that is missing back into the system folder, and completes
    one that is there without its `Contents/Info.plist` from Apple's copy. It never deletes a
    plug-in. The only thing it deletes is a stray `Contents` (folder, file or link) directly
    inside `Plug-Ins`.
 3. It installs the two decoders as `install` does. On a macOS build that is not in the
    list it skips this step, unless you pass `--force`.
-4. It makes the new boot snapshot. Reboot.
+4. It makes the new boot snapshot and checks it, as `install` does. Reboot.
 
 ### What `uninstall` does
 
-It deletes the two decoder plug-ins from the mounted system volume and makes a new boot
-snapshot. Reboot. Apple's plug-ins are not touched. When neither plug-in is there it says so
-and makes no snapshot.
+It checks the system volume as `install` does, deletes our decoder plug-ins from it and makes
+a new boot snapshot, which it checks too. Reboot. Apple's plug-ins are not touched. When
+neither the volume nor the snapshot the Mac boots next holds any of them it says so and makes
+no snapshot. A staged macOS update does not stop it: the log notes it, because that update
+would undo the removal too.
+
+### What `uninstall --sealed` does
+
+It does not change the system volume. It sets the Mac back to Apple's own sealed snapshot of
+this macOS (`bless --last-sealed-snapshot`, given the system volume mounted writable at
+`/System/Volumes/Update/mnt1`; a read-only mount is refused there). It uses that snapshot
+only when it is the macOS build that runs, has `boot.efi`, and holds none of our plug-ins, and
+afterwards it checks that the Mac boots it next, or sets the Mac back to the snapshot it was
+going to boot. Use it when the plain `uninstall` refuses the volume (exit status 7). The Mac
+then boots without every other change made to the system volume.
+
+### Why a change can be undone at the next boot
+
+`com.apple.MobileSoftwareUpdate`, the part of Software Update that stages a macOS update,
+unmounts the system volume a few seconds after boot and sets it back to a snapshot (the one
+`diskutil apfs listSnapshots` marks `RevertTo`). Every snapshot newer than that one is
+deleted, the one `bless` just made among them, and the Mac boots Apple's own system as if
+nothing had been installed or removed. This was seen in the kernel log of Izzy's Mac (his
+vcn-video-decoders installer, 2026-11-26) while Software Update had an update staged (a
+`com.apple.os.update-MSUPrepareUpdate` snapshot) with automatic download on. On the same Mac
+the system volume held macOS 26.7.3 while the Mac ran 15.8.2, so a boot snapshot made from it
+would have been another macOS with this one's boot files, and would not boot. To stop the
+staging:
+
+```bash
+sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload -bool false
+sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticCheckEnabled -bool false
+sudo softwareupdate --schedule off
+```
+
+Then restart.
+
+### What the scripts check around `bless`
+
+Before `install`, `repair` or `uninstall` changes the system volume:
+
+- The volume holds the macOS build that runs (`ProductBuildVersion`). Otherwise: exit
+  status 7.
+- The volume matches the snapshot the Mac boots next (`RootTo`; the booted one when none is
+  marked): the same macOS version file, the same entries in the video plug-ins folder apart
+  from ours (names, sizes, dates), the same kernel collections and the same number of
+  extensions. Our own plug-ins are left out on purpose, so that a run that failed after
+  changing them can be made again. The snapshot the Mac booted is read at `/`, because APFS
+  refuses to mount it a second time ("Resource busy"); any other snapshot is mounted
+  read-only in a new folder of root's. Otherwise: exit status 7.
+- The volume is not set to go back to another snapshot than that one (`RevertTo`).
+  Otherwise: exit status 7.
+- For `install` and `repair`: no macOS update is staged. Otherwise: exit status 8.
+
+After `bless --create-snapshot`:
+
+- The Mac boots a new snapshot next, and the volume is not set to go back to another one.
+- The new snapshot is the macOS build that runs, has `boot.efi`, a kernel collection and
+  Apple's video plug-ins, and holds our plug-ins as asked: the ones of this run after
+  `install` or `repair`, none after `uninstall`.
+- Two seconds later the new snapshot is still the one the Mac boots next.
+
+When `bless` fails or one of these does not hold, the Mac is set back to the snapshot it was
+going to boot (`bless --snapshot`), and the command fails, so the app does not report success.
+If even that fails, the script says so and prints the command to run before restarting.
+Every step is written to `/var/log/ryzenstatus-gpu-decoders.log`, with the snapshots before and
+after. `tests/decoders_snapshot.sh` runs `install`, `repair` and `uninstall` against a made-up
+system volume with stand-ins for `diskutil`, `mount`, `mount_apfs`, `umount` and `bless`
+(they are used only when the script does not run as root).
 
 ### How to undo
 
 - `sudo install/decoders.sh uninstall`, then reboot.
-- Or go back to Apple's original system volume: `sudo bless --mount / --last-sealed-snapshot`,
-  then reboot. This also drops every other change that was made to your system volume.
+- Or go back to Apple's original sealed snapshot: `sudo install/decoders.sh uninstall
+  --sealed`, then reboot. The Mac then boots without every other change that was made to your
+  system volume.
 - To remove all parts together, see [Undo everything](#undo-everything).
 
 ### If something goes wrong
@@ -210,8 +291,15 @@ and makes no snapshot.
 - A step fails before the snapshot is made: the script says so and stops. Your running
   system and the snapshot it boots from are unchanged. Fix the cause and run the same
   command again.
-- `bless` fails: the files are already changed on the mount, but no snapshot was made, so
-  the next boot does not use them. Run the same command again.
+- Exit status 7: the system volume is not the system this Mac boots next, or it is set to go
+  back to another snapshot. Nothing was changed. Restart and run the command again; if it
+  still refuses, use `uninstall --sealed`.
+- Exit status 8: a macOS update is staged. Nothing was changed. Stop the staging (see
+  [Why a change can be undone at the next boot](#why-a-change-can-be-undone-at-the-next-boot)),
+  restart and run the command again.
+- `bless` fails, or the new snapshot is not right: the files are already changed on the
+  mount, but the Mac is set back to boot the snapshot it was going to boot, so the next boot
+  does not use them. Run the same command again.
 - Video stops working after the reboot: uninstall, or use the second way under "How to
   undo".
 - The Mac does not boot after an install or uninstall (it stops right after OpenCore,

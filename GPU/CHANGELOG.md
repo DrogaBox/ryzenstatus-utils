@@ -9,6 +9,52 @@ The encoding fix keeps its own history in `encode/CHANGELOG.md`.
   to the RyzenStatus package before the plug-ins are replaced. The kext's code and version are unchanged; its list of
   allowed hashes grows by four.
 
+## Decoder installer: boot snapshot safety (not released; tested with stand-ins only, not on a real system volume)
+
+Ported from Izzy's vcn-video-decoders installer (8d7d6aff, 56233e4d and 7ad9643a on
+`macos-unique-functions-fixes`), reworked for `install/decoders.sh`.
+
+- **A blessed snapshot could be undone at the next boot.** `com.apple.MobileSoftwareUpdate`
+  sets the system volume back to a snapshot a few seconds after boot while Software Update has
+  an update staged, and deletes every newer snapshot, the one `bless` just made among them
+  (kernel log on Izzy's Mac, 2026-11-26). `install`, `repair` and `uninstall` now refuse a
+  system volume that is set to go back to another snapshot than the one the Mac boots next
+  (exit status 7), and `install` and `repair` refuse while an update is staged (a
+  `com.apple.os.update-MSUPrepareUpdate` snapshot; exit status 8). `uninstall` goes on and
+  notes it in the log.
+- **A snapshot made from the wrong volume would not boot.** On Izzy's Mac the system volume
+  held macOS 26.7.3 while the Mac ran 15.8.2. The scripts now refuse a volume that holds
+  another macOS build than the one that runs, or that does not match the snapshot the Mac
+  boots next in its macOS version file, Apple's video plug-ins, kernel collections or number
+  of extensions (exit status 7). Our own plug-ins are left out of that comparison, unlike in
+  Izzy's version, so that a run that failed after changing them can be made again, as the
+  messages say. The snapshot the Mac booted is read at `/`, since APFS refuses to mount it a
+  second time (`mount_apfs`: "Resource busy", status 75; seen on Sequoia 15.8.3 and Tahoe
+  26.7.3).
+- **bless is checked.** After `bless --create-snapshot` the new snapshot must be the one the
+  Mac boots next, no revert may point elsewhere, and it must be the running macOS build with
+  `boot.efi`, a kernel collection, Apple's video plug-ins and our plug-ins as asked. Otherwise,
+  and also when `bless` fails, the Mac is set back to the snapshot it was going to boot and the
+  command fails, so the app no longer reports success; if that fails too, the script says not
+  to restart and prints the command to run.
+- **`uninstall --sealed`** (and `undo.sh --sealed`) sets the Mac back to Apple's own sealed
+  snapshot without changing the system volume, only when that snapshot is the running macOS
+  build, has `boot.efi` and holds none of our plug-ins. `bless` is given the system volume
+  mounted writable, not `/`, the way it worked in Recovery.
+- `uninstall` makes a new snapshot when the snapshot the Mac boots next still holds our
+  plug-ins although the volume does not, and none when neither holds them. An existing mount
+  on `/System/Volumes/Update/mnt1` is used only when it is the system volume and writable.
+  `repair` no longer takes `com.apple.os.update-MSUPrepareUpdate` for Apple's sealed snapshot,
+  and refuses a sealed snapshot of another macOS build (exit status 5).
+- `check` has a new row, "No macOS update staged": a warning when an update is staged or
+  automatic download of macOS updates is on.
+- Every step of `install`, `repair` and `uninstall` is logged to
+  `/var/log/ryzenstatus-gpu-decoders.log`, with the snapshots before and after `bless`.
+- `tests/decoders_snapshot.sh` (run by `tests/run.sh`) runs `install`, `repair` and
+  `uninstall` against a made-up system volume with stand-ins for `diskutil`, `mount`,
+  `mount_apfs`, `umount`, `bless`, `csrutil` and `chown`, which `decoders.sh` takes only when it
+  does not run as root (43 checks).
+
 ## GPU sensors 0.9.3 (host tests only, not booted)
 
 - **The keeper is gone.** 0.9.1's keeper, which called

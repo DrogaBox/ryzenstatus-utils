@@ -9,6 +9,8 @@
 #   sudo install/decoders.sh repair [--force]    put back every Apple plug-in missing from the
 #                                                system folder, then install both plug-ins
 #   sudo install/decoders.sh uninstall           remove every decoder plug-in of ours
+#   sudo install/decoders.sh uninstall --sealed  boot Apple's own sealed snapshot of this macOS
+#                                                again instead; the system volume is not changed
 #   install/decoders.sh --help
 #
 # Options:
@@ -28,11 +30,19 @@
 #                   and repair take it off if an earlier install with --jpeg left it, and
 #                   check reports it. uninstall always removes it.
 #   --json          with check: print the result as one JSON object (for a front end)
+#   --sealed        with uninstall: put the Mac back on Apple's sealed snapshot of this macOS
+#                   (only when it is the build that runs and holds none of our plug-ins).
+#                   For a system volume that uninstall refuses (exit status 7).
 #
 # install, repair and uninstall change a mounted copy of the system volume and then create a
 # new boot snapshot from it. They need root, "authenticated-root" disabled, and a reboot.
 # The running system keeps its plug-ins until that reboot. One thing happens at once:
 # install removes a leftover copy of our plug-ins from /Library/Video/Plug-Ins.
+# Before they change anything they check that the system volume is the system this Mac boots
+# next, apart from our own plug-ins, and that Software Update has not set it to go back to
+# another snapshot. After bless they check that the new snapshot is the one the Mac boots next
+# and is a system that boots; otherwise the Mac is set back to the snapshot it was going to
+# boot, and the command fails. What they do is logged to /var/log/ryzenstatus-gpu-decoders.log.
 # See install/README.md.
 #
 # Why /System and not /Library: VideoToolbox loads plug-ins from
@@ -41,8 +51,11 @@
 #
 # Exit status: 0 done, or check passed; 1 error; 2 a blocking check failed; 3 this macOS
 # build is not validated (--force overrides); 4 the system plug-in folder looks damaged
-# (use repair); 5 Apple's original snapshot was not found or did not mount; 6 Apple's
-# plug-ins could not be restored; 64 wrong usage.
+# (use repair); 5 Apple's original snapshot was not found, did not mount, or is not a clean
+# system of the macOS that runs; 6 Apple's plug-ins could not be restored; 7 the system volume
+# is not the system this Mac boots next (another macOS, or changed or set back by something
+# else), or it is set to go back to another snapshot: nothing was changed; 8 a macOS update is
+# staged (install and repair): nothing was changed; 64 wrong usage.
 emulate -L zsh
 setopt no_unset
 # No pipe_fail here: "command | grep -q" must be true when grep finds its match and stops
@@ -63,6 +76,7 @@ LIVE=/$PLUGDIR
 MNT=/System/Volumes/Update/mnt1
 # where Apple's original snapshot is mounted, read-only, during a repair: a new folder of
 # root's (mktemp) each time, never a fixed name another user could create or mount on first
+# (open_snapshot; / when the Mac booted that snapshot)
 SEALMNT=""
 # VideoToolbox ignores our plug-ins here; a copy left in it is removed by install
 LIBPLUG=/Library/Video/Plug-Ins
@@ -70,7 +84,7 @@ LIBPLUG=/Library/Video/Plug-Ins
 show_help() { help_of "$SELF_DIR/decoders.sh"; }
 usage_error() {
   print -r -u2 -- "decoders.sh: $1"
-  print -r -u2 -- "usage: decoders.sh {check [--json] | install [--force] | repair [--force] | uninstall} [--bundles DIR] [--legacy] [--jpeg]"
+  print -r -u2 -- "usage: decoders.sh {check [--json] | install [--force] | repair [--force] | uninstall [--sealed]} [--bundles DIR] [--legacy] [--jpeg]"
   exit 64
 }
 
@@ -78,10 +92,12 @@ CMD=${1:-}
 (( $# )) && shift
 FORCE=0
 JSON=0
+SEALED=0
 while (( $# )); do
   case $1 in
     --force) FORCE=1 ;;
     --json) JSON=1 ;;
+    --sealed) SEALED=1 ;;
     --bundles)
       (( $# >= 2 )) && [[ -n $2 ]] || usage_error "--bundles needs a folder"
       BUNDLES=${2:A}
@@ -115,6 +131,7 @@ stale_jpeg() { # folder
 }
 [[ $JSON -eq 1 && $CMD != check ]] && usage_error "--json goes with check only"
 [[ $FORCE -eq 1 && $CMD != install && $CMD != repair ]] && usage_error "--force goes with install and repair only"
+[[ $SEALED -eq 1 && $CMD != uninstall ]] && usage_error "--sealed goes with uninstall only"
 # VCNVT_FAKE_RECORDS and VCNVT_FAKE_LIVE are for testing only (tests/loader_install.sh), and
 # like VCNVT_FAKE_BUILD they count for check only, which changes nothing: a folder of the
 # user's for the install record (common.zsh), and a folder that stands in for the plug-ins
@@ -122,6 +139,31 @@ stale_jpeg() { # folder
 if [[ $CMD == check ]]; then
   RECORD_FAKE_OK=1
   [[ -n ${VCNVT_FAKE_LIVE:-} ]] && LIVE=${VCNVT_FAKE_LIVE:A}
+fi
+# the snapshot the Mac booted is mounted here (read-only)
+ROOTFS=/
+# what install, repair and uninstall did (note), so that a boot snapshot that does not boot
+# can be traced afterwards
+LOG=/var/log/ryzenstatus-gpu-decoders.log
+# where snapshots are mounted read-only to be looked at, each in a new folder of root's
+SNAPTMP=/private/var/tmp
+# VCNVT_TEST_BIN, VCNVT_TEST_MNT and VCNVT_TEST_ROOT are for testing only
+# (tests/decoders_snapshot.sh): stand-ins for diskutil, mount, mount_apfs, umount, bless,
+# csrutil and chown put in front of the system's tools, a folder for the system volume's mount
+# and one for the snapshot the Mac booted (/). Only a process that is not root takes them: a
+# root run always uses the system's own tools and folders, so they can never get past a
+# refusal or reach the real volume, and without root nothing on it can change anyway.
+VCNVT_TESTING=0
+if [[ -n ${VCNVT_TEST_BIN:-} && -n ${VCNVT_TEST_MNT:-} && -n ${VCNVT_TEST_ROOT:-} && $EUID -ne 0 ]]; then
+  VCNVT_TESTING=1
+  PATH=${VCNVT_TEST_BIN:a}:$PATH
+  MNT=${VCNVT_TEST_MNT:a}
+  ROOTFS=${VCNVT_TEST_ROOT:a}
+  LIVE=$ROOTFS/$PLUGDIR
+  LIBPLUG=$ROOTFS/Library/Video/Plug-Ins
+  LOG=$MNT.log
+  SNAPTMP=${MNT:h}
+  RECORD_FAKE_OK=1
 fi
 
 # ---- small helpers -------------------------------------------------------------------------
@@ -210,7 +252,7 @@ mounted_device() { # folder
 }
 
 need_root() { # command
-  [[ $EUID -eq 0 ]] || { echo "$1 must run as root: sudo install/decoders.sh $1" >&2; exit 1; }
+  [[ $EUID -eq 0 || $VCNVT_TESTING -eq 1 ]] || { echo "$1 must run as root: sudo install/decoders.sh $1" >&2; exit 1; }
 }
 
 # ---- preflight -----------------------------------------------------------------------------
@@ -393,6 +435,19 @@ preflight() {
     else
       add_check jpeg-left "JPEG plug-in left over" warn "$JPEG_BUNDLE in $LIVE, from an earlier install with --jpeg. $(pick "'sudo install/decoders.sh install' without --jpeg takes it off (with --jpeg it keeps it)" "Installing the decoder plug-ins again in this window takes it off")."
     fi
+  fi
+
+  # 9. no macOS update staged (not blocking here: install and repair refuse while one is, see
+  #    update_staged). Software Update stages an update by setting the system volume back to
+  #    a snapshot at boot, which deletes the boot snapshot an install or removal made.
+  local sysvol
+  sysvol=$(system_volume 2>/dev/null)
+  if [[ -n $sysvol ]] && update_staged "$sysvol"; then
+    add_check swupdate "No macOS update staged" warn "Software Update has staged a macOS update: at the next boot it sets the system volume back to Apple's snapshot, which undoes an install or removal of the decoders, so install and repair refuse while it is there. Turn off automatic download of macOS updates and restart first."
+  elif auto_download_on; then
+    add_check swupdate "No macOS update staged" warn "Automatic download of macOS updates is on: Software Update can stage an update, and at the next boot that sets the system volume back to Apple's snapshot and undoes an install. Turn off 'Download new updates when available' in System Settings > General > Software Update > Automatic Updates."
+  else
+    add_check swupdate "No macOS update staged" ok "no update staged, and automatic download of macOS updates is off"
   fi
 
   BLOCK_OVERRIDABLE=0
@@ -584,7 +639,7 @@ SYS_MOUNTED=0
 mount_system() {
   local vol cur
   vol=$(system_volume) || return 1
-  echo "system volume $vol -> $MNT"
+  note "system volume $vol -> $MNT"
   mkdir -p "$MNT" || return 1
   cur=$(mounted_device "$MNT")
   if [[ -z "$cur" ]]; then
@@ -594,6 +649,13 @@ mount_system() {
     # something else uses this folder (a macOS update in progress, for example)
     echo "$MNT already holds $cur, which is not the system volume $vol; not touching it" >&2
     return 1
+  elif mount | grep -F -- "$cur on $MNT (" | grep -q 'read-only'; then
+    # an earlier mount of this volume is used only when it can be written: bless would make
+    # its snapshot from the volume as it is, without the change
+    echo "$MNT holds $vol read-only; unmount it first (sudo umount $MNT)" >&2
+    return 1
+  else
+    note "$MNT already held $vol (writable); it is left mounted"
   fi
   [[ -d "$MNT/System/Library/CoreServices" ]] \
     || { echo "$MNT does not look like a system volume" >&2; return 1; }
@@ -606,6 +668,251 @@ unmount_system() {
   umount "$MNT" 2>/dev/null || { sleep 2; umount "$MNT" 2>/dev/null; } \
     || echo "note: could not unmount $MNT (in use); it goes away at the next boot" >&2
   SYS_MOUNTED=0
+}
+
+# ---- the log ---------------------------------------------------------------------------------
+# A line on the screen and in $LOG (only root can write it there), so that what install, repair
+# and uninstall did to the boot snapshots can be read afterwards.
+note() {
+  print -r -- "$*"
+  print -r -- "$(/bin/date '+%F %T') $*" >> "$LOG" 2>/dev/null
+  return 0
+}
+
+# ---- snapshots of the system volume ----------------------------------------------------------
+# One line per snapshot, the fields separated by tabs: uuid, name, xid, root (1: the Mac boots
+# this one next, diskutil's "RootTo"), purgeable (1 or 0), revert (1: the volume goes back to
+# this one at its next mount, "RevertTo"). diskutil lists the snapshots of a volume that has a
+# mount point only, so before mount_system the snapshot the Mac booted (/) is asked: it belongs
+# to the same volume. plutil writes the list in its own layout, one element per line.
+snapshot_list() { # system-volume
+  local src x=""
+  for src in "$1" /; do
+    x=$(diskutil apfs listSnapshots -plist "$src" 2>/dev/null | /usr/bin/plutil -convert xml1 -o - - 2>/dev/null)
+    [[ $x == *'<key>SnapshotUUID</key>'* ]] && break
+    x=""
+  done
+  [[ -n $x ]] || return 1
+  print -r -- "$x" | awk '
+    function val(l) {
+      if (l ~ /<true\/>/) return 1
+      if (l ~ /<false\/>/) return 0
+      sub(/^[ \t]*<[a-z]+>/, "", l); sub(/<\/[a-z]+>[ \t]*$/, "", l)
+      return l
+    }
+    /<dict>/ { depth++; want = 0; if (depth == 2) { u = n = x = r = p = v = "" }; next }
+    /<\/dict>/ {
+      if (depth == 2 && u != "") printf "%s\t%s\t%s\t%d\t%d\t%d\n", u, n, x, r, p, v
+      depth--; want = 0; next
+    }
+    depth == 2 && /<key>/ { k = $0; gsub(/^[ \t]*<key>|<\/key>[ \t]*$/, "", k); want = 1; next }
+    depth == 2 && want {
+      want = 0
+      if (k == "SnapshotUUID") u = val($0)
+      else if (k == "SnapshotName") n = val($0)
+      else if (k == "SnapshotXID") x = val($0)
+      else if (k == "RootTo") r = val($0)
+      else if (k == "Purgeable") p = val($0)
+      else if (k == "RevertTo") v = val($0)
+    }'
+}
+# the uuid of the snapshot the Mac boots next, or nothing
+root_snapshot() { snapshot_list "$1" | awk -F'\t' '$4 == 1 { print $1; exit }'; }
+# the uuid of the snapshot the volume goes back to at its next mount, or nothing
+revert_snapshot() { snapshot_list "$1" | awk -F'\t' '$6 == 1 { print $1; exit }'; }
+snapshot_name() { snapshot_list "$1" | awk -F'\t' -v u="$2" '$1 == u { print $2; exit }'; }
+# the uuid of the snapshot / is mounted from
+booted_snapshot() { diskutil info / 2>/dev/null | awk -F': *' '/APFS Snapshot UUID/ { print $2; exit }'; }
+# The snapshots on one line, for the log.
+snapshot_summary() { # system-volume
+  snapshot_list "$1" | awk -F'\t' '{ printf "%s%s (xid %s%s%s); ", $2, ($4 == 1 ? " ROOT" : ""), $3, ($5 == 1 ? ", purgeable" : ""), ($6 == 1 ? ", revert" : "") }'
+}
+
+# com.apple.MobileSoftwareUpdate, the part of Software Update that stages a macOS update (its
+# snapshot is com.apple.os.update-MSUPrepareUpdate), unmounts the system volume a few seconds
+# after boot and sets it back to a snapshot, deleting every snapshot newer than that one: the
+# boot snapshot an install or removal made is among them, and the Mac then boots Apple's own
+# system as if nothing had been done (kernel log on Izzy's Mac, 2026-11-26: "volume will revert
+# to snapshot com.apple.os.update-...", then the newer snapshots freed). The snapshot it goes
+# back to is the one marked RevertTo.
+update_staged() { # system-volume
+  snapshot_list "$1" | awk -F'\t' '$2 == "com.apple.os.update-MSUPrepareUpdate" { f = 1 } END { exit !f }'
+}
+auto_download_on() {
+  [[ $(defaults read /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload 2>/dev/null) == 1 ]]
+}
+UPDATE_ADVICE="Turn off the automatic download of macOS updates, then restart; Software Update drops the
+update it staged when it is turned off:
+  sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload -bool false
+  sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticCheckEnabled -bool false
+  sudo softwareupdate --schedule off
+Then run this again."
+
+# The first line in the log of a run that may change the system: the command and what the Mac
+# booted.
+note_start() {
+  note "decoders.sh $CMD$([[ $SEALED -eq 1 ]] && print -n ' --sealed')$([[ $FORCE -eq 1 ]] && print -n ' --force'): macOS $(macos_product) ($(macos_build)), booted snapshot $(booted_snapshot)"
+}
+
+# How to take the decoders off without changing the system volume (uninstall --sealed).
+sealed_hint() {
+  if [[ -n ${GPU_APP_ROOT:-} ]]; then
+    print -rn -- "sudo /bin/zsh '$GPU_APP_ROOT/install/decoders.sh' uninstall --sealed"
+  else
+    print -rn -- "sudo /bin/zsh '$SELF_DIR/decoders.sh' uninstall --sealed"
+  fi
+}
+
+# Prints a folder that shows the snapshot read-only. The snapshot the Mac booted is already
+# mounted at / and APFS refuses to mount the same snapshot a second time (mount_apfs: "Resource
+# busy", status 75; seen on Sequoia 15.8.3 and Tahoe 26.7.3), so for that one / is printed and
+# nothing is mounted. Any other is mounted in a new folder of root's (mktemp).
+open_snapshot() { # system-volume uuid name
+  if [[ $2 == "$(booted_snapshot)" ]]; then print -r -- "$ROOTFS"; return 0; fi
+  local d
+  d=$(/usr/bin/mktemp -d "$SNAPTMP/vcn-snapshot.XXXXXX") || return 1
+  if ! mount_apfs -s "$3" -o rdonly,nobrowse "$1" "$d" >/dev/null 2>&1; then
+    rmdir "$d" 2>/dev/null
+    return 1
+  fi
+  print -r -- "$d"
+}
+close_snapshot() { # folder from open_snapshot
+  [[ -n $1 && $1 != "$ROOTFS" ]] || return 0
+  umount "$1" 2>/dev/null || { sleep 2; umount "$1" 2>/dev/null; }
+  rmdir "$1" 2>/dev/null
+  return 0
+}
+
+# What the system volume holds that decides how it boots, as one hash: the macOS version file,
+# every entry of the video plug-ins folder other than ours with its size and date, the kernel
+# collections with their sizes, and how many extensions there are. Our own plug-ins are left
+# out on purpose: they are what install, repair and uninstall set, so a run that failed after
+# changing them (a bless that failed) can be run again.
+volume_fingerprint() { # root of a mounted system volume
+  local out
+  out=$(
+    cd "$1" 2>/dev/null || exit 1
+    shasum -a 256 System/Library/CoreServices/SystemVersion.plist 2>/dev/null || exit 1
+    local e n
+    for e in $PLUGDIR/*(N); do
+      n=${e:t}
+      (( ${ALL[(Ie)$n]} || ${ALL[(Ie)${n%.new}]} )) && continue
+      stat -f '%N %z %m' "$e"
+    done
+    stat -f '%N %z' System/Library/KernelCollections/*(N) 2>/dev/null
+    ls -A System/Library/Extensions 2>/dev/null | wc -l
+  ) || return 1
+  print -r -- "$out" | shasum -a 256 | awk '{ print $1 }'
+}
+
+# A boot snapshot that bless makes from the system volume is the system the Mac boots next.
+# It is only a system that boots when the volume still holds what the Mac boots now (or what an
+# earlier run blessed for the next boot): when something set the volume back (a revert, a bless
+# from Recovery, a step of a macOS update), a snapshot made from it is another system with this
+# system's boot files, and the Mac does not boot (Izzy's Mac, 2026-11-26: the volume held macOS
+# 26.7.3 while it ran 15.8.2). So the volume is compared with the snapshot the Mac boots next
+# before anything is changed. Our plug-ins may differ (see volume_fingerprint). Sets ROOT_OURS
+# to our plug-ins in that snapshot.
+ROOT_OURS=()
+require_volume_matches_root() { # system-volume
+  local vol=$1 base name rv lv d live snap b
+  ROOT_OURS=()
+  base=$(root_snapshot "$vol")
+  [[ -n $base ]] || base=$(booted_snapshot)
+  [[ -n $base ]] || { echo "cannot tell which snapshot this Mac boots next; not changing the system volume" >&2; return 1; }
+  name=$(snapshot_name "$vol" "$base")
+  [[ -n $name ]] || { echo "snapshot $base is not on $vol; not changing the system volume" >&2; return 1; }
+  rv=$(revert_snapshot "$vol")
+  if [[ -n $rv && $rv != "$base" ]]; then
+    echo "The system volume is set to go back to snapshot $(snapshot_name "$vol" "$rv") at its next mount (Software Update does that), not to $name, the one this Mac boots next: that would delete a boot snapshot made now. Nothing was changed." >&2
+    print -r -u2 -- "$UPDATE_ADVICE"
+    return 1
+  fi
+  lv=$(/usr/bin/plutil -extract ProductBuildVersion raw -o - "$MNT/System/Library/CoreServices/SystemVersion.plist" 2>/dev/null)
+  if [[ -z $lv ]]; then
+    echo "cannot read the macOS version on the system volume ($MNT); not changing it" >&2
+    return 1
+  fi
+  if [[ $lv != "$(macos_build)" ]]; then
+    print -r -u2 -- "The system volume holds macOS $(/usr/bin/plutil -extract ProductUserVisibleVersion raw -o - "$MNT/System/Library/CoreServices/SystemVersion.plist" 2>/dev/null) ($lv), but this Mac runs $(macos_product) ($(macos_build)).
+A boot snapshot made from it would be that other macOS with this macOS's boot files, and it
+would not boot. Nothing was changed. This happens when a macOS update was written to the volume
+(Software Update stages one) and the Mac then went back to the older snapshot. Either let the
+update finish, or take the decoders off without changing the volume:
+  $(sealed_hint)
+(it sets the Mac back to Apple's own sealed snapshot of this macOS)."
+    return 1
+  fi
+  d=$(open_snapshot "$vol" "$base" "$name") || { echo "could not mount snapshot $name to compare the system volume with it; nothing was changed" >&2; return 1; }
+  live=$(volume_fingerprint "$MNT")
+  snap=$(volume_fingerprint "$d")
+  for b in $ALL; do [[ -e $d/$PLUGDIR/$b ]] && ROOT_OURS+=($b); done
+  close_snapshot "$d"
+  if [[ -z $live || -z $snap || $live != "$snap" ]]; then
+    print -r -u2 -- "The system volume is not the system this Mac boots next (snapshot $name): its macOS
+version file, Apple's video plug-ins, its kernel collections or its number of extensions differ.
+A boot snapshot made from it could be another system and fail to boot, so nothing was changed.
+This happens after the volume was set back to an older snapshot, or a snapshot was blessed from
+Recovery. Restart and run this again; if it still refuses, take the decoders off without
+changing the volume:
+  $(sealed_hint)"
+    return 1
+  fi
+  note "the system volume matches $name, the snapshot this Mac boots next"
+}
+
+# Sets the Mac back to boot the snapshot it was going to boot before. The boot files bless
+# --bootefi copied were the system volume's, which matches that snapshot apart from our
+# plug-ins (require_volume_matches_root), so they suit it.
+rollback_root() { # system-volume uuid
+  local vol=$1 uuid=$2
+  if [[ -z $uuid ]]; then
+    echo "the snapshot this Mac booted before is not known, so it could not be set back. Do not restart before 'diskutil apfs listSnapshots /' shows the root snapshot you expect." >&2
+    return 1
+  fi
+  [[ $(root_snapshot "$vol") == "$uuid" ]] && return 0
+  note "setting this Mac back to boot $(snapshot_name "$vol" "$uuid") ($uuid)"
+  if bless --mount "$MNT" --snapshot "$uuid" >&2 && [[ $(root_snapshot "$vol") == "$uuid" ]]; then
+    note "this Mac boots $(snapshot_name "$vol" "$uuid") next again, as before"
+    return 0
+  fi
+  echo "COULD NOT set this Mac back to snapshot $uuid. Do not restart before this works:" >&2
+  echo "  sudo bless --mount $MNT --snapshot $uuid" >&2
+  echo "(with the system volume $vol mounted there: sudo mount -o nobrowse -t apfs $vol $MNT)" >&2
+  return 1
+}
+
+# Is the snapshot a system that boots, holding what this run meant?  want: present (the
+# plug-ins of this run, none of the others of ours), absent (none of ours) or any.
+verify_snapshot() { # system-volume uuid want
+  local vol=$1 uuid=$2 want=$3 name d rc=0 b v
+  name=$(snapshot_name "$vol" "$uuid")
+  [[ -n $name ]] || { echo "the new snapshot $uuid is not on $vol" >&2; return 1; }
+  d=$(open_snapshot "$vol" "$uuid" "$name") || { echo "could not mount the new snapshot $name to check it" >&2; return 1; }
+  v=$(/usr/bin/plutil -extract ProductBuildVersion raw -o - "$d/System/Library/CoreServices/SystemVersion.plist" 2>/dev/null)
+  [[ $v == "$(macos_build)" ]] || { echo "the new snapshot is macOS ${v:-unknown}, not $(macos_build)" >&2; rc=1; }
+  [[ -f $d/System/Library/CoreServices/boot.efi ]] || { echo "the new snapshot has no boot.efi" >&2; rc=1; }
+  local -a kcs=( "$d"/System/Library/KernelCollections/*.kc(N) )
+  (( ${#kcs} )) || { echo "the new snapshot has no kernel collection" >&2; rc=1; }
+  local -a apple=()
+  for b in "$d/$PLUGDIR"/*.bundle(N); do (( ${ALL[(Ie)${b:t}]} )) || apple+=($b); done
+  [[ -d $d/$PLUGDIR/AppleGVAHEVCDecoder.bundle && ! -e $d/$PLUGDIR/Contents && ${#apple} -ge 5 ]] ||
+    { echo "the new snapshot's video plug-ins folder is not Apple's (${#apple} of Apple's plug-ins)" >&2; rc=1; }
+  for b in $ALL; do
+    case $want in
+      present)
+        if (( ${WANT[(Ie)$b]} )); then
+          [[ -f $d/$PLUGDIR/$b/Contents/Info.plist ]] || { echo "the new snapshot lacks $b" >&2; rc=1; }
+        else
+          [[ ! -e $d/$PLUGDIR/$b ]] || { echo "the new snapshot still holds $b" >&2; rc=1; }
+        fi ;;
+      absent)
+        [[ ! -e $d/$PLUGDIR/$b ]] || { echo "the new snapshot still holds $b" >&2; rc=1; } ;;
+    esac
+  done
+  close_snapshot "$d"
+  return $rc
 }
 
 # Put back every Apple plug-in missing from DST, copied from the pristine SRC (Apple's sealed
@@ -640,17 +947,15 @@ restore_apple_plugins() { # src-dir dst-dir
   echo "Apple plug-ins OK: ${#apple} present, $n restored"
 }
 
-# The name of Apple's own snapshot of the system volume (the one a macOS update leaves).
-# diskutil only lists the snapshots of a volume that has a mount point, and the system
-# volume has none until mount_system runs, so the booted snapshot (/) is asked as well: it
-# belongs to the same volume.
+# Apple's own sealed snapshot of the system volume, the one the macOS installer or an update
+# leaves: its uuid and name, separated by a tab. Its name is com.apple.os.update- and 64
+# hexadecimal digits; com.apple.os.update-MSUPrepareUpdate, an update being staged, is not it.
+# With more than one, the newest (highest xid). snapshot_list asks / when the system volume has
+# no mount point.
 apple_snapshot() { # system-volume
-  local src name
-  for src in "$1" /; do
-    name=$(diskutil apfs listSnapshots "$src" 2>/dev/null | awk -F': *' '/Name:/{print $2}' | grep -m1 '^com\.apple\.os\.update-')
-    [[ -n "$name" ]] && { print -r -- "$name"; return 0; }
-  done
-  return 1
+  snapshot_list "$1" | awk -F'\t' '
+    $2 ~ /^com\.apple\.os\.update-[0-9A-Fa-f]+$/ && length($2) == 84 && ($3 + 0) >= best { best = $3 + 0; out = $1 "\t" $2 }
+    END { if (out != "") print out }'
 }
 
 # Refuse to delete anything that is not exactly one of our bundle paths. This is the guard
@@ -750,13 +1055,63 @@ put_decoders() {
   drop_stale_jpeg
 }
 
-# Creates the boot snapshot that makes the changes take effect at the next boot.
-bless_snapshot() {
-  echo "blessing new snapshot..."
-  bless --folder "$MNT/System/Library/CoreServices" --bootefi --create-snapshot && return 0
-  echo "bless failed: no boot snapshot was created, so the next boot will not use the change." >&2
-  echo "The files on the system volume are already changed; run the same command again." >&2
-  return 1
+# Creates the boot snapshot that makes the changes take effect at the next boot, then checks
+# that it is the snapshot the Mac boots next, that no revert will delete it and that it is a
+# system that boots. When bless fails or the result is not right, the Mac is set back to the
+# snapshot it was going to boot before, and this fails, so the app does not report success.
+bless_snapshot() { # what (for the messages)  want: present | absent | any
+  local what=$1 want=$2 vol prev new rv
+  vol=$(system_volume) || return 1
+  prev=$(root_snapshot "$vol")
+  [[ -n $prev ]] || prev=$(booted_snapshot)
+  note "snapshots before: $(snapshot_summary "$vol")"
+  note "blessing a new boot snapshot..."
+  if ! bless --folder "$MNT/System/Library/CoreServices" --bootefi --create-snapshot; then
+    echo "bless failed: no boot snapshot was made, so the next boot will not use $what." >&2
+    echo "The files on the system volume are already changed; run the same command again." >&2
+    rollback_root "$vol" "$prev"
+    return 1
+  fi
+  new=$(root_snapshot "$vol")
+  if [[ -z $new || $new == "$prev" ]]; then
+    echo "bless reported success, but this Mac is not set to boot a new snapshot (root: ${new:-none}), so $what does not take effect." >&2
+    rollback_root "$vol" "$prev"
+    return 1
+  fi
+  rv=$(revert_snapshot "$vol")
+  if [[ -n $rv && $rv != "$new" ]]; then
+    echo "the system volume is set to go back to $(snapshot_name "$vol" "$rv") at its next mount, which deletes the new snapshot, so $what does not take effect." >&2
+    print -r -u2 -- "$UPDATE_ADVICE"
+    rollback_root "$vol" "$prev"
+    return 1
+  fi
+  note "snapshots after: $(snapshot_summary "$vol")"
+  if ! verify_snapshot "$vol" "$new" "$want"; then
+    echo "the new snapshot is not a system this Mac can boot as intended, so $what was not applied." >&2
+    rollback_root "$vol" "$prev"
+    return 1
+  fi
+  sync
+  sleep 2
+  if [[ $(root_snapshot "$vol") != "$new" ]]; then
+    echo "the new snapshot is no longer the one this Mac boots next, so $what was not applied." >&2
+    rollback_root "$vol" "$prev"
+    return 1
+  fi
+  note "this Mac boots $(snapshot_name "$vol" "$new") next"
+}
+
+# The system volume must be the system this Mac boots next, and no macOS update may be staged
+# on it: exits with 7 or 8 when that is not so. Run once the volume is mounted, before any
+# change.
+require_safe_volume() { # system-volume  what (for the message)
+  require_volume_matches_root "$1" || { note "refused: the system volume is not safe to bless (exit 7)"; exit 7; }
+  if update_staged "$1"; then
+    echo "A macOS update is staged on the system volume: at the next boot Software Update sets the volume back to Apple's snapshot, and $2 would be gone. Nothing was changed." >&2
+    print -r -u2 -- "$UPDATE_ADVICE"
+    note "refused: a macOS update is staged (exit 8)"
+    exit 8
+  fi
 }
 
 do_repair() {
@@ -770,26 +1125,39 @@ do_repair() {
     local b
     for b in $WANT; do source_ok "$BUNDLES/$b" || exit 1; done
   fi
-  local vol seal
+  local vol seal seal_uuid seal_name
   vol=$(system_volume) || exit 1
+  note_start
   seal=$(apple_snapshot "$vol")
   [[ -n "$seal" ]] || { echo "Apple's original system snapshot was not found on $vol" >&2; exit 5; }
+  seal_uuid=${seal%%$'\t'*}
+  seal_name=${seal#*$'\t'}
   mount_system || exit 1
-  SEALMNT=$(/usr/bin/mktemp -d /private/var/tmp/vcn-sealed-snapshot.XXXXXX) || exit 5
-  mount_apfs -s "$seal" -o rdonly,nobrowse "$vol" "$SEALMNT" \
-    || { echo "could not mount $seal" >&2; rmdir "$SEALMNT"; exit 5; }
-  echo "pristine source: $seal"
+  require_safe_volume "$vol" "the repair"
+  SEALMNT=$(open_snapshot "$vol" "$seal_uuid" "$seal_name") || { echo "could not mount $seal_name" >&2; exit 5; }
+  echo "pristine source: $seal_name"
+  local sealbuild
+  sealbuild=$(/usr/bin/plutil -extract ProductBuildVersion raw -o - "$SEALMNT/System/Library/CoreServices/SystemVersion.plist" 2>/dev/null)
+  if [[ $sealbuild != "$(macos_build)" ]]; then
+    echo "Apple's snapshot $seal_name is macOS ${sealbuild:-unknown}, not the $(macos_build) that runs; its plug-ins are not copied" >&2
+    close_snapshot "$SEALMNT"
+    exit 5
+  fi
   restore_apple_plugins "$SEALMNT/$PLUGDIR" "$MNT/$PLUGDIR"
   local rc=$?
-  umount "$SEALMNT" 2>/dev/null && rmdir "$SEALMNT"
+  close_snapshot "$SEALMNT"
+  SEALMNT=""
   [[ $rc -eq 0 ]] || exit 6
   # install our decoders in the same snapshot (one reboot), unless the build is unvalidated
+  local want=any
   if [[ $with_decoders -eq 1 ]]; then
     put_decoders || exit 1
+    want=present
   else
+    # an earlier install of ours may still be on the volume, and stays
     echo "driver build not validated: decoders NOT installed (Apple plug-ins repaired only)"
   fi
-  bless_snapshot || exit 1
+  bless_snapshot "the repair" $want || exit 1
   [[ $with_decoders -eq 1 ]] && dec_record_write install
   echo "OK: reboot to apply"
 }
@@ -809,34 +1177,100 @@ do_install() {
   # before anything is changed
   local b
   for b in $WANT; do source_ok "$BUNDLES/$b" || exit 1; done
+  local vol
+  vol=$(system_volume) || exit 1
+  note_start
   mount_system || exit 1
   # sanity: the target must be the real system Plug-Ins folder, with Apple's plug-ins in it
   local -a mntbundles=( "$MNT/$PLUGDIR"/*.bundle(N) )
   [[ -d "$MNT/$PLUGDIR" && ! -e "$MNT/$PLUGDIR/Contents" && -d "$MNT/$PLUGDIR/AppleGVAHEVCDecoder.bundle" && ${#mntbundles} -ge 5 ]] \
     || { echo "system Plug-Ins folder looks damaged; not touching it ($(pick "'sudo install/decoders.sh repair'" "Decoder plug-ins > Repair in this window") restores Apple's plug-ins)" >&2; exit 4; }
+  require_safe_volume "$vol" "the install"
   put_decoders || exit 1
-  bless_snapshot || exit 1
+  bless_snapshot "the install" present || exit 1
   dec_record_write install
   echo "OK: reboot to load the decoders"
 }
 
+# Takes the decoders off without changing the system volume: the Mac boots Apple's own sealed
+# snapshot of this macOS again. The macOS installer made that snapshot, before any decoder, so
+# it holds none; it is used only when it is the macOS that runs and holds none of our plug-ins.
+# bless is given the system volume mounted writable (mount_system), the way it worked in
+# Recovery on Izzy's Mac; a read-only mount such as / is refused there.
+do_uninstall_sealed() {
+  local vol seal uuid name d rc=0 v prev b
+  vol=$(system_volume) || exit 1
+  note_start
+  seal=$(apple_snapshot "$vol")
+  [[ -n $seal ]] || { echo "Apple's original sealed snapshot was not found on $vol" >&2; exit 5; }
+  uuid=${seal%%$'\t'*}
+  name=${seal#*$'\t'}
+  d=$(open_snapshot "$vol" "$uuid" "$name") || { echo "could not mount $name to check it" >&2; exit 5; }
+  v=$(/usr/bin/plutil -extract ProductBuildVersion raw -o - "$d/System/Library/CoreServices/SystemVersion.plist" 2>/dev/null)
+  [[ $v == "$(macos_build)" ]] ||
+    { echo "Apple's sealed snapshot $name is macOS ${v:-unknown}, not the $(macos_build) that runs; not using it" >&2; rc=1; }
+  [[ -f $d/System/Library/CoreServices/boot.efi ]] || { echo "Apple's sealed snapshot $name has no boot.efi; not using it" >&2; rc=1; }
+  for b in $ALL; do
+    [[ -e $d/$PLUGDIR/$b ]] && { echo "Apple's sealed snapshot $name holds $b, so it is not Apple's own system; not using it" >&2; rc=1; }
+  done
+  close_snapshot "$d"
+  (( rc == 0 )) || { note "refused: Apple's sealed snapshot $name is not a clean system of this macOS (exit 5)"; exit 5; }
+  prev=$(root_snapshot "$vol")
+  [[ -n $prev ]] || prev=$(booted_snapshot)
+  if [[ $prev == "$uuid" ]]; then
+    note "this Mac already boots Apple's sealed snapshot $name next; nothing to do"
+    echo "OK: nothing to do"
+    exit 0
+  fi
+  mount_system || exit 1
+  note "snapshots before: $(snapshot_summary "$vol")"
+  note "setting this Mac back to Apple's sealed snapshot $name (it was going to boot $(snapshot_name "$vol" "$prev"))"
+  if ! bless --mount "$MNT" --bootefi --last-sealed-snapshot; then
+    echo "bless failed: this Mac stays set to boot the snapshot it was going to boot" >&2
+    rollback_root "$vol" "$prev"
+    exit 1
+  fi
+  if [[ $(root_snapshot "$vol") != "$uuid" ]]; then
+    echo "bless reported success, but this Mac is not set to boot Apple's sealed snapshot $name" >&2
+    rollback_root "$vol" "$prev"
+    exit 1
+  fi
+  dec_record_write remove
+  note "snapshots after: $(snapshot_summary "$vol")"
+  note "this Mac boots Apple's sealed snapshot $name next"
+  echo "OK: reboot to apply"
+}
+
 do_uninstall() {
   need_root uninstall
+  if [[ $SEALED -eq 1 ]]; then do_uninstall_sealed; exit $?; fi
   authroot_disabled || { echo "authenticated-root must be disabled" >&2; exit 1; }
+  local vol
+  vol=$(system_volume) || exit 1
+  note_start
   mount_system || exit 1
+  require_volume_matches_root "$vol" || { note "refused: the system volume is not safe to bless (exit 7)"; exit 7; }
+  if update_staged "$vol"; then
+    note "warning: a macOS update is staged; Software Update may set the system volume back at the next boot (the decoders are gone then too)"
+  fi
   local b any=0
   for b in $ALL; do [[ -e "$MNT/$PLUGDIR/$b" ]] && any=1; done
+  # The snapshot the Mac boots next can hold them while the volume does not (a run that failed
+  # after removing them): a new snapshot is made then too.
+  (( ${#ROOT_OURS} )) && any=1
   if (( ! any )); then
-    echo "no decoder plug-in is installed; nothing to remove"
+    note "no decoder plug-in is installed, on the system volume or in the snapshot this Mac boots next; nothing to remove"
     exit 0
   fi
   for b in $ALL; do safe_rm_bundle "$MNT/$PLUGDIR/$b" || exit 1; done
-  echo "removed the decoder bundles"
-  bless_snapshot || exit 1
+  note "removed the decoder bundles"
+  bless_snapshot "the uninstall" absent || exit 1
   dec_record_write remove
   echo "OK: reboot to apply"
 }
 
+# Every way out of the script unmounts the system volume if this run mounted it. At top level
+# on purpose: in zsh an EXIT trap set inside a function runs when that function returns.
 trap unmount_system EXIT
 
 case "$CMD" in
