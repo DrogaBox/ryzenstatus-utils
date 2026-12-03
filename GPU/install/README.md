@@ -221,7 +221,9 @@ this macOS (`bless --last-sealed-snapshot`, given the system volume mounted writ
 `/System/Volumes/Update/mnt1`; a read-only mount is refused there). It uses that snapshot
 only when it is the macOS build that runs, has `boot.efi`, and holds none of our plug-ins, and
 afterwards it checks that the Mac boots it next, or sets the Mac back to the snapshot it was
-going to boot. Use it when the plain `uninstall` refuses the volume (exit status 7). The Mac
+going to boot. It also requires that snapshot to have the same boot files (`boot.efi`, kernel
+collections) as the snapshot the Mac boots next, so that setting the Mac back is safe; otherwise
+exit status 5. Use it when the plain `uninstall` refuses the volume (exit status 7). The Mac
 then boots without every other change made to the system volume.
 
 ### Why a change can be undone at the next boot
@@ -249,15 +251,24 @@ Then restart.
 
 Before `install`, `repair` or `uninstall` changes the system volume:
 
+- The Mac boots a snapshot of the system volume (`diskutil info /` names one), as macOS does
+  unless it was blessed otherwise. A Mac that runs the system volume itself is refused before
+  anything is mounted: that volume is in use and cannot be mounted a second time, and what a
+  new boot snapshot would replace cannot be checked. Exit status 7.
 - The volume holds the macOS build that runs (`ProductBuildVersion`). Otherwise: exit
   status 7.
 - The volume matches the snapshot the Mac boots next (`RootTo`; the booted one when none is
-  marked): the same macOS version file, the same entries in the video plug-ins folder apart
-  from ours (names, sizes, dates), the same kernel collections and the same number of
-  extensions. Our own plug-ins are left out on purpose, so that a run that failed after
-  changing them can be made again. The snapshot the Mac booted is read at `/`, because APFS
-  refuses to mount it a second time ("Resource busy"); any other snapshot is mounted
-  read-only in a new folder of root's. Otherwise: exit status 7.
+  marked, or when `diskutil` does not give `RootTo`): the same macOS version file, the same
+  `boot.efi` and boot kernel collection (by content), the same kernel collections and number
+  of extensions, and the same entries in the video plug-ins folder (names, sizes, dates).
+  Two differences in that folder are allowed: our own plug-ins, and what a repair changes
+  (an Apple plug-in that the snapshot lacks or has incomplete, on the volume with the same
+  files and sizes as in Apple's sealed snapshot of this macOS, and a stray `Contents` the
+  volume no longer has).
+  So an `install`, `repair` or `uninstall` whose `bless` failed can be run again. The snapshot
+  the Mac booted is read at `/`, because APFS refuses to mount it a second time ("Resource
+  busy"); any other snapshot is mounted read-only in a new folder of root's. Otherwise: exit
+  status 7.
 - The volume is not set to go back to another snapshot than that one (`RevertTo`).
   Otherwise: exit status 7.
 - For `install` and `repair`: no macOS update is staged. Otherwise: exit status 8.
@@ -273,6 +284,15 @@ After `bless --create-snapshot`:
 When `bless` fails or one of these does not hold, the Mac is set back to the snapshot it was
 going to boot (`bless --snapshot`), and the command fails, so the app does not report success.
 If even that fails, the script says so and prints the command to run before restarting.
+`bless --snapshot` copies no boot files, so the ones the failed step copied stay; they suit
+the snapshot the Mac is set back to, because its boot files were checked to be the same
+(those of the system volume, or of Apple's sealed snapshot for `uninstall --sealed`).
+
+`RootTo` and `RevertTo` come from `diskutil apfs listSnapshots -plist`. Tahoe's `diskutil`
+gives them; whether every Sequoia build does was not checked. When a key is missing the
+scripts say what they could not check and go on: the new snapshot is the one `bless` added,
+that the Mac boots it next is taken from `bless`, and the revert checks are left out. A missing
+key alone never sets the root back or fails a run.
 Every step is written to `/var/log/ryzenstatus-gpu-decoders.log`, with the snapshots before and
 after. `tests/decoders_snapshot.sh` runs `install`, `repair` and `uninstall` against a made-up
 system volume with stand-ins for `diskutil`, `mount`, `mount_apfs`, `umount` and `bless`
@@ -291,8 +311,8 @@ system volume with stand-ins for `diskutil`, `mount`, `mount_apfs`, `umount` and
 - A step fails before the snapshot is made: the script says so and stops. Your running
   system and the snapshot it boots from are unchanged. Fix the cause and run the same
   command again.
-- Exit status 7: the system volume is not the system this Mac boots next, or it is set to go
-  back to another snapshot. Nothing was changed. Restart and run the command again; if it
+- Exit status 7: the system volume is not the system this Mac boots next, it is set to go
+  back to another snapshot, or this Mac does not boot a snapshot of it. Nothing was changed. Restart and run the command again; if it
   still refuses, use `uninstall --sealed`.
 - Exit status 8: a macOS update is staged. Nothing was changed. Stop the staging (see
   [Why a change can be undone at the next boot](#why-a-change-can-be-undone-at-the-next-boot)),

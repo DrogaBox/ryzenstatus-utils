@@ -31,8 +31,9 @@
 #                   check reports it. uninstall always removes it.
 #   --json          with check: print the result as one JSON object (for a front end)
 #   --sealed        with uninstall: put the Mac back on Apple's sealed snapshot of this macOS
-#                   (only when it is the build that runs and holds none of our plug-ins).
-#                   For a system volume that uninstall refuses (exit status 7).
+#                   (only when it is the build that runs, holds none of our plug-ins and has
+#                   the same boot files as the snapshot the Mac boots next). For a system
+#                   volume that uninstall refuses (exit status 7).
 #
 # install, repair and uninstall change a mounted copy of the system volume and then create a
 # new boot snapshot from it. They need root, "authenticated-root" disabled, and a reboot.
@@ -51,11 +52,13 @@
 #
 # Exit status: 0 done, or check passed; 1 error; 2 a blocking check failed; 3 this macOS
 # build is not validated (--force overrides); 4 the system plug-in folder looks damaged
-# (use repair); 5 Apple's original snapshot was not found, did not mount, or is not a clean
-# system of the macOS that runs; 6 Apple's plug-ins could not be restored; 7 the system volume
-# is not the system this Mac boots next (another macOS, or changed or set back by something
-# else), or it is set to go back to another snapshot: nothing was changed; 8 a macOS update is
-# staged (install and repair): nothing was changed; 64 wrong usage.
+# (use repair); 5 Apple's original snapshot was not found, did not mount, is not a clean
+# system of the macOS that runs, or (uninstall --sealed) does not have the same boot files as
+# the snapshot the Mac boots next; 6 Apple's plug-ins could not be restored; 7 the system
+# volume is not the system this Mac boots next (another macOS, or changed or set back by
+# something else), it is set to go back to another snapshot, or this Mac does not boot a
+# snapshot of it: nothing was changed; 8 a macOS update is staged (install and repair): nothing
+# was changed; 64 wrong usage.
 emulate -L zsh
 setopt no_unset
 # No pipe_fail here: "command | grep -q" must be true when grep finds its match and stops
@@ -682,9 +685,12 @@ note() {
 # ---- snapshots of the system volume ----------------------------------------------------------
 # One line per snapshot, the fields separated by tabs: uuid, name, xid, root (1: the Mac boots
 # this one next, diskutil's "RootTo"), purgeable (1 or 0), revert (1: the volume goes back to
-# this one at its next mount, "RevertTo"). diskutil lists the snapshots of a volume that has a
-# mount point only, so before mount_system the snapshot the Mac booted (/) is asked: it belongs
-# to the same volume. plutil writes the list in its own layout, one element per line.
+# this one at its next mount, "RevertTo"). root and revert are "-" when diskutil does not give
+# the key: Tahoe's diskutil does; whether every Sequoia build does was not checked, so a missing
+# key means "cannot tell" (root_known, revert_known), never "no". diskutil lists the snapshots
+# of a volume that has a mount point only, so before mount_system the snapshot the Mac booted
+# (/) is asked: it belongs to the same volume. plutil writes the list in its own layout, one
+# element per line.
 snapshot_list() { # system-volume
   local src x=""
   for src in "$1" /; do
@@ -700,9 +706,9 @@ snapshot_list() { # system-volume
       sub(/^[ \t]*<[a-z]+>/, "", l); sub(/<\/[a-z]+>[ \t]*$/, "", l)
       return l
     }
-    /<dict>/ { depth++; want = 0; if (depth == 2) { u = n = x = r = p = v = "" }; next }
+    /<dict>/ { depth++; want = 0; if (depth == 2) { u = n = x = p = ""; r = v = "-" }; next }
     /<\/dict>/ {
-      if (depth == 2 && u != "") printf "%s\t%s\t%s\t%d\t%d\t%d\n", u, n, x, r, p, v
+      if (depth == 2 && u != "") printf "%s\t%s\t%s\t%s\t%d\t%s\n", u, n, x, r, p, v
       depth--; want = 0; next
     }
     depth == 2 && /<key>/ { k = $0; gsub(/^[ \t]*<key>|<\/key>[ \t]*$/, "", k); want = 1; next }
@@ -716,16 +722,20 @@ snapshot_list() { # system-volume
       else if (k == "RevertTo") v = val($0)
     }'
 }
-# the uuid of the snapshot the Mac boots next, or nothing
-root_snapshot() { snapshot_list "$1" | awk -F'\t' '$4 == 1 { print $1; exit }'; }
+# the uuid of the snapshot the Mac boots next, or nothing (none, or root_known fails)
+root_snapshot() { snapshot_list "$1" | awk -F'\t' '$4 == "1" { print $1; exit }'; }
 # the uuid of the snapshot the volume goes back to at its next mount, or nothing
-revert_snapshot() { snapshot_list "$1" | awk -F'\t' '$6 == 1 { print $1; exit }'; }
+revert_snapshot() { snapshot_list "$1" | awk -F'\t' '$6 == "1" { print $1; exit }'; }
+# true when diskutil says which snapshot the Mac boots next (it gives RootTo)
+root_known() { snapshot_list "$1" | awk -F'\t' '$4 != "-" { f = 1 } END { exit !f }'; }
+# true when diskutil says which snapshot the volume goes back to (it gives RevertTo)
+revert_known() { snapshot_list "$1" | awk -F'\t' '$6 != "-" { f = 1 } END { exit !f }'; }
 snapshot_name() { snapshot_list "$1" | awk -F'\t' -v u="$2" '$1 == u { print $2; exit }'; }
 # the uuid of the snapshot / is mounted from
 booted_snapshot() { diskutil info / 2>/dev/null | awk -F': *' '/APFS Snapshot UUID/ { print $2; exit }'; }
 # The snapshots on one line, for the log.
 snapshot_summary() { # system-volume
-  snapshot_list "$1" | awk -F'\t' '{ printf "%s%s (xid %s%s%s); ", $2, ($4 == 1 ? " ROOT" : ""), $3, ($5 == 1 ? ", purgeable" : ""), ($6 == 1 ? ", revert" : "") }'
+  snapshot_list "$1" | awk -F'\t' '{ printf "%s%s (xid %s%s%s); ", $2, ($4 == "1" ? " ROOT" : ""), $3, ($5 == 1 ? ", purgeable" : ""), ($6 == "1" ? ", revert" : "") }'
 }
 
 # com.apple.MobileSoftwareUpdate, the part of Software Update that stages a macOS update (its
@@ -784,26 +794,104 @@ close_snapshot() { # folder from open_snapshot
   return 0
 }
 
-# What the system volume holds that decides how it boots, as one hash: the macOS version file,
-# every entry of the video plug-ins folder other than ours with its size and date, the kernel
-# collections with their sizes, and how many extensions there are. Our own plug-ins are left
-# out on purpose: they are what install, repair and uninstall set, so a run that failed after
-# changing them (a bless that failed) can be run again.
-volume_fingerprint() { # root of a mounted system volume
+# The files bless --bootefi copies to the Preboot volume for the next boot, as one hash:
+# boot.efi and the boot kernel collection (their contents), and the names and sizes of all the
+# kernel collections. Two snapshots with the same hash can swap boot files safely.
+boot_files() { # root of a mounted system volume
   local out
   out=$(
     cd "$1" 2>/dev/null || exit 1
-    shasum -a 256 System/Library/CoreServices/SystemVersion.plist 2>/dev/null || exit 1
-    local e n
-    for e in $PLUGDIR/*(N); do
-      n=${e:t}
-      (( ${ALL[(Ie)$n]} || ${ALL[(Ie)${n%.new}]} )) && continue
-      stat -f '%N %z %m' "$e"
-    done
+    shasum -a 256 System/Library/CoreServices/boot.efi 2>/dev/null || exit 1
+    shasum -a 256 System/Library/KernelCollections/BootKernelExtensions.kc 2>/dev/null
     stat -f '%N %z' System/Library/KernelCollections/*(N) 2>/dev/null
+    :
+  ) || return 1
+  print -r -- "$out" | shasum -a 256 | awk '{ print $1 }'
+}
+
+# What the system volume holds that decides how it boots, apart from the video plug-ins, as one
+# hash: the macOS version file, the boot files (boot_files) and how many extensions there are.
+volume_core() { # root of a mounted system volume
+  local out bf
+  bf=$(boot_files "$1") || return 1
+  out=$(
+    cd "$1" 2>/dev/null || exit 1
+    shasum -a 256 System/Library/CoreServices/SystemVersion.plist 2>/dev/null || exit 1
+    print -r -- "$bf"
     ls -A System/Library/Extensions 2>/dev/null | wc -l
   ) || return 1
   print -r -- "$out" | shasum -a 256 | awk '{ print $1 }'
+}
+
+# The entries of the video plug-ins folder other than ours, one per line: name, a tab, then
+# size, date, and 1 when it is a complete bundle (Contents/Info.plist) or 0. Our own plug-ins are left out on
+# purpose: they are what install, repair and uninstall set, so a run that failed after changing
+# them (a bless that failed) can be run again.
+plugin_entries() { # root of a mounted system volume
+  local e n
+  for e in "$1/$PLUGDIR"/*(N); do
+    n=${e:t}
+    (( ${ALL[(Ie)$n]} || ${ALL[(Ie)${n%.new}]} )) && continue
+    print -r -- "$n"$'\t'"$(stat -f '%z %m' "$e") $([[ -f $e/Contents/Info.plist ]] && print 1 || print 0)"
+  done
+  return 0
+}
+
+# What a bundle holds, as one hash: every file in it with its size, and its Info.plist. Not the
+# folder dates: ditto into a folder that is already there leaves the folder's date as it was.
+bundle_digest() { # folder
+  [[ -d $1 ]] || return 1
+  (
+    cd "$1" || exit 1
+    find . -type f -print0 | xargs -0 stat -f '%N %z' | LC_ALL=C sort
+    shasum -a 256 Contents/Info.plist 2>/dev/null
+  ) | shasum -a 256 | awk '{ print $1 }'
+}
+
+# The differences between the plug-ins folder of the system volume and that of the snapshot the
+# Mac boots next that a repair makes, and only those: an Apple plug-in that the snapshot lacks or
+# has incomplete, on the volume with the same files as in Apple's sealed snapshot of this macOS
+# (restore_apple_plugins copied it from there, or completed it), and a loose "Contents" the
+# snapshot has and the volume not (restore_apple_plugins removed it). So a repair whose bless
+# failed can be run again. Prints why when another difference is found.
+repair_delta_only() { # system-volume live-entries snapshot-entries
+  local vol=$1 seal sd line n l r rc=0
+  local -A L R
+  for line in ${(f)2}; do L[${line%%$'\t'*}]=$line; done
+  for line in ${(f)3}; do R[${line%%$'\t'*}]=$line; done
+  seal=$(apple_snapshot "$vol")
+  [[ -n $seal ]] || { print -r -- "Apple's sealed snapshot was not found to compare with"; return 1; }
+  sd=$(open_snapshot "$vol" "${seal%%$'\t'*}" "${seal#*$'\t'}") || { print -r -- "Apple's sealed snapshot did not mount"; return 1; }
+  if [[ $(/usr/bin/plutil -extract ProductBuildVersion raw -o - "$sd/System/Library/CoreServices/SystemVersion.plist" 2>/dev/null) != "$(macos_build)" ]]; then
+    close_snapshot "$sd"
+    print -r -- "Apple's sealed snapshot is not this macOS"
+    return 1
+  fi
+  for n in ${(ou)${(k)L}} ${(ou)${(k)R}}; do
+    l=${L[$n]:-} r=${R[$n]:-}
+    [[ $l == "$r" ]] && continue
+    [[ -z $l && $n == Contents ]] && continue
+    if [[ -n $l && ( -z $r || $r == *' 0' ) && -f $MNT/$PLUGDIR/$n/Contents/Info.plist && -d $sd/$PLUGDIR/$n ]] &&
+       [[ $(bundle_digest "$MNT/$PLUGDIR/$n") == "$(bundle_digest "$sd/$PLUGDIR/$n")" ]]; then
+      continue
+    fi
+    print -r -- "$n differs: volume '${${l#*$'\t'}:-none}', snapshot '${${r#*$'\t'}:-none}'"
+    rc=1
+    break
+  done
+  close_snapshot "$sd"
+  return $rc
+}
+
+# Refuses, before anything is mounted, a Mac that does not boot a snapshot of its system volume:
+# diskutil info / then names no APFS snapshot. Such a Mac (authenticated root off, the volume
+# blessed without a snapshot) runs the system volume itself, which cannot be mounted a second
+# time for a change, and what a new boot snapshot would replace cannot be checked.
+require_snapshot_boot() {
+  [[ -n $(booted_snapshot) ]] && return 0
+  echo "This Mac does not boot a snapshot of its system volume ('diskutil info /' names no APFS snapshot), so what a new boot snapshot would replace cannot be checked, and the volume, which is in use, cannot be mounted to be changed. Nothing was changed. decoders.sh works on a Mac that boots a snapshot, as macOS does unless it was blessed otherwise." >&2
+  note "refused: this Mac does not boot a snapshot (exit 7)"
+  exit 7
 }
 
 # A boot snapshot that bless makes from the system volume is the system the Mac boots next.
@@ -812,14 +900,19 @@ volume_fingerprint() { # root of a mounted system volume
 # from Recovery, a step of a macOS update), a snapshot made from it is another system with this
 # system's boot files, and the Mac does not boot (Izzy's Mac, 2026-11-26: the volume held macOS
 # 26.7.3 while it ran 15.8.2). So the volume is compared with the snapshot the Mac boots next
-# before anything is changed. Our plug-ins may differ (see volume_fingerprint). Sets ROOT_OURS
-# to our plug-ins in that snapshot.
+# before anything is changed: volume_core must be equal, and the plug-ins folder equal apart
+# from our plug-ins and what a repair changes (repair_delta_only). When diskutil does not say
+# which snapshot boots next, the snapshot the Mac booted is taken. Sets ROOT_OURS to our
+# plug-ins in that snapshot.
 ROOT_OURS=()
 require_volume_matches_root() { # system-volume
-  local vol=$1 base name rv lv d live snap b
+  local vol=$1 base name rv lv d live snap lp sp why b
   ROOT_OURS=()
   base=$(root_snapshot "$vol")
-  [[ -n $base ]] || base=$(booted_snapshot)
+  if [[ -z $base ]]; then
+    root_known "$vol" || note "diskutil does not say which snapshot this Mac boots next (no RootTo); the system volume is compared with the snapshot it booted"
+    base=$(booted_snapshot)
+  fi
   [[ -n $base ]] || { echo "cannot tell which snapshot this Mac boots next; not changing the system volume" >&2; return 1; }
   name=$(snapshot_name "$vol" "$base")
   [[ -n $name ]] || { echo "snapshot $base is not on $vol; not changing the system volume" >&2; return 1; }
@@ -829,6 +922,7 @@ require_volume_matches_root() { # system-volume
     print -r -u2 -- "$UPDATE_ADVICE"
     return 1
   fi
+  revert_known "$vol" || note "diskutil does not say whether the system volume is set to go back to a snapshot (no RevertTo); that is not checked"
   lv=$(/usr/bin/plutil -extract ProductBuildVersion raw -o - "$MNT/System/Library/CoreServices/SystemVersion.plist" 2>/dev/null)
   if [[ -z $lv ]]; then
     echo "cannot read the macOS version on the system volume ($MNT); not changing it" >&2
@@ -845,13 +939,22 @@ update finish, or take the decoders off without changing the volume:
     return 1
   fi
   d=$(open_snapshot "$vol" "$base" "$name") || { echo "could not mount snapshot $name to compare the system volume with it; nothing was changed" >&2; return 1; }
-  live=$(volume_fingerprint "$MNT")
-  snap=$(volume_fingerprint "$d")
+  live=$(volume_core "$MNT")
+  snap=$(volume_core "$d")
+  lp=$(plugin_entries "$MNT")
+  sp=$(plugin_entries "$d")
   for b in $ALL; do [[ -e $d/$PLUGDIR/$b ]] && ROOT_OURS+=($b); done
   close_snapshot "$d"
+  why=""
   if [[ -z $live || -z $snap || $live != "$snap" ]]; then
-    print -r -u2 -- "The system volume is not the system this Mac boots next (snapshot $name): its macOS
-version file, Apple's video plug-ins, its kernel collections or its number of extensions differ.
+    why="its macOS version file, boot files, kernel collections or number of extensions differ"
+  elif [[ $lp != "$sp" ]] && ! why=$(repair_delta_only "$vol" "$lp" "$sp"); then
+    why="Apple's video plug-ins differ (${why:-unknown})"
+  else
+    why=""
+  fi
+  if [[ -n $why ]]; then
+    print -r -u2 -- "The system volume is not the system this Mac boots next (snapshot $name): $why.
 A boot snapshot made from it could be another system and fail to boot, so nothing was changed.
 This happens after the volume was set back to an older snapshot, or a snapshot was blessed from
 Recovery. Restart and run this again; if it still refuses, take the decoders off without
@@ -859,23 +962,36 @@ changing the volume:
   $(sealed_hint)"
     return 1
   fi
+  [[ $lp != "$sp" ]] && note "the system volume holds Apple plug-ins restored by a repair that the snapshot this Mac boots next lacks; they are copies of Apple's sealed snapshot of this macOS"
   note "the system volume matches $name, the snapshot this Mac boots next"
 }
 
-# Sets the Mac back to boot the snapshot it was going to boot before. The boot files bless
-# --bootefi copied were the system volume's, which matches that snapshot apart from our
-# plug-ins (require_volume_matches_root), so they suit it.
+# Sets the Mac back to boot the snapshot it was going to boot before. bless --snapshot copies no
+# boot files, so the boot files in the Preboot volume stay the ones the failed step copied, and
+# they must suit that snapshot. They do: after bless --create-snapshot they are the system
+# volume's, whose boot files (boot_files) equal that snapshot's (require_volume_matches_root);
+# after bless --last-sealed-snapshot they are Apple's sealed snapshot's, which uninstall
+# --sealed requires to equal that snapshot's before it blesses. When diskutil does not say which
+# snapshot boots next, the result of bless is taken as it is: a missing key is never reported as
+# a failure.
 rollback_root() { # system-volume uuid
-  local vol=$1 uuid=$2
+  local vol=$1 uuid=$2 known=0
   if [[ -z $uuid ]]; then
     echo "the snapshot this Mac booted before is not known, so it could not be set back. Do not restart before 'diskutil apfs listSnapshots /' shows the root snapshot you expect." >&2
     return 1
   fi
-  [[ $(root_snapshot "$vol") == "$uuid" ]] && return 0
+  root_known "$vol" && known=1
+  (( known )) && [[ $(root_snapshot "$vol") == "$uuid" ]] && return 0
   note "setting this Mac back to boot $(snapshot_name "$vol" "$uuid") ($uuid)"
-  if bless --mount "$MNT" --snapshot "$uuid" >&2 && [[ $(root_snapshot "$vol") == "$uuid" ]]; then
-    note "this Mac boots $(snapshot_name "$vol" "$uuid") next again, as before"
-    return 0
+  if bless --mount "$MNT" --snapshot "$uuid" >&2; then
+    if (( ! known )); then
+      note "bless set this Mac back to boot $(snapshot_name "$vol" "$uuid"); diskutil does not say which snapshot boots next (no RootTo), so that could not be checked"
+      return 0
+    fi
+    if [[ $(root_snapshot "$vol") == "$uuid" ]]; then
+      note "this Mac boots $(snapshot_name "$vol" "$uuid") next again, as before"
+      return 0
+    fi
   fi
   echo "COULD NOT set this Mac back to snapshot $uuid. Do not restart before this works:" >&2
   echo "  sudo bless --mount $MNT --snapshot $uuid" >&2
@@ -1059,24 +1175,45 @@ put_decoders() {
 # that it is the snapshot the Mac boots next, that no revert will delete it and that it is a
 # system that boots. When bless fails or the result is not right, the Mac is set back to the
 # snapshot it was going to boot before, and this fails, so the app does not report success.
+# When diskutil does not say which snapshot boots next (no RootTo), the new snapshot is the one
+# bless added, that it is the root is taken from bless, and the rest is checked; a missing key
+# alone never sets the root back or fails the run.
 bless_snapshot() { # what (for the messages)  want: present | absent | any
-  local what=$1 want=$2 vol prev new rv
+  local what=$1 want=$2 vol prev new rv known=0 u
   vol=$(system_volume) || return 1
+  root_known "$vol" && known=1
   prev=$(root_snapshot "$vol")
   [[ -n $prev ]] || prev=$(booted_snapshot)
+  local -a before=( ${(f)"$(snapshot_list "$vol" | awk -F'\t' '{ print $1 }')"} )
   note "snapshots before: $(snapshot_summary "$vol")"
   note "blessing a new boot snapshot..."
   if ! bless --folder "$MNT/System/Library/CoreServices" --bootefi --create-snapshot; then
     echo "bless failed: no boot snapshot was made, so the next boot will not use $what." >&2
     echo "The files on the system volume are already changed; run the same command again." >&2
-    rollback_root "$vol" "$prev"
+    if (( known )); then
+      rollback_root "$vol" "$prev"
+    else
+      note "diskutil does not say which snapshot this Mac boots next (no RootTo), so it was not checked that bless left it as it was"
+    fi
     return 1
   fi
-  new=$(root_snapshot "$vol")
-  if [[ -z $new || $new == "$prev" ]]; then
-    echo "bless reported success, but this Mac is not set to boot a new snapshot (root: ${new:-none}), so $what does not take effect." >&2
-    rollback_root "$vol" "$prev"
-    return 1
+  if (( known )); then
+    new=$(root_snapshot "$vol")
+    if [[ -z $new || $new == "$prev" ]]; then
+      echo "bless reported success, but this Mac is not set to boot a new snapshot (root: ${new:-none}), so $what does not take effect." >&2
+      rollback_root "$vol" "$prev"
+      return 1
+    fi
+  else
+    new=""
+    for u in ${(f)"$(snapshot_list "$vol" | awk -F'\t' '{ print $1 }')"}; do
+      (( ${before[(Ie)$u]} )) || new=$u
+    done
+    if [[ -z $new ]]; then
+      echo "bless reported success, but no new snapshot appeared on the system volume, so $what does not take effect. The files on the system volume are already changed; run the same command again." >&2
+      return 1
+    fi
+    note "diskutil does not say which snapshot this Mac boots next (no RootTo): bless made $(snapshot_name "$vol" "$new"), and that the Mac boots it next is taken from bless"
   fi
   rv=$(revert_snapshot "$vol")
   if [[ -n $rv && $rv != "$new" ]]; then
@@ -1093,7 +1230,7 @@ bless_snapshot() { # what (for the messages)  want: present | absent | any
   fi
   sync
   sleep 2
-  if [[ $(root_snapshot "$vol") != "$new" ]]; then
+  if (( known )) && [[ $(root_snapshot "$vol") != "$new" ]]; then
     echo "the new snapshot is no longer the one this Mac boots next, so $what was not applied." >&2
     rollback_root "$vol" "$prev"
     return 1
@@ -1128,6 +1265,7 @@ do_repair() {
   local vol seal seal_uuid seal_name
   vol=$(system_volume) || exit 1
   note_start
+  require_snapshot_boot
   seal=$(apple_snapshot "$vol")
   [[ -n "$seal" ]] || { echo "Apple's original system snapshot was not found on $vol" >&2; exit 5; }
   seal_uuid=${seal%%$'\t'*}
@@ -1180,6 +1318,7 @@ do_install() {
   local vol
   vol=$(system_volume) || exit 1
   note_start
+  require_snapshot_boot
   mount_system || exit 1
   # sanity: the target must be the real system Plug-Ins folder, with Apple's plug-ins in it
   local -a mntbundles=( "$MNT/$PLUGDIR"/*.bundle(N) )
@@ -1197,14 +1336,27 @@ do_install() {
 # it holds none; it is used only when it is the macOS that runs and holds none of our plug-ins.
 # bless is given the system volume mounted writable (mount_system), the way it worked in
 # Recovery on Izzy's Mac; a read-only mount such as / is refused there.
+# bless --last-sealed-snapshot --bootefi copies the sealed snapshot's boot files. Should the Mac
+# have to be set back to the snapshot it was going to boot (rollback_root, which copies none),
+# those boot files stay, so the sealed snapshot is used only when its boot files (boot_files)
+# equal that snapshot's: then setting it back is safe.
 do_uninstall_sealed() {
-  local vol seal uuid name d rc=0 v prev b
+  local vol seal uuid name d rc=0 v prev b known=0 sealboot prevboot
   vol=$(system_volume) || exit 1
   note_start
+  require_snapshot_boot
   seal=$(apple_snapshot "$vol")
   [[ -n $seal ]] || { echo "Apple's original sealed snapshot was not found on $vol" >&2; exit 5; }
   uuid=${seal%%$'\t'*}
   name=${seal#*$'\t'}
+  root_known "$vol" && known=1
+  prev=$(root_snapshot "$vol")
+  [[ -n $prev ]] || prev=$(booted_snapshot)
+  if [[ $prev == "$uuid" ]]; then
+    note "this Mac already boots Apple's sealed snapshot $name next; nothing to do"
+    echo "OK: nothing to do"
+    exit 0
+  fi
   d=$(open_snapshot "$vol" "$uuid" "$name") || { echo "could not mount $name to check it" >&2; exit 5; }
   v=$(/usr/bin/plutil -extract ProductBuildVersion raw -o - "$d/System/Library/CoreServices/SystemVersion.plist" 2>/dev/null)
   [[ $v == "$(macos_build)" ]] ||
@@ -1213,27 +1365,38 @@ do_uninstall_sealed() {
   for b in $ALL; do
     [[ -e $d/$PLUGDIR/$b ]] && { echo "Apple's sealed snapshot $name holds $b, so it is not Apple's own system; not using it" >&2; rc=1; }
   done
+  sealboot=$(boot_files "$d")
   close_snapshot "$d"
-  (( rc == 0 )) || { note "refused: Apple's sealed snapshot $name is not a clean system of this macOS (exit 5)"; exit 5; }
-  prev=$(root_snapshot "$vol")
-  [[ -n $prev ]] || prev=$(booted_snapshot)
-  if [[ $prev == "$uuid" ]]; then
-    note "this Mac already boots Apple's sealed snapshot $name next; nothing to do"
-    echo "OK: nothing to do"
-    exit 0
+  if (( rc == 0 )); then
+    d=$(open_snapshot "$vol" "$prev" "$(snapshot_name "$vol" "$prev")") || { echo "could not mount the snapshot this Mac boots next to compare its boot files" >&2; exit 5; }
+    prevboot=$(boot_files "$d")
+    close_snapshot "$d"
+    if [[ -z $sealboot || $sealboot != "$prevboot" ]]; then
+      echo "Apple's sealed snapshot $name does not have the same boot files (boot.efi, kernel collections) as $(snapshot_name "$vol" "$prev"), the snapshot this Mac boots next. If bless went wrong, this Mac could not be set back safely, so it is not used." >&2
+      rc=1
+    fi
   fi
+  (( rc == 0 )) || { note "refused: Apple's sealed snapshot $name cannot be used safely (exit 5)"; exit 5; }
   mount_system || exit 1
   note "snapshots before: $(snapshot_summary "$vol")"
   note "setting this Mac back to Apple's sealed snapshot $name (it was going to boot $(snapshot_name "$vol" "$prev"))"
   if ! bless --mount "$MNT" --bootefi --last-sealed-snapshot; then
     echo "bless failed: this Mac stays set to boot the snapshot it was going to boot" >&2
-    rollback_root "$vol" "$prev"
+    if (( known )); then
+      rollback_root "$vol" "$prev"
+    else
+      note "diskutil does not say which snapshot this Mac boots next (no RootTo), so it was not checked that bless left it as it was"
+    fi
     exit 1
   fi
-  if [[ $(root_snapshot "$vol") != "$uuid" ]]; then
-    echo "bless reported success, but this Mac is not set to boot Apple's sealed snapshot $name" >&2
-    rollback_root "$vol" "$prev"
-    exit 1
+  if (( known )); then
+    if [[ $(root_snapshot "$vol") != "$uuid" ]]; then
+      echo "bless reported success, but this Mac is not set to boot Apple's sealed snapshot $name" >&2
+      rollback_root "$vol" "$prev"
+      exit 1
+    fi
+  else
+    note "diskutil does not say which snapshot this Mac boots next (no RootTo): that it boots $name next is taken from bless"
   fi
   dec_record_write remove
   note "snapshots after: $(snapshot_summary "$vol")"
@@ -1248,6 +1411,7 @@ do_uninstall() {
   local vol
   vol=$(system_volume) || exit 1
   note_start
+  require_snapshot_boot
   mount_system || exit 1
   require_volume_matches_root "$vol" || { note "refused: the system volume is not safe to bless (exit 7)"; exit 7; }
   if update_staged "$vol"; then

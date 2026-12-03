@@ -12,13 +12,18 @@
 #     snapshot;
 #   - a bless that fails, that leaves the root snapshot where it was, that makes a system
 #     without boot.efi, or that leaves a revert on the old snapshot ends in failure with the
-#     Mac set back to the snapshot it was going to boot, and the run can be made again;
+#     Mac set back to the snapshot it was going to boot, and the run (repair too) can be made
+#     again; other differences in Apple's plug-ins are still refused;
+#   - a diskutil without RootTo and RevertTo is "cannot tell": no failure, no rollback and no
+#     "do not restart" from that alone; a Mac that boots no snapshot is refused before any
+#     mount;
 #   - uninstall makes no snapshot when there is nothing to remove, and makes one when only the
 #     snapshot the Mac boots next still holds the plug-ins;
 #   - another volume, or a read-only mount, on the mount point is refused;
 #   - install and repair refuse while a macOS update is staged (exit 8); uninstall goes on;
 #   - uninstall --sealed sets the Mac back on Apple's sealed snapshot without changing the
-#     volume, and refuses one of another macOS or one that holds our plug-ins;
+#     volume, and refuses one of another macOS, one that holds our plug-ins, or one whose boot
+#     files differ from the next-boot snapshot's (the rollback would not be safe);
 #   - repair restores Apple's plug-ins from Apple's sealed snapshot of this macOS.
 # The install and repair cases run decoders.sh's checks of this Mac (GPU, AMFI, the loader);
 # they are skipped when those do not pass here.
@@ -81,6 +86,8 @@ new_world() { # with-ours-in-volume-and-snapshot(0|1)
   mkdir -m 755 $W/records
   make_tree $W/live $1
   make_tree $W/snaps/$ORIG_NAME 0
+  # Apple's sealed snapshot is older: its plug-ins carry another date than the volume's
+  touch -t 202001010000 $W/snaps/$ORIG_NAME/$PLUG/*.bundle
   ditto $W/live $W/snaps/$BOOT_NAME
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' $U_ORIG $ORIG_NAME 100 0 0 0 $U_BOOT $BOOT_NAME 200 1 1 0 > $W/snaps.tsv
   print -r -- $U_BOOT > $W/booted
@@ -98,8 +105,13 @@ stubs() {
 W=${0:A:h:h}
 print -r -- "diskutil $*" >> $W/calls
 if [[ $1 == info ]]; then
-  print "   Device Node:               /dev/disk9s1s1"
-  print "   APFS Snapshot UUID:        $(<$W/booted)"
+  # an empty booted file: the Mac boots the system volume itself, not a snapshot
+  if [[ -s $W/booted ]]; then
+    print "   Device Node:               /dev/disk9s1s1"
+    print "   APFS Snapshot UUID:        $(<$W/booted)"
+  else
+    print "   Device Node:               /dev/disk9s1"
+  fi
   exit 0
 fi
 if [[ $1 == apfs && $2 == listSnapshots && $3 == -plist ]]; then
@@ -111,7 +123,10 @@ if [[ $1 == apfs && $2 == listSnapshots && $3 == -plist ]]; then
   tf() { if (( $1 )); then print -rn '<true/>'; else print -rn '<false/>'; fi; }
   print -r '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Snapshots</key><array>'
   while IFS=$'\t' read -r u n x r p v; do
-    print -r "<dict><key>LimitingContainerShrink</key><false/><key>Purgeable</key>$(tf $p)<key>RevertTo</key>$(tf $v)<key>RootTo</key>$(tf $r)<key>SnapshotName</key><string>$n</string><key>SnapshotUUID</key><string>$u</string><key>SnapshotXID</key><integer>$x</integer></dict>"
+    # STUB_DISKUTIL=norootkey: a diskutil that gives no RootTo and no RevertTo
+    if [[ ${STUB_DISKUTIL:-} == norootkey ]]; then flags=""
+    else flags="<key>RevertTo</key>$(tf $v)<key>RootTo</key>$(tf $r)"; fi
+    print -r "<dict><key>LimitingContainerShrink</key><false/><key>Purgeable</key>$(tf $p)$flags<key>SnapshotName</key><string>$n</string><key>SnapshotUUID</key><string>$u</string><key>SnapshotXID</key><integer>$x</integer></dict>"
   done < $W/snaps.tsv
   print -r '</array></dict></plist>'
   exit 0
@@ -172,6 +187,8 @@ if [[ $1 == --mount ]]; then
   if [[ ${@[-1]} == --last-sealed-snapshot ]]; then
     [[ $mode == sealfail ]] && exit 1
     [[ $mode == sealnoroot ]] && exit 0
+    # "sealother": bless moves the root, but not to Apple's sealed snapshot
+    [[ $mode == sealother ]] && { setroot none; exit 0; }
     setroot $(awk -F'\t' '$2 ~ /^com\.apple\.os\.update-/ && length($2) == 84 { print $1 }' $W/snaps.tsv | tail -1)
     exit 0
   fi
@@ -207,6 +224,7 @@ EOS
 run_engine() { # [STUB_NAME=value for the stand-ins...] arguments for decoders.sh
   local -a vars=()
   while [[ ${1:-} == STUB_*=* ]]; do vars+=($1); shift; done
+  # stand-ins of decoders.sh run as children of it, so the STUB_ variables reach them
   env -u VCNVT_LEGACY_DECODERS -u VCNVT_JPEG_DECODER -u GPU_APP_ROOT -u GPU_CHECK_JSON_TO $vars \
     VCNVT_TEST_BIN=$W/bin VCNVT_TEST_MNT=$W/mnt1 VCNVT_TEST_ROOT=$W/snaps/$BOOT_NAME \
     VCNVT_FAKE_RECORDS=$W/records GPU_CHECK_CACHE=$CACHE \
@@ -361,6 +379,64 @@ run_engine STUB_BLESS=revertkeep uninstall; rc=$?
 check "a revert left on the old snapshot after bless: uninstall fails and the root is set back" "[[ $rc -ne 0 && \$(root_uuid) == $U_BOOT ]] && grep -q 'go back to' $W/out.txt && unmounted"
 cleanup
 
+# 12. the plug-ins folder may differ from the snapshot the Mac boots next only as a repair
+#     changes it (Apple's plug-ins as in Apple's sealed snapshot): anything else is refused
+new_world 1
+rm -rf $W/snaps/$BOOT_NAME/$PLUG/AppleGVAHEVCDecoder.bundle
+print other > $W/live/$PLUG/AppleGVAHEVCDecoder.bundle/Contents/Info.plist
+run_engine uninstall; rc=$?
+check "an Apple plug-in the snapshot lacks, on the volume with other files than in Apple's sealed snapshot: refused (exit 7)" "[[ $rc -eq 7 && \$(blesses) -eq 0 ]] && grep -q 'AppleGVAHEVCDecoder.bundle differs' $W/out.txt && unmounted"
+cleanup
+new_world 1
+mkdir -p $W/live/$PLUG/Foreign.bundle/Contents; print x > $W/live/$PLUG/Foreign.bundle/Contents/Info.plist
+run_engine uninstall; rc=$?
+check "a plug-in neither the snapshot nor Apple's sealed snapshot has: refused (exit 7)" "[[ $rc -eq 7 && \$(blesses) -eq 0 ]] && both_ours $W/live"
+cleanup
+
+# 13. a diskutil that does not give RootTo and RevertTo (not checked on every Sequoia build): a
+#     missing key is "cannot tell", never a failure or a "do not restart"
+new_world 1
+run_engine STUB_DISKUTIL=norootkey uninstall; rc=$?
+check "no RootTo: uninstall succeeds, says what it could not check, a new snapshot is made" "[[ $rc -eq 0 && \$(creates) -eq 1 ]] && grep -q 'no RootTo' $W/out.txt && ! grep -q -i 'do not restart' $W/out.txt && ! has_ours $W/snaps/\$(root_name)"
+cleanup
+new_world 1
+run_engine STUB_DISKUTIL=norootkey STUB_BLESS=broken uninstall; rc=$?
+check "no RootTo, a new snapshot without boot.efi: fails, the Mac is set back to the booted snapshot, no 'do not restart'" "[[ $rc -ne 0 && \$(root_uuid) == $U_BOOT ]] && grep -q -- '--snapshot $U_BOOT' $W/calls && grep -q 'could not be checked' $W/out.txt && ! grep -q -i 'do not restart' $W/out.txt && unmounted"
+cleanup
+new_world 1
+run_engine STUB_DISKUTIL=norootkey STUB_BLESS=fail uninstall; rc=$?
+check "no RootTo, bless fails: fails without setting anything back, no 'do not restart'" "[[ $rc -ne 0 ]] && ! grep -q -- '--snapshot' $W/calls && ! grep -q -i 'do not restart' $W/out.txt && unmounted"
+cleanup
+new_world 1
+run_engine STUB_DISKUTIL=norootkey STUB_BLESS=noroot uninstall; rc=$?
+check "no RootTo, bless succeeds with a snapshot that is not the root: taken from bless, not reported as a failure" "[[ $rc -eq 0 ]] && ! grep -q -i 'do not restart' $W/out.txt"
+cleanup
+new_world 1
+run_engine STUB_DISKUTIL=norootkey uninstall --sealed; rc=$?
+check "no RootTo: uninstall --sealed succeeds and says it took the root from bless" "[[ $rc -eq 0 && \$(root_uuid) == $U_ORIG ]] && grep -q 'taken from bless' $W/out.txt"
+cleanup
+
+# 14. a Mac that boots the system volume itself, not a snapshot: refused before anything is
+#     mounted
+new_world 1
+: > $W/booted
+run_engine uninstall; rc=$?
+check "a Mac that boots no snapshot: uninstall refused (exit 7) before any mount, and says why" "[[ $rc -eq 7 && \$(blesses) -eq 0 ]] && ! grep -q '^mount ' $W/calls && grep -q 'does not boot a snapshot' $W/out.txt && both_ours $W/live"
+run_engine uninstall --sealed; rc=$?
+check "a Mac that boots no snapshot: uninstall --sealed refused too (exit 7)" "[[ $rc -eq 7 && \$(blesses) -eq 0 ]]"
+cleanup
+
+# 15. uninstall --sealed only when setting the Mac back afterwards is safe
+new_world 1
+print efi2 > $W/snaps/$ORIG_NAME/System/Library/CoreServices/boot.efi
+run_engine uninstall --sealed; rc=$?
+check "uninstall --sealed: a sealed snapshot with other boot files than the next-boot snapshot is refused (exit 5)" "[[ $rc -eq 5 && \$(blesses) -eq 0 && \$(root_uuid) == $U_BOOT ]] && grep -q 'same boot files' $W/out.txt && unmounted"
+cleanup
+new_world 1
+run_engine STUB_BLESS=sealother uninstall --sealed; rc=$?
+check "uninstall --sealed: bless that moves the root elsewhere fails, the root is set back" "[[ $rc -ne 0 && \$(root_uuid) == $U_BOOT ]] && grep -q -- '--snapshot $U_BOOT' $W/calls && unmounted"
+cleanup
+
 # 11. install and repair: they run decoders.sh's checks of this Mac first
 new_world 0
 run_engine install --force; rc=$?
@@ -405,6 +481,23 @@ else
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' $U_MSU $MSU_NAME 400 0 0 0 >> $W/snaps.tsv
   run_engine repair --force; rc=$?
   check "update staged: repair refused (exit 8)" "[[ $rc -eq 8 && \$(blesses) -eq 0 ]] && unmounted"
+  cleanup
+
+  # a repair whose bless failed runs again: the volume then holds Apple's plug-ins restored from
+  # the sealed snapshot (one missing, one incomplete) and no loose Contents, unlike the snapshot
+  new_world 0
+  rm -rf $W/live/$PLUG/AppleGVAHEVCDecoder.bundle $W/snaps/$BOOT_NAME/$PLUG/AppleGVAHEVCDecoder.bundle
+  rm -f $W/live/$PLUG/AppleVideoDecoder.bundle/Contents/Info.plist $W/snaps/$BOOT_NAME/$PLUG/AppleVideoDecoder.bundle/Contents/Info.plist
+  mkdir -p $W/live/$PLUG/Contents $W/snaps/$BOOT_NAME/$PLUG/Contents
+  run_engine STUB_BLESS=fail repair --force; rc=$?
+  check "repair whose bless fails: fails, the volume holds the restored plug-ins, root unchanged" "[[ $rc -ne 0 && \$(root_uuid) == $U_BOOT && -f $W/live/$PLUG/AppleGVAHEVCDecoder.bundle/Contents/Info.plist && ! -e $W/live/$PLUG/Contents ]]"
+  run_engine repair --force; rc=$?
+  check "the same repair then runs again and the Mac boots a repaired snapshot" "[[ $rc -eq 0 && \$(root_uuid) != $U_BOOT ]] && [[ -f $W/snaps/\$(root_name)/$PLUG/AppleGVAHEVCDecoder.bundle/Contents/Info.plist && -f $W/snaps/\$(root_name)/$PLUG/AppleVideoDecoder.bundle/Contents/Info.plist ]] && both_ours $W/snaps/\$(root_name) && unmounted"
+  cleanup
+
+  new_world 0
+  run_engine STUB_DISKUTIL=norootkey install --force; rc=$?
+  check "no RootTo: install succeeds and the new snapshot holds both plug-ins" "[[ $rc -eq 0 ]] && both_ours $W/snaps/\$(root_name) && ! grep -q -i 'do not restart' $W/out.txt"
   cleanup
 fi
 

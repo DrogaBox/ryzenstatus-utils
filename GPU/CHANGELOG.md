@@ -25,22 +25,29 @@ Ported from Izzy's vcn-video-decoders installer (8d7d6aff, 56233e4d and 7ad9643a
 - **A snapshot made from the wrong volume would not boot.** On Izzy's Mac the system volume
   held macOS 26.7.3 while the Mac ran 15.8.2. The scripts now refuse a volume that holds
   another macOS build than the one that runs, or that does not match the snapshot the Mac
-  boots next in its macOS version file, Apple's video plug-ins, kernel collections or number
-  of extensions (exit status 7). Our own plug-ins are left out of that comparison, unlike in
-  Izzy's version, so that a run that failed after changing them can be made again, as the
-  messages say. The snapshot the Mac booted is read at `/`, since APFS refuses to mount it a
-  second time (`mount_apfs`: "Resource busy", status 75; seen on Sequoia 15.8.3 and Tahoe
-  26.7.3).
+  boots next in its macOS version file, `boot.efi` and boot kernel collection, kernel
+  collections, number of extensions or video plug-ins (exit status 7). Unlike in Izzy's
+  version, our own plug-ins and the Apple plug-ins a repair restores from Apple's sealed
+  snapshot are allowed to differ, so that an install, repair or uninstall whose `bless`
+  failed can be run again, as the messages say. The snapshot the Mac booted is read at `/`,
+  since APFS refuses to mount it a second time (`mount_apfs`: "Resource busy", status 75;
+  seen on Sequoia 15.8.3 and Tahoe 26.7.3). A Mac that boots the system volume itself
+  instead of a snapshot is refused before anything is mounted (exit status 7).
 - **bless is checked.** After `bless --create-snapshot` the new snapshot must be the one the
   Mac boots next, no revert may point elsewhere, and it must be the running macOS build with
   `boot.efi`, a kernel collection, Apple's video plug-ins and our plug-ins as asked. Otherwise,
   and also when `bless` fails, the Mac is set back to the snapshot it was going to boot and the
   command fails, so the app no longer reports success; if that fails too, the script says not
   to restart and prints the command to run.
+- `RootTo` and `RevertTo` were checked in Tahoe's `diskutil` only. When `diskutil` does not
+  give them, the scripts say what they could not check and go on: the new snapshot is the
+  one `bless` added and that it is the root is taken from `bless`. A missing key alone never
+  sets the root back, fails a run or prints "do not restart".
 - **`uninstall --sealed`** (and `undo.sh --sealed`) sets the Mac back to Apple's own sealed
   snapshot without changing the system volume, only when that snapshot is the running macOS
-  build, has `boot.efi` and holds none of our plug-ins. `bless` is given the system volume
-  mounted writable, not `/`, the way it worked in Recovery.
+  build, has `boot.efi`, holds none of our plug-ins and has the same boot files as the snapshot
+  the Mac boots next (so that setting the Mac back after a failed `bless` is safe). `bless` is
+  given the system volume mounted writable, not `/`, the way it worked in Recovery.
 - `uninstall` makes a new snapshot when the snapshot the Mac boots next still holds our
   plug-ins although the volume does not, and none when neither holds them. An existing mount
   on `/System/Volumes/Update/mnt1` is used only when it is the system volume and writable.
@@ -53,7 +60,7 @@ Ported from Izzy's vcn-video-decoders installer (8d7d6aff, 56233e4d and 7ad9643a
 - `tests/decoders_snapshot.sh` (run by `tests/run.sh`) runs `install`, `repair` and
   `uninstall` against a made-up system volume with stand-ins for `diskutil`, `mount`,
   `mount_apfs`, `umount`, `bless`, `csrutil` and `chown`, which `decoders.sh` takes only when it
-  does not run as root (43 checks).
+  does not run as root (57 checks).
 
 ## GPU sensors 0.9.3 (host tests only, not booted)
 
