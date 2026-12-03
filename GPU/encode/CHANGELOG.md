@@ -27,6 +27,8 @@
   (built, not run by `build.sh`) runs the service's own code on a test process.
 - The kext's code is unchanged from 1.3.1 (only its version number moves); a booted 1.3.1 kext keeps working with this
   service.
+- Thanks to warick, who tested the wide-frame fix on an RX 6900 XT and compared OBS on Apple Silicon: his reports
+  that 5120x2880 would not hold 60 fps and that 7K and 8K fell apart after the first frames led to this fix.
 
 ## 1.3.1
 
