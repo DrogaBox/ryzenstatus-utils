@@ -8,10 +8,12 @@
   vcn-video-decoders (VCNEncodeFix 1.5.1). Not run with a real AirPlay receiver here. `status`, `patch` and the usage
   text name it.
 - TempSVCER: install.sh records what `/Library/Preferences/com.apple.VideoProcessing.plist` held (unset, true or
-  false) once, in `/usr/local/libexec/vcnencodefix.svcer`, and `--no-cc` and uninstall.sh put that back instead of
-  deleting the key; as in vcn-video-decoders' VCNEncodeFix 1.5.2. An install from before 1.4.2 kept no record: its
-  `false` is taken as "unset". Checked with a temporary plist for fresh installs, a value the user had set, an
-  upgrade, a reinstall and `--no-cc`.
+  false) in `/usr/local/libexec/vcnencodefix.svcer`, with whether cc set it, and `--no-cc` and uninstall.sh put that
+  back instead of deleting the key; as in vcn-video-decoders' VCNEncodeFix 1.5.2. The record stays while the service
+  is installed, so a second `--no-cc`, or an uninstall after `--no-cc`, leaves the value alone, and turning cc on
+  again takes whatever is there then as the user's. An install from before 1.4.2 kept no record: its `false` is
+  taken as "unset". Checked with a temporary plist in 13 cases (fresh installs, a value the user had set, upgrades, a
+  reinstall, `--no-cc` once and twice, cc back on, a damaged record).
 
 ## 1.4.1
 

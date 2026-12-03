@@ -49,12 +49,18 @@ done
 vp_prefs=/Library/Preferences/com.apple.VideoProcessing
 svcer_saved=/usr/local/libexec/vcnencodefix.svcer
 if [[ -f $svcer_saved ]]; then
-  case $(<$svcer_saved) in
-    none) defaults delete $vp_prefs TempSVCER 2>/dev/null && say "removed TempSVCER from $vp_prefs.plist" ;;
-    1) defaults write $vp_prefs TempSVCER -bool true && say "TempSVCER back to true in $vp_prefs.plist" ;;
-    0) defaults write $vp_prefs TempSVCER -bool false && say "TempSVCER back to false in $vp_prefs.plist" ;;
-    *) say "warning: unexpected content in $svcer_saved; TempSVCER was left as it is" ;;
-  esac
+  sv_before= sv_state=
+  read -r sv_before sv_state < $svcer_saved
+  if [[ $sv_state == off ]]; then
+    : # installed with --no-cc: the value there is the user's
+  else
+    case $sv_before in
+      none) defaults delete $vp_prefs TempSVCER 2>/dev/null && say "removed TempSVCER from $vp_prefs.plist" ;;
+      1) defaults write $vp_prefs TempSVCER -bool true && say "TempSVCER back to true in $vp_prefs.plist" ;;
+      0) defaults write $vp_prefs TempSVCER -bool false && say "TempSVCER back to false in $vp_prefs.plist" ;;
+      *) say "warning: unexpected content in $svcer_saved; TempSVCER was left as it is" ;;
+    esac
+  fi
   rm -f -- $svcer_saved
 elif defaults delete $vp_prefs TempSVCER 2>/dev/null; then
   # an install before 1.4.2 kept no record
