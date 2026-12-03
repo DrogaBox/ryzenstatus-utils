@@ -271,8 +271,14 @@ void build_wide(const WideBuild* b, uint8_t outCall[kWideCallLen],
 const char* const kCcImage =
     "/System/Library/PrivateFrameworks/VideoProcessing.framework/Versions/A/"
     "VideoProcessing";
+// AirPlayXPCHelper is the AirPlay sender's video encoder host: for an extended
+// display or mirroring it asks VCPCompressionSessionCreate for usage 42, and
+// on a MacPro7,1 / iMacPro1,1 board-id site E sends that to the T2 ("No
+// bridgeOS device available", err -18, black screen on the receiver).
+// (From Izzy's vcn-video-decoders, VCNEncodeFix 1.5.1.)
 const char* const kCcTargets[] = {"/usr/libexec/ContinuityCaptureAgent",
-                                  "/usr/libexec/avconferenced", NULL};
+                                  "/usr/libexec/avconferenced",
+                                  "/usr/libexec/AirPlayXPCHelper", NULL};
 // Per build, read in IDA (call targets resolved on 26.7.3 in a live process):
 // K = VCPDec's decoder creation, from the load of
 //     kVTVideoDecoderSpecification_Usage to the CFDictionaryAddValue call;

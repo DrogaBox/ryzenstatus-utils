@@ -2,6 +2,13 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## GPU loader (VCNVTLoader 1.1.0, list only)
+
+- `decode/loader/released-builds.txt` also lists the AV1 and VP9 plug-ins of Izzy's vcn-video-decoders releases 1.1.2
+  and 1.1.3 (as his repository's list does), so this loader keeps accepting them on a Mac that moves from his release
+  to the RyzenStatus package before the plug-ins are replaced. The kext's code and version are unchanged; its list of
+  allowed hashes grows by four.
+
 ## GPU sensors 0.9.3 (host tests only, not booted)
 
 - **The keeper is gone.** 0.9.1's keeper, which called

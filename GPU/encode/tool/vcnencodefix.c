@@ -11,8 +11,9 @@
 //   async   AppleGVAHEVCEncoder: EncodeFrame returns once the frame is handed
 //           to the GPU, so the GPU encodes one frame while the client copies
 //           and sends the next one (VCN0 was idle during that time)
-// and one inside every ContinuityCaptureAgent (an iPhone used as a camera) and
-// avconferenced (FaceTime calls), the processes that handle video calls:
+// and one inside every ContinuityCaptureAgent (an iPhone used as a camera),
+// avconferenced (FaceTime calls) and AirPlayXPCHelper (AirPlay sender), the
+// processes that handle video calls and AirPlay:
 //   cc      VideoProcessing: the incoming HEVC stream is decoded by the GPU
 //           instead of the CPU, and FaceTime's encoder is a local one instead
 //           of the T2's (which a Mac Pro or iMac Pro board-id without a T2
@@ -1074,7 +1075,8 @@ static int do_cc(task_t task, bool remove, char* msg, size_t len) {
   return 0;
 }
 
-// ContinuityCaptureAgent or avconferenced; *name = its file name.
+// ContinuityCaptureAgent, avconferenced or AirPlayXPCHelper; *name = its file
+// name.
 static bool agent_path(pid_t pid, const char** name) {
   char path[PROC_PIDPATHINFO_MAXSIZE];
   if (proc_pidpath(pid, path, sizeof(path)) <= 0) return false;
@@ -1306,8 +1308,8 @@ static int cmd_status(void) {
     }
     if (!n)
       printf(
-          "  no ContinuityCaptureAgent or avconferenced running (they start "
-          "with the camera or a call)\n");
+          "  no ContinuityCaptureAgent, avconferenced or AirPlayXPCHelper "
+          "running (they start with the camera, a call or AirPlay)\n");
     free(pids);
   }
   return ((gPreset.enabled && gPreset.available) ||
@@ -1322,8 +1324,8 @@ static int cmd_status(void) {
 static int cmd_one(pid_t pid, bool remove) {
   bool agent = is_agent(pid);
   if (!agent && !is_service(pid)) {
-    fprintf(stderr, "pid %d is not %s, %s or %s\n", pid, kServicePath,
-            kCcTargets[0], kCcTargets[1]);
+    fprintf(stderr, "pid %d is not %s, %s, %s or %s\n", pid, kServicePath,
+            kCcTargets[0], kCcTargets[1], kCcTargets[2]);
     return 1;
   }
   task_t task;
@@ -1753,7 +1755,8 @@ static void usage(void) {
           "  vcnencodefix status                           what can be patched "
           "here, and the state of each process it patches\n"
           "  vcnencodefix patch <pid> [options]            patch one "
-          "VTEncoderXPCService, ContinuityCaptureAgent or avconferenced "
+          "VTEncoderXPCService, ContinuityCaptureAgent, avconferenced or "
+          "AirPlayXPCHelper "
           "(root)\n"
           "  vcnencodefix unpatch <pid> [options]          restore the "
           "original bytes in one of them (root)\n"
