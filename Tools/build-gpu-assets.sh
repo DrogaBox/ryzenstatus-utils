@@ -83,7 +83,8 @@ LEGACY=()
   LEGACY=($G/decode/build/MPEG2VCNDecoder.bundle $G/decode/build/VC1VCNDecoder.bundle $G/decode/build/MPEG4VCNDecoder.bundle)
 for signed in $G/decode/build/AV1VCNDecoder.bundle $G/decode/build/VP9VCNDecoder.bundle $LEGACY $JPEG \
               $G/decode/build/lvprobe $G/decode/build/kextentry $KEXTS \
-              $G/sensors/build/gpusensors $G/sensors/build/gpucontrol $ENC/bin/vcnencodefix $ENC/bin/vtenc; do
+              $G/sensors/build/gpusensors $G/sensors/build/gpucontrol $ENC/bin/vcnencodefix $ENC/bin/vtenc \
+              $G/resolve/build/vcnresolve.dylib $G/resolve/build/loadcmd $G/resolve/build/resolveprobe; do
   why=$(codesign --verify --deep --strict "$signed" 2>&1) ||
     fail "${signed#$ROOT/}: the signature does not verify (codesign: ${${why//$'\n'/; }:-no reason given})"
 done
@@ -104,14 +105,15 @@ extra=$(find $P \( -name '*.dSYM' -o -name obj -o -name '*.o' -o -path "$P/insta
 top=$(cd $P && ls -A | LC_ALL=C sort | tr '\n' ' ')
 want="BUILD-INFO.txt CHANGELOG.md LICENSE NOTICE.md README.md SHA256SUMS decode docs encode install"
 (( ${#JPEG} )) && want+=" jpeg"
-want+=" sensors tools "
+want+=" resolve sensors tools "
 [[ $top == "$want" ]] || fail "the top of the parts is '$top', expected '$want'"
 for needed in install/install.sh install/check.sh install/decoders.sh install/loader.sh install/encoder.sh \
               install/sensors.sh install/undo.sh install/common.zsh install/efikext.zsh \
               install/validated-builds.json tools/driver/kcfunc.py decode/build/lvprobe decode/build/kextentry \
               decode/build/VCNVTLoader.kext/Contents/Info.plist sensors/build/GPUSensors.kext/Contents/Info.plist \
               sensors/build/gpusensors sensors/build/gpucontrol encode/VERSION \
-              ${ENC#$G/}/Kexts/VCNEncodeFloor.kext/Contents/Info.plist ${ENC#$G/}/uninstall.sh; do
+              ${ENC#$G/}/Kexts/VCNEncodeFloor.kext/Contents/Info.plist ${ENC#$G/}/uninstall.sh \
+              install/resolve.sh resolve/build/vcnresolve.dylib resolve/build/loadcmd resolve/build/resolveprobe; do
   [[ -e $P/$needed ]] || fail "the parts have no $needed"
 done
 # The installer app accepts a folder as its parts only when this one can be run.
