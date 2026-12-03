@@ -5,14 +5,16 @@
 #   install/check.sh                 the summary
 #   install/check.sh --full          also every check of every part
 #   install/check.sh --json-dir DIR  also each part's 'check --json' answer, written to
-#                                    DIR/<part>.json (decoders, loader, sensors, encoder, jpeg)
+#                                    DIR/<part>.json (decoders, loader, sensors, encoder, jpeg,
+#                                    resolve)
 #
 # The parts are checked by their own tools (decoders.sh, loader.sh, sensors.sh,
-# encoder.sh, jpeg.sh check); this script only runs them and puts their results together. Each part
-# is looked at once: with --json-dir its JSON answer comes from the same look as its text
-# (the RyzenStatus GPU app reads both), and the three that ask system_profiler for the
-# graphics cards share one answer. The loader kext is only counted when this Mac needs it:
-# with AMFIPass running or AMFI switched off, the decoders load without it.
+# encoder.sh, jpeg.sh, resolve.sh check); this script only runs them and puts their results
+# together. Each part is looked at once: with --json-dir its JSON answer comes from the same
+# look as its text (the RyzenStatus GPU app reads both), and the three that ask
+# system_profiler for the graphics cards share one answer. The loader kext is only counted
+# when this Mac needs it: with AMFIPass running or AMFI switched off, the decoders load
+# without it.
 #
 # Exit status: 0 the decoders work now (the optional parts may still be missing); 2
 # something must be done first (an install, a reboot or a fix), and the summary says what.
@@ -69,6 +71,12 @@ if [[ -d $SELF_DIR/../jpeg/build/VCNJpeg.kext || -n $(kext_version com.droga.VCN
   JPEG_SHOWN=1
   run jpeg jpeg.sh
 fi
+# The DaVinci Resolve part is shown only where Resolve is installed.
+RESOLVE_SHOWN=0
+if [[ -d "/Applications/DaVinci Resolve/DaVinci Resolve.app" ]]; then
+  RESOLVE_SHOWN=1
+  run resolve resolve.sh
+fi
 
 # The loader kext is not needed when something else lets the plug-ins in: AMFI off,
 # AMFIPass, or plug-ins signed by a certificate authority this Mac trusts,
@@ -90,6 +98,7 @@ fi
 print -r -- "GPU sensors:  ${RESULT[sensors]}   (optional)"
 print -r -- "Encoding fix: ${RESULT[encoder]}   (optional)"
 (( JPEG_SHOWN )) && print -r -- "JPEG kext:    ${RESULT[jpeg]}   (optional)"
+(( RESOLVE_SHOWN )) && print -r -- "Resolve VP9:  ${RESULT[resolve]}   (optional)"
 
 # Left over from older installers and test builds. None of them stops anything here; they
 # are listed so they can be removed on purpose.

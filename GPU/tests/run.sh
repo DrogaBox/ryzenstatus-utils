@@ -38,6 +38,9 @@
 #      powers the block only while decoding (jpeg/tests/run.sh, with the KDK and Mesa parts
 #      when they are there), and that this Mac's driver starts each function it uses the way
 #      its table says
+#   5e. the DaVinci Resolve library (resolve/tests/run.sh): its Matroska and VP9 reader on
+#      built-in headers and on files made with ffmpeg when it has libvpx-vp9, the tool that
+#      adds its load command, and install/resolve.sh on a made-up Resolve
 #   6. every symbol the kexts import exists in this kernel or in Lilu (tools/kextlinks.sh);
 #      the encoding fix builds and passes its own tests (the wide patch run on the CPU for
 #      each validated build, OpenCore config editing)
@@ -81,8 +84,8 @@ fi
 
 syntax() {
   local f
-  for f in build.sh {decode,encode,sensors,jpeg}/build.sh decode/loader/build.sh decode/tests/gpu/build.sh tools/*.sh tests/*.sh \
-           install/*.sh encode/scripts/*.sh jpeg/tests/run.sh; do
+  for f in build.sh {decode,encode,sensors,jpeg,resolve}/build.sh decode/loader/build.sh decode/tests/gpu/build.sh tools/*.sh tests/*.sh \
+           install/*.sh encode/scripts/*.sh jpeg/tests/run.sh resolve/tests/*.sh; do
     zsh -n $f || { print "syntax error in $f"; return 1; }
   done
 }
@@ -321,6 +324,10 @@ encode_paths() {
     encode/build/VCNEncodeFloor.kext/Contents/MacOS/VCNEncodeFloor
 }
 
+step "DaVinci Resolve library"
+resolve_host() { resolve/tests/run.sh > decode/build/tests/resolve-host.txt || { grep -E "FAIL|failed" decode/build/tests/resolve-host.txt; return 1; }; }
+check "the Resolve library's Matroska reader, load command tool and installer (resolve/tests/run.sh)" resolve_host
+grep '^skip ' decode/build/tests/resolve-host.txt 2>/dev/null | while read -r _ why; do skip "part of resolve/tests/run.sh" "$why"; done
 step "encoding fix"
 if [[ -f deps/Lilu.kext/Contents/Resources/Library/plugin_start.cpp || -n ${LILU_KEXT:-} ]]; then
   check "builds and passes its tests" encode/build.sh
