@@ -2,6 +2,28 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## DaVinci Resolve 1.0.0: VP9 in WebM and Matroska on the GPU (checked on Tahoe 26.7.3)
+
+- **New part, `resolve/` and `install/resolve.sh`.** DaVinci Resolve decoded VP9 in MP4
+  with the GPU, but VP9 in `.webm` and `.mkv` with its own software decoder. Its VP9
+  decoder choice wants a VP9 configuration record (`vpcC`), which WebM and Matroska files
+  do not carry. Without it, Resolve also leaves the clip's chroma format and bit depth at 0,
+  so its VideoToolbox decoder refuses the clip. `vcnresolve.dylib`, loaded into Resolve at
+  start, replaces that choice. For such a clip it reads the profile and bit depth from the
+  first frame of the open file, and gives them to the decoder only while the decoder is
+  made. AV1, HEVC and H.264 in Matroska already went to the GPU, and they are unchanged.
+- The library changes nothing in a Resolve whose code it does not find byte for byte
+  (`resolve/patterns.h`). It leaves 4:2:2, 4:4:4 and 12-bit VP9 to Resolve.
+- `install/resolve.sh install` copies the library and adds one weak load command for it to
+  the Intel part of Resolve's executable, then signs Resolve again (ad hoc, as it is
+  signed now). `uninstall` undoes both. `check` (also in `install/check.sh` when Resolve is
+  installed) says whether it is installed and whether this Resolve is a known version.
+- Checked with Resolve Studio 21.2.0 build 6 on an RX 6800 XT. An 8-bit 4K VP9 WebM and a
+  10-bit profile 2 WebM open `VP9VCNDecoder` sessions, and Resolve asks for 8-bit (`420v`)
+  and 10-bit (`x420`) pictures respectively. The WebM render is identical, bit for bit, to
+  the MP4 render of the same stream. The 10-bit render matches Resolve's own software decode
+  of the same file to within 3 codes in 1023.
+
 ## Decoder installer: apps that also encode (checked on Tahoe 26.7.3 with DaVinci Resolve)
 
 - **Apps that look at the encoders before they decode lost every decoder of ours.** CoreMedia

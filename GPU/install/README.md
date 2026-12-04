@@ -404,6 +404,15 @@ With `--efi`, also the kext:
   either add `-vcnflooroff` to boot-args or copy the backup over `EFI/OC/config.plist`.
 - To remove all parts together, see [Undo everything](#undo-everything).
 
+## DaVinci Resolve (VP9 in WebM and Matroska)
+
+Optional. `sudo install/resolve.sh install` makes DaVinci Resolve decode VP9 in `.webm` and
+`.mkv` files with the GPU, as it already does for MP4. Close Resolve first. The script
+copies `vcnresolve.dylib`, adds one weak load command for it to Resolve's executable, and
+signs Resolve again, which takes about a minute. `install/resolve.sh check` tells you in
+one line whether it works. `sudo install/resolve.sh uninstall` takes it off. Run install
+again after each Resolve update. Why and how: `resolve/README.md`.
+
 ## The list of validated builds
 
 `validated-builds.json` has one entry per macOS build:
