@@ -1582,8 +1582,9 @@ static int cmd_status(void) {
     printf("  hevc10  unavailable  %s\n", gHevc10.reason);
   if (!gLlrc.enabled)
     printf(
-        "  llrc    off          low-latency H.264 for chosen apps (install "
-        "with --llrc to turn it on)\n");
+        "  llrc    off          low-latency H.264 for chosen apps: not asked "
+        "for in this run. ./doctor.sh shows the installed service's options; "
+        "install with --llrc to turn it on\n");
   else if (gLlrc.available)
     printf(
         "  llrc    available    low-latency H.264 on the GPU with the VCN's "
