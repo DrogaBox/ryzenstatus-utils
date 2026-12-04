@@ -253,10 +253,13 @@ software), press Start, and open `chrome://webrtc-internals` in another tab. The
 - The encoder-process half stays until the app quits (the firmware keeps the rate control it was given until the
   session ends), also after `--no-llrc` or an uninstall.
 
-**Not tested.** Discord and WhatsApp (their files ask for the low-latency encoder and have a software fallback; not
-run). A real camera, a real network or a remote peer. Other SMBIOS models and GPUs. The service as root through
-launchd: here it ran as the user, as a copy signed with the debugger entitlement (`tests/llrc_e2e.sh` and the Chrome
-runs); the code is the same.
+**Not tested.** A call in Discord or WhatsApp (their files ask for the low-latency encoder and have a software
+fallback; the installed service patched both apps while they ran, and their encoder processes, but no call was
+made). A real camera, a real network or a remote peer. Other SMBIOS models and GPUs.
+
+The installed service (root, through launchd) was run on one Mac (MacPro7,1 SMBIOS, RX 6800 XT, 26.7.3): Chrome 158,
+loopback WebRTC at a fixed 1280x720, 29.1 fps, 2429 of 2500 kbit/s, no freeze. The other runs used a copy signed with
+the debugger entitlement, as the user (`tests/llrc_e2e.sh` and the earlier Chrome runs).
 
 ## How it works
 

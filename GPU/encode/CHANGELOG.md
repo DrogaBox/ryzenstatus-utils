@@ -38,8 +38,9 @@
     and below 640x360 Chrome switches to OpenH264.
   - `status` shows llrc per encoder process (with the app it was started for) and per process of the listed apps;
     `patch` and `unpatch` take such a process (`unpatch` undoes the client half; the service half stays).
-  - Not run: Discord, WhatsApp, a real camera or network, other SMBIOS models, the service as root (here it ran as
-    the user with a debugger-entitled copy).
+  - The installed service (root, through launchd), one Mac: Chrome 158 at a fixed 1280x720, 29.1 fps, 2429 of
+    2500 kbit/s, no freeze; a running Discord and WhatsApp and their encoder processes were patched in place.
+  - Not run: a call in Discord or WhatsApp, a real camera or network, other SMBIOS models.
 - `poke` puts a data page (the vtable) back to its own protection instead of read+execute.
 - Tests: `tests/llrc_test.c` (in build.sh): the table, the caves run on the CPU against Apple's own callback (same
   output when no CBR is asked for), the lookup on this Mac's cache with 39 altered lookups refused, the app list.
