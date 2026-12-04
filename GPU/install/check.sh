@@ -103,6 +103,10 @@ done
 for b in AV1VCNDecoder.bundle VP9VCNDecoder.bundle $LEGACY_BUNDLES $JPEG_BUNDLE; do
   [[ -d /Library/Video/Plug-Ins/$b ]] &&
     left+=("/Library/Video/Plug-Ins/$b, which macOS ignores there ($(pick "'sudo install/decoders.sh install'" "installing the decoder plug-ins in this window") removes it)")
+  # a link of the decoder install whose plug-in is gone (harmless: macOS skips it)
+  alias_link=/System/Volumes/macOS/System/Library/Video/Plug-Ins/$b
+  [[ -L $alias_link && ! -e $alias_link ]] &&
+    left+=("$alias_link, a link to a plug-in that is no longer there ($(pick "'sudo install/decoders.sh uninstall'" "removing the decoder plug-ins in this window") removes it)")
 done
 # The MPEG-2, VC-1 and MPEG-4 plug-ins of an earlier install with --legacy, when this check
 # is without it (decoders.sh install without --legacy takes them off).
