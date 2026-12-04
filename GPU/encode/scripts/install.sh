@@ -5,6 +5,10 @@
 #   sudo ./install.sh --efi /Volumes/EFI      also add VCNEncodeFloor.kext to that mounted OpenCore EFI
 #                                             (kernel half; takes effect after a reboot)
 # Options: --preset speed|balance|quality (default speed), --no-preset, --no-wide, --no-async, --no-cc, --no-hevc10, --force (skip the GPU check).
+#   --llrc[=apps]  also low-latency H.264 on the GPU for these apps (off by default; apps: chrome, discord, whatsapp
+#                  or code-signing identifiers, comma-separated; --llrc alone means chrome,discord,whatsapp).
+#                  The choice is kept as the service's arguments in its launchd plist; --no-llrc (or an install
+#                  without --llrc) turns it off again. macOS 26.7.3 only.
 # Remove everything with ./uninstall.sh. Nothing here touches the macOS system volume.
 #
 # Everything that can refuse (the GPU, the patches, the EFI: OpenCore, Lilu and its version, the config entry,
@@ -43,7 +47,7 @@ libexec_unsafe() {
   return 1
 }
 
-efi="" force=0 args=()
+efi="" force=0 args=() llrc=""
 while (( $# )); do
   case $1 in
     --efi) (( $# >= 2 )) && [[ -n ${2%/} ]] || die "--efi needs the mount point of the EFI partition"
@@ -51,12 +55,18 @@ while (( $# )); do
     --preset) (( $# >= 2 )) || die "--preset needs speed, balance or quality"
               [[ $2 == (speed|balance|quality) ]] || die "unknown preset $2"; args+=(--preset $2); shift 2 ;;
     --no-preset|--no-wide|--no-async|--no-cc|--no-hevc10) args+=($1); shift ;;
+    --llrc) llrc=--llrc; shift ;;
+    --llrc=*) [[ -n ${1#--llrc=} && ${1#--llrc=} != *[^A-Za-z0-9._,-]* ]] ||
+                die "--llrc= needs app names or code-signing identifiers, comma-separated"
+              llrc=$1; shift ;;
+    --no-llrc) llrc=""; shift ;;
     --force) force=1; shift ;;
     -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' $0; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
 (( EUID == 0 )) || die "run it with sudo: sudo $0"
+[[ -n $llrc ]] && args+=($llrc)
 
 # Files unpacked from a downloaded zip carry the quarantine flag, which stops unsigned tools from running.
 # sudo keeps the caller's PATH on macOS: only the system's own tools, whatever is in it
@@ -74,7 +84,12 @@ fi
 status_out=$($tool status ${args[@]})
 st=$?
 print -r -- $status_out | sed 's/^/  /'
+(( st != 2 )) || die "the service refused these options (see above); nothing was changed"
 (( st == 0 )) || die "neither patch applies to this macOS build, so the service would do nothing; not installing"
+if [[ -n $llrc && $status_out == *"llrc    unavailable"* ]]; then
+  say "warning: --llrc was given, but llrc does not apply to this macOS build (see the llrc line above); the other"
+  say "         fixes are installed and llrc stays off"
+fi
 if [[ $status_out == *"access  REFUSED"* ]]; then
   say "warning: SIP Debugging Restrictions are on. The service installs, but macOS will not let it into the encoder"
   say "         until bit 0x4 is added to csr-active-config and the Mac is rebooted (README, Requirements)."

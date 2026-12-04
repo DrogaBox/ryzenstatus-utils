@@ -101,6 +101,10 @@ xcrun clang $TFLAGS -O1 -g -Wno-unused-function -I../install -dynamiclib tests/a
 xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror -fblocks -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   tests/llrc_test.c tests/run_llrc.s tool/patches.c -framework CoreFoundation -o $B/obj/llrc_test
 $B/obj/llrc_test | tail -1
+# llrc_gpu_test runs the service's own llrc code on the GPU (inproc, and tests/llrc_e2e.sh): built here, run by hand
+xcrun clang $TFLAGS -O1 -g -Wno-unused-function -I../install tests/llrc_gpu_test.c tool/patches.c tool/efi.c \
+  ../install/ocentry.c -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework CoreFoundation \
+  -o $B/obj/llrc_gpu_test
 xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/floor_test.cpp -o $B/obj/floor_test
 $B/obj/floor_test | tail -1
 xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/hevc10_gate_test.cpp -o $B/obj/hevc10_gate_test
