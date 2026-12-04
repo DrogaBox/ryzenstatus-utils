@@ -207,3 +207,113 @@ const AsyncBuild* async_build(const char* uuid);  // NULL if not validated
 bool async_make(const AsyncBuild* b, uint64_t image, uint64_t cave,
                 uint8_t outCave[kAsyncCaveLen],
                 uint8_t outSite[kAsyncSites][kAsyncMaxSite]);
+
+// ---- llrc: low-latency H.264 for chosen apps (off unless --llrc) ----
+// Two halves that work together, for the apps on the list only:
+//   client  in each process of such an app: VideoToolbox and VideoProcessing
+//           (dyld shared cache) ignore EnableLowLatencyRateControl in the
+//           encoder specification, so the app gets the plain hardware encoder
+//           (h264.gva) instead of -12902 and its software fallback. The flag
+//           then follows RequiredLowLatency only, as on other Macs.
+//   service in the VTEncoderXPCService that serves such an app: AppleGVA and
+//           AMDRadeonVADriver2 (dyld shared cache) hand the session's target
+//           bitrate and frame rate to the VCN firmware's own rate control
+//           (CBR, a VBV of one frame, QP 10..51, HRD on, filler off) instead
+//           of rate control "none", and send the rate control setup again when
+//           the target changes. Two caves in header slack, one 5-byte jump and
+//           one vtable slot.
+// Only one validated build: macOS 26.7.3 (all four images must match).
+enum { kLlrcImages = 4 };  // VideoToolbox, VideoProcessing, AppleGVA, driver
+extern const char* const kLlrcImage[kLlrcImages];
+enum { kLlrcClientSites = 2, kLlrcFindLen = 24, kLlrcTgtLen = 5 };
+typedef struct {
+  uint8_t find[kLlrcFindLen];  // must occur once in the image's __text
+  uint8_t off;                 // the two bytes written: find[off], find[off+1]
+  uint8_t repl[2];             // a short jmp (EB xx)
+  uint8_t tgtDist;             // where that jump lands, from find[0]
+  uint8_t tgt[kLlrcTgtLen];    // the bytes there (checked)
+} LlrcClientSite;
+enum {
+  kLlrcFillLen = 33,   // AppleGVA's "fill RC config" function, whole
+  kLlrcJumpLen = 5,    // jmp rel32 written at its entry
+  kLlrcSetupLen = 27,  // start of the driver's setupHwRateControlParam
+  kLlrcCaveALen = 138,
+  kLlrcCaveBLen = 74,
+  kLlrcSlotOff = 0xA0,  // vtable slot replaced (setupHwRateControlParam)
+  kLlrcScpOff = 0x18    // vtable slot checked (SetConfigParam)
+};
+typedef struct {
+  const char* macos;
+  const char* uuid[kLlrcImages];
+  LlrcClientSite client[kLlrcClientSites];  // VideoToolbox, VideoProcessing
+  // AppleGVA
+  uint64_t fillVm;  // the fill function (unslid), where fill[] must be found
+  uint8_t fill[kLlrcFillLen];
+  uint64_t callVm;        // its only caller, call qword ptr [rbx+118h]
+  uint64_t ownerVt;       // vtable of the encoder class cave A works for
+  const char* ownerName;  // that class's type name (checked)
+  int32_t ownerOff;       // the builder (rbx) minus that encoder object
+  uint32_t caveA;         // cave A: header slack, offset in AppleGVA's __TEXT
+  // AMDRadeonVADriver2
+  uint64_t setupVm;  // AVDUveAvcDataProcessor::setupHwRateControlParam
+  uint8_t setup[kLlrcSetupLen];
+  uint64_t vtVm;   // AVDVcn3AvcEncDataProcessor's vtable
+  uint64_t scpVm;  // its SetConfigParam (slot +0x18, checked)
+  uint32_t caveB;  // cave B: header slack, offset in the driver's __TEXT
+} LlrcBuild;
+const LlrcBuild* llrc_build(const char* const uuid[kLlrcImages]);  // all four
+const LlrcBuild* llrc_build_at(size_t i);  // the table, for the tests
+// Reads `len` bytes at address `addr` of this process (the shared cache maps
+// every image at the same address in every process); NULL if not readable.
+typedef const uint8_t* (*LlrcMap)(void* ctx, uint64_t addr, size_t len);
+// What llrc_locate found: the slid addresses of every piece.
+typedef struct {
+  uint64_t client[kLlrcClientSites];  // first byte of each client find
+  uint64_t fill, caveA, setup, caveB, slot, scpSlot;
+  uint64_t slide;
+} LlrcSites;
+// img[k]: address of image k's mach header; slide: the cache's slide. Checks
+// every UUID, finds each pattern exactly once in its __text (and where the
+// table says), checks the jump targets, the only caller of the fill function,
+// the encoder class name, both vtable slots and that both caves fall in
+// zero-filled header slack. NULL and *why on any mismatch.
+const LlrcBuild* llrc_locate(const LlrcBuild* b,
+                             const uint64_t img[kLlrcImages], uint64_t slide,
+                             LlrcMap map, void* ctx, LlrcSites* out, char* why,
+                             size_t whyLen);
+// A client site from the bytes read at it and at its jump target: 0 original,
+// 1 patched, -1 anything else.
+int llrc_client_state(const LlrcClientSite* s, const uint8_t cur[kLlrcFindLen],
+                      const uint8_t tgt[kLlrcTgtLen]);
+// The bytes written for the service half. false if a jump does not fit.
+void llrc_cave_a(const LlrcBuild* b, uint64_t slide,
+                 uint8_t out[kLlrcCaveALen]);
+bool llrc_cave_b(uint64_t caveB, uint64_t setup, uint8_t out[kLlrcCaveBLen]);
+bool llrc_jump(uint64_t from, uint64_t to, uint8_t out[kLlrcJumpLen]);
+
+// The apps llrc acts on. An app is a code-signing identifier: its processes are
+// the ones signed with that identifier or one that starts with it plus a dot
+// (com.google.Chrome: also com.google.Chrome.helper and
+// com.google.Chrome.helper.renderer), with a valid signature and, for the
+// built-in names, the vendor's Team ID.
+typedef struct {
+  const char* name;  // what --llrc=... and status call it
+  const char* team;  // required Team ID; NULL: any valid signature
+  const char* id;    // signing identifier of the app
+} LlrcApp;
+#define kLlrcDefaultApps "chrome,discord,whatsapp"
+enum { kLlrcMaxApps = 16, kLlrcMaxId = 128 };
+typedef struct {
+  int n;
+  LlrcApp app[kLlrcMaxApps];
+  char store[kLlrcMaxApps][kLlrcMaxId];
+} LlrcAppList;
+const LlrcApp* llrc_known_app(const char* name);  // chrome, discord, whatsapp
+// list: names (chrome, discord, whatsapp) or signing identifiers (letters,
+// digits, '.', '-', '_', at least one dot; not com.apple or com.apple.*),
+// separated by commas. 0 on success; -1 and *why otherwise.
+int llrc_parse_apps(const char* list, LlrcAppList* out, char* why,
+                    size_t whyLen);
+// The app a process signed with (id, team) belongs to, or NULL.
+const LlrcApp* llrc_match(const LlrcAppList* l, const char* id,
+                          const char* team);

@@ -3,8 +3,10 @@
 #
 #   sudo ./uninstall.sh                       stop and remove the background service
 #   sudo ./uninstall.sh --efi /Volumes/EFI    also remove VCNEncodeFloor.kext from that mounted OpenCore EFI
-# Encoder services that were already patched keep the patch until they exit (closing the app is enough); the kext
-# stays loaded until the next reboot. Exit status: 0 done; 1 refused or failed (the message says what is left).
+# Encoder services that were already patched keep the patch until they exit (closing the app is enough), and so do
+# the processes of the apps llrc patched (it keeps no file of its own: its app list lives in the launchd plist this
+# removes); the kext stays loaded until the next reboot.
+# Exit status: 0 done; 1 refused or failed (the message says what is left).
 emulate -L zsh
 setopt no_unset
 here=${0:A:h}
