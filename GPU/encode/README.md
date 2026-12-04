@@ -196,7 +196,8 @@ sudo ./install.sh                                   # without --llrc: off again 
 The list is kept as the service's arguments in its launchd plist; nothing else is stored. To find an app's
 identifier: `codesign -dv "/Applications/Brave Browser.app" 2>&1 | grep '^Identifier'`. An identifier also covers
 the app's helpers (`com.brave.Browser` covers `com.brave.Browser.helper.renderer`). The three names also check the
-vendor's Team ID.
+vendor's Team ID. An identifier you add yourself is matched by name only, so any program signed with that
+identifier gets llrc, in its own process and in the encoder process that serves it.
 
 Apps that are open when you turn it on are changed at once; the change applies to the next call or stream they
 start. Turning it off or uninstalling does not undo it in apps that are open: the changes live in each process's

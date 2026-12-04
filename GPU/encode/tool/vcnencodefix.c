@@ -549,9 +549,10 @@ static void locate_async(void) {
   munmap(map, (size_t)st.st_size);
 }
 
-// llrc_locate's reader for this process: the bytes in place, once the whole
-// range is known to be mapped readable (a wrong pointer must not crash the
-// service).
+// llrc_locate's reader for this process: the bytes in place, once the range
+// is known to lie in readable mappings. The shared cache region reads as one
+// mapped entry here, so this catches a pointer outside the cache or into a
+// protected mapping, but not one into a gap between two images of the cache.
 static const uint8_t* own_map(void* ctx, uint64_t addr, size_t len) {
   (void)ctx;
   uint64_t a = addr, end = addr + len;
@@ -1914,22 +1915,42 @@ enum { kMaxClient = 512 };
 static struct {
   pid_t pid;
   uint64_t start;
+  uint64_t image;  // exe_id: an exec keeps pid and start time but drops the patch
   bool pending;
   unsigned until;
 } gClient[kMaxClient];
+// A number for the executable a process runs now (FNV-1a of its path), 0 when
+// it cannot be read.
+static uint64_t exe_id(pid_t pid) {
+  char path[PROC_PIDPATHINFO_MAXSIZE];
+  int n = proc_pidpath(pid, path, sizeof(path));
+  if (n <= 0) return 0;
+  uint64_t h = 1469598103934665603ull;
+  for (int i = 0; i < n; i++) h = (h ^ (uint8_t)path[i]) * 1099511628211ull;
+  return h ? h : 1;
+}
 static void consider_client(pid_t pid) {
-  uint64_t st = start_time(pid);
+  uint64_t st = start_time(pid), image = exe_id(pid);
   int freeSlot = -1;
   for (int k = 0; k < kMaxClient; k++) {
-    if (gClient[k].pid == pid && gClient[k].start == st) return;
+    if (gClient[k].pid == pid && gClient[k].start == st) {
+      if (gClient[k].image == image) return;
+      freeSlot = k;  // the same process after an exec: look at it again
+      break;
+    }
     if (freeSlot < 0 && gClient[k].pid == 0) freeSlot = k;
   }
   const LlrcApp* app = llrc_app_of(pid);
-  if (freeSlot < 0 || !app) return;
+  if (freeSlot < 0) return;
+  if (!app) {
+    if (gClient[freeSlot].pid == pid) gClient[freeSlot].pid = 0;
+    return;
+  }
   char name[64];
   proc_short(pid, name, sizeof(name));
-  gClient[freeSlot].pid = pid;  // not asked again while it runs
+  gClient[freeSlot].pid = pid;  // not asked again while it runs this image
   gClient[freeSlot].start = st;
+  gClient[freeSlot].image = image;
   gClient[freeSlot].pending = false;
   gClient[freeSlot].until = gTick + 500;
   task_t task;
@@ -1949,6 +1970,14 @@ static void consider_client(pid_t pid) {
 static void retry_clients(unsigned tick) {
   for (int k = 0; k < kMaxClient; k++) {
     if (!gClient[k].pid || !gClient[k].pending) continue;
+    // Still the process that was looked at: same start time, same executable,
+    // still signed as an app on the list (it may have run exec since).
+    if (start_time(gClient[k].pid) != gClient[k].start ||
+        exe_id(gClient[k].pid) != gClient[k].image ||
+        !llrc_app_of(gClient[k].pid)) {
+      gClient[k].pid = 0;
+      continue;
+    }
     task_t task;
     if (task_for_pid(mach_task_self(), gClient[k].pid, &task) != KERN_SUCCESS) {
       gClient[k].pending = false;
