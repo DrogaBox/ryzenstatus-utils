@@ -98,6 +98,9 @@ zsh tests/async_listing.sh $B/obj/async_test $B/obj
 # async_inject runs the service's own async code inside vtenc on the GPU: built here, run by hand
 xcrun clang $TFLAGS -O1 -g -Wno-unused-function -I../install -dynamiclib tests/async_inject.c tool/patches.c \
   tool/efi.c ../install/ocentry.c -framework CoreFoundation -o $B/obj/async_inject.dylib
+xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror -fblocks -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  tests/llrc_test.c tests/run_llrc.s tool/patches.c -framework CoreFoundation -o $B/obj/llrc_test
+$B/obj/llrc_test | tail -1
 xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/floor_test.cpp -o $B/obj/floor_test
 $B/obj/floor_test | tail -1
 xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/hevc10_gate_test.cpp -o $B/obj/hevc10_gate_test

@@ -107,8 +107,59 @@
 //       copies pps_cb/cr_qp_offset (0, 0) into the VCN deblocking packet. The
 //       patch adds the slice's cb/cr QP offsets to the picture's before
 //       sending the packet, as Mesa does (0 + 0 for 8-bit).
+//
+// 5. llrc (low-latency H.264 for chosen apps; off unless --llrc)
+//    Apps that do real-time video (Chrome's WebRTC, Discord, WhatsApp) ask
+//    VideoToolbox for EnableLowLatencyRateControl. On the Mac Pro / iMac Pro
+//    board-ids VideoProcessing says the hardware cannot do it, and AppleGVA's
+//    low-latency path has Intel back-ends only, so the session fails with
+//    -12902 and the app encodes in software. The plain hardware encoder works,
+//    but its rate control is AppleGVA's own per-frame QP: a lower target takes
+//    more than 5 s to reach, and below about 1 Mbit/s at 720p it overshoots.
+//    a) client, in each process of an app on the list (VideoToolbox and
+//       VideoProcessing, 26.7.3):
+//       VideoToolbox, the encoder specification reader: the load of
+//       kVTVideoEncoderSpecification_EnableLowLatencyRateControl becomes a
+//       short jump to the store of the flag, so it follows RequiredLowLatency
+//       only:   lea rax, [rip+X]   48 8D 05 ..  ->  jmp +43h   EB 43
+//       VideoProcessing, VCPRateControlSessionCreate: the jz after the
+//       "does the specification have EnableLowLatencyRateControl" test
+//       becomes a jmp to the same target (the "no" side):
+//               jz +1Fh   74 1F  ->  jmp +1Fh   EB 1F
+//       The app then gets h264.gva, the plain hardware encoder. Safari's
+//       RequiredLowLatency is unchanged (software rtvc).
+//    b) service, in the VTEncoderXPCService whose responsible process (the
+//       app it was started for; launchd starts one per client process) is an
+//       app on the list (AppleGVA and AMDRadeonVADriver2, 26.7.3):
+//       AppleGVA's AMD2 H.264 "fill RC config" callback (sub_7FFA0C629B44,
+//       called once per frame through builder+0x118 with rbx = the builder)
+//       hardcodes rate control "none" and passes only its per-frame QP; the
+//       target bitrate and frame rate never reach the driver. Its entry
+//       becomes a jmp to cave A (AppleGVA's header slack), which does what the
+//       original does and then, for a Branch_Encoder1_AMD2 encoder (the
+//       normal H.264 session; checked by the low 32 bits of its vtable
+//       pointer, because Branch_Encoder2_VCE shares this callback with another
+//       layout) whose target is 10 kbit/s..1 Gbit/s and whose frame rate is
+//       1..240, asks for CBR: target and peak = the session's AverageBitRate
+//       (encoder + 0x1EF324), frame rate (float at + 0x1EF328, rounded), a VBV
+//       of one frame, initial level 64/64, QP 10..51, HRD on.
+//       The driver's AVDVcn3AvcEncDataProcessor vtable slot +0xA0
+//       (setupHwRateControlParam) points to cave B (the driver's header
+//       slack). With CBR asked for, cave B sets the per-picture QP (30) and
+//       turns filler data off (both are stale heap values in that mode), and
+//       when the target differs from the stored layer-init target it takes
+//       the full path and clears the encoder's "packets sent" flag, so the
+//       rate control session and layer init packets go out again. Then it
+//       jumps to the original function. Without CBR (any other session) it
+//       goes straight to the original.
+//       Order: both caves, then the slot, then the jump. Until the jump is
+//       written cave A is never reached and cave B sees no CBR request.
+//    Measured in a test process with the same bytes (720p30 noisy content):
+//    the target is reached within 0.5 s of a change; at 2 Mbit/s the largest
+//    frame is 1.19x the average (2.61x before); latency unchanged.
 #include "patches.h"
 
+#include <mach-o/loader.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -1051,4 +1102,515 @@ bool async_make(const AsyncBuild* b, uint64_t image, uint64_t cave,
     ok &= async_rel(outSite[k], image + s->off, to[k]);
   }
   return ok;
+}
+
+// ---- llrc ----
+
+const char* const kLlrcImage[kLlrcImages] = {
+    "/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox",
+    "/System/Library/PrivateFrameworks/VideoProcessing.framework/Versions/A/"
+    "VideoProcessing",
+    "/System/Library/PrivateFrameworks/AppleGVA.framework/Versions/A/AppleGVA",
+    "/System/Library/Extensions/AMDRadeonVADriver2.bundle/Contents/MacOS/"
+    "AMDRadeonVADriver2"};
+
+// Read in IDA and checked in a test process on 26.7.3 (25G342).
+static const LlrcBuild kLlrcBuilds[] = {
+    {"26.7.3 (25G342)",
+     {"4D2D150C-A1D1-32EC-A6A8-13644471BE15",   // VideoToolbox
+      "3EE0D5DE-F382-3E55-B793-03DCA33EB76E",   // VideoProcessing
+      "CC4FCC4C-C670-3359-A682-BCBAEA945214",   // AppleGVA
+      "1181E2CA-31B3-3DF0-90E2-3AE70552D753"},  // AMDRadeonVADriver2
+     {
+         // VideoToolbox sub_7FF81584388F (reads the encoder specification's
+         // low-latency keys) at 0x7FF8158438D4
+         {{0x41, 0x89, 0xc6,                    // mov r14d, eax (Required..)
+           0xeb, 0x03,                          // jmp +3
+           0x45, 0x31, 0xf6,                    // xor r14d, r14d
+           0x48, 0x8d, 0x05, 0x2d, 0xda, 0x09,  // lea rax, EnableLowLatency..
+           0x2c,                                //   RateControl
+           0x48, 0x8b, 0x30,                    // mov rsi, [rax]
+           0x4c, 0x89, 0xff,                    // mov rdi, r15
+           0xe8, 0x18, 0xe2},                   // call CFDictionaryGetValue
+          8,
+          {0xeb, 0x43},
+          0x4d,
+          {0x44, 0x88, 0x33,  // mov [rbx], r14b (the flag's store)
+           0x5b, 0x41}},      // pop rbx; pop r12
+
+         // VideoProcessing VCPRateControlSessionCreate at 0x7FF912F7F985
+         {{0x4c, 0x89, 0xee,              // mov rsi, r13 (the key)
+           0xe8, 0x81, 0xe2, 0x27, 0x00,  // call CFDictionaryContainsKey
+           0x84, 0xc0,                    // test al, al
+           0x74, 0x1f,                    // jz +1Fh (no key: flag off)
+           0x4c, 0x89, 0xf7,              // mov rdi, r14
+           0x4c, 0x89, 0xee,              // mov rsi, r13
+           0xe8, 0xa2, 0xe2, 0x27, 0x00,  // call CFDictionaryGetValue
+           0x48},
+          10,
+          {0xeb, 0x1f},
+          0x2b,
+          {0x31, 0xdb,          // xor ebx, ebx (the flag off)
+           0x48, 0x8b, 0x05}},  // mov rax, [next key]
+     },
+     0x7FFA0C629B44,
+     {0x55,                                      // push rbp
+      0x48, 0x89, 0xe5,                          // mov rbp, rsp
+      0x8b, 0x46, 0x08,                          // mov eax, [rsi+8] (frame QP)
+      0x89, 0x47, 0x10,                          // mov [rdi+10h], eax
+      0x89, 0x57, 0x04,                          // mov [rdi+4], edx
+      0xc7, 0x07, 0x00, 0x00, 0x00, 0x00,        // mov dword [rdi], 0 (none)
+      0xc7, 0x47, 0x08, 0x0e, 0x00, 0x00, 0x00,  // mov dword [rdi+8], 14
+      0xff, 0xc9,                                // dec ecx
+      0x89, 0x4f, 0x3c,                          // mov [rdi+3Ch], ecx
+      0x5d, 0xc3},                               // pop rbp; ret
+     0x7FFA0C62A1C7,  // in sub_7FFA0C629FD4 (the builder's per-frame setup)
+     0x7FFA413A9978,  // Branch_Encoder1_AMD2 (ctor sub_7FFA0C60C84C)
+     "20Branch_Encoder1_AMD2",
+     -0x1EF490,  // its builder: sub_7FFA0C629AAC(this + 0x1EF490, 0)
+     0xEB0,      // load commands end at 0xEB0, __text starts at 0xF40
+     0x7FFB10B47956,
+     {0x55,                                // push rbp
+      0x48, 0x89, 0xe5,                    // mov rbp, rsp
+      0x41, 0x57, 0x41, 0x56, 0x41, 0x54,  // push r15; push r14; push r12
+      0x53,                                // push rbx
+      0x48, 0x89, 0xfb,                    // mov rbx, rdi
+      0x4c, 0x8b, 0x66, 0x20,              // mov r12, [rsi+20h]
+      0x85, 0xc9,                          // test ecx, ecx
+      0x74, 0x20,                          // jz
+      0x49, 0x8b, 0x94, 0x24, 0x28},       // mov rdx, [r12+328h]
+     0x7FFB41BE8E30,
+     0x7FFB10B50FB4,
+     0x968},  // load commands end at 0x968, __text starts at 0x9E0
+};
+const LlrcBuild* llrc_build(const char* const uuid[kLlrcImages]) {
+  for (size_t i = 0; i < sizeof(kLlrcBuilds) / sizeof(kLlrcBuilds[0]); i++) {
+    bool all = true;
+    for (int k = 0; k < kLlrcImages && all; k++)
+      all = uuid[k] && !strcmp(kLlrcBuilds[i].uuid[k], uuid[k]);
+    if (all) return &kLlrcBuilds[i];
+  }
+  return NULL;
+}
+const LlrcBuild* llrc_build_at(size_t i) {
+  return i < sizeof(kLlrcBuilds) / sizeof(kLlrcBuilds[0]) ? &kLlrcBuilds[i]
+                                                          : NULL;
+}
+
+// Cave A, assembled from:
+//   mov eax, [rsi+8]; mov [rdi+10h], eax; mov [rdi+4], edx   the original
+//   mov dword [rdi], 0; mov dword [rdi+8], 14                 fill function
+//   dec ecx; mov [rdi+3Ch], ecx
+//   cmp dword [rbx+ownerOff], <low 32 bits of the owner vtable>
+//   jne done
+//   mov eax, [rbx-16Ch]            target bit/s (follows AverageBitRate)
+//   cmp eax, 10000; jb done; cmp eax, 1000000000; ja done
+//   cvtss2si ecx, [rbx-168h]       frame rate, rounded
+//   cmp ecx, 1; jl done; cmp ecx, 240; jg done
+//   mov dword [rdi], 1             mode 1: the driver sends CBR (method 3)
+//   mov [rdi+1Ch], eax; mov [rdi+20h], eax       target, peak
+//   mov [rdi+24h], ecx; mov dword [rdi+28h], 1   frame rate num/den
+//   xor edx, edx; div ecx; mov [rdi+2Ch], eax    VBV = one frame of bits
+//   mov dword [rdi+30h], 64        initial VBV level 64/64
+//   mov dword [rdi+48h], 10; mov dword [rdi+4Ch], 51   QP 10..51
+//   mov dword [rdi+5Ch], 1         enforce HRD
+//   done: ret
+enum { kCaveAOwnerDisp = 0x1d, kCaveAOwnerImm = 0x21 };
+static const uint8_t kCaveA[kLlrcCaveALen] = {
+    0x8b, 0x46, 0x08, 0x89, 0x47, 0x10, 0x89, 0x57, 0x04, 0xc7, 0x07, 0x00,
+    0x00, 0x00, 0x00, 0xc7, 0x47, 0x08, 0x0e, 0x00, 0x00, 0x00, 0xff, 0xc9,
+    0x89, 0x4f, 0x3c, 0x81, 0xbb, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x75, 0x62, 0x8b, 0x83, 0x94, 0xfe, 0xff, 0xff, 0x3d, 0x10, 0x27,
+    0x00, 0x00, 0x72, 0x55, 0x3d, 0x00, 0xca, 0x9a, 0x3b, 0x77, 0x4e, 0xf3,
+    0x0f, 0x2d, 0x8b, 0x98, 0xfe, 0xff, 0xff, 0x83, 0xf9, 0x01, 0x7c, 0x41,
+    0x81, 0xf9, 0xf0, 0x00, 0x00, 0x00, 0x7f, 0x39, 0xc7, 0x07, 0x01, 0x00,
+    0x00, 0x00, 0x89, 0x47, 0x1c, 0x89, 0x47, 0x20, 0x89, 0x4f, 0x24, 0xc7,
+    0x47, 0x28, 0x01, 0x00, 0x00, 0x00, 0x31, 0xd2, 0xf7, 0xf1, 0x89, 0x47,
+    0x2c, 0xc7, 0x47, 0x30, 0x40, 0x00, 0x00, 0x00, 0xc7, 0x47, 0x48, 0x0a,
+    0x00, 0x00, 0x00, 0xc7, 0x47, 0x4c, 0x33, 0x00, 0x00, 0x00, 0xc7, 0x47,
+    0x5c, 0x01, 0x00, 0x00, 0x00, 0xc3};
+
+// Cave B (rdi = the data processor, rsi = the command, ecx = "done"):
+//   mov rax, [rsi+20h]; mov rax, [rax+328h]   GVA's per-frame block, its RC
+//   cmp dword [rax], 0; je tail                config (cave A's): mode none?
+//   mov r8, [rdi+30h]                          Vcn3Encoder
+//   mov r9, [r8+458h]                          its AVC packet store
+//   mov dword [r9+0A8h], 30                    per-picture QP
+//   and dword [r9+0B8h], 0                     filler data off
+//   mov r10d, [rax+1Ch]; cmp r10d, [r9+88h]    target == layer init target?
+//   je tail
+//   xor ecx, ecx                               no: full path (configs 12,
+//   mov byte [r8+514h], 0                      13, 14, 16) and packets 6, 7, 9
+//   tail: jmp setupHwRateControlParam          (rel32 filled in)
+static const uint8_t kCaveB[kLlrcCaveBLen] = {
+    0x48, 0x8b, 0x46, 0x20, 0x48, 0x8b, 0x80, 0x28, 0x03, 0x00, 0x00,
+    0x83, 0x38, 0x00, 0x74, 0x35, 0x4c, 0x8b, 0x47, 0x30, 0x4d, 0x8b,
+    0x88, 0x58, 0x04, 0x00, 0x00, 0x41, 0xc7, 0x81, 0xa8, 0x00, 0x00,
+    0x00, 0x1e, 0x00, 0x00, 0x00, 0x41, 0x83, 0xa1, 0xb8, 0x00, 0x00,
+    0x00, 0x00, 0x44, 0x8b, 0x50, 0x1c, 0x45, 0x3b, 0x91, 0x88, 0x00,
+    0x00, 0x00, 0x74, 0x0a, 0x31, 0xc9, 0x41, 0xc6, 0x80, 0x14, 0x05,
+    0x00, 0x00, 0x00, 0xe9, 0x00, 0x00, 0x00, 0x00};
+
+void llrc_cave_a(const LlrcBuild* b, uint64_t slide,
+                 uint8_t out[kLlrcCaveALen]) {
+  memcpy(out, kCaveA, kLlrcCaveALen);
+  uint32_t vt = (uint32_t)(b->ownerVt + slide);
+  memcpy(out + kCaveAOwnerDisp, &b->ownerOff, 4);
+  memcpy(out + kCaveAOwnerImm, &vt, 4);
+}
+
+static bool put_rel32(uint8_t* at, uint64_t end, uint64_t to) {
+  int64_t d = (int64_t)(to - end);
+  if (d != (int32_t)d) return false;
+  int32_t v = (int32_t)d;
+  memcpy(at, &v, 4);
+  return true;
+}
+
+bool llrc_cave_b(uint64_t caveB, uint64_t setup, uint8_t out[kLlrcCaveBLen]) {
+  memcpy(out, kCaveB, kLlrcCaveBLen);
+  return put_rel32(out + kLlrcCaveBLen - 4, caveB + kLlrcCaveBLen, setup);
+}
+
+bool llrc_jump(uint64_t from, uint64_t to, uint8_t out[kLlrcJumpLen]) {
+  out[0] = 0xe9;
+  return put_rel32(out + 1, from + kLlrcJumpLen, to);
+}
+
+int llrc_client_state(const LlrcClientSite* s, const uint8_t cur[kLlrcFindLen],
+                      const uint8_t tgt[kLlrcTgtLen]) {
+  if (memcmp(tgt, s->tgt, kLlrcTgtLen) != 0 ||
+      memcmp(cur, s->find, s->off) != 0 ||
+      memcmp(cur + s->off + 2, s->find + s->off + 2,
+             kLlrcFindLen - s->off - 2) != 0)
+    return -1;
+  if (!memcmp(cur + s->off, s->find + s->off, 2)) return 0;
+  return memcmp(cur + s->off, s->repl, 2) ? -1 : 1;
+}
+
+// The structure each client site must have on top of its exact bytes.
+static const char* llrc_client_shape(int k, const LlrcClientSite* s) {
+  if (s->off + 2 > kLlrcFindLen || s->repl[0] != 0xeb ||
+      s->off + 2 + s->repl[1] != s->tgtDist || s->tgtDist < kLlrcFindLen)
+    return "bad client table entry";
+  const uint8_t* f = s->find + s->off;
+  if (k == 0 && !(f[0] == 0x48 && f[1] == 0x8d && f[2] == 0x05))
+    return "VideoToolbox site is not a rip-relative lea";
+  if (k == 1 && !(f[0] == 0x74 && f[1] == s->repl[1]))
+    return "VideoProcessing site is not the jz the jmp replaces";
+  return NULL;
+}
+
+// __TEXT's vmaddr, __text's address and size, the end of the load commands
+// (offset in the image) and the UUID of an image in memory.
+typedef struct {
+  uint64_t textSeg, text, textSize, lcEnd;
+  char uuid[40];
+} LlrcImageInfo;
+static bool llrc_image(uint64_t addr, LlrcMap map, void* ctx,
+                       LlrcImageInfo* in) {
+  const struct mach_header_64* mh =
+      (const void*)map(ctx, addr, sizeof(struct mach_header_64));
+  if (!mh || mh->magic != MH_MAGIC_64 || mh->sizeofcmds > 0x10000) return false;
+  const uint8_t* p =
+      map(ctx, addr, sizeof(struct mach_header_64) + mh->sizeofcmds);
+  if (!p) return false;
+  const uint8_t *c0 = p + sizeof(*mh), *end = c0 + mh->sizeofcmds;
+  memset(in, 0, sizeof(*in));
+  in->lcEnd = sizeof(*mh) + mh->sizeofcmds;
+  const uint8_t* c = c0;
+  for (uint32_t i = 0; i < mh->ncmds && c + sizeof(struct load_command) <= end;
+       i++) {
+    const struct load_command* lc = (const void*)c;
+    if (lc->cmdsize < sizeof(*lc) || c + lc->cmdsize > end) return false;
+    if (lc->cmd == LC_UUID && lc->cmdsize >= sizeof(struct uuid_command)) {
+      const uint8_t* u = ((const struct uuid_command*)lc)->uuid;
+      snprintf(in->uuid, sizeof(in->uuid),
+               "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%"
+               "02X%02X",
+               u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9],
+               u[10], u[11], u[12], u[13], u[14], u[15]);
+    } else if (lc->cmd == LC_SEGMENT_64) {
+      const struct segment_command_64* sg = (const void*)lc;
+      if (!strcmp(sg->segname, "__TEXT")) in->textSeg = sg->vmaddr;
+      const struct section_64* sec = (const void*)(sg + 1);
+      for (uint32_t j = 0;
+           j < sg->nsects && (const uint8_t*)(sec + j + 1) <= c + lc->cmdsize;
+           j++)
+        if (!strcmp(sec[j].segname, "__TEXT") &&
+            !strcmp(sec[j].sectname, "__text")) {
+          in->text = sec[j].addr;
+          in->textSize = sec[j].size;
+        }
+    }
+    c += lc->cmdsize;
+  }
+  return in->uuid[0] && in->text && in->textSeg && in->text > in->textSeg;
+}
+
+// How many times pat occurs in __text (slid address `text`), *at = the last.
+static size_t llrc_count(const uint8_t* t, uint64_t size, uint64_t text,
+                         const uint8_t* pat, size_t len, uint64_t* at) {
+  size_t m = 0;
+  for (uint64_t i = 0; i + len <= size; i++)
+    if (t[i] == pat[0] && !memcmp(t + i, pat, len)) {
+      m++;
+      *at = text + i;
+    }
+  return m;
+}
+
+static bool llrc_slack_zero(const uint8_t* p, size_t n) {
+  for (size_t i = 0; i < n; i++)
+    if (p[i]) return false;
+  return true;
+}
+
+const LlrcBuild* llrc_locate(const LlrcBuild* b,
+                             const uint64_t img[kLlrcImages], uint64_t slide,
+                             LlrcMap map, void* ctx, LlrcSites* out, char* why,
+                             size_t whyLen) {
+  static const char* const name[kLlrcImages] = {
+      "VideoToolbox", "VideoProcessing", "AppleGVA", "AMDRadeonVADriver2"};
+  LlrcImageInfo in[kLlrcImages];
+  const uint8_t* text[kLlrcImages];
+  memset(out, 0, sizeof(*out));
+  out->slide = slide;
+  for (int k = 0; k < kLlrcImages; k++) {
+    if (!img[k] || !llrc_image(img[k], map, ctx, &in[k])) {
+      snprintf(why, whyLen, "%s: cannot read its load commands", name[k]);
+      return NULL;
+    }
+    if (strcmp(in[k].uuid, b->uuid[k]) != 0) {
+      snprintf(why, whyLen, "%s build %s is not a validated build", name[k],
+               in[k].uuid);
+      return NULL;
+    }
+    if (img[k] != in[k].textSeg + slide ||
+        !(text[k] = map(ctx, in[k].text + slide, in[k].textSize))) {
+      snprintf(why, whyLen, "%s: __text not readable", name[k]);
+      return NULL;
+    }
+  }
+  // client sites
+  for (int k = 0; k < kLlrcClientSites; k++) {
+    const LlrcClientSite* s = &b->client[k];
+    const char* bad = llrc_client_shape(k, s);
+    uint64_t at = 0;
+    size_t m = bad ? 0
+                   : llrc_count(text[k], in[k].textSize, in[k].text + slide,
+                                s->find, kLlrcFindLen, &at);
+    const uint8_t* t = m == 1 ? map(ctx, at + s->tgtDist, kLlrcTgtLen) : NULL;
+    if (bad || m != 1 || !t || memcmp(t, s->tgt, kLlrcTgtLen) != 0 ||
+        at + s->tgtDist + kLlrcTgtLen > in[k].text + slide + in[k].textSize) {
+      if (bad)
+        snprintf(why, whyLen, "%s", bad);
+      else if (m != 1)
+        snprintf(why, whyLen, "%s: site found %zu times, expected once",
+                 name[k], m);
+      else
+        snprintf(why, whyLen, "%s: the jump target holds other bytes", name[k]);
+      return NULL;
+    }
+    out->client[k] = at;
+  }
+  // AppleGVA: the fill function, its only caller, the encoder class, cave A
+  {
+    const LlrcImageInfo* g = &in[2];
+    uint64_t at = 0;
+    static const uint8_t call[6] = {0xff, 0x93, 0x18, 0x01, 0x00, 0x00};
+    uint64_t callAt = 0;
+    size_t m = llrc_count(text[2], g->textSize, g->text + slide, b->fill,
+                          kLlrcFillLen, &at);
+    size_t mc = llrc_count(text[2], g->textSize, g->text + slide, call,
+                           sizeof(call), &callAt);
+    if (m != 1 || at != b->fillVm + slide) {
+      snprintf(why, whyLen,
+               "AppleGVA: fill function found %zu times, expected once at "
+               "0x%llx",
+               m, (unsigned long long)(b->fillVm + slide));
+      return NULL;
+    }
+    if (mc != 1 || callAt != b->callVm + slide) {
+      snprintf(why, whyLen,
+               "AppleGVA: call [rbx+118h] found %zu times, expected once at "
+               "0x%llx",
+               mc, (unsigned long long)(b->callVm + slide));
+      return NULL;
+    }
+    // the owner class: vtable - 8 holds its type info, whose name is checked
+    const uint8_t* vtm = map(ctx, b->ownerVt + slide - 8, 8);
+    uint64_t ti = 0, nm = 0;
+    const uint8_t* tim = NULL;
+    const char* str = NULL;
+    size_t nl = strlen(b->ownerName) + 1;
+    if (vtm) memcpy(&ti, vtm, 8);
+    if (ti) tim = map(ctx, ti + 8, 8);
+    if (tim) memcpy(&nm, tim, 8);
+    if (nm) str = (const char*)map(ctx, nm & 0x7fffffffffffffffull, nl);
+    if (!str || memcmp(str, b->ownerName, nl) != 0) {
+      snprintf(why, whyLen, "AppleGVA: the encoder class is not %s",
+               b->ownerName);
+      return NULL;
+    }
+    uint64_t textOff = g->text - g->textSeg;
+    const uint8_t* slack = b->caveA < textOff
+                               ? map(ctx, img[2] + b->caveA, textOff - b->caveA)
+                               : NULL;
+    if (b->caveA < g->lcEnd || b->caveA + kLlrcCaveALen > textOff || !slack ||
+        !llrc_slack_zero(slack, textOff - b->caveA)) {
+      snprintf(why, whyLen, "AppleGVA: no free space after the load commands");
+      return NULL;
+    }
+    out->fill = at;
+    out->caveA = img[2] + b->caveA;
+  }
+  // the driver: setupHwRateControlParam, the vtable, cave B
+  {
+    const LlrcImageInfo* v = &in[3];
+    uint64_t at = 0, slot = 0, scp = 0;
+    size_t m = llrc_count(text[3], v->textSize, v->text + slide, b->setup,
+                          kLlrcSetupLen, &at);
+    const uint8_t* sm = map(ctx, b->vtVm + slide + kLlrcSlotOff, 8);
+    const uint8_t* cm = map(ctx, b->vtVm + slide + kLlrcScpOff, 8);
+    if (sm) memcpy(&slot, sm, 8);
+    if (cm) memcpy(&scp, cm, 8);
+    if (m != 1 || at != b->setupVm + slide) {
+      snprintf(why, whyLen,
+               "AMDRadeonVADriver2: setupHwRateControlParam found %zu times, "
+               "expected once at 0x%llx",
+               m, (unsigned long long)(b->setupVm + slide));
+      return NULL;
+    }
+    if (slot != at || scp != b->scpVm + slide) {
+      snprintf(why, whyLen,
+               "AMDRadeonVADriver2: the AVC data processor's vtable holds "
+               "other functions");
+      return NULL;
+    }
+    uint64_t textOff = v->text - v->textSeg;
+    const uint8_t* slack = b->caveB < textOff
+                               ? map(ctx, img[3] + b->caveB, textOff - b->caveB)
+                               : NULL;
+    if (b->caveB < v->lcEnd || b->caveB + kLlrcCaveBLen > textOff || !slack ||
+        !llrc_slack_zero(slack, textOff - b->caveB)) {
+      snprintf(why, whyLen,
+               "AMDRadeonVADriver2: no free space after the load commands");
+      return NULL;
+    }
+    out->setup = at;
+    out->caveB = img[3] + b->caveB;
+    out->slot = b->vtVm + slide + kLlrcSlotOff;
+    out->scpSlot = b->vtVm + slide + kLlrcScpOff;
+  }
+  uint8_t tmp[kLlrcCaveBLen];
+  if (!llrc_cave_b(out->caveB, out->setup, tmp) ||
+      !llrc_jump(out->fill, out->caveA, tmp)) {
+    snprintf(why, whyLen, "a jump into a cave does not fit in 32 bits");
+    return NULL;
+  }
+  return b;
+}
+
+// ---- llrc apps ----
+
+static const LlrcApp kLlrcApps[] = {
+    // Chrome's GPU process (com.google.Chrome.helper) creates the encoder
+    {"chrome", "EQHXZ8M8AV", "com.google.Chrome"},
+    // discord_voice.node runs in "Discord Helper (Renderer)"
+    // (com.hnc.Discord.helper.Renderer); the app itself lives in
+    // ~/Library/Application Support/discord/app-<version>/Discord.app
+    {"discord", "53Q6R32WPB", "com.hnc.Discord"},
+    // the Mac Catalyst app (WhatsApp.app, net.whatsapp.WhatsApp)
+    {"whatsapp", "57T9237FN3", "net.whatsapp.WhatsApp"},
+};
+const LlrcApp* llrc_known_app(const char* name) {
+  for (size_t i = 0; i < sizeof(kLlrcApps) / sizeof(kLlrcApps[0]); i++)
+    if (!strcmp(kLlrcApps[i].name, name)) return &kLlrcApps[i];
+  return NULL;
+}
+
+static bool llrc_id_ok(const char* s, size_t n) {
+  bool dot = false;
+  if (n == 0 || s[0] == '.' || s[n - 1] == '.') return false;
+  for (size_t i = 0; i < n; i++) {
+    char c = s[i];
+    if (c == '.') {
+      if (i && s[i - 1] == '.') return false;
+      dot = true;
+    } else if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                 (c >= '0' && c <= '9') || c == '-' || c == '_'))
+      return false;
+  }
+  return dot;
+}
+
+int llrc_parse_apps(const char* list, LlrcAppList* out, char* why,
+                    size_t whyLen) {
+  memset(out, 0, sizeof(*out));
+  if (!list || !*list) {
+    snprintf(why, whyLen, "the app list is empty");
+    return -1;
+  }
+  const char* p = list;
+  for (;;) {
+    const char* e = strchr(p, ',');
+    size_t n = e ? (size_t)(e - p) : strlen(p);
+    char tok[kLlrcMaxId];
+    if (n == 0 || n >= sizeof(tok)) {
+      snprintf(why, whyLen,
+               n ? "an app name is too long" : "an empty app name");
+      return -1;
+    }
+    memcpy(tok, p, n);
+    tok[n] = 0;
+    const LlrcApp* k = llrc_known_app(tok);
+    if (!k && !llrc_id_ok(tok, n)) {
+      snprintf(why, whyLen,
+               "unknown app '%s' (use chrome, discord, whatsapp or a "
+               "code-signing identifier such as com.brave.Browser)",
+               tok);
+      return -1;
+    }
+    // Apple's own processes are never llrc apps: an identifier such as
+    // com.apple would cover every system process
+    if (!k && (!strcmp(tok, "com.apple") || !strncmp(tok, "com.apple.", 10))) {
+      snprintf(why, whyLen, "'%s': Apple's own processes cannot be llrc apps",
+               tok);
+      return -1;
+    }
+    bool dup = false;
+    for (int i = 0; i < out->n; i++)
+      dup = dup || !strcmp(out->app[i].id, k ? k->id : tok);
+    if (!dup) {
+      if (out->n == kLlrcMaxApps) {
+        snprintf(why, whyLen, "more than %d apps", kLlrcMaxApps);
+        return -1;
+      }
+      if (k)
+        out->app[out->n] = *k;
+      else {
+        memcpy(out->store[out->n], tok, n + 1);
+        out->app[out->n] =
+            (LlrcApp){out->store[out->n], NULL, out->store[out->n]};
+      }
+      out->n++;
+    }
+    if (!e) break;
+    p = e + 1;
+  }
+  return 0;
+}
+
+const LlrcApp* llrc_match(const LlrcAppList* l, const char* id,
+                          const char* team) {
+  if (!id) return NULL;
+  for (int i = 0; i < l->n; i++) {
+    const LlrcApp* a = &l->app[i];
+    size_t n = strlen(a->id);
+    if (strncmp(id, a->id, n) != 0 || (id[n] != 0 && id[n] != '.')) continue;
+    if (a->team && (!team || strcmp(team, a->team) != 0)) continue;
+    return a;
+  }
+  return NULL;
 }
