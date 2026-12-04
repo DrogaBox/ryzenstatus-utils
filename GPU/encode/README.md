@@ -52,6 +52,10 @@ From 1.3.0 the service also fixes video calls (*cc*):
 | Continuity Camera (an iPhone used as the Mac's camera) and FaceTime calls ask for the "FaceTime" HEVC decoder, which the AMD driver refuses | the video works, but the HEVC stream is decoded by the CPU; the log shows `[HEVC] GVA ERROR: Couldn't set the stream resolution` | **vcnencodefix** service (*cc*) |
 | On a Mac Pro (MacPro7,1) or iMac Pro (iMacPro1,1) SMBIOS, FaceTime's encoder is sent to the T2 chip, which a hackintosh does not have | no outgoing video in FaceTime; the log shows `No bridgeOS device available` and `Failed to create remote video encoder with usage 42 on macOS, err = -18!` | **vcnencodefix** service (*cc*) |
 
+From 1.5.0 the service can also give chosen apps (Chrome, Discord, WhatsApp) the GPU's H.264 encoder for video calls,
+with a rate control that follows the call's bitrate (*llrc*). It is off unless you turn it on: see
+[Low-latency H.264 for chosen apps](#low-latency-h264-for-chosen-apps-llrc).
+
 ## Requirements
 
 - A Navi 21 GPU (device ID 0x73A0-0x73AF or 0x73BF). Tested here on an RX 6800 XT; testers have run it on an RX 6900 XT.
@@ -122,7 +126,7 @@ counts as tested.
 ```
 
 A healthy doctor output shows `VCNEncodeFloor: loaded <version>, active: encode`, the service `running`, and
-`preset`, `wide`, `cc` and `hevc10` as `available`.
+`preset`, `wide`, `cc` and `hevc10` as `available` (`llrc` is `off` unless installed with `--llrc`).
 
 To check the cc fix: start the iPhone camera in any app, or a FaceTime video call, then
 
@@ -151,12 +155,107 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   The default `speed` is the one measured above; the others were not measured.
 - `sudo ./install.sh --no-wide`, `--no-preset`, `--no-async`, `--no-cc` or `--no-hevc10`: install with one of the five
   service fixes off.
+- `sudo ./install.sh --llrc` or `--llrc=<apps>`: also low-latency H.264 for those apps (off by default; see the next
+  section). `install.sh` keeps only the options of its last run, so give your other options again each time.
 - Boot arguments for the kext: `-vcnflooroff` turns it off; `-vcnfloorall` also applies the floor to hardware
   *decoding* (not tested); `vcnfloor=N` replaces the floor value the kext requests (default 132297; 0 is ignored;
   only the default was measured); `-vcnhevc10` (off by default; with the service's `hevc10` fix it gives a correct 10-bit picture, measured on 26.7.3, see `hevc10` below) prepares
   `IOGVAHEVCEncode` = `"2"` and profile 2 (HEVC Main10) in `IOGVAHEVCEncodeCapabilities` on supported AMD
   accelerators, and with the 1.2.6 kext publishes Main10 only while the running `vcnencodefix` service reports the `hevc10` driver patch active through `hw.vcnhevc10` (waiting at `waiting for vcnencodefix service` or restoring the originals at `off: service says the driver patch is not active` if the macOS build is not validated, `--no-hevc10` is set, or the service stops; needs the 1.2.6 kext on the EFI and a reboot, and without the new kext nothing changes). Its state is in `VCNHEVC10` on `IOResources`; `-vcnfloordbg` and `-vcnfloorbeta` are
   Lilu's usual debug and newer-macOS switches.
+
+## Low-latency H.264 for chosen apps (llrc)
+
+Optional, from 1.5.0. Off unless you turn it on. macOS 26.7.3 only.
+
+**What it does.** Chrome (WebRTC calls), Discord and WhatsApp ask macOS for a "low-latency" H.264 encoder. On this
+setup (MacPro7,1 SMBIOS, RX 6800 XT) macOS refuses it (error -12902), so these apps encode the call's video on the
+CPU (Chrome uses OpenH264). llrc does two things, only for the apps on its list:
+
+- In every process of such an app, macOS ignores the low-latency request, so the app gets the GPU's normal hardware
+  H.264 encoder.
+- In the encoder process macOS starts for such an app, the GPU's video firmware gets the session's target bitrate
+  and frame rate and runs its own constant-bitrate rate control. Without this the hardware encoder takes more than
+  5 s to follow a lower target and sends too much at low bitrates, which hurts a call on a weak network.
+
+Every other app (OBS, screen recording, FaceTime, AirPlay) keeps Apple's code, byte for byte. macOS starts one
+encoder process (`VTEncoderXPCService`) for each process that encodes, and records which app it was started for (its
+"responsible" process). The service checks that app's code signature against the list before it writes anything.
+
+**Who it is for.** Video calls and streams in Chrome, Discord, WhatsApp or another Chromium or Electron app, on a
+Navi 21 hackintosh with macOS 26.7.3.
+
+**Turn it on or off.**
+
+```
+sudo ./install.sh --llrc                            # Chrome, Discord and WhatsApp
+sudo ./install.sh --llrc=chrome,com.brave.Browser   # names (chrome, discord, whatsapp) or code-signing identifiers
+sudo ./install.sh                                   # without --llrc: off again (--no-llrc says the same)
+```
+
+The list is kept as the service's arguments in its launchd plist; nothing else is stored. To find an app's
+identifier: `codesign -dv "/Applications/Brave Browser.app" 2>&1 | grep '^Identifier'`. An identifier also covers
+the app's helpers (`com.brave.Browser` covers `com.brave.Browser.helper.renderer`). The three names also check the
+vendor's Team ID.
+
+Apps that are open when you turn it on are changed at once; the change applies to the next call or stream they
+start. Turning it off or uninstalling does not undo it in apps that are open: the changes live in each process's
+memory and are gone when the app quits.
+
+**Check that it works.** `sudo ./doctor.sh` shows `llrc available ... for chrome, discord, whatsapp`, and while an
+app on the list encodes:
+
+```
+encoder service pid 812 (for Google Chrome pid 790): preset speed; ...; llrc patched (chrome)
+chrome pid 795 (Google Chrome Helper (Aperitif)): llrc client patched
+```
+
+In Chrome: open https://webrtc.github.io/samples/src/content/peerconnection/change-codecs/, pick a `video/H264` entry
+whose `profile-level-id` starts with `4200`, `4d00` or `6400` (not `42e0`: Chrome always encodes that one in
+software), press Start, and open `chrome://webrtc-internals` in another tab. The video `outbound-rtp` stats show
+`encoderImplementation` `VideoToolbox` and `powerEfficientEncoder` `true`. Without llrc they show `OpenH264`.
+
+**Measured** (RX 6800 XT, macOS 26.7.3).
+
+- The same bytes in a test process (`tests/llrc_gpu_test.c inproc`), 720p30 noisy content, target 4 then 2 Mbit/s:
+  2003 kbit/s in the second after the change, 2001 after that. Apple's rate control: 3583, then 2829. Through
+  macOS's encoder processes, with two clients at once (`tests/llrc_e2e.sh`): the same numbers for the client on the
+  list, Apple's numbers for the other one.
+- Earlier, in a test process (same content): from 8 to 4 to 1 to 4 Mbit/s the firmware is within 10 % of each new
+  target after 0.5 s (except 1 Mbit/s, see Limits); Apple's took more than 5 s. The largest frame is 1.19 times the
+  average at 2 Mbit/s (2.61 before) and 1.24 at 4 Mbit/s (1.54). Latency is the same as Apple's hardware encoder
+  (about 2.1 ms at 720p, 3.9 ms at 1080p). No decode errors and no GPU hang in more than 80 runs.
+- Chrome 158, loopback WebRTC call in a separate test instance, 720p canvas source:
+  - Fixed 1280x720: 29.3 fps, 4.7 ms per frame, Chrome at 38.9 % CPU (OpenH264: 19 fps, 15.7 ms, 56.6 %). Under a
+    1 Mbit/s cap: 15.6 fps, no freeze (the client half alone: 13.8 fps, 1 freeze; OpenH264: 5.7 fps). Under
+    300 kbit/s: 4 fps and 4 freezes (1.3 s). After the caps: 2412 of 2463 kbit/s (the client half alone: 1804).
+  - Adaptive size: the GPU encoder at 640x360, on target (2393 of 2457 kbit/s under a 2.5 Mbit/s cap), no freezes,
+    latency 26-27 ms (OpenH264: 29-37 ms). OpenH264 ran at 640x360 or 480x270; the client half alone at 1280x720.
+    When WebRTC went below 640x360 (under the 1 Mbit/s and 300 kbit/s caps), Chrome switched to OpenH264.
+
+**Limits.**
+
+- macOS 26.7.3 (25G342) only. On any other build llrc stays off and `status` says why.
+- Chrome always uses software (OpenH264) for constrained baseline H.264 (`profile-level-id` `42e0..`), and did so
+  in these tests whenever WebRTC went below 640x360.
+- Below about 1 Mbit/s at 720p the firmware reaches QP 51, the H.264 maximum, and sends more than the target (147 %
+  at 1 Mbit/s on noisy content); the app then drops frames.
+- On calm content at high bitrates the picture is a little worse than with Apple's rate control (PSNR 52.8 against
+  59.6 dB at 1080p, 8 Mbit/s).
+- Every hardware H.264 session of an app on the list gets this rate control, not only calls (a recording made in
+  that app too). HEVC is not changed. Safari is not changed (it asks for another low-latency mode, which stays in
+  software).
+- The firmware gets the frame rate when the bitrate is set (in tests it followed the frames' timestamps, not
+  `ExpectedFrameRate`). A change of frame rate alone takes effect at the next change of bitrate.
+- An app started from a Terminal command counts as the Terminal: it gets the hardware encoder, but its encoder
+  process keeps Apple's rate control. Start apps from the Dock, the Finder or with `open`.
+- The encoder-process half stays until the app quits (the firmware keeps the rate control it was given until the
+  session ends), also after `--no-llrc` or an uninstall.
+
+**Not tested.** Discord and WhatsApp (their files ask for the low-latency encoder and have a software fallback; not
+run). A real camera, a real network or a remote peer. Other SMBIOS models and GPUs. The service as root through
+launchd: here it ran as the user, as a copy signed with the debugger entitlement (`tests/llrc_e2e.sh` and the Chrome
+runs); the code is the same.
 
 ## How it works
 
@@ -194,6 +293,14 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
     went to the T2 too (`err -18`, a black screen on the receiver); from Izzy's vcn-video-decoders. Not run with a real
     AirPlay receiver here. Every other process keeps Apple's code.
 
+  - *llrc* (only with `--llrc`; 26.7.3): in each process of an app on its list, VideoToolbox and VideoProcessing
+    ignore `EnableLowLatencyRateControl` (two short jumps), so the app gets the plain hardware encoder. In the
+    `VTEncoderXPCService` started for such an app, AppleGVA's per-frame rate-control callback jumps to code in
+    AppleGVA's unused header space that asks the driver for CBR with the session's bitrate and frame rate, and one
+    entry of the driver's H.264 function table points to code in the driver's unused header space that fixes two
+    stale fields and sends the rate-control setup again when the bitrate changes. That code is written first, then
+    the table entry, then the jump. See [Low-latency H.264 for chosen apps](#low-latency-h264-for-chosen-apps-llrc).
+
   Before writing, it checks that the file is the validated build, that the bytes to change are exactly the expected
   ones, and that no thread is running them at that moment. For *async* no thread may be anywhere inside the
   encoder's frame, flush or teardown code, return addresses on each thread's stack included.
@@ -214,6 +321,8 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   first frame about 260 ms after the start (measured with 1.0.1 in OBS: patched 148 ms after the start). If a frame wider than 4096 is sent before the patch, that frame stalls
   the GPU for a few seconds (version 1.0.0 looked for new processes only every 250 ms and lost that race in OBS at
   5120x2160).
+- llrc: macOS 26.7.3 only, off by default; its own limits are listed in
+  [its section](#low-latency-h264-for-chosen-apps-llrc).
 - cc knows the VideoProcessing of macOS 15.8.2/15.8.3 (the same file) and 26.7.2/26.7.3 only; elsewhere (26.7.4 included) it stays off and `status` says
   why. The decoder part was run with a real iPhone camera on an RX 6900 XT (15.8.2): `Created HW video decoder`, HEVC
   1920x1088 decoded in 5 to 9 ms a frame. The encoder part was run on its exact code in a test process on a
