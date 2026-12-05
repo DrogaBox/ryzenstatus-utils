@@ -9,7 +9,10 @@
 #      what install/install.sh plan decides on made-up Macs (tests/install_plan.sh); that every
 #      absolute command path the root installers and the installer window name exists here
 #      (tests/command_paths.sh)
-#   2. the decoders build, twice, to the same bytes
+#   2. the decoders build, twice, to the same bytes; install/decoders.sh install, repair and
+#      uninstall bless only a system volume that matches the snapshot the Mac boots next,
+#      check the new snapshot and set the root back when it is wrong (made-up volume and
+#      stand-in tools, tests/decoders_snapshot.sh)
 #   3. the AV1 and VP9 parsers read the public test streams exactly as recorded in
 #      tests/expected-digests.txt
 #   4. a refused AV1 sample or VP9 header leaves the parser consistent (av1state, vp9state);
@@ -114,6 +117,11 @@ probe_signed() {
   [[ $d == *library-validation* ]] || { print "lvprobe is not signed with the library-validation flag"; return 1; }
 }
 check "the installer's probe is built with library validation" probe_signed
+decoders_snapshot() {
+  tests/decoders_snapshot.sh > decode/build/decoders_snapshot.txt 2>&1 ||
+    { grep -A15 '^FAIL' decode/build/decoders_snapshot.txt; return 1; }
+}
+check "decoders.sh blesses only a volume that matches the system the Mac boots next, checks the new snapshot and sets the root back when it is wrong (made-up volume)" decoders_snapshot
 
 step "decoders: parsers"
 check "test media" tests/fetch_media.sh
