@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.5.0
+
+- New service fix, *llrc* (off by default; `--llrc` or `--llrc=<apps>` turns it on, `--no-llrc` or an install
+  without it turns it off): low-latency H.264 on the GPU for the apps on its list. Apps are `chrome`, `discord`,
+  `whatsapp` (the default list; each also checks the vendor's Team ID) or code-signing identifiers; an identifier
+  covers the app's helpers (`<id>.*`). The list lives only in the launchd plist's arguments. macOS 26.7.3 only: all
+  four images must be VideoToolbox `4D2D150C-A1D1-32EC-A6A8-13644471BE15`, VideoProcessing
+  `3EE0D5DE-F382-3E55-B793-03DCA33EB76E`, AppleGVA `CC4FCC4C-C670-3359-A682-BCBAEA945214` and AMDRadeonVADriver2
+  `1181E2CA-31B3-3DF0-90E2-3AE70552D753`; elsewhere `status` says which one differs.
+  - Client half, in every process of such an app: VideoToolbox's specification reader skips
+    `EnableLowLatencyRateControl` (`lea` -> `jmp +43h`) and `VCPRateControlSessionCreate` treats it as absent
+    (`jz` -> `jmp`), so the app gets `h264.gva` instead of -12902 and its software fallback.
+  - Service half, only in the `VTEncoderXPCService` started for such an app: launchd starts one per client process
+    and makes the client's app its responsible process (`responsibility_get_pid_responsible_for_pid`); that app's
+    code signature (`csops`) is matched against the list. AppleGVA's AMD2 H.264 rate-control callback
+    (`sub_7FFA0C629B44`) jumps to a 138-byte cave in AppleGVA's header slack that asks for CBR with the session's
+    bitrate and frame rate (VBV one frame, QP 10..51, HRD on), for `Branch_Encoder1_AMD2` encoders only; the driver's
+    `AVDVcn3AvcEncDataProcessor` vtable slot +0xA0 points to a 74-byte cave in the driver's header slack that sets
+    the per-picture QP, turns filler off and resends the rate-control setup when the target changes. Caves first,
+    then the slot, then the jump. Like async it is never removed from a running encoder process.
+  - New compared with the research cave: the owner check. IDA shows that `Branch_Encoder2_VCE` (another layout)
+    shares the callback; without the check cave A would read its fields at the wrong place.
+  - Checks before any write: the four UUIDs, each pattern once in its `__text` and where IDA has it, both client
+    jump targets, the callback's only caller (`call [rbx+118h]`), the encoder class name through its type info, both
+    vtable slots, zero-filled header slack between the load commands and `__text`.
+  - Measured (RX 6800 XT, 26.7.3). Test process, the service's own code, 720p30 noisy content, 4 then 2 Mbit/s:
+    2003 kbit/s in the second after the change (Apple's: 3583, still 2829 four seconds later); 0 decode errors.
+    The same through macOS's encoder processes with two clients at once, one on the list and one not: one encoder
+    process each, only the listed one changed, the other one byte for byte Apple's. Earlier research (same bytes
+    in a test process): within 10 % of a new target after 0.5 s (Apple's: more than 5 s); largest frame 1.19x the
+    average at 2 Mbit/s (2.61x) and 1.24x at 4 Mbit/s (1.54x); at 1 Mbit/s 147 % of target (Apple's 176 %), the QP
+    ceiling; latency unchanged (2.1 ms at 720p, 3.9 ms at 1080p); calm content at 1080p 8 Mbit/s 52.8 dB against
+    Apple's 59.6; no GPU hang in 80+ runs. Chrome 158 (loopback WebRTC, 720p, test instance): fixed 1280x720 29.3 fps
+    at 38.9 % CPU (OpenH264 19 fps, 56.6 %); under a 1 Mbit/s cap 15.6 fps and no freeze (client half alone 13.8 fps,
+    1 freeze); 2412 of 2463 kbit/s after the caps (client half alone 1804); adaptive size stays at 640x360 on target,
+    and below 640x360 Chrome switches to OpenH264.
+  - `status` shows llrc per encoder process (with the app it was started for) and per process of the listed apps;
+    `patch` and `unpatch` take such a process (`unpatch` undoes the client half; the service half stays).
+  - The installed service (root, through launchd), one Mac: Chrome 158 at a fixed 1280x720, 29.1 fps, 2429 of
+    2500 kbit/s, no freeze; a running Discord and WhatsApp and their encoder processes were patched in place.
+  - Not run: a call in Discord or WhatsApp, a real camera or network, other SMBIOS models.
+- `poke` puts a data page (the vtable) back to its own protection instead of read+execute.
+- Tests: `tests/llrc_test.c` (in build.sh): the table, the caves run on the CPU against Apple's own callback (same
+  output when no CBR is asked for), the lookup on this Mac's cache with 39 altered lookups refused, the app list.
+  `tests/llrc_gpu_test.c` (built, not run): `inproc` runs both halves in a test process; `tests/llrc_e2e.sh` runs the
+  service as the user on two clients at once.
+- The kext's code is unchanged from 1.4.2 (only its version number moves).
+
 ## 1.4.2
 
 - cc also patches `AirPlayXPCHelper`, the AirPlay sender's encoder host. For an extended or mirrored display it asks

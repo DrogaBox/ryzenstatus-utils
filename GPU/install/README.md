@@ -170,19 +170,37 @@ runs. So `install` works on a second, writable mount of it and makes a new boot 
    the one it was built with replaces the older one. The script can delete these folders and
    nothing else.
 4. It checks again, in place, that each plug-in has that code signature hash.
-5. It deletes a copy of the two plug-ins in `/Library/Video/Plug-Ins`, if there is one.
+5. It puts one link per plug-in in `System/Volumes/macOS/System/Library/Video/Plug-Ins`
+   on that mount, pointing at the copy in `/System/Library/Video/Plug-Ins` (see "Apps that
+   also encode" below).
+6. It deletes a copy of the two plug-ins in `/Library/Video/Plug-Ins`, if there is one.
    macOS ignores our plug-ins there. This step takes effect at once.
-6. It runs `bless --create-snapshot`. That makes a snapshot of the changed volume and
+7. It runs `bless --create-snapshot`. That makes a snapshot of the changed volume and
    tells the Mac to boot from it next time. It then checks that snapshot; when it is not
    right, the Mac is set back to the snapshot it was going to boot, and `install` fails.
 
-You must reboot. Until then the running system is the old snapshot. Apart from step 5,
+You must reboot. Until then the running system is the old snapshot. Apart from step 6,
 nothing has changed for it. The script unmounts `/System/Volumes/Update/mnt1` when it
 ends, if it mounted it.
 
 Why the system folder: macOS loads video plug-ins from `/System/Library/Video/Plug-Ins`
 without checking who signed them. In `/Library/Video/Plug-Ins` it only accepts plug-ins
 signed by Apple.
+
+### Apps that also encode
+
+CoreMedia reads each plug-in folder once per app and keeps the rules of the first reader.
+VideoToolbox's encoder side reads `/System/Library/Video/Plug-Ins` demanding Apple's
+signature, so in an app that looks at the encoders before it decodes (DaVinci Resolve does
+at launch) our decoders are dropped until the app quits, and it decodes AV1, VP9 and the
+rest in software. The decoder side also reads
+`/System/Volumes/macOS/System/Library/Video/Plug-Ins` without a signature check (Sequoia
+and Tahoe), and the encoder side never reads it. The links there keep our decoders in those
+apps. VideoToolbox lists each plug-in once even when both folders lead to it.
+
+The folders on the way to the links are made by `install` when they are missing. If one of
+them holds anything that is not ours, `install` leaves the links out and says so. `check`
+warns when plug-ins of ours run without their links (an install made before this change).
 
 `--force` installs on a macOS build that is not in the list. Do not use it unless you have
 checked that build's driver yourself. The plug-ins also carry their own list of drivers
@@ -208,8 +226,9 @@ Use it only when `check` says that Apple's plug-ins are damaged or missing.
 
 ### What `uninstall` does
 
-It checks the system volume as `install` does, deletes our decoder plug-ins from it and makes
-a new boot snapshot, which it checks too. Reboot. Apple's plug-ins are not touched. When
+It checks the system volume as `install` does, deletes our decoder plug-ins and their links
+from it (and the folders the links were in once they are empty) and makes a new boot snapshot,
+which it checks too. Reboot. Apple's plug-ins are not touched. When
 neither the volume nor the snapshot the Mac boots next holds any of them it says so and makes
 no snapshot. A staged macOS update does not stop it: the log notes it, because that update
 would undo the removal too.
@@ -278,7 +297,8 @@ After `bless --create-snapshot`:
 - The Mac boots a new snapshot next, and the volume is not set to go back to another one.
 - The new snapshot is the macOS build that runs, has `boot.efi`, a kernel collection and
   Apple's video plug-ins, and holds our plug-ins as asked: the ones of this run after
-  `install` or `repair`, none after `uninstall`.
+  `install` or `repair`, none after `uninstall`, and the same links of ours in
+  `System/Volumes/macOS/System/Library/Video/Plug-Ins` as the volume.
 - Two seconds later the new snapshot is still the one the Mac boots next.
 
 When `bless` fails or one of these does not hold, the Mac is set back to the snapshot it was
@@ -493,6 +513,15 @@ With `--efi`, also the kext:
 - If the Mac does not start after adding the kext: boot another EFI (your USB stick), then
   either add `-vcnflooroff` to boot-args or copy the backup over `EFI/OC/config.plist`.
 - To remove all parts together, see [Undo everything](#undo-everything).
+
+## DaVinci Resolve (VP9 in WebM and Matroska)
+
+Optional. `sudo install/resolve.sh install` makes DaVinci Resolve decode VP9 in `.webm` and
+`.mkv` files with the GPU, as it already does for MP4. Close Resolve first. The script
+copies `vcnresolve.dylib`, adds one weak load command for it to Resolve's executable, and
+signs Resolve again, which takes about a minute. `install/resolve.sh check` tells you in
+one line whether it works. `sudo install/resolve.sh uninstall` takes it off. Run install
+again after each Resolve update. Why and how: `resolve/README.md`.
 
 ## The list of validated builds
 

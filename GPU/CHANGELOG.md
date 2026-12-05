@@ -2,6 +2,55 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## DaVinci Resolve 1.0.0: VP9 in WebM and Matroska on the GPU (checked on Tahoe 26.7.3)
+
+- **New part, `resolve/` and `install/resolve.sh`.** DaVinci Resolve decoded VP9 in MP4
+  with the GPU, but VP9 in `.webm` and `.mkv` with its own software decoder. Its VP9
+  decoder choice wants a VP9 configuration record (`vpcC`), which WebM and Matroska files
+  do not carry. Without it, Resolve also leaves the clip's chroma format and bit depth at 0,
+  so its VideoToolbox decoder refuses the clip. `vcnresolve.dylib`, loaded into Resolve at
+  start, replaces that choice. For such a clip it reads the profile and bit depth from the
+  first frame of the open file, and gives them to the decoder only while the decoder is
+  made. AV1, HEVC and H.264 in Matroska already went to the GPU, and they are unchanged.
+- The library changes nothing in a Resolve whose code it does not find byte for byte
+  (`resolve/patterns.h`). It leaves 4:2:2, 4:4:4 and 12-bit VP9 to Resolve.
+- `install/resolve.sh install` copies the library and adds one weak load command for it to
+  the Intel part of Resolve's executable, then signs Resolve again (ad hoc, as it is
+  signed now). `uninstall` undoes both. `check` (also in `install/check.sh` when Resolve is
+  installed) says whether it is installed and whether this Resolve is a known version.
+- Checked with Resolve Studio 21.2.0 build 6 on an RX 6800 XT. An 8-bit 4K VP9 WebM and a
+  10-bit profile 2 WebM open `VP9VCNDecoder` sessions, and Resolve asks for 8-bit (`420v`)
+  and 10-bit (`x420`) pictures respectively. The WebM render is identical, bit for bit, to
+  the MP4 render of the same stream. The 10-bit render matches Resolve's own software decode
+  of the same file to within 3 codes in 1023.
+
+## Decoder installer: apps that also encode (checked on Tahoe 26.7.3 with DaVinci Resolve)
+
+- **Apps that look at the encoders before they decode lost every decoder of ours.** CoreMedia
+  reads each plug-in folder once per process and keeps the rules of the first reader.
+  VideoToolbox's encoder side reads `/System/Library/Video/Plug-Ins` demanding Apple's
+  signature, so once an app had listed the encoders or opened a compression session, the
+  decoder side got the same folder with that rule and dropped AV1, VP9, MPEG-2, MPEG-4, VC-1
+  and JPEG for the life of the app. DaVinci Resolve does this at launch and decoded AV1 with
+  its own software decoder. Sequoia 15 has the same code in VideoToolbox and CoreMedia.
+  Sonoma 14 demands Apple's signature in every decoder folder, so the decoders do not load
+  there at all; the installer already refuses it.
+- `decoders.sh install` now also puts one link per plug-in in
+  `/System/Volumes/macOS/System/Library/Video/Plug-Ins`, a folder VideoToolbox's decoder side
+  reads without a signature check and its encoder side never reads. VideoToolbox lists each
+  plug-in once when both folders lead to it. The folders on the way are made when missing;
+  if one holds anything that is not ours, the links are left out and the install says so.
+  `uninstall` removes the links and the empty folders; `repair` puts them back with the
+  plug-ins.
+- `decoders.sh check` reports plug-ins of ours running without their links ("Decoders in
+  apps that also encode", a warning) and calls such an install outdated, so the app offers
+  the update. `check.sh` lists a link whose plug-in is gone as a leftover.
+- Checked on Tahoe 26.7.3 (25G342) after the install and a reboot: a process that lists the
+  encoders or opens an HEVC compression session first still gets AV1, MPEG-2 and JPEG by
+  hardware (before: AV1 refused), and DaVinci Resolve Studio 21.2 renders a 3840x2160 AV1
+  clip with `com.droga.vtav1vcn` (no firmware errors) instead of its software decoder.
+  Sequoia 15 is not checked on a machine; its VideoToolbox and CoreMedia were read only.
+
 ## GPU loader (VCNVTLoader 1.1.0, list only)
 
 - `decode/loader/released-builds.txt` also lists the AV1 and VP9 plug-ins of Izzy's vcn-video-decoders releases 1.1.2
@@ -35,7 +84,8 @@ Ported from Izzy's vcn-video-decoders installer (8d7d6aff, 56233e4d and 7ad9643a
   instead of a snapshot is refused before anything is mounted (exit status 7).
 - **bless is checked.** After `bless --create-snapshot` the new snapshot must be the one the
   Mac boots next, no revert may point elsewhere, and it must be the running macOS build with
-  `boot.efi`, a kernel collection, Apple's video plug-ins and our plug-ins as asked. Otherwise,
+  `boot.efi`, a kernel collection, Apple's video plug-ins and our plug-ins as asked, with the
+  same links for apps that also encode (`System/Volumes/macOS/...`) as the volume. Otherwise,
   and also when `bless` fails, the Mac is set back to the snapshot it was going to boot and the
   command fails, so the app no longer reports success; if that fails too, the script says not
   to restart and prints the command to run.
@@ -49,7 +99,7 @@ Ported from Izzy's vcn-video-decoders installer (8d7d6aff, 56233e4d and 7ad9643a
   the Mac boots next (so that setting the Mac back after a failed `bless` is safe). `bless` is
   given the system volume mounted writable, not `/`, the way it worked in Recovery.
 - `uninstall` makes a new snapshot when the snapshot the Mac boots next still holds our
-  plug-ins although the volume does not, and none when neither holds them. An existing mount
+  plug-ins or their links although the volume does not, and none when neither holds them. An existing mount
   on `/System/Volumes/Update/mnt1` is used only when it is the system volume and writable.
   `repair` no longer takes `com.apple.os.update-MSUPrepareUpdate` for Apple's sealed snapshot,
   and refuses a sealed snapshot of another macOS build (exit status 5).
@@ -60,7 +110,7 @@ Ported from Izzy's vcn-video-decoders installer (8d7d6aff, 56233e4d and 7ad9643a
 - `tests/decoders_snapshot.sh` (run by `tests/run.sh`) runs `install`, `repair` and
   `uninstall` against a made-up system volume with stand-ins for `diskutil`, `mount`,
   `mount_apfs`, `umount`, `bless`, `csrutil` and `chown`, which `decoders.sh` takes only when it
-  does not run as root (57 checks).
+  does not run as root (60 checks, the links included).
 
 ## GPU sensors 0.9.3 (host tests only, not booted)
 

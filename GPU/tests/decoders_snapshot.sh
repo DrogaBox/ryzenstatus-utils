@@ -41,6 +41,7 @@ B=${B:A}
 BUILD=$(/usr/bin/sw_vers -buildVersion)
 PRODUCT=$(/usr/bin/sw_vers -productVersion)
 PLUG=System/Library/Video/Plug-Ins
+LINKS=System/Volumes/macOS/System/Library/Video/Plug-Ins
 U_ORIG=11111111-1111-1111-1111-111111111111
 U_BOOT=22222222-2222-2222-2222-222222222222
 U_MSU=44444444-4444-4444-4444-444444444444
@@ -59,7 +60,8 @@ no() {
 check() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 
 # A tree that looks like a system volume: macOS version, boot.efi, a kernel collection, one
-# extension, five of Apple's video plug-ins, and with-ours=1 AV1 and VP9.
+# extension, five of Apple's video plug-ins, and with-ours=1 AV1 and VP9 with their links for
+# apps that also encode.
 make_tree() { # folder with-ours(0|1) [build]
   local t=$1 b
   mkdir -p $t/System/Library/CoreServices $t/System/Library/KernelCollections $t/System/Library/Extensions/A.kext $t/$PLUG
@@ -74,7 +76,11 @@ EOF
     mkdir -p $t/$PLUG/$b.bundle/Contents; print x > $t/$PLUG/$b.bundle/Contents/Info.plist
   done
   if [[ $2 == 1 ]]; then
-    for b in AV1VCNDecoder VP9VCNDecoder; do ditto $B/$b.bundle $t/$PLUG/$b.bundle; done
+    mkdir -p $t/$LINKS
+    for b in AV1VCNDecoder VP9VCNDecoder; do
+      ditto $B/$b.bundle $t/$PLUG/$b.bundle
+      ln -s /$PLUG/$b.bundle $t/$LINKS/$b.bundle
+    done
   fi
 }
 
@@ -206,6 +212,11 @@ u=33333333-3333-3333-3333-$(printf '%012d' $RANDOM$RANDOM)
 x=$(( $(wc -l < $W/snaps.tsv) * 100 + 100 ))
 ditto $W/live $W/snaps/$n
 [[ $mode == broken ]] && rm -f $W/snaps/$n/System/Library/CoreServices/boot.efi
+# "nolinks": the new snapshot lacks the links for apps that also encode; "keeplinks": it still
+# has one the volume no longer has
+links=System/Volumes/macOS/System/Library/Video/Plug-Ins
+[[ $mode == nolinks ]] && rm -f $W/snaps/$n/$links/*(N@)
+[[ $mode == keeplinks ]] && { mkdir -p $W/snaps/$n/$links; ln -sf /System/Library/Video/Plug-Ins/AV1VCNDecoder.bundle $W/snaps/$n/$links/AV1VCNDecoder.bundle; }
 if [[ $mode == noroot ]]; then
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' $u $n $x 0 1 0 >> $W/snaps.tsv
   exit 0
@@ -238,6 +249,8 @@ blesses() { grep -c '^bless' $W/calls; }
 unmounted() { [[ ! -s $W/mounts && ! -s $W/snapmounts && -z "$(print -l -- $W/vcn-snapshot.*(N))" && ! -L $W/mnt1 ]]; }
 has_ours() { [[ -e $1/$PLUG/AV1VCNDecoder.bundle || -e $1/$PLUG/VP9VCNDecoder.bundle ]]; }
 both_ours() { [[ -f $1/$PLUG/AV1VCNDecoder.bundle/Contents/Info.plist && -f $1/$PLUG/VP9VCNDecoder.bundle/Contents/Info.plist ]]; }
+has_links() { [[ -L $1/$LINKS/AV1VCNDecoder.bundle || -L $1/$LINKS/VP9VCNDecoder.bundle ]]; }
+both_links() { [[ $(readlink $1/$LINKS/AV1VCNDecoder.bundle) == /$PLUG/AV1VCNDecoder.bundle && $(readlink $1/$LINKS/VP9VCNDecoder.bundle) == /$PLUG/VP9VCNDecoder.bundle ]]; }
 cleanup() { [[ -n ${DECSNAP_KEEP:-} ]] && { print "     (kept: $W)"; return; }; /bin/rm -rf -- $W; }
 
 # 1. uninstall from a volume that matches the snapshot the Mac boots
@@ -269,6 +282,16 @@ cleanup
 new_world 1
 run_engine STUB_BLESS=noroot uninstall; rc=$?
 check "bless that changes no root: uninstall fails, the Mac still boots the snapshot it did, nothing mounted" "[[ $rc -ne 0 && \$(root_uuid) == $U_BOOT ]] && grep -q 'not set to boot a new snapshot' $W/out.txt && unmounted"
+cleanup
+
+# the links for apps that also encode go with the plug-ins
+new_world 1
+run_engine uninstall; rc=$?
+check "uninstall: the links go too, on the volume and in the new snapshot" "[[ $rc -eq 0 ]] && ! has_links $W/live && ! has_links $W/snaps/\$(root_name) && [[ ! -e $W/live/System/Volumes/macOS ]]"
+cleanup
+new_world 1
+run_engine STUB_BLESS=keeplinks uninstall; rc=$?
+check "a new snapshot that still holds a link: uninstall fails, says so, the root is set back" "[[ $rc -ne 0 && \$(root_uuid) == $U_BOOT ]] && grep -q 'still holds the link' $W/out.txt && unmounted"
 cleanup
 
 # 4. bless makes a system without boot.efi
@@ -445,11 +468,16 @@ if [[ $rc -eq 2 ]]; then
   skipped=1
   cleanup
 else
-  check "install: succeeds; the volume and the new snapshot hold both plug-ins" "[[ $rc -eq 0 ]] && both_ours $W/live && both_ours $W/snaps/\$(root_name) && [[ \$(root_uuid) != $U_BOOT ]]"
+  check "install: succeeds; the volume and the new snapshot hold both plug-ins and their links" "[[ $rc -eq 0 ]] && both_ours $W/live && both_ours $W/snaps/\$(root_name) && both_links $W/live && both_links $W/snaps/\$(root_name) && [[ \$(root_uuid) != $U_BOOT ]]"
   check "install: nothing is left mounted, the install recorded" "unmounted && grep -qx 'action=install' $W/records/installed-decoders.txt"
   first=$(root_name)
   run_engine install --force; rc=$?
   check "a second install in the same boot compares with the snapshot the first one blessed (mounted, then unmounted)" "[[ $rc -eq 0 && \$(root_name) != $first ]] && grep -q 'mount_apfs -s $first' $W/calls && unmounted"
+  cleanup
+
+  new_world 0
+  run_engine STUB_BLESS=nolinks install --force; rc=$?
+  check "a new snapshot without the links: install fails, says so, the root is set back" "[[ $rc -ne 0 && \$(root_uuid) == $U_BOOT ]] && grep -q 'lacks the link' $W/out.txt && unmounted"
   cleanup
 
   new_world 0

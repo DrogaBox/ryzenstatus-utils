@@ -66,7 +66,8 @@ jpeg=0
 [[ ${VCNVT_JPEG_DECODER:-0} == 1 ]] && { jpeg=1; plugins+=(JPEGVCNDecoder.bundle); }
 needed=(decode/build/${^plugins} decode/build/lvprobe
         decode/build/kextentry decode/build/VCNVTLoader.kext sensors/build/GPUSensors.kext
-        sensors/build/gpusensors sensors/build/gpucontrol $ENC)
+        sensors/build/gpusensors sensors/build/gpucontrol $ENC
+        resolve/build/vcnresolve.dylib resolve/build/loadcmd resolve/build/resolveprobe)
 (( jpeg )) && needed+=(jpeg/build/VCNJpeg.kext)
 [[ $MODE == payload ]] || needed+=("installer/build/$APP_NAME")
 for f in $needed; do
@@ -78,7 +79,7 @@ else
   rm -rf $OUT dist/$NAME.zip
 fi
 mkdir -p $OUT/decode/build $OUT/sensors/build $OUT/encode/dist $OUT/install $OUT/tools/driver $OUT/docs \
-         $OUT/decode/loader
+         $OUT/decode/loader $OUT/resolve/build
 for f in $plugins lvprobe kextentry VCNVTLoader.kext; do
   ditto --norsrc --noextattr decode/build/$f $OUT/decode/build/$f
 done
@@ -87,6 +88,9 @@ done
 for f in GPUSensors.kext gpusensors gpucontrol; do ditto --norsrc --noextattr sensors/build/$f $OUT/sensors/build/$f; done
 ditto --norsrc --noextattr $ENC $OUT/$ENC
 cp encode/VERSION $OUT/encode/
+# install/resolve.sh: the DaVinci Resolve library and the two tools that install and check it.
+for f in vcnresolve.dylib loadcmd resolveprobe; do ditto --norsrc --noextattr resolve/build/$f $OUT/resolve/build/$f; done
+cp resolve/README.md resolve/VERSION $OUT/resolve/
 # check_lists.sh compares against the decoders' sources, which the package does not hold
 for f in install/*.sh install/*.zsh install/validated-builds.json install/README.md; do
   [[ $f == install/check_lists.sh ]] || cp $f $OUT/install/
@@ -103,7 +107,8 @@ if (( jpeg )); then
 fi
 bins=($OUT/decode/build/*.bundle/Contents/MacOS/* $OUT/decode/build/{lvprobe,kextentry}
       $OUT/decode/build/VCNVTLoader.kext/Contents/MacOS/* $OUT/sensors/build/GPUSensors.kext/Contents/MacOS/*
-      $OUT/sensors/build/{gpusensors,gpucontrol} $OUT/$ENC/bin/* $OUT/$ENC/Kexts/*.kext/Contents/MacOS/*)
+      $OUT/sensors/build/{gpusensors,gpucontrol} $OUT/$ENC/bin/* $OUT/$ENC/Kexts/*.kext/Contents/MacOS/*
+      $OUT/resolve/build/{vcnresolve.dylib,loadcmd,resolveprobe})
 (( jpeg )) && bins+=($OUT/jpeg/build/VCNJpeg.kext/Contents/MacOS/*)
 if [[ $MODE != payload ]]; then
   # The app looks for install/ in the folders above it, so it sits at the top of the package.

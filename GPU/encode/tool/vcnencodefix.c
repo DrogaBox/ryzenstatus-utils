@@ -18,6 +18,15 @@
 //           instead of the CPU, and FaceTime's encoder is a local one instead
 //           of the T2's (which a Mac Pro or iMac Pro board-id without a T2
 //           does not have)
+// and, only with --llrc, a pair for the apps on its list (Chrome, Discord,
+// WhatsApp by default):
+//   llrc    in every process of such an app, VideoToolbox and VideoProcessing
+//           ignore EnableLowLatencyRateControl, so the app gets the hardware
+//           encoder instead of software; in the VTEncoderXPCService started
+//           for such an app (its responsible process, which launchd sets to
+//           the app that asked for it), AppleGVA and the driver hand the
+//           session's bitrate to the VCN firmware's own rate control. Every
+//           other encoder service and process keeps Apple's code.
 // See patches.c for what each patch changes. The bytes are written into the
 // target the way a debugger writes a breakpoint: the page is made copy-on-write
 // in that process only and the process is suspended for the write. Nothing on
@@ -42,7 +51,10 @@
 // CompleteFrames or destructor (return addresses on each thread's stack are
 // checked too), and its code goes into a page allocated next to the plug-in.
 // async is not undone by unpatch: a session with a frame in flight would race
-// with the original code, so it stays until the service exits.
+// with the original code, so it stays until the service exits. The same holds
+// for llrc's service half: the firmware keeps the rate control it was given
+// until the session ends, so it stays until the service exits too; its client
+// half can be undone.
 //
 // It also edits OpenCore's config.plist for the kernel half
 // (VCNEncodeFloor.kext); see efi.c.
@@ -139,6 +151,16 @@ static struct {
       build;  // the validated build of the driver in the shared cache
   uint64_t fmtSite, dbkSite;  // same addresses in every process
 } gHevc10;
+
+static struct {
+  bool enabled, available;
+  char reason[200];
+  const LlrcBuild* build;  // the validated build of all four images
+  LlrcSites sites;         // same addresses in every process
+  LlrcAppList apps;        // the apps it acts on
+  char list[256];          // their names, for the log and status
+  uint8_t caveA[kLlrcCaveALen], caveB[kLlrcCaveBLen], jump[kLlrcJumpLen];
+} gLlrc;
 
 // The service's log, when standard output is a regular file (launchd's
 // StandardOutPath). newsyslog rotates it by renaming it; launchd keeps writing
@@ -527,6 +549,134 @@ static void locate_async(void) {
   munmap(map, (size_t)st.st_size);
 }
 
+// llrc_locate's reader for this process: the bytes in place, once the range
+// is known to lie in readable mappings. The shared cache region reads as one
+// mapped entry here, so this catches a pointer outside the cache or into a
+// protected mapping, but not one into a gap between two images of the cache.
+static const uint8_t* own_map(void* ctx, uint64_t addr, size_t len) {
+  (void)ctx;
+  uint64_t a = addr, end = addr + len;
+  if (end < addr) return NULL;
+  while (a < end) {
+    mach_vm_address_t r = a;
+    mach_vm_size_t sz = 0;
+    vm_region_basic_info_data_64_t info;
+    mach_msg_type_number_t n = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t obj = MACH_PORT_NULL;
+    if (mach_vm_region(mach_task_self(), &r, &sz, VM_REGION_BASIC_INFO_64,
+                       (vm_region_info_t)&info, &n, &obj) != KERN_SUCCESS ||
+        r > a || !(info.protection & VM_PROT_READ))
+      return NULL;
+    a = r + sz;
+  }
+  return (const uint8_t*)addr;
+}
+
+static void locate_llrc(void) {
+  gLlrc.available = false;
+  char uuid[kLlrcImages][40];
+  const char* uuids[kLlrcImages];
+  uint64_t img[kLlrcImages], slide = 0;
+  for (int k = 0; k < kLlrcImages; k++) {
+    uuid[k][0] = 0;
+    img[k] = cache_image(kLlrcImage[k], uuid[k], &slide);
+    uuids[k] = uuid[k];
+    if (img[k] == (uint64_t)-1 || !img[k]) {
+      snprintf(gLlrc.reason, sizeof(gLlrc.reason),
+               "%s is not in the shared cache%s",
+               strrchr(kLlrcImage[k], '/') + 1,
+               k == 3 ? " (no AMD GPU driver?)" : "");
+      return;
+    }
+  }
+  const LlrcBuild* b = llrc_build(uuids);
+  if (!b) {
+    const LlrcBuild* v = llrc_build_at(0);
+    for (int k = 0; k < kLlrcImages; k++)
+      if (strcmp(v->uuid[k], uuid[k]) != 0) {
+        snprintf(gLlrc.reason, sizeof(gLlrc.reason),
+                 "%s build %s is not a validated build (only %s is)",
+                 strrchr(kLlrcImage[k], '/') + 1, uuid[k], v->macos);
+        return;
+      }
+    snprintf(gLlrc.reason, sizeof(gLlrc.reason), "not a validated build");
+    return;
+  }
+  char why[200];
+  if (!llrc_locate(b, img, slide, own_map, NULL, &gLlrc.sites, why,
+                   sizeof(why))) {
+    snprintf(gLlrc.reason, sizeof(gLlrc.reason), "%s", why);
+    return;
+  }
+  gLlrc.build = b;
+  llrc_cave_a(b, slide, gLlrc.caveA);
+  if (!llrc_cave_b(gLlrc.sites.caveB, gLlrc.sites.setup, gLlrc.caveB) ||
+      !llrc_jump(gLlrc.sites.fill, gLlrc.sites.caveA, gLlrc.jump)) {
+    snprintf(gLlrc.reason, sizeof(gLlrc.reason), "a cave is out of reach");
+    return;
+  }
+  gLlrc.available = true;
+}
+
+// ---- llrc: which app a process belongs to ----
+
+// libsystem_kernel and libquarantine exports (no public header).
+extern int csops(pid_t pid, unsigned int ops, void* useraddr, size_t usersize);
+extern pid_t responsibility_get_pid_responsible_for_pid(pid_t pid);
+#define CS_OPS_STATUS 0
+#define CS_OPS_IDENTITY 11
+#define CS_OPS_TEAMID 14
+#define CS_VALID 0x1u
+
+// The code-signing identifier and Team ID (empty when there is none) of a
+// running process; false unless its signature is valid. The kernel answers
+// from the signature it checked when the process started.
+static bool proc_signing(pid_t pid, char id[kLlrcMaxId], char team[32]) {
+  uint32_t flags = 0;
+  if (csops(pid, CS_OPS_STATUS, &flags, sizeof(flags)) != 0 ||
+      !(flags & CS_VALID))
+    return false;
+  struct {
+    uint32_t magic, len;
+    char s[kLlrcMaxId];
+  } blob;
+  memset(&blob, 0, sizeof(blob));
+  if (csops(pid, CS_OPS_IDENTITY, &blob, sizeof(blob)) != 0 ||
+      !memchr(blob.s, 0, sizeof(blob.s)))
+    return false;
+  memcpy(id, blob.s, kLlrcMaxId);
+  team[0] = 0;
+  struct {
+    uint32_t magic, len;
+    char s[32];
+  } tb;
+  memset(&tb, 0, sizeof(tb));
+  if (csops(pid, CS_OPS_TEAMID, &tb, sizeof(tb)) == 0 &&
+      memchr(tb.s, 0, sizeof(tb.s)))
+    memcpy(team, tb.s, sizeof(tb.s));
+  return true;
+}
+
+// The app on the llrc list a process belongs to, or NULL.
+static const LlrcApp* llrc_app_of(pid_t pid) {
+  char id[kLlrcMaxId], team[32];
+  if (pid <= 1 || !proc_signing(pid, id, team)) return NULL;
+  return llrc_match(&gLlrc.apps, id, team);
+}
+
+// The app an encoder service was started for: launchd starts one
+// VTEncoderXPCService per client process and makes the client's responsible
+// process (the app itself, also for its helper processes) responsible for it.
+// *known false: no responsible process yet (or it already exited).
+static const LlrcApp* llrc_service_app(pid_t svc, pid_t* owner, bool* known) {
+  pid_t r = responsibility_get_pid_responsible_for_pid(svc);
+  if (owner) *owner = r;
+  *known = r > 1 && r != svc && (kill(r, 0) == 0 || errno == EPERM);
+  return *known ? llrc_app_of(r) : NULL;
+}
+
+static bool is_llrc_client(pid_t pid) { return llrc_app_of(pid) != NULL; }
+
 // ---- target processes ----
 
 typedef enum {
@@ -641,6 +791,7 @@ typedef struct {
   uint64_t addr;
   size_t len;
   const uint8_t* bytes;
+  bool data;  // a pointer in a data page (llrc's vtable slot), not code
 } Region;
 
 static bool no_thread_inside(task_t task, const Region* r, int n) {
@@ -666,19 +817,33 @@ static bool no_thread_inside(task_t task, const Region* r, int n) {
 }
 
 // Writes `len` bytes at `addr` through a copy-on-write page of the target.
+// A code page goes back to read+execute; a data page goes back to the
+// protection it had (read-only for a vtable in __DATA_CONST).
 static kern_return_t poke(task_t task, mach_vm_address_t addr,
-                          const uint8_t* bytes, size_t len) {
+                          const uint8_t* bytes, size_t len, bool data) {
   mach_vm_address_t page = addr & ~((mach_vm_address_t)vm_page_size - 1);
   mach_vm_size_t span = ((addr + len + vm_page_size - 1) &
                          ~((mach_vm_address_t)vm_page_size - 1)) -
                         page;
+  vm_prot_t back = VM_PROT_READ | VM_PROT_EXECUTE;
+  if (data) {
+    mach_vm_address_t r = page;
+    mach_vm_size_t sz = 0;
+    vm_region_basic_info_data_64_t info;
+    mach_msg_type_number_t n = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t obj = MACH_PORT_NULL;
+    if (mach_vm_region(task, &r, &sz, VM_REGION_BASIC_INFO_64,
+                       (vm_region_info_t)&info, &n, &obj) != KERN_SUCCESS ||
+        r > page || r + sz < page + span)
+      return KERN_INVALID_ADDRESS;
+    back = info.protection & (VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE);
+  }
   kern_return_t kr = mach_vm_protect(
       task, page, span, FALSE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
   if (kr == KERN_SUCCESS)
     kr = mach_vm_write(task, addr, (vm_offset_t)bytes,
                        (mach_msg_type_number_t)len);
-  kern_return_t kr2 =
-      mach_vm_protect(task, page, span, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
+  kern_return_t kr2 = mach_vm_protect(task, page, span, FALSE, back);
   return kr == KERN_SUCCESS ? kr2 : kr;
 }
 
@@ -706,12 +871,12 @@ static int write_regions(task_t task, const Region* r, int n, char* err,
         haveBefore = false;
     int done = 0;
     for (int k = 0; k < n && kr == KERN_SUCCESS; k++) {
-      kr = poke(task, r[k].addr, r[k].bytes, r[k].len);
+      kr = poke(task, r[k].addr, r[k].bytes, r[k].len, r[k].data);
       if (kr == KERN_SUCCESS) done++;
     }
     if (kr != KERN_SUCCESS && haveBefore)
       for (int k = done - 1; k >= 0; k--)
-        poke(task, r[k].addr, before[k], r[k].len);
+        poke(task, r[k].addr, before[k], r[k].len, r[k].data);
     task_resume(task);
     if (kr != KERN_SUCCESS) {
       snprintf(err, errLen, "write failed (%s)", mach_error_string(kr));
@@ -752,7 +917,7 @@ static int do_preset(task_t task, bool remove, char* msg, size_t len) {
              remove ? "original" : preset_name(op));
     return 0;
   }
-  Region r = {gPreset.site, kPresetLen, to};
+  Region r = {gPreset.site, kPresetLen, to, false};
   char err[160];
   if (write_regions(task, &r, 1, err, sizeof(err)) != 0) {
     snprintf(msg, len, "preset: %s", err);
@@ -779,8 +944,8 @@ static int do_hevc10(task_t task, bool remove, char* msg, size_t len) {
   }
   const Hevc10Build* b = gHevc10.build;
   Region r[2] = {
-      {gHevc10.fmtSite, kHevc10FmtLen, remove ? b->fmtFind : b->fmtRepl},
-      {gHevc10.dbkSite, kHevc10DbkLen, remove ? b->dbkFind : b->dbkRepl},
+      {gHevc10.fmtSite, kHevc10FmtLen, remove ? b->fmtFind : b->fmtRepl, false},
+      {gHevc10.dbkSite, kHevc10DbkLen, remove ? b->dbkFind : b->dbkRepl, false},
   };
   char err[160];
   if (write_regions(task, r, 2, err, sizeof(err)) != 0) {
@@ -815,11 +980,12 @@ static int do_wide(task_t task, bool remove, char* msg, size_t len) {
   static const uint8_t zero[kWideCaveLen];
   Region r[2];
   if (!remove) {  // cave first, then the jump into it
-    r[0] = (Region){base + gWide.caveVm, kWideCaveLen, gWide.cave};
-    r[1] = (Region){base + gWide.callVm, kWideCallLen, gWide.call};
+    r[0] = (Region){base + gWide.caveVm, kWideCaveLen, gWide.cave, false};
+    r[1] = (Region){base + gWide.callVm, kWideCallLen, gWide.call, false};
   } else {  // the jump first, then the cave
-    r[0] = (Region){base + gWide.callVm, kWideCallLen, gWide.build->find};
-    r[1] = (Region){base + gWide.caveVm, kWideCaveLen, zero};
+    r[0] =
+        (Region){base + gWide.callVm, kWideCallLen, gWide.build->find, false};
+    r[1] = (Region){base + gWide.caveVm, kWideCaveLen, zero, false};
   }
   char err[160];
   if (write_regions(task, r, 2, err, sizeof(err)) != 0) {
@@ -964,7 +1130,7 @@ static int do_async(task_t task, bool remove, char* msg, size_t len) {
   // cave first and the jumps last: until then nothing reaches the cave.
   Region r[kAsyncSites];
   for (int k = 0; k < kAsyncSites; k++)
-    r[k] = (Region){base + b->site[k].off, b->site[k].len, site[k]};
+    r[k] = (Region){base + b->site[k].off, b->site[k].len, site[k], false};
   const uint64_t lo = base + b->site[kAsyncEncEntry].off,
                  hi = base + b->site[kAsyncDtorEntry].off + 0xfc;
   for (int attempt = 0; attempt < 20; attempt++) {
@@ -977,12 +1143,12 @@ static int do_async(task_t task, bool remove, char* msg, size_t len) {
     kern_return_t kr = KERN_SUCCESS;
     int done = 0;
     for (int k = 0; k < kAsyncSites && kr == KERN_SUCCESS; k++) {
-      kr = poke(task, r[k].addr, r[k].bytes, r[k].len);
+      kr = poke(task, r[k].addr, r[k].bytes, r[k].len, false);
       if (kr == KERN_SUCCESS) done++;
     }
     if (kr != KERN_SUCCESS)  // put back what was written
       for (int k = done - 1; k >= 0; k--)
-        poke(task, r[k].addr, b->site[k].orig, b->site[k].len);
+        poke(task, r[k].addr, b->site[k].orig, b->site[k].len, false);
     task_resume(task);
     if (kr != KERN_SUCCESS) {
       snprintf(msg, len, "async: write failed (%s)", mach_error_string(kr));
@@ -1059,7 +1225,7 @@ static int do_cc(task_t task, bool remove, char* msg, size_t len) {
     const CcSite* c = &gCc.build->site[k];
     if (c->n && st[k] != (remove ? 0 : 1))
       r[nr++] = (Region){gCc.site[k] + c->off, c->n,
-                         remove ? c->find + c->off : gCc.repl[k]};
+                         remove ? c->find + c->off : gCc.repl[k], false};
   }
   char err[160];
   if (write_regions(task, r, nr, err, sizeof(err)) != 0) {
@@ -1073,6 +1239,170 @@ static int do_cc(task_t task, bool remove, char* msg, size_t len) {
                : "cc: patched (video-call decoders without "
                  "DecoderUsage, FaceTime encoder local)");
   return 0;
+}
+
+// ---- llrc ----
+
+// The client half in a process of an app on the list: kOriginal / kPatched
+// when both sites are, kPartial when one is, kOther, kUnreadable.
+static State llrc_client_state_in(task_t task, int st[kLlrcClientSites]) {
+  int orig = 0, patched = 0;
+  for (int k = 0; k < kLlrcClientSites; k++) {
+    const LlrcClientSite* s = &gLlrc.build->client[k];
+    uint8_t cur[kLlrcFindLen], tgt[kLlrcTgtLen];
+    if (!rd(task, gLlrc.sites.client[k], cur, sizeof(cur)) ||
+        !rd(task, gLlrc.sites.client[k] + s->tgtDist, tgt, sizeof(tgt)))
+      return kUnreadable;
+    st[k] = llrc_client_state(s, cur, tgt);
+    if (st[k] < 0) return kOther;
+    orig += st[k] == 0;
+    patched += st[k] == 1;
+  }
+  return orig == kLlrcClientSites      ? kOriginal
+         : patched == kLlrcClientSites ? kPatched
+                                       : kPartial;
+}
+
+// Like do_cc, for a process of an app on the list.
+static int do_llrc_client(task_t task, bool remove, char* msg, size_t len) {
+  int st[kLlrcClientSites];
+  State s = llrc_client_state_in(task, st);
+  if (s == kUnreadable) {
+    snprintf(msg, len, "llrc client: not readable yet");
+    return 1;
+  }
+  if (s == kOther) {
+    snprintf(msg, len, "llrc client: %s, left alone", state_str(s));
+    return -1;
+  }
+  if ((remove && s == kOriginal) || (!remove && s == kPatched)) {
+    snprintf(msg, len, "llrc client: already %s",
+             remove ? "original" : "patched");
+    return 0;
+  }
+  Region r[kLlrcClientSites];
+  int nr = 0;
+  for (int k = 0; k < kLlrcClientSites; k++) {
+    const LlrcClientSite* c = &gLlrc.build->client[k];
+    if (st[k] != (remove ? 0 : 1))
+      r[nr++] = (Region){gLlrc.sites.client[k] + c->off, 2,
+                         remove ? c->find + c->off : c->repl, false};
+  }
+  char err[160];
+  if (write_regions(task, r, nr, err, sizeof(err)) != 0) {
+    snprintf(msg, len, "llrc client: %s", err);
+    return -1;
+  }
+  snprintf(msg, len,
+           remove ? "llrc client: restored"
+                  : "llrc client: patched (low-latency H.264 gets the "
+                    "hardware encoder)");
+  return 0;
+}
+
+// The service half: each of its four pieces is either Apple's bytes or ours.
+// kOriginal / kPatched when all are; kPartial when some are ours and no
+// jump leads into a cave that is not written (an earlier run that was cut
+// short; the rest is then completed); kOther otherwise.
+enum { kLlrcCaveA, kLlrcCaveB, kLlrcSlot, kLlrcJump, kLlrcPieces };
+static State llrc_service_state(task_t task, bool ours[kLlrcPieces]) {
+  const LlrcBuild* b = gLlrc.build;
+  const LlrcSites* s = &gLlrc.sites;
+  uint8_t a[kLlrcCaveALen], bb[kLlrcCaveBLen], fill[kLlrcFillLen];
+  uint64_t slot = 0;
+  if (!rd(task, s->caveA, a, sizeof(a)) ||
+      !rd(task, s->caveB, bb, sizeof(bb)) ||
+      !rd(task, s->fill, fill, sizeof(fill)) || !rd(task, s->slot, &slot, 8))
+    return kUnreadable;
+  static const uint8_t zero[kLlrcCaveALen];
+  bool mine[kLlrcPieces], theirs[kLlrcPieces];
+  theirs[kLlrcCaveA] = !memcmp(a, zero, sizeof(a));
+  mine[kLlrcCaveA] = !memcmp(a, gLlrc.caveA, sizeof(a));
+  theirs[kLlrcCaveB] = !memcmp(bb, zero, sizeof(bb));
+  mine[kLlrcCaveB] = !memcmp(bb, gLlrc.caveB, sizeof(bb));
+  theirs[kLlrcSlot] = slot == s->setup;
+  mine[kLlrcSlot] = slot == s->caveB;
+  bool tail = !memcmp(fill + kLlrcJumpLen, b->fill + kLlrcJumpLen,
+                      kLlrcFillLen - kLlrcJumpLen);
+  theirs[kLlrcJump] = tail && !memcmp(fill, b->fill, kLlrcJumpLen);
+  mine[kLlrcJump] = tail && !memcmp(fill, gLlrc.jump, kLlrcJumpLen);
+  int nMine = 0;
+  for (int k = 0; k < kLlrcPieces; k++) {
+    if (!mine[k] && !theirs[k]) return kOther;
+    ours[k] = mine[k];
+    nMine += mine[k];
+  }
+  if (!nMine) return kOriginal;
+  if (nMine == kLlrcPieces) return kPatched;
+  // a jump or slot into a cave that is not ours is never left behind
+  if ((mine[kLlrcJump] && !mine[kLlrcCaveA]) ||
+      (mine[kLlrcSlot] && !mine[kLlrcCaveB]))
+    return kOther;
+  return kPartial;
+}
+
+// Writes the service half into an encoder service. Returns 0 done (or already
+// there), 1 not readable yet, -1 anything else. Not undone by unpatch: the
+// firmware keeps the rate control it was given until the session ends.
+static int do_llrc_service(task_t task, bool remove, char* msg, size_t len) {
+  bool ours[kLlrcPieces];
+  State s = llrc_service_state(task, ours);
+  if (s == kUnreadable) {
+    snprintf(msg, len, "llrc: not readable yet");
+    return 1;
+  }
+  if (s == kOther) {
+    snprintf(msg, len, "llrc: %s, left alone", state_str(s));
+    return -1;
+  }
+  if (remove) {
+    snprintf(msg, len,
+             s == kOriginal ? "llrc: already original"
+                            : "llrc: stays until the service exits");
+    return 0;
+  }
+  if (s == kPatched) {
+    snprintf(msg, len, "llrc: already patched");
+    return 0;
+  }
+  // caves first, then the slot, then the jump: until the jump is written
+  // nothing asks for CBR, so cave B (reached through the slot) passes every
+  // call straight to the original
+  const LlrcSites* p = &gLlrc.sites;
+  const Region all[kLlrcPieces] = {
+      {p->caveA, kLlrcCaveALen, gLlrc.caveA, false},
+      {p->caveB, kLlrcCaveBLen, gLlrc.caveB, false},
+      {p->slot, 8, (const uint8_t*)&p->caveB, true},
+      {p->fill, kLlrcJumpLen, gLlrc.jump, false}};
+  Region r[kLlrcPieces];
+  int nr = 0;
+  for (int k = 0; k < kLlrcPieces; k++)
+    if (!ours[k]) r[nr++] = all[k];
+  char err[160];
+  if (write_regions(task, r, nr, err, sizeof(err)) != 0) {
+    snprintf(msg, len, "llrc: %s", err);
+    return -1;
+  }
+  if (llrc_service_state(task, ours) != kPatched) {
+    snprintf(msg, len, "llrc: write did not stick");
+    return -1;
+  }
+  snprintf(msg, len, "llrc: %s (firmware rate control; caves 0x%llx, 0x%llx)",
+           s == kPartial ? "completed" : "patched",
+           (unsigned long long)p->caveA, (unsigned long long)p->caveB);
+  return 0;
+}
+
+// A process's short name (its executable's file name), for the log.
+static const char* proc_short(pid_t pid, char* buf, size_t len) {
+  char path[PROC_PIDPATHINFO_MAXSIZE];
+  if (proc_pidpath(pid, path, sizeof(path)) <= 0) {
+    snprintf(buf, len, "?");
+    return buf;
+  }
+  const char* b = strrchr(path, '/');
+  snprintf(buf, len, "%s", b ? b + 1 : path);
+  return buf;
 }
 
 // ContinuityCaptureAgent, avconferenced or AirPlayXPCHelper; *name = its file
@@ -1142,6 +1472,26 @@ static pid_t* list_pids(int* count, bool (*is)(pid_t)) {
 }
 static pid_t* list_services(int* count) { return list_pids(count, is_service); }
 static pid_t* list_agents(int* count) { return list_pids(count, is_agent); }
+static pid_t* list_llrc_clients(int* count) {
+  return list_pids(count, is_llrc_client);
+}
+
+// llrc: off unless asked for; apps is a list already checked by
+// llrc_parse_apps.
+static void setup_llrc(bool on, const char* apps) {
+  gLlrc.enabled = on;
+  gLlrc.list[0] = 0;
+  char why[160];
+  if (on && llrc_parse_apps(apps, &gLlrc.apps, why, sizeof(why)) != 0) {
+    gLlrc.enabled = false;  // main checked it; never reached
+    return;
+  }
+  for (int i = 0; on && i < gLlrc.apps.n; i++) {
+    strlcat(gLlrc.list, i ? ", " : "", sizeof(gLlrc.list));
+    strlcat(gLlrc.list, gLlrc.apps.app[i].name, sizeof(gLlrc.list));
+  }
+  if (on) locate_llrc();
+}
 
 static void setup(bool preset, uint32_t op, bool wide, bool async, bool cc,
                   bool hevc10) {
@@ -1230,6 +1580,19 @@ static int cmd_status(void) {
         gHevc10.dbkSite);
   else
     printf("  hevc10  unavailable  %s\n", gHevc10.reason);
+  if (!gLlrc.enabled)
+    printf(
+        "  llrc    off          low-latency H.264 for chosen apps: not asked "
+        "for in this run. ./doctor.sh shows the installed service's options; "
+        "install with --llrc to turn it on\n");
+  else if (gLlrc.available)
+    printf(
+        "  llrc    available    low-latency H.264 on the GPU with the VCN's "
+        "rate control, for %s (%s)\n",
+        gLlrc.list, gLlrc.build->macos);
+  else
+    printf("  llrc    unavailable  %s\n", gLlrc.reason);
+  bool llrc = gLlrc.enabled && gLlrc.available;
   int gate = 0;
   size_t gateLen = sizeof(gate);
   if (sysctlbyname(kHevc10GateSysctl, &gate, &gateLen, NULL, 0) == 0 &&
@@ -1253,16 +1616,28 @@ static int cmd_status(void) {
   int n;
   pid_t* pids = list_services(&n);
   for (int i = 0; i < n; i++) {
+    // llrc: the app the service was started for
+    char owner[96] = "", oname[64];
+    const LlrcApp* app = NULL;
+    if (llrc) {
+      pid_t op = 0;
+      bool known;
+      app = llrc_service_app(pids[i], &op, &known);
+      if (known)
+        snprintf(owner, sizeof(owner), " (for %s pid %d)",
+                 proc_short(op, oname, sizeof(oname)), op);
+    }
     task_t task;
     if (task_for_pid(mach_task_self(), pids[i], &task) != KERN_SUCCESS) {
       if (sip_blocks_access())
-        printf("  encoder service pid %d: access refused by SIP\n", pids[i]);
+        printf("  encoder service pid %d%s: access refused by SIP\n", pids[i],
+               owner);
       else
-        printf("  encoder service pid %d: run with sudo to see its state\n",
-               pids[i]);
+        printf("  encoder service pid %d%s: run with sudo to see its state\n",
+               pids[i], owner);
       continue;
     }
-    printf("  encoder service pid %d:", pids[i]);
+    printf("  encoder service pid %d%s:", pids[i], owner);
     const char* sep = "";
     if (gPreset.available) {
       uint32_t op = 0;
@@ -1284,8 +1659,20 @@ static int cmd_status(void) {
              state_str(async_state(task, wide_base(task, NULL), &cave)));
       sep = ";";
     }
-    if (gHevc10.available)
+    if (gHevc10.available) {
       printf("%s hevc10 %s", sep, state_str(hevc10_state(task)));
+      sep = ";";
+    }
+    if (llrc) {
+      bool ours[kLlrcPieces];
+      State st = llrc_service_state(task, ours);
+      if (app)
+        printf("%s llrc %s (%s)", sep, state_str(st), app->name);
+      else if (st == kOriginal)
+        printf("%s llrc not used (not an app on the list)", sep);
+      else
+        printf("%s llrc %s (not an app on the list)", sep, state_str(st));
+    }
     printf("\n");
     mach_port_deallocate(mach_task_self(), task);
   }
@@ -1312,20 +1699,45 @@ static int cmd_status(void) {
           "running (they start with the camera, a call or AirPlay)\n");
     free(pids);
   }
+  if (llrc) {
+    pids = list_llrc_clients(&n);
+    for (int i = 0; i < n; i++) {
+      const LlrcApp* app = llrc_app_of(pids[i]);
+      char name[64];
+      proc_short(pids[i], name, sizeof(name));
+      task_t task;
+      if (!app) continue;  // exited or exec'd since the list was made
+      if (task_for_pid(mach_task_self(), pids[i], &task) != KERN_SUCCESS) {
+        printf("  %s pid %d (%s): %s\n", app->name, pids[i], name,
+               sip_blocks_access() ? "access refused by SIP"
+                                   : "run with sudo to see its state");
+        continue;
+      }
+      int st[kLlrcClientSites];
+      printf("  %s pid %d (%s): llrc client %s\n", app->name, pids[i], name,
+             state_str(llrc_client_state_in(task, st)));
+      mach_port_deallocate(mach_task_self(), task);
+    }
+    if (!n) printf("  no process of %s running\n", gLlrc.list);
+    free(pids);
+  }
   return ((gPreset.enabled && gPreset.available) ||
           (gWide.enabled && gWide.available) ||
           (gAsync.enabled && gAsync.available) ||
           (gCc.enabled && gCc.available) ||
-          (gHevc10.enabled && gHevc10.available))
+          (gHevc10.enabled && gHevc10.available) || llrc)
              ? 0
              : 3;
 }
 
 static int cmd_one(pid_t pid, bool remove) {
   bool agent = is_agent(pid);
-  if (!agent && !is_service(pid)) {
-    fprintf(stderr, "pid %d is not %s, %s, %s or %s\n", pid, kServicePath,
-            kCcTargets[0], kCcTargets[1], kCcTargets[2]);
+  bool llrc = gLlrc.enabled && gLlrc.available;
+  const LlrcApp* client = !agent && llrc ? llrc_app_of(pid) : NULL;
+  if (!agent && !client && !is_service(pid)) {
+    fprintf(stderr, "pid %d is not %s, %s, %s or %s%s\n", pid, kServicePath,
+            kCcTargets[0], kCcTargets[1], kCcTargets[2],
+            llrc ? ", nor a process of an app on the llrc list" : "");
     return 1;
   }
   task_t task;
@@ -1346,6 +1758,12 @@ static int cmd_one(pid_t pid, bool remove) {
       fails += do_cc(task, remove, msg, sizeof(msg)) != 0;
       logf_("pid %d: %s", pid, msg);
     }
+    mach_port_deallocate(mach_task_self(), task);
+    return fails ? 1 : 0;
+  }
+  if (client) {
+    fails += do_llrc_client(task, remove, msg, sizeof(msg)) != 0;
+    logf_("pid %d (%s): %s", pid, client->name, msg);
     mach_port_deallocate(mach_task_self(), task);
     return fails ? 1 : 0;
   }
@@ -1374,6 +1792,17 @@ static int cmd_one(pid_t pid, bool remove) {
     fails += do_hevc10(task, remove, msg, sizeof(msg)) != 0;
     logf_("pid %d: %s", pid, msg);
   }
+  if (llrc) {  // only for a service started for an app on the list
+    bool known;
+    const LlrcApp* app = llrc_service_app(pid, NULL, &known);
+    if (app) {
+      fails += do_llrc_service(task, remove, msg, sizeof(msg)) != 0;
+      logf_("pid %d (for %s): %s", pid, app->name, msg);
+    } else
+      logf_("pid %d: llrc: %s", pid,
+            known ? "not started for an app on the list, left alone"
+                  : "the app it was started for is not known, left alone");
+  }
   mach_port_deallocate(mach_task_self(), task);
   return fails ? 1 : 0;
 }
@@ -1393,6 +1822,7 @@ typedef struct {
       presetUntil;  // tick after which an unreadable driver site is given up
   bool asyncPending;
   unsigned asyncBusy;  // ticks spent waiting for the encoder to be idle
+  bool llrcPending;    // llrc: owner not known yet, or not readable yet
 } Svc;
 static unsigned gTick;
 
@@ -1405,8 +1835,10 @@ static Svc gSvc[kMaxSvc];
 // Patches a service the first time it is seen (pid and start time). The HEVC
 // plug-in is usually not loaded yet; such a service is then watched every tick
 // until it is.
-static void consider(pid_t pid, bool preset, bool wide, bool async,
-                     bool hevc10) {
+// llrc goes only into a service started for an app on its list; for any other
+// service with nothing else to do the service's task is not even asked for.
+static void consider(pid_t pid, bool preset, bool wide, bool async, bool hevc10,
+                     bool llrc) {
   uint64_t st = start_time(pid);
   int k, freeSlot = -1;
   for (k = 0; k < kMaxSvc; k++) {
@@ -1414,6 +1846,17 @@ static void consider(pid_t pid, bool preset, bool wide, bool async,
     if (freeSlot < 0 && gSvc[k].pid == 0) freeSlot = k;
   }
   if (freeSlot < 0) return;
+  const LlrcApp* app = NULL;
+  bool known = true;
+  pid_t owner = 0;
+  if (llrc) app = llrc_service_app(pid, &owner, &known);
+  if (!preset && !wide && !async && !hevc10 && !app) {
+    gSvc[freeSlot] = (Svc){.pid = pid,
+                           .start = st,
+                           .presetUntil = gTick + 500,
+                           .llrcPending = llrc && !known};
+    return;
+  }
   task_t task;
   kern_return_t kr = task_for_pid(mach_task_self(), pid, &task);
   if (kr != KERN_SUCCESS) {
@@ -1425,7 +1868,7 @@ static void consider(pid_t pid, bool preset, bool wide, bool async,
     return;
   }
   char line[1024] = "", msg[300];
-  int wr = 0, ar = 0, pr = 0, hr = 0;
+  int wr = 0, ar = 0, pr = 0, hr = 0, lr = 0;
   if (wide) {  // first: the plug-in may already be loaded and about to send a
                // frame
     wr = do_wide(task, false, msg, sizeof(msg));
@@ -1446,6 +1889,13 @@ static void consider(pid_t pid, bool preset, bool wide, bool async,
     strlcat(line, line[0] ? "; " : "", sizeof(line));
     strlcat(line, msg, sizeof(line));
   }
+  if (app) {
+    char one[400];
+    lr = do_llrc_service(task, false, msg, sizeof(msg));
+    snprintf(one, sizeof(one), "%s, for %s pid %d", msg, app->name, owner);
+    strlcat(line, line[0] ? "; " : "", sizeof(line));
+    strlcat(line, one, sizeof(line));
+  }
   mach_port_deallocate(mach_task_self(), task);
   logf_("pid %d: %s", pid, line);
   gSvc[freeSlot] = (Svc){.pid = pid,
@@ -1454,7 +1904,96 @@ static void consider(pid_t pid, bool preset, bool wide, bool async,
                          .presetPending = pr == 1,
                          .hevc10Pending = hr == 1,
                          .presetUntil = gTick + 500,
-                         .asyncPending = ar == 1};
+                         .asyncPending = ar == 1,
+                         .llrcPending = llrc && (!known || lr == 1)};
+}
+// Processes of the apps on the llrc list: the client half, once each, the
+// first time they are seen (pid and start time). VideoToolbox and
+// VideoProcessing are in the shared cache, so this works before the process
+// loads them; it acts on the next encoder session the app creates. One whose
+// memory cannot be read yet is retried every tick for up to 5 s.
+enum { kMaxClient = 512 };
+static struct {
+  pid_t pid;
+  uint64_t start;
+  uint64_t image;  // exe_id: an exec keeps pid and start time but drops the patch
+  bool pending;
+  unsigned until;
+} gClient[kMaxClient];
+// A number for the executable a process runs now (FNV-1a of its path), 0 when
+// it cannot be read.
+static uint64_t exe_id(pid_t pid) {
+  char path[PROC_PIDPATHINFO_MAXSIZE];
+  int n = proc_pidpath(pid, path, sizeof(path));
+  if (n <= 0) return 0;
+  uint64_t h = 1469598103934665603ull;
+  for (int i = 0; i < n; i++) h = (h ^ (uint8_t)path[i]) * 1099511628211ull;
+  return h ? h : 1;
+}
+static void consider_client(pid_t pid) {
+  uint64_t st = start_time(pid), image = exe_id(pid);
+  int freeSlot = -1;
+  for (int k = 0; k < kMaxClient; k++) {
+    if (gClient[k].pid == pid && gClient[k].start == st) {
+      if (gClient[k].image == image) return;
+      freeSlot = k;  // the same process after an exec: look at it again
+      break;
+    }
+    if (freeSlot < 0 && gClient[k].pid == 0) freeSlot = k;
+  }
+  const LlrcApp* app = llrc_app_of(pid);
+  if (freeSlot < 0) return;
+  if (!app) {
+    if (gClient[freeSlot].pid == pid) gClient[freeSlot].pid = 0;
+    return;
+  }
+  char name[64];
+  proc_short(pid, name, sizeof(name));
+  gClient[freeSlot].pid = pid;  // not asked again while it runs this image
+  gClient[freeSlot].start = st;
+  gClient[freeSlot].image = image;
+  gClient[freeSlot].pending = false;
+  gClient[freeSlot].until = gTick + 500;
+  task_t task;
+  kern_return_t kr = task_for_pid(mach_task_self(), pid, &task);
+  if (kr != KERN_SUCCESS) {
+    logf_("pid %d (%s, %s): task_for_pid failed (%s)%s", pid, app->name, name,
+          mach_error_string(kr),
+          sip_blocks_access() ? ": SIP Debugging Restrictions are on" : "");
+    return;
+  }
+  char msg[300];
+  int r = do_llrc_client(task, false, msg, sizeof(msg));
+  mach_port_deallocate(mach_task_self(), task);
+  if (r != 1) logf_("pid %d (%s, %s): %s", pid, app->name, name, msg);
+  gClient[freeSlot].pending = r == 1;
+}
+static void retry_clients(unsigned tick) {
+  for (int k = 0; k < kMaxClient; k++) {
+    if (!gClient[k].pid || !gClient[k].pending) continue;
+    // Still the process that was looked at: same start time, same executable,
+    // still signed as an app on the list (it may have run exec since).
+    if (start_time(gClient[k].pid) != gClient[k].start ||
+        exe_id(gClient[k].pid) != gClient[k].image ||
+        !llrc_app_of(gClient[k].pid)) {
+      gClient[k].pid = 0;
+      continue;
+    }
+    task_t task;
+    if (task_for_pid(mach_task_self(), gClient[k].pid, &task) != KERN_SUCCESS) {
+      gClient[k].pending = false;
+      continue;
+    }
+    char msg[300], name[64];
+    int r = do_llrc_client(task, false, msg, sizeof(msg));
+    mach_port_deallocate(mach_task_self(), task);
+    if (r != 1 || tick > gClient[k].until) {
+      logf_("pid %d (%s): %s%s", gClient[k].pid,
+            proc_short(gClient[k].pid, name, sizeof(name)), msg,
+            r == 1 ? ", gave up after 5 s" : "");
+      gClient[k].pending = false;
+    }
+  }
 }
 // Video-call processes (ContinuityCaptureAgent, started with the camera, and
 // avconferenced, which keeps running between calls): patched once each, the
@@ -1541,16 +2080,20 @@ static void remember_new(pid_t pid, unsigned tick) {
       return;
     }
 }
-static void check_new(unsigned tick, bool preset, bool wide, bool async, bool cc,
-                      bool hevc10) {
+static void check_new(unsigned tick, bool preset, bool wide, bool async,
+                      bool cc, bool hevc10, bool llrc) {
   for (int k = 0; k < kMaxNew; k++) {
     if (!gNew[k].pid) continue;
-    bool svc = (preset || wide || async || hevc10) && is_service(gNew[k].pid);
-    if (svc || (cc && is_agent(gNew[k].pid))) {
+    bool svc =
+        (preset || wide || async || hevc10 || llrc) && is_service(gNew[k].pid);
+    bool agent = !svc && cc && is_agent(gNew[k].pid);
+    if (svc || agent || (llrc && is_llrc_client(gNew[k].pid))) {
       if (svc)
-        consider(gNew[k].pid, preset, wide, async, hevc10);
-      else
+        consider(gNew[k].pid, preset, wide, async, hevc10, llrc);
+      else if (agent)
         consider_agent(gNew[k].pid);
+      else
+        consider_client(gNew[k].pid);
       gNew[k].pid = 0;
     } else if (tick > gNew[k].until || !is_spawning(gNew[k].pid))
       gNew[k].pid = 0;
@@ -1567,7 +2110,8 @@ static int cmd_watch(unsigned intervalMs) {
        wide = gWide.enabled && gWide.available,
        async = gAsync.enabled && gAsync.available,
        cc = gCc.enabled && gCc.available,
-       hevc10 = gHevc10.enabled && gHevc10.available;
+       hevc10 = gHevc10.enabled && gHevc10.available,
+       llrc = gLlrc.enabled && gLlrc.available;
   if (!gPreset.enabled)
     logf_("preset: off");
   else
@@ -1592,9 +2136,15 @@ static int cmd_watch(unsigned intervalMs) {
   else
     logf_(hevc10 ? "hevc10: active%s" : "hevc10: unavailable, %s",
           hevc10 ? "" : gHevc10.reason);
+  if (!gLlrc.enabled)
+    logf_("llrc: off");
+  else if (llrc)
+    logf_("llrc: active for %s", gLlrc.list);
+  else
+    logf_("llrc: unavailable, %s", gLlrc.reason);
   bool accessOk = !sip_blocks_access();
   set_hevc10_gate(hevc10 && accessOk ? 1 : 0);
-  if (!preset && !wide && !async && !cc && !hevc10) {
+  if (!preset && !wide && !async && !cc && !hevc10 && !llrc) {
     logf_("nothing to do on this system; exiting");
     return 0;
   }  // 0: launchd does not restart it
@@ -1631,10 +2181,12 @@ static int cmd_watch(unsigned intervalMs) {
            i++) {  // merge walk: pids in cur but not in prev
         while (j < prevN && prev[j] < cur[i]) j++;
         if (tick > 0 && (j >= prevN || prev[j] != cur[i])) {
-          if ((preset || wide || async || hevc10) && is_service(cur[i]))
-            consider(cur[i], preset, wide, async, hevc10);
+          if ((preset || wide || async || hevc10 || llrc) && is_service(cur[i]))
+            consider(cur[i], preset, wide, async, hevc10, llrc);
           else if (cc && is_agent(cur[i]))
             consider_agent(cur[i]);
+          else if (llrc && is_llrc_client(cur[i]))
+            consider_client(cur[i]);
           else if (is_spawning(cur[i]))
             remember_new(cur[i], tick);
         }
@@ -1644,7 +2196,7 @@ static int cmd_watch(unsigned intervalMs) {
       cur = t;
       prevN = n;
     }
-    check_new(tick, preset, wide, async, cc, hevc10);
+    check_new(tick, preset, wide, async, cc, hevc10, llrc);
     if (tick % ticksPerScan == 0) {
       for (int k = 0; k < kMaxSvc; k++)  // forget services that exited
         if (gSvc[k].pid && (kill(gSvc[k].pid, 0) != 0 ||
@@ -1654,12 +2206,16 @@ static int cmd_watch(unsigned intervalMs) {
         if (gAgent[k].pid && (kill(gAgent[k].pid, 0) != 0 ||
                               start_time(gAgent[k].pid) != gAgent[k].start))
           gAgent[k].pid = 0;
+      for (int k = 0; k < kMaxClient; k++)  // and llrc clients
+        if (gClient[k].pid && (kill(gClient[k].pid, 0) != 0 ||
+                               start_time(gClient[k].pid) != gClient[k].start))
+          gClient[k].pid = 0;
       int sn;
       pid_t* pids;
-      if (preset || wide || async || hevc10) {
+      if (preset || wide || async || hevc10 || llrc) {
         pids = list_services(&sn);
         for (int i = 0; i < sn; i++)
-          consider(pids[i], preset, wide, async, hevc10);
+          consider(pids[i], preset, wide, async, hevc10, llrc);
         free(pids);
       }
       if (cc) {
@@ -1667,19 +2223,49 @@ static int cmd_watch(unsigned intervalMs) {
         for (int i = 0; i < sn; i++) consider_agent(pids[i]);
         free(pids);
       }
+      // llrc clients: new ones are caught on the tick they appear; this full
+      // pass (every 4th scan) is for the ones running when the service starts
+      if (llrc && (tick / ticksPerScan) % 4 == 0) {
+        pids = list_llrc_clients(&sn);
+        for (int i = 0; i < sn; i++) consider_client(pids[i]);
+        free(pids);
+      }
     }
     if (cc) retry_agents(tick);
+    if (llrc) retry_clients(tick);
     for (int k = 0; k < kMaxSvc;
          k++) {  // services found before their memory was ready, or waiting for
                  // the plug-in
       if (!gSvc[k].pid || (!gSvc[k].widePending && !gSvc[k].presetPending &&
-                           !gSvc[k].hevc10Pending && !gSvc[k].asyncPending))
+                           !gSvc[k].hevc10Pending && !gSvc[k].asyncPending &&
+                           !gSvc[k].llrcPending))
         continue;
       task_t task;
       if (task_for_pid(mach_task_self(), gSvc[k].pid, &task) != KERN_SUCCESS) {
         gSvc[k].widePending = gSvc[k].presetPending = gSvc[k].hevc10Pending =
-            gSvc[k].asyncPending = false;
+            gSvc[k].asyncPending = gSvc[k].llrcPending = false;
         continue;
+      }
+      if (gSvc[k].llrcPending) {  // the owner, then the writes, for up to 5 s
+        bool known;
+        pid_t owner = 0;
+        const LlrcApp* app = llrc_service_app(gSvc[k].pid, &owner, &known);
+        char msg[300] = "";
+        int lr = !known ? 1
+                 : app  ? do_llrc_service(task, false, msg, sizeof(msg))
+                        : 0;
+        bool late = tick > gSvc[k].presetUntil;
+        if (lr != 1 || late) {
+          if (app)
+            logf_("pid %d: %s, for %s pid %d%s", gSvc[k].pid, msg, app->name,
+                  owner, lr == 1 ? ", gave up after 5 s" : "");
+          else if (!known)
+            logf_(
+                "pid %d: llrc: the app it was started for is still not "
+                "known after 5 s, left alone",
+                gSvc[k].pid);
+          gSvc[k].llrcPending = false;
+        }
       }
       if (gSvc[k].presetPending) {
         char msg[300];
@@ -1755,9 +2341,9 @@ static void usage(void) {
           "  vcnencodefix status                           what can be patched "
           "here, and the state of each process it patches\n"
           "  vcnencodefix patch <pid> [options]            patch one "
-          "VTEncoderXPCService, ContinuityCaptureAgent, avconferenced or "
-          "AirPlayXPCHelper "
-          "(root)\n"
+          "VTEncoderXPCService, ContinuityCaptureAgent, avconferenced, "
+          "AirPlayXPCHelper or (with --llrc) process of an app on the llrc "
+          "list (root)\n"
           "  vcnencodefix unpatch <pid> [options]          restore the "
           "original bytes in one of them (root)\n"
           "  vcnencodefix watch [options] [--interval MS]  patch every encoder "
@@ -1770,8 +2356,11 @@ static void usage(void) {
           "entry is there (read-only)\n"
           "  vcnencodefix version\n"
           "options: --preset speed|balance|quality (default speed), "
-          "--no-preset, --no-wide, --no-async, --no-cc, --no-hevc10\n",
-          VERSION);
+          "--no-preset, --no-wide, --no-async, --no-cc, --no-hevc10,\n"
+          "         --llrc[=apps] (off by default; apps: chrome, discord, "
+          "whatsapp or code-signing identifiers, comma-separated; default "
+          "%s), --no-llrc\n",
+          VERSION, kLlrcDefaultApps);
 }
 
 int main(int argc, char** argv) {
@@ -1794,6 +2383,8 @@ int main(int argc, char** argv) {
     return efi_command(cmd + 4, argv[2]);
   }
   bool preset = true, wide = true, async = true, cc = true, hevc10 = true;
+  bool llrc = false;
+  const char* llrcApps = kLlrcDefaultApps;
   uint32_t op = kPresetSpeed;
   unsigned interval = 250;
   pid_t pid = 0;
@@ -1830,6 +2421,17 @@ int main(int argc, char** argv) {
       cc = false;
     else if (!strcmp(argv[i], "--no-hevc10"))
       hevc10 = false;
+    else if (!strcmp(argv[i], "--llrc") || !strncmp(argv[i], "--llrc=", 7)) {
+      llrc = true;  // the last of --llrc and --no-llrc counts
+      llrcApps = argv[i][6] ? argv[i] + 7 : kLlrcDefaultApps;
+      LlrcAppList check;
+      char why[200];
+      if (llrc_parse_apps(llrcApps, &check, why, sizeof(why)) != 0) {
+        fprintf(stderr, "vcnencodefix: --llrc: %s\n", why);
+        return 2;
+      }
+    } else if (!strcmp(argv[i], "--no-llrc"))
+      llrc = false;
     else if (!strcmp(argv[i], "--interval") && i + 1 < argc) {
       long v;
       if (!parse_long(argv[++i], &v)) {
@@ -1843,6 +2445,7 @@ int main(int argc, char** argv) {
     }
   }
   setup(preset, op, wide, async, cc, hevc10);
+  setup_llrc(llrc, llrcApps);
   if (!strcmp(cmd, "status")) return cmd_status();
   if (!strcmp(cmd, "watch")) {
     logFollow();
