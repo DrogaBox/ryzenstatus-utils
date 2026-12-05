@@ -35,17 +35,25 @@ namespace gpuctl {
 
 constexpr uint32_t kVendorAMD = 0x1002;
 
-// The cards the control may act on. Only the RX 6800 XT has been studied; any
-// other card keeps the sensors and no control. Navi 21 shares device 0x73BF
-// between the RX 6900 XT (revision 0xC0), RX 6800 XT (0xC1) and RX 6800
-// (0xC3), so the revision decides. The owner's card: 0x73BF rev 0xC1 (ioreg).
+// The cards the control may act on: the RX 6800 XT (0xC1, the owner's card,
+// 0x73BF rev 0xC1 in ioreg) and, from 0.9.4, the RX 6900 XT (0xC0). Any other
+// card keeps the sensors and no control. Navi 21 shares device 0x73BF between
+// the RX 6900 XT (revision 0xC0), RX 6800 XT (0xC1) and RX 6800 (0xC3), so the
+// revision decides. Every limit the control keeps comes from the card itself
+// (the start-up power limit, the OD8 range from 0x9f, the stock fan curve and
+// clocks), so the same checks hold on both. A tester's RX 6900 XT reads through
+// it (start-up 289 W, OD8 power range 260-289 W); no write was run on one
+// before 0.9.4.
 inline bool deviceAllowed(uint32_t vendor, uint32_t device, uint32_t revision) {
-  return vendor == kVendorAMD && device == 0x73BF && revision == 0xC1;
+  return vendor == kVendorAMD && device == 0x73BF &&
+         (revision == 0xC0 || revision == 0xC1);
 }
 // The cards the control reads (0.8.0): the RX 6800 XT and the RX 6900 XT
 // (73BF rev 0xC0). On a card that is readable but not allowed the kext routes
 // and reads exactly as on the RX 6800 XT (the OD8 table, the start-up limit,
-// the stock values) and writing never opens: WriteOff::ReadOnlyCard.
+// the stock values) and writing never opens: WriteOff::ReadOnlyCard. From
+// 0.9.4 both readable cards are allowed, so no card is read-only; the state
+// stays for a card added here before its writes are allowed.
 inline bool deviceReadable(uint32_t vendor, uint32_t device,
                            uint32_t revision) {
   return vendor == kVendorAMD && device == 0x73BF &&
@@ -1173,8 +1181,8 @@ enum class WriteOff : uint32_t {
   Teardown,         // the GPU went away or the system is powering off
   Od8Failed,        // an OD8 change did not read back as sent
   Od8Watchdog,      // the fan watchdog took the curve back
-  ReadOnlyCard,     // 0.8.0: a card the kext reads but never writes (73BF
-                    // rev C0, the RX 6900 XT); the reads run as on the C1
+  ReadOnlyCard,     // 0.8.0: a card the kext reads but never writes (the
+                    // RX 6900 XT until 0.9.4; none since)
   PowerWatchdog,    // 0.9.0: the watchdog put the start-up limit back over
                     // a raised one (95 C, or no readings)
 };
@@ -1272,8 +1280,7 @@ inline const char* writeOffText(WriteOff w) {
     case WriteOff::Od8Watchdog:
       return "the fan watchdog put the stock fan back";
     case WriteOff::ReadOnlyCard:
-      return "this card can only be read (RX 6900 XT, 73BF rev C0): writing "
-             "never opens on it";
+      return "this card can only be read: writing never opens on it";
     case WriteOff::PowerWatchdog:
       return "the watchdog put the start-up power limit back over a raised "
              "one";

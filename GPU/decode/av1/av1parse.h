@@ -163,6 +163,10 @@ typedef struct {
   // send them with the key frames, and they hold for the whole sequence. A
   // metadata OBU that is cut short is ignored and changes nothing.
   AV1HdrMetadata hdr;
+  // Set when a header names an empty reference slot (show_existing,
+  // frame_size_with_refs, or primary_ref). Cleared at the start of each
+  // temporal unit. vcnav1_decode maps it to VCNAV1_FAIL_REFERENCE.
+  bool missing_ref;
 } AV1Parser;
 
 typedef enum {

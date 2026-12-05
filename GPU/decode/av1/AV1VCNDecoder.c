@@ -25,6 +25,7 @@
 
 #include "vcnav1.h"
 #include "vtcolor.h"
+#include "vtglobal.h"
 
 // ---- private CoreMedia / VideoToolbox plugin SPI
 // -------------------------------------------
@@ -80,6 +81,10 @@ extern CMBaseClassID VTVideoDecoderGetClassID(void);
 extern CMBaseObjectRef VTVideoDecoderGetCMBaseObject(VTVideoDecoderRef);
 extern OSStatus VTDecoderSessionSetPixelBufferAttributes(VTVideoDecoderSession,
                                                          CFDictionaryRef);
+// The destination pixel buffer attributes the client gave its session (not
+// retained).
+extern CFDictionaryRef VTDecoderSessionGetDestinationPixelBufferAttributes(
+    VTVideoDecoderSession);
 extern OSStatus VTDecoderSessionEmitDecodedFrame(VTVideoDecoderSession,
                                                  VTVideoDecoderFrame, OSStatus,
                                                  VTDecodeInfoFlags,
@@ -420,10 +425,20 @@ static OSStatus start_session(State* s, VTVideoDecoderSession session,
 
   CFDictionaryRef attrs =
       vcnav1_copy_pixel_buffer_attributes(width, height, tenBit);
+  // Firefox asks for IOSurfaces its GPU process can look up by ID: without
+  // them it shows a black picture (vtglobal.h).
+  bool global = vcn_attrs_want_global(
+      VTDecoderSessionGetDestinationPixelBufferAttributes(session));
+  if (attrs && global) {
+    CFDictionaryRef g = vcn_copy_attrs_global(attrs);
+    CFRelease(attrs);
+    attrs = g;
+  }
   if (!attrs) {  // out of memory: no session rather than one with no attributes
     vcnav1_destroy(vcn);
     return kVTAllocationFailedErr;
   }
+  vcnav1_set_global_surfaces(vcn, global);
   VTDecoderSessionSetPixelBufferAttributes(session, attrs);
   CFRelease(attrs);
   pthread_mutex_lock(&s->lock);

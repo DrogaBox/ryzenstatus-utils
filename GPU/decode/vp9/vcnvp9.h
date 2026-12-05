@@ -24,6 +24,9 @@ extern int vcnvp9_gpu_armed;
 CFDictionaryRef vcnvp9_copy_pixel_buffer_attributes(uint32_t w, uint32_t h,
                                                     bool tenBit);
 
+// Decode targets are IOSurfaces other processes can look up by ID
+// (kIOSurfaceIsGlobal), for a client that asked for them: common/vtglobal.h.
+void vcnvp9_set_global_surfaces(VcnVP9* d, bool on);
 VcnVP9* vcnvp9_create(uint32_t maxWidth, uint32_t maxHeight, char* err,
                       size_t errLen);
 // Closes the session and everything it holds of the driver. A session whose

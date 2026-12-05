@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.91.1] — 2026-12-05 — kexts 3.42.0 (No kext changes)
+
+**Firefox shows hardware-decoded video, GPU control opens on the RX 6900 XT, the encoding fix reaches 1.5.0, and VP9 WebM clips decode on the GPU in DaVinci Resolve.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change. Everything below is in the GPU package: open the RyzenStatus GPU installer in the disk image's "GPU RX 6000" folder to update it, then restart.
+
+### Video decoders (0.3.11)
+
+- **Firefox**: video decoded on the GPU now shows its picture in Firefox. Before, it played the sound over a black picture, because Firefox opens each frame from another process and the decoders made frames only their own process could open. They now make shareable frames when an app asks for them, as Firefox does. Safari and Chrome are unchanged.
+- **DaVinci Resolve**: the decoders stay available in apps that also encode, and VP9 clips in WebM and Matroska can decode on the GPU in Resolve with an optional library, installed from Terminal with `install/resolve.sh` in the GPU package (not from the installer window).
+- Fixes from Izzy's vcn-video-decoders: an AV1 frame that points at an empty reference is refused instead of being sent to the GPU, and a rebuild after a sleep keeps its pictures when memory runs short.
+
+### GPU control and sensors (GPUSensors 0.9.4)
+
+- **RX 6900 XT**: GPU control (power limit, fan curve, clocks) opens on the RX 6900 XT, with the same checks as on the RX 6800 XT; every limit comes from the card itself. Not yet tried on a 6900 XT.
+
+### Encoding fix (1.5.0)
+
+- **Low-latency H.264 for call apps** (new, off by default): the GPU encodes video calls with low latency for the apps it lists. Turn it on from Terminal with `install.sh --llrc` in the encoding fix folder of the GPU package; the installer window leaves it off.
+- HEVC takes the next frame while the GPU encodes the previous one, Main 10 HEVC works on macOS 15.8.2 and 15.8.3, and AirPlay works on a MacPro7,1 board ID.
+
+### JPEG (VCNJpeg 1.0.1)
+
+- The JPEG block's power request can be made again after the GPU was not found once (from Izzy).
+
 ## [1.91.0] — 2026-12-01 — kexts 3.42.0 (No kext changes)
 
 **A calculator in the Command Bar, Cursor in the AI Agents island, a faster window switcher, a Mic Mute that checks its work, and many fixes across monitor speakers, the clipboard, the shelf, screenshots and the cleaner.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change. If you use FaceTime and Continuity Camera on the GPU, open the RyzenStatus GPU installer in the disk image's "GPU RX 6000" folder to update the encoding fix to 1.3.1.

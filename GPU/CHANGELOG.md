@@ -2,6 +2,51 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Decoders 0.3.11 and VCNJpeg 1.0.1: fixes from Izzy (host tests only)
+
+From Izzy's vcn-video-decoders (c1d32438), ported to this tree.
+
+- AV1: a frame that shows, sizes itself from, or takes its primary reference from an empty
+  reference slot is refused (`missing_ref`, reported as a missing reference) instead of being
+  sent to the GPU with nothing in that slot.
+- AV1 and VP9: when the list of pictures kept across a rebuild after a sleep cannot be
+  allocated, the pictures are put back and the frame fails, instead of losing them
+  (`common/vcnkeep.h`, `tests/keeptest.c`).
+- VCNJpeg: giving the power client back with no accelerator found now clears the flag, so a
+  later request can run again; before, it stayed set for good (`jpeg/tests/power_test.cpp`).
+
+## Decoders 0.3.10: Firefox shows the picture
+
+- Firefox played the sound of a video our decoders took and showed a black picture. Firefox
+  draws in another process: it sends each decoded frame there by IOSurface ID, and that process
+  opens it with `IOSurfaceLookup`, which only finds surfaces made with `kIOSurfaceIsGlobal`.
+  Firefox asks for that flag in its session's destination attributes, but the decoders fill
+  buffers from pools of their own and never carried it over.
+- Every decoder (AV1, VP9, MPEG-2, VC-1, MPEG-4 and Motion JPEG) now reads the destination
+  attributes when a session starts (`VTDecoderSessionGetDestinationPixelBufferAttributes`) and
+  makes global surfaces only when the client asked for them (`common/vtglobal.h`). Safari and
+  Chrome pass surfaces by Mach port and do not ask, so theirs stay private, as before.
+- Checked on the RX 6800 XT with AV1, two processes: with Firefox's attributes another process
+  finds all three surfaces it looks up (none on 0.3.9); without them it finds none, as before.
+  300 frames, 0 errors, same speed.
+## GPU sensors 0.9.4: GPU control on the RX 6900 XT (host tests only, not run on a 6900 XT)
+
+- **The RX 6900 XT (73BF rev C0) may now be written, not only read.** Since 0.8.0 the kext
+  read it exactly like the RX 6800 XT (routes, start-up limit, OD8 table, stock values, power
+  range) but never opened writing on it (`WriteOff` 15, `ReadOnlyCard`), so RyzenStatus showed
+  "This card can only be read". Every limit the control keeps comes from the card itself (the
+  start-up power limit, the OD8 range from escape 0x9f, the stock fan curve and clocks), so
+  `deviceAllowed` now takes revision C0 as well as C1, and the same checks apply. A tester's
+  RX 6900 XT reads through it (RyzenStatus page, 2026-12-05): start-up 289 W, power range
+  260-289 W, and the fan curve preview said the kext would accept it. No write has been run on an
+  RX 6900 XT yet.
+- `ReadOnlyCard` and its paths stay, for a card added to the readable list before its
+  writes are allowed; no card reaches it now. Its text no longer names a card: "this card can
+  only be read: writing never opens on it".
+- The app accepts GPUSensors 0.9.4 (`checkedReleases` gains "094"; `shippedRelease` is
+  "094"). The channel and the curve checks are unchanged from 0.9.3.
+- `controltest`: C0 is allowed, and no readable revision is left read-only.
+
 ## DaVinci Resolve 1.0.0: VP9 in WebM and Matroska on the GPU (checked on Tahoe 26.7.3)
 
 - **New part, `resolve/` and `install/resolve.sh`.** DaVinci Resolve decoded VP9 in MP4

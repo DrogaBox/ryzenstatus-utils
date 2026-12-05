@@ -248,8 +248,8 @@ enum GPUControlWriteOff: UInt64, CaseIterable, Sendable {
     case teardown = 12
     case od8Failed = 13
     case od8Watchdog = 14
-    /// 0.8.0: a card the kext reads but never writes (the RX 6900 XT, 73BF
-    /// rev C0). Off from boot; the reads still run.
+    /// 0.8.0: a card the kext reads but never writes (the RX 6900 XT until
+    /// GPUSensors 0.9.4, no card since). Off from boot; the reads still run.
     case readOnlyCard = 15
     /// 0.9.0: the watchdog put the start-up power limit back over a raised
     /// one (95 C, or no readings).
@@ -273,7 +273,7 @@ enum GPUControlWriteOff: UInt64, CaseIterable, Sendable {
         case .teardown: return "the GPU went away or the Mac is stopping"
         case .od8Failed: return "an OD8 change did not read back as sent"
         case .od8Watchdog: return "the fan watchdog put the stock fan back"
-        case .readOnlyCard: return "this card can only be read (RX 6900 XT, 73BF rev C0): writing never opens on it"
+        case .readOnlyCard: return "this card can only be read: writing never opens on it"
         case .powerWatchdog: return "the watchdog put the start-up power limit back over a raised one"
         }
     }

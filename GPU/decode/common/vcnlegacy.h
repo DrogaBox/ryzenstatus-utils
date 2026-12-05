@@ -49,6 +49,9 @@ typedef struct {
   // codec. The pictures keep the real size.
   bool alignSizeTo16;
   const char* logSubsystem;  // os_log subsystem of the codec
+  // Targets are IOSurfaces other processes can look up by ID, for a client
+  // that asked for them (vtglobal.h).
+  bool globalSurfaces;
 } VcnLegacyConfig;
 
 extern int vcnlegacy_debug;
@@ -174,6 +177,8 @@ typedef struct {
   const char* (*last_error)(void* d);
   int (*failure)(void* d);  // VCNLEGACY_FAIL_*
   unsigned (*firmware_errors)(void* d);
+  // VcnLegacyConfig.globalSurfaces for the sessions it opens from now on.
+  void (*set_global_surfaces)(void* d, bool on);
 } VcnLegacyCodec;
 
 const char* vcnlegacy_last_error(VcnLegacy* d);

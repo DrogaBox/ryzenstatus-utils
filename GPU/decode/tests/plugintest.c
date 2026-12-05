@@ -250,6 +250,7 @@ VcnAV1* vcnav1_create(uint32_t w, uint32_t h, char* err, size_t n) {
   return fake_create();
 }
 void vcnav1_destroy(VcnAV1* d) { fake_destroy(d); }
+void vcnav1_set_global_surfaces(VcnAV1* d, bool on) {}
 int vcnav1_configure(VcnAV1* d, const uint8_t* o, size_t n) {
   (void)d, (void)o, (void)n;
   return configureResult;
@@ -347,6 +348,7 @@ VcnVP9* vcnvp9_create(uint32_t w, uint32_t h, char* err, size_t n) {
   return fake_create();
 }
 void vcnvp9_destroy(VcnVP9* d) { fake_destroy(d); }
+void vcnvp9_set_global_surfaces(VcnVP9* d, bool on) {}
 const char* vcnvp9_last_error(VcnVP9* d) {
   (void)d;
   return "stand-in";
@@ -392,6 +394,7 @@ VcnJpeg* vcnjpeg_create(uint32_t w, uint32_t h, char* err, size_t n) {
   return fake_create();
 }
 void vcnjpeg_destroy(VcnJpeg* d) { fake_destroy(d); }
+void vcnjpeg_set_global_surfaces(VcnJpeg* d, bool on) {}
 bool vcnjpeg_fits(VcnJpeg* d, uint32_t w, uint32_t h) {
   (void)d, (void)w, (void)h;
   return true;

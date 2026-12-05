@@ -7,7 +7,8 @@
 typedef struct {
   Vc1Parser parser;
   VcnLegacy* vcn;
-  int refs;  // reference frames this session has decoded, at most 2
+  bool globalSurfaces;  // set_global_surfaces
+  int refs;             // reference frames this session has decoded, at most 2
   CVPixelBufferRef lastRef;  // the later one's picture, for a skipped frame
   VcnLegacyOutputFn out;
   void* outCtx;
@@ -133,7 +134,8 @@ static int on_picture(void* ctx, Vc1Parser* p, const Vc1Picture* pic) {
         .width = p->width,
         .height = p->height,
         .sizeInMacroblocks = p->profile != VC1_PROFILE_ADVANCED,
-        .logSubsystem = "com.droga.vtvc1vcn"};
+        .logSubsystem = "com.droga.vtvc1vcn",
+        .globalSurfaces = d->globalSurfaces};
     d->vcn = vcnlegacy_create(&cfg, d->err, sizeof(d->err));
     if (!d->vcn) {
       d->failure = VCNLEGACY_FAIL_DEVICE;
@@ -291,10 +293,15 @@ static unsigned firmware_errors(void* v) {
   return d ? d->fwErrors + vcnlegacy_firmware_errors(d->vcn) : 0;
 }
 
-const VcnLegacyCodec vcnvc1_codec = {.name = "vc1",
-                                     .create = create,
-                                     .destroy = destroy,
-                                     .decode = decode,
-                                     .last_error = last_error,
-                                     .failure = failure,
-                                     .firmware_errors = firmware_errors};
+static void set_global_surfaces(void* v, bool on) {
+  ((VcnVc1*)v)->globalSurfaces = on;
+}
+const VcnLegacyCodec vcnvc1_codec = {
+    .name = "vc1",
+    .create = create,
+    .destroy = destroy,
+    .decode = decode,
+    .last_error = last_error,
+    .failure = failure,
+    .firmware_errors = firmware_errors,
+    .set_global_surfaces = set_global_surfaces};

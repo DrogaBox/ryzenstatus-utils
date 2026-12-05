@@ -128,6 +128,9 @@ check "libvpx's invalid streams are survived" invalid
 av1state() { decode/build/tests/av1state tests/media/av1/av1-1-b8-01-size-16x16.ivf > decode/build/tests/av1state.txt ||
   { cat decode/build/tests/av1state.txt; return 1; }; }
 check "a refused AV1 sample leaves the parser consistent" av1state
+keeptest() { decode/build/tests/keeptest > decode/build/tests/keeptest.txt ||
+  { cat decode/build/tests/keeptest.txt; return 1; }; }
+check "a failed allocation in a rebuild after a sleep gives the pictures back" keeptest
 vp9state() { decode/build/tests/vp9state tests/media/vp9/vp90-2-05-resize.ivf > decode/build/tests/vp9state.txt ||
   { cat decode/build/tests/vp9state.txt; return 1; }; }
 check "a refused VP9 header leaves the parser consistent" vp9state
