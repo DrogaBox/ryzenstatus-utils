@@ -277,15 +277,21 @@ static void setup_past_independence(AV1Frame* h) {
 
 // load_previous(): values the current frame inherits from primary_ref_frame
 // (7.21)
-static void load_previous(AV1Parser* p, int prevGmParams[8][6]) {
+static int load_previous(AV1Parser* p, int prevGmParams[8][6]) {
   AV1Frame* h = &p->fh;
   AV1RefSlot* r = &p->ref[h->ref_frame_idx[h->primary_ref_frame]];
+  // Spec 7.21: primary_ref_frame names a slot that must hold a decoded picture.
+  if (!r->valid) {
+    p->missing_ref = true;
+    return -1;
+  }
   memcpy(prevGmParams, r->gm_params, sizeof(r->gm_params));
   memcpy(h->loop_filter_ref_deltas, r->lf_ref_deltas, sizeof(r->lf_ref_deltas));
   memcpy(h->loop_filter_mode_deltas, r->lf_mode_deltas,
          sizeof(r->lf_mode_deltas));
   memcpy(h->FeatureEnabled, r->feature_enabled, sizeof(r->feature_enabled));
   memcpy(h->FeatureData, r->feature_data, sizeof(r->feature_data));
+  return 0;
 }
 
 static void superres_params(BR* b, AV1Parser* p) {
@@ -326,13 +332,19 @@ static void render_size(BR* b, AV1Frame* h) {
     h->RenderHeight = h->FrameHeight;
   }
 }
-static void frame_size_with_refs(BR* b, AV1Parser* p) {
+static int frame_size_with_refs(BR* b, AV1Parser* p) {
   AV1Frame* h = &p->fh;
   int found_ref = 0;
   for (int i = 0; i < 7; i++) {
     found_ref = f(b, 1);
     if (found_ref) {
       AV1RefSlot* r = &p->ref[h->ref_frame_idx[i]];
+      // Spec 5.9.2: size may only be taken from a reference that holds a
+      // decoded picture. VP9's parser refuses the same case.
+      if (!r->valid) {
+        p->missing_ref = true;
+        return -1;
+      }
       h->UpscaledWidth = r->upscaled_width;
       h->FrameWidth = h->UpscaledWidth;
       h->FrameHeight = r->frame_height;
@@ -350,6 +362,7 @@ static void frame_size_with_refs(BR* b, AV1Parser* p) {
   }
   h->frame_width_minus_1 = h->FrameWidth - 1;
   h->frame_height_minus_1 = h->FrameHeight - 1;
+  return 0;
 }
 
 static int find_latest_backward(AV1Parser* p, int* shiftedOrderHints,
@@ -991,6 +1004,12 @@ static int uncompressed_header(BR* b, AV1Parser* p) {
       h->refresh_frame_flags = 0;
       if (s->frame_id_numbers_present_flag) f(b, idLen);
       AV1RefSlot* r = &p->ref[h->frame_to_show_map_idx];
+      // Spec 5.9.2 / 7.21: showing an empty reference slot is an error.
+      // vcnav1_decode also refuses this; fail here so parser-only tools agree.
+      if (!r->valid) {
+        p->missing_ref = true;
+        return -1;
+      }
       h->frame_type = r->frame_type;
       if (h->frame_type == AV1_KEY_FRAME) h->refresh_frame_flags = allFrames;
       if (s->film_grain_params_present) h->film_grain = r->film_grain;
@@ -1138,9 +1157,9 @@ static int uncompressed_header(BR* b, AV1Parser* p) {
       if (s->frame_id_numbers_present_flag)
         f(b, s->delta_frame_id_length_minus_2 + 2);
     }
-    if (h->frame_size_override_flag && !h->error_resilient_mode)
-      frame_size_with_refs(b, p);
-    else {
+    if (h->frame_size_override_flag && !h->error_resilient_mode) {
+      if (frame_size_with_refs(b, p)) return -1;
+    } else {
       frame_size(b, p);
       render_size(b, h);
     }
@@ -1169,8 +1188,8 @@ static int uncompressed_header(BR* b, AV1Parser* p) {
   if (h->primary_ref_frame == AV1_PRIMARY_REF_NONE) {
     setup_past_independence(h);
     memcpy(prevGmParams, h->gm_params, sizeof(prevGmParams));
-  } else {
-    load_previous(p, prevGmParams);
+  } else if (load_previous(p, prevGmParams)) {
+    return -1;
   }
   (void)prevHeader;
   if (tile_info(b, p)) return -1;
@@ -1282,6 +1301,7 @@ enum {
 void av1_parser_init(AV1Parser* p) {
   memset(p, 0, sizeof(*p));
   for (int i = 0; i < 8; i++) p->ref[i].dpb_slot = -1;
+  p->missing_ref = false;
 }
 void av1_parser_free(AV1Parser* p) {
   free(p->tile_data);
@@ -1559,6 +1579,7 @@ static int parse_obus(AV1Parser* p, const uint8_t* data, size_t size,
 int av1_parse_temporal_unit(AV1Parser* p, const uint8_t* data, size_t size,
                             AV1FrameCallback cb, void* ctx) {
   if (!p || (!data && size)) return -1;
+  p->missing_ref = false;
   int r = parse_obus(p, data, size, cb, ctx);
   if (r) {
     // Never let a later tile group complete a frame whose header or tiles

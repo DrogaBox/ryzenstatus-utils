@@ -139,4 +139,26 @@ constexpr ActivateIn activate(uint64_t context, bool on) {
   return a;
 }
 
+// Whether powerGiveBack should clear gPowerCreated after an attempt to
+// deactivate the JPEG PowerPlay client. haveAccel: powerCopyAccelerator
+// returned a service. deactivateOk: ActivateClient(0) returned 0.
+enum class GiveBack {
+  Idle,            // client was never created
+  Cleared,         // deactivated; clear the flag
+  ClearedNoAccel,  // no accelerator to talk to; clear so the flag cannot stick
+  DeactivateFailed,  // ActivateClient(0) failed; keep the flag for a later
+                     // retry
+};
+
+inline GiveBack giveBack(bool created, bool haveAccel, bool deactivateOk) {
+  if (!created) return GiveBack::Idle;
+  if (!haveAccel) return GiveBack::ClearedNoAccel;
+  if (!deactivateOk) return GiveBack::DeactivateFailed;
+  return GiveBack::Cleared;
+}
+
+inline bool giveBackClears(GiveBack g) {
+  return g == GiveBack::Cleared || g == GiveBack::ClearedNoAccel;
+}
+
 }  // namespace jw

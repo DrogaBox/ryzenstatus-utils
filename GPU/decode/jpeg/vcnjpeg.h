@@ -36,6 +36,9 @@ CFDictionaryRef vcnjpeg_copy_pixel_buffer_attributes(uint32_t w, uint32_t h,
 
 // Fails when there is no kext with the door, or its decoder is not ready or is
 // stuck (a job failed in a way that stops it until the next restart).
+// Decode targets are IOSurfaces other processes can look up by ID
+// (kIOSurfaceIsGlobal), for a client that asked for them: common/vtglobal.h.
+void vcnjpeg_set_global_surfaces(VcnJpeg* d, bool on);
 VcnJpeg* vcnjpeg_create(uint32_t maxWidth, uint32_t maxHeight, char* err,
                         size_t errLen);
 // True when a picture of w x h, 4:2:0 or 4:2:2, fits the kext's buffers.

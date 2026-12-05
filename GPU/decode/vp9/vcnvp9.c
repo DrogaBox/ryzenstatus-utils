@@ -14,7 +14,9 @@
 #include "ac_vcn_vp9_default.h"
 #include "avd.h"
 #include "vcndriver.h"
+#include "vcnkeep.h"
 #include "vp9msg.h"
+#include "vtglobal.h"
 
 int vcnvp9_debug = 0;
 int vcnvp9_gpu_armed = 0;
@@ -71,6 +73,7 @@ struct VcnVP9 {
   CVPixelBufferPoolRef pool;
   uint32_t poolW, poolH;
   bool poolTen;
+  bool globalSurfaces;  // vcnvp9_set_global_surfaces
   bool stuck;   // a command never finished: the GPU may still hold it
   bool broken;  // stuck, or a driver call failed: nothing more goes out
   // The system slept since the driver side opened: frames still go to it, and
@@ -519,6 +522,15 @@ CFDictionaryRef vcnvp9_copy_pixel_buffer_attributes(uint32_t w, uint32_t h,
   return a;
 }
 
+void vcnvp9_set_global_surfaces(VcnVP9* d, bool on) {
+  if (d->globalSurfaces == on) return;
+  d->globalSurfaces = on;
+  if (d->pool) {  // made without the flag: the next frame makes a new one
+    CVPixelBufferPoolRelease(d->pool);
+    d->pool = NULL;
+  }
+}
+
 static CVPixelBufferRef new_target(VcnVP9* d, uint32_t w, uint32_t h,
                                    bool ten) {
   if (d->pool && (d->poolW != w || d->poolH != h || d->poolTen != ten)) {
@@ -528,6 +540,12 @@ static CVPixelBufferRef new_target(VcnVP9* d, uint32_t w, uint32_t h,
   if (!d->pool) {
     CFDictionaryRef a = vcnvp9_copy_pixel_buffer_attributes(w, h, ten);
     if (!a) return NULL;
+    if (d->globalSurfaces) {  // the client asked for them (vtglobal.h)
+      CFDictionaryRef g = vcn_copy_attrs_global(a);
+      CFRelease(a);
+      a = g;
+      if (!a) return NULL;
+    }
     CVReturn r = CVPixelBufferPoolCreate(NULL, NULL, a, &d->pool);
     CFRelease(a);
     if (r) {
@@ -689,13 +707,17 @@ VcnVP9* vcnvp9_create(uint32_t maxWidth, uint32_t maxHeight, char* err,
 // thread (see the note below). False when the rebuild fails: the caller then
 // stops the session as PR 160 did.
 static bool vp9_rebuild(VcnVP9* d, char* why, size_t whyLen) {
+  CVPixelBufferRef savedDpb[NUM_DPB];
+  CVPixelBufferRef savedHidden = d->hidden;
   CVPixelBufferRef old[NUM_DPB + 1];
   int n = 0;
-  for (int i = 0; i < NUM_DPB; i++)
+  for (int i = 0; i < NUM_DPB; i++) {
+    savedDpb[i] = d->dpb[i];
     if (d->dpb[i]) {
       old[n++] = d->dpb[i];
       d->dpb[i] = NULL;
     }
+  }
   if (d->hidden) {  // its own reference to one of them
     old[n++] = d->hidden;
     d->hidden = NULL;
@@ -705,12 +727,16 @@ static bool vp9_rebuild(VcnVP9* d, char* why, size_t whyLen) {
   // close of a video context goes through PowerPlay's notify, which can wait
   // after a failed wake (vcnsession.c, vcn_session_close). Nothing of the new
   // session waits for it, and the pictures are let go only after it, because a
-  // command the wake dropped may still write into them. 0.3.7 closed it here
-  // whenever the last command had finished, which is the normal path and the
-  // one the teardown queue exists for. Without memory for the list the pictures
-  // are never let go.
-  CVPixelBufferRef* keep = n ? malloc((size_t)n * sizeof(*keep)) : NULL;
-  if (keep) memcpy(keep, old, (size_t)n * sizeof(*keep));
+  // command the wake dropped may still write into them.
+  bool oom = false;
+  CVPixelBufferRef* keep =
+      (CVPixelBufferRef*)vcn_keep_alloc((void* const*)old, n, &oom);
+  if (oom) {
+    vcn_keep_restore((void**)d->dpb, NUM_DPB, (void**)&d->hidden,
+                     (void* const*)savedDpb, savedHidden);
+    snprintf(why, whyLen, "out of memory keeping pictures across rebuild");
+    return false;
+  }
   int kept = keep ? n : 0;
   vcn_session_drop_later(&d->s, "VP9 session from before the sleep",
                          "the system slept since it opened", ^{

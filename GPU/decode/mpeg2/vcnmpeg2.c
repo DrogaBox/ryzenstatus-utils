@@ -16,6 +16,7 @@ bool vcnmpeg2_fields_allowed(void) {
 typedef struct {
   Mpeg2Parser parser;
   VcnLegacy* vcn;
+  bool globalSurfaces;  // set_global_surfaces
   // Mesa's dec->frame_number: one more for each picture sent, fields
   // included.
   uint32_t frameNumber;
@@ -171,7 +172,8 @@ static int on_picture(void* ctx, Mpeg2Parser* p, const Mpeg2Picture* pic) {
                            .messageId = VCN_MESSAGE_MPEG2_VLD,
                            .width = p->width,
                            .height = p->height,
-                           .logSubsystem = "com.droga.vtmpeg2vcn"};
+                           .logSubsystem = "com.droga.vtmpeg2vcn",
+                           .globalSurfaces = d->globalSurfaces};
     d->vcn = vcnlegacy_create(&cfg, d->err, sizeof(d->err));
     if (!d->vcn) {
       d->failure = VCNLEGACY_FAIL_DEVICE;
@@ -316,10 +318,15 @@ static unsigned firmware_errors(void* v) {
   return d ? d->fwErrors + vcnlegacy_firmware_errors(d->vcn) : 0;
 }
 
-const VcnLegacyCodec vcnmpeg2_codec = {.name = "mpeg2",
-                                       .create = create,
-                                       .destroy = destroy,
-                                       .decode = decode,
-                                       .last_error = last_error,
-                                       .failure = failure,
-                                       .firmware_errors = firmware_errors};
+static void set_global_surfaces(void* v, bool on) {
+  ((VcnMpeg2*)v)->globalSurfaces = on;
+}
+const VcnLegacyCodec vcnmpeg2_codec = {
+    .name = "mpeg2",
+    .create = create,
+    .destroy = destroy,
+    .decode = decode,
+    .last_error = last_error,
+    .failure = failure,
+    .firmware_errors = firmware_errors,
+    .set_global_surfaces = set_global_surfaces};
