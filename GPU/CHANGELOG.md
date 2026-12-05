@@ -2,6 +2,20 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Decoders 0.3.10: Firefox shows the picture
+
+- Firefox played the sound of a video our decoders took and showed a black picture. Firefox
+  draws in another process: it sends each decoded frame there by IOSurface ID, and that process
+  opens it with `IOSurfaceLookup`, which only finds surfaces made with `kIOSurfaceIsGlobal`.
+  Firefox asks for that flag in its session's destination attributes, but the decoders fill
+  buffers from pools of their own and never carried it over.
+- Every decoder (AV1, VP9, MPEG-2, VC-1, MPEG-4 and Motion JPEG) now reads the destination
+  attributes when a session starts (`VTDecoderSessionGetDestinationPixelBufferAttributes`) and
+  makes global surfaces only when the client asked for them (`common/vtglobal.h`). Safari and
+  Chrome pass surfaces by Mach port and do not ask, so theirs stay private, as before.
+- Checked on the RX 6800 XT with AV1, two processes: with Firefox's attributes another process
+  finds all three surfaces it looks up (none on 0.3.9); without them it finds none, as before.
+  300 frames, 0 errors, same speed.
 ## GPU sensors 0.9.4: GPU control on the RX 6900 XT (host tests only, not run on a 6900 XT)
 
 - **The RX 6900 XT (73BF rev C0) may now be written, not only read.** Since 0.8.0 the kext

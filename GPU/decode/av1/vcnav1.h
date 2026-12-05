@@ -26,6 +26,9 @@ void vcnav1_destroy(VcnAV1* d);
 // they cannot be read (or hold a frame), or VCNAV1_UNSUPPORTED when the
 // sequence header asks for what the engine does not decode.
 #define VCNAV1_UNSUPPORTED (-2)
+// Decode targets are IOSurfaces other processes can look up by ID
+// (kIOSurfaceIsGlobal), for a client that asked for them: common/vtglobal.h.
+void vcnav1_set_global_surfaces(VcnAV1* d, bool on);
 int vcnav1_configure(VcnAV1* d, const uint8_t* obus, size_t size);
 // Decode one temporal unit. Output frames are reported through fn
 // (synchronously).

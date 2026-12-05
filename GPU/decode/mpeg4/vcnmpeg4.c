@@ -13,6 +13,7 @@ static uint16_t al16(uint32_t v) { return (uint16_t)((v + 15) & ~15u); }
 typedef struct {
   Mpeg4Parser parser;
   VcnLegacy* vcn;
+  bool globalSurfaces;    // set_global_surfaces
   uint32_t frameNumber;   // one more for each VOP sent
   uint32_t refNumber[2];  // of the last two reference VOPs, [1] the later
   int refs;
@@ -181,7 +182,8 @@ static int on_picture(void* ctx, Mpeg4Parser* p, const Mpeg4Picture* pic) {
                            .width = p->width,
                            .height = p->height,
                            .alignSizeTo16 = true,
-                           .logSubsystem = "com.droga.vtmpeg4vcn"};
+                           .logSubsystem = "com.droga.vtmpeg4vcn",
+                           .globalSurfaces = d->globalSurfaces};
     d->vcn = vcnlegacy_create(&cfg, d->err, sizeof(d->err));
     if (!d->vcn) {
       d->failure = VCNLEGACY_FAIL_DEVICE;
@@ -352,10 +354,15 @@ static unsigned firmware_errors(void* v) {
   return d ? d->fwErrors + vcnlegacy_firmware_errors(d->vcn) : 0;
 }
 
-const VcnLegacyCodec vcnmpeg4_codec = {.name = "mpeg4",
-                                       .create = create,
-                                       .destroy = destroy,
-                                       .decode = decode,
-                                       .last_error = last_error,
-                                       .failure = failure,
-                                       .firmware_errors = firmware_errors};
+static void set_global_surfaces(void* v, bool on) {
+  ((VcnMpeg4*)v)->globalSurfaces = on;
+}
+const VcnLegacyCodec vcnmpeg4_codec = {
+    .name = "mpeg4",
+    .create = create,
+    .destroy = destroy,
+    .decode = decode,
+    .last_error = last_error,
+    .failure = failure,
+    .firmware_errors = firmware_errors,
+    .set_global_surfaces = set_global_surfaces};

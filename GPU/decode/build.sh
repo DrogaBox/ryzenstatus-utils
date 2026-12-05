@@ -131,7 +131,7 @@ if [[ ${1:-} == tests ]]; then
       -framework IOSurface -o $T/sessiontest-$c
   done
   # The JPEG plug-in's preparer and session against a made-up kext (it is tested also when it is not built).
-  xcrun clang $TFLAGS -Ijpeg tests/jpegtest.c jpeg/vcnjpeg.c jpeg/jpegprep.c -framework CoreFoundation \
+  xcrun clang $TFLAGS -Icommon -Ijpeg tests/jpegtest.c jpeg/vcnjpeg.c jpeg/jpegprep.c -framework CoreFoundation \
     -framework CoreVideo -framework CoreGraphics -framework ImageIO -framework IOKit -o $T/jpegtest
   xcrun clang++ -std=c++17 $TFLAGS -Iloader tests/loadertest.cpp -o $T/loadertest
   print "built the test programs in decode/$T"
