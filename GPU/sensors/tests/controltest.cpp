@@ -25,8 +25,8 @@ static Owner changedAt(uint64_t t) {
 static void card() {
   check(deviceAllowed(0x1002, 0x73BF, 0xC1),
         "the RX 6800 XT (73BF rev C1) is allowed");
-  check(!deviceAllowed(0x1002, 0x73BF, 0xC0),
-        "an RX 6900 XT (73BF rev C0) is not");
+  check(deviceAllowed(0x1002, 0x73BF, 0xC0),
+        "an RX 6900 XT (73BF rev C0) is allowed (0.9.4)");
   check(!deviceAllowed(0x1002, 0x73BF, 0xC3),
         "an RX 6800 (73BF rev C3) is not");
   check(!deviceAllowed(0x1002, 0x73AF, 0xC0),
@@ -1119,8 +1119,12 @@ static void readOnlyCard() {
             !deviceReadable(0x10DE, 0x73BF, 0xC0),
         "an RX 6800, a 73AF, a Navi 23 and another vendor are not");
   check(deviceAllowed(0x1002, 0x73BF, 0xC1) &&
-            !deviceAllowed(0x1002, 0x73BF, 0xC0),
-        "only the C1 may write");
+            deviceAllowed(0x1002, 0x73BF, 0xC0),
+        "both readable cards may write (0.9.4)");
+  for (uint32_t rev = 0; rev <= 0xFF; rev++)
+    check(!deviceReadable(0x1002, 0x73BF, rev) ||
+              deviceAllowed(0x1002, 0x73BF, rev),
+          "no readable card is left read-only");
   WritePrereqs ro{false, 1, 1, true, true, true, true};
   check(staticRefusal(ro) == WriteOff::ReadOnlyCard,
         "a read-only card with everything else in place: ReadOnlyCard");

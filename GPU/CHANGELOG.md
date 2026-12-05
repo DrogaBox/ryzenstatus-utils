@@ -2,6 +2,24 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## GPU sensors 0.9.4: GPU control on the RX 6900 XT (host tests only, not run on a 6900 XT)
+
+- **The RX 6900 XT (73BF rev C0) may now be written, not only read.** Since 0.8.0 the kext
+  read it exactly like the RX 6800 XT (routes, start-up limit, OD8 table, stock values, power
+  range) but never opened writing on it (`WriteOff` 15, `ReadOnlyCard`), so RyzenStatus showed
+  "This card can only be read". Every limit the control keeps comes from the card itself (the
+  start-up power limit, the OD8 range from escape 0x9f, the stock fan curve and clocks), so
+  `deviceAllowed` now takes revision C0 as well as C1, and the same checks apply. A tester's
+  RX 6900 XT reads through it (RyzenStatus page, 2026-12-05): start-up 289 W, power range
+  260-289 W, and the fan curve preview said the kext would accept it. No write has been run on an
+  RX 6900 XT yet.
+- `ReadOnlyCard` and its paths stay, for a card added to the readable list before its
+  writes are allowed; no card reaches it now. Its text no longer names a card: "this card can
+  only be read: writing never opens on it".
+- The app accepts GPUSensors 0.9.4 (`checkedReleases` gains "094"; `shippedRelease` is
+  "094"). The channel and the curve checks are unchanged from 0.9.3.
+- `controltest`: C0 is allowed, and no readable revision is left read-only.
+
 ## DaVinci Resolve 1.0.0: VP9 in WebM and Matroska on the GPU (checked on Tahoe 26.7.3)
 
 - **New part, `resolve/` and `install/resolve.sh`.** DaVinci Resolve decoded VP9 in MP4
