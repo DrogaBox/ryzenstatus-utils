@@ -82,6 +82,7 @@ if [[ ${1:-} == tests ]]; then
   xcrun clang $TFLAGS -Iav1 -Ivp9 tests/parsedigest.c av1/av1parse.c vp9/vp9parse.c -o $T/parsedigest
   xcrun clang $TFLAGS -Iav1 -Ivp9 tests/parsefuzz.c av1/av1parse.c vp9/vp9parse.c -o $T/parsefuzz
   xcrun clang $TFLAGS -Iav1 tests/av1state.c av1/av1parse.c -o $T/av1state
+  xcrun clang $TFLAGS -Icommon tests/keeptest.c -o $T/keeptest
   # The colour of the pictures: the parsers' colour fields, the HDR metadata and the
   # attachments the plug-ins set (common/vtcolor.h), on a real pixel buffer.
   xcrun clang $TFLAGS -Iav1 -Ivp9 -Icommon tests/colortest.c av1/av1parse.c vp9/vp9parse.c \

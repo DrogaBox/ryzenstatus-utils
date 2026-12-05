@@ -388,6 +388,21 @@ int main(int argc, char** argv) {
              handover_ref_depth == 8);
   av1_parser_free(p);
 
+  // 8. show_existing of an empty reference slot is refused at parse time
+  // (before this check the parser called the callback with shown++ and
+  // returned success; vcnav1_decode refused later).
+  av1_parser_init(p);
+  got = (Seen){0};
+  expect("sequence header alone parses",
+         !av1_parse_temporal_unit(p, seq_obu, seq_n, on_frame, &got));
+  // MSB-first: show_existing_frame=1, frame_to_show_map_idx=0. No refs yet.
+  static const uint8_t se_payload[] = {0x80};
+  nb = put_obu(buf, kObuFrameHeader, se_payload, sizeof(se_payload));
+  r = av1_parse_temporal_unit(p, buf, nb, on_frame, &got);
+  expect("show_existing of a missing reference is refused",
+         r != 0 && got.shown == 0);
+  av1_parser_free(p);
+
   free(p);
   return failures ? 1 : 0;
 }

@@ -2,6 +2,19 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Decoders 0.3.11 and VCNJpeg 1.0.1: fixes from Izzy (host tests only)
+
+From Izzy's vcn-video-decoders (c1d32438), ported to this tree.
+
+- AV1: a frame that shows, sizes itself from, or takes its primary reference from an empty
+  reference slot is refused (`missing_ref`, reported as a missing reference) instead of being
+  sent to the GPU with nothing in that slot.
+- AV1 and VP9: when the list of pictures kept across a rebuild after a sleep cannot be
+  allocated, the pictures are put back and the frame fails, instead of losing them
+  (`common/vcnkeep.h`, `tests/keeptest.c`).
+- VCNJpeg: giving the power client back with no accelerator found now clears the flag, so a
+  later request can run again; before, it stayed set for good (`jpeg/tests/power_test.cpp`).
+
 ## Decoders 0.3.10: Firefox shows the picture
 
 - Firefox played the sound of a video our decoders took and showed a black picture. Firefox

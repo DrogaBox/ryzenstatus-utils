@@ -38,6 +38,7 @@ if [[ ${1:-} == tests ]]; then
       -fno-sanitize-recover=undefined -I$HERE/kext -I$HERE/tools -I$ROOT/decode/jpeg)
   xcrun clang++ $TF $HERE/tests/cmds_test.cpp -o $T/cmds_test
   xcrun clang++ $TF -DJC_MAX_DIM=16384 $HERE/tests/apps_test.cpp -o $T/apps_test
+  xcrun clang++ $TF $HERE/tests/power_test.cpp -o $T/power_test
   xcrun clang -arch x86_64 -O1 -Wall -Wextra -Werror $HERE/tests/hwlibs_oracle.c -o $T/hwlibs_oracle
   xcrun clang -arch x86_64 -O1 -Wall -Wextra -Werror $HERE/tests/x6000_oracle.c -o $T/x6000_oracle
   print "built the test programs in jpeg/build/tests"

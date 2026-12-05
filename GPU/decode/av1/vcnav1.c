@@ -13,6 +13,7 @@
 
 #include "avd.h"
 #include "vcndriver.h"
+#include "vcnkeep.h"
 #include "vtglobal.h"
 
 int vcnav1_debug = 0;
@@ -271,6 +272,14 @@ VcnAV1* vcnav1_create(uint32_t maxWidth, uint32_t maxHeight, char* err,
   // The driver takes width * height * 60 in 32 bits, and not 0.
   if (!maxWidth || !maxHeight || maxWidth > 8192 || maxHeight > 4352)
     FAIL("session size %ux%u out of range", maxWidth, maxHeight);
+  // Match submit() and the VP9 create gate: do not open the accelerator until
+  // the process opts in (plugin sets vcnav1_gpu_armed; tools set the env).
+  {
+    const char* arm = getenv("VCNAV1_ALLOW_GPU");
+    if (!__atomic_load_n(&vcnav1_gpu_armed, __ATOMIC_RELAXED) &&
+        (!arm || strcmp(arm, "yes-i-know-it-can-hang")))
+      FAIL("GPU submission disabled (set VCNAV1_ALLOW_GPU)");
+  }
   char why[200];
   VcnDriverLib lib;
   if (!vcn_driver_load(&lib, why, sizeof(why))) FAIL("%s", why);
@@ -307,13 +316,17 @@ VcnAV1* vcnav1_create(uint32_t maxWidth, uint32_t maxHeight, char* err,
 // queue, never on this thread (see the note below). False when the rebuild
 // fails: the caller then stops the session as PR 160 did.
 static bool av1_rebuild(VcnAV1* d, char* why, size_t whyLen) {
+  CVPixelBufferRef savedDpb[NUM_DPB];
+  CVPixelBufferRef savedHidden = d->hidden;
   CVPixelBufferRef old[NUM_DPB + 1];
   int n = 0;
-  for (int i = 0; i < NUM_DPB; i++)
+  for (int i = 0; i < NUM_DPB; i++) {
+    savedDpb[i] = d->dpb[i];
     if (d->dpb[i]) {
       old[n++] = d->dpb[i];
       d->dpb[i] = NULL;
     }
+  }
   if (d->hidden) {  // its own reference to one of them
     old[n++] = d->hidden;
     d->hidden = NULL;
@@ -323,12 +336,17 @@ static bool av1_rebuild(VcnAV1* d, char* why, size_t whyLen) {
   // close of a video context goes through PowerPlay's notify, which can wait
   // after a failed wake (vcnsession.c, vcn_session_close). Nothing of the new
   // session waits for it, and the pictures are let go only after it, because a
-  // command the wake dropped may still write into them. 0.3.7 closed it here
-  // whenever the last command had finished, which is the normal path and the
-  // one the teardown queue exists for. Without memory for the list the pictures
-  // are never let go.
-  CVPixelBufferRef* keep = n ? malloc((size_t)n * sizeof(*keep)) : NULL;
-  if (keep) memcpy(keep, old, (size_t)n * sizeof(*keep));
+  // command the wake dropped may still write into them.
+  bool oom = false;
+  CVPixelBufferRef* keep =
+      (CVPixelBufferRef*)vcn_keep_alloc((void* const*)old, n, &oom);
+  if (oom) {
+    // Keep ownership; fail the rebuild without scheduling drop_later.
+    vcn_keep_restore((void**)d->dpb, NUM_DPB, (void**)&d->hidden,
+                     (void* const*)savedDpb, savedHidden);
+    snprintf(why, whyLen, "out of memory keeping pictures across rebuild");
+    return false;
+  }
   int kept = keep ? n : 0;
   vcn_session_drop_later(&d->s, "AV1 session from before the sleep",
                          "the system slept since it opened", ^{
@@ -1028,6 +1046,10 @@ int vcnav1_decode(VcnAV1* d, const uint8_t* tu, size_t size, int64_t userTag,
     return -1;
   }
   int r = av1_parse_temporal_unit(&d->parser, tu, size, on_frame, d);
+  if (r && d->parser.missing_ref) {
+    d->failure = VCNAV1_FAIL_REFERENCE;
+    if (!d->err[0]) snprintf(d->err, sizeof(d->err), "missing reference");
+  }
   if (r && !d->err[0])
     snprintf(d->err, sizeof(d->err), "bitstream parse error");
   return r;
