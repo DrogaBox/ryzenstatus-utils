@@ -433,6 +433,21 @@ if [[ -z "$MOUNT" || ! -d "$MOUNT" ]]; then
     exit 1
 fi
 
+# Finder or Spotlight can hold the volume for a few seconds after the window
+# closes: a single detach then fails and, with -quiet under set -e, the script
+# stopped with exit 1 and no message (CI, Dec 2026). Retry, then force, and say
+# what failed.
+detach_mount() {
+    local try
+    for try in 1 2 3 4 5; do
+        hdiutil detach "$1" -quiet 2>/dev/null && return 0
+        sleep 2
+    done
+    hdiutil detach "$1" -force && return 0
+    echo "✗ Error: could not detach $1" >&2
+    return 1
+}
+
 echo "▸ Arranging window (icons, arrow, background)…"
 # Finder automation lays out the window; best-effort so a headless hiccup never
 # fails the release (the DMG is still valid, just unstyled that once).
@@ -493,8 +508,7 @@ elif (( STYLE_STATUS != 0 )); then
 fi
 
 sync
-hdiutil detach "$MOUNT" -quiet \
-    || hdiutil detach "$MOUNT" -force -quiet
+detach_mount "$MOUNT"
 MOUNT=""
 
 echo "▸ Compressing…"
@@ -530,7 +544,7 @@ GPU_VERIFY_OUT="$(codesign --verify --deep --strict "$MOUNTED_GPU_APP" 2>&1)" \
 for item in GPUSensors.kext VCNVTLoader.kext VCNEncodeFloor.kext GPU-LICENSE.txt GPU-NOTICE.md; do
     [[ -e "$MOUNT/Kexts/$item" ]] || image_fail "Kexts/$item is missing from the DMG"
 done
-hdiutil detach "$MOUNT" -quiet || hdiutil detach "$MOUNT" -force -quiet
+detach_mount "$MOUNT"
 MOUNT=""
 echo "  ✓ one app at the top, $GPU_FOLDER/$GPU_APP_NAME.app finds its parts, Kexts/ complete"
 
