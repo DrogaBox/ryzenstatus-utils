@@ -11821,6 +11821,74 @@ struct MetricsTests {
         expect(emptyReport.contains("kext not connected (expected \(HardwareValidation.expectedKextVersion))"),
                "a missing connection is stated, not rendered as an empty version")
 
+        // MARK: Hardware validation — CPU identity for untested families
+        //
+        // Zen 4/5 testers paste this report; the raw CPUID and the kext's own
+        // decode must both be in it, so a wrong family/model path is visible.
+
+        let raphael = HardwareValidation.decodeCpuSignature(0x00A60F12)
+        expect(raphael.family == 0x19 && raphael.model == 0x61 && raphael.stepping == 2,
+               "CPUID 0x00A60F12 decodes to Raphael, family 19h model 61h stepping 2")
+        let graniteRidge = HardwareValidation.decodeCpuSignature(0x00B40F40)
+        expect(graniteRidge.family == 0x1A && graniteRidge.model == 0x44 && graniteRidge.stepping == 0,
+               "CPUID 0x00B40F40 decodes to Granite Ridge, family 1Ah model 44h")
+        let vermeer = HardwareValidation.decodeCpuSignature(0x00A20F12)
+        expect(vermeer.family == 0x19 && vermeer.model == 0x21,
+               "CPUID 0x00A20F12 decodes to Vermeer, family 19h model 21h")
+
+        var zen4 = snapshot
+        zen4.osVersion = "26.1 (25B78)"
+        zen4.cpuBrand = "AMD Ryzen 9 7950X 16-Core Processor"
+        zen4.cpuSignature = 0x00A60F12
+        zen4.cpuMicrocode = 0x0A601209
+        zen4.kextCpuFamily = 0x19
+        zen4.kextCpuModel = 0x61
+        zen4.kextPhysicalCores = 16
+        zen4.kextProfile = "Zen 4 (Telemetry only, CPPC)"
+        zen4.ccdTempsC = [45.25, 47.5]
+        zen4.coreClocksMHz = [4500, 5100, 3000]
+        zen4.cppcActive = true
+        zen4.cppcEPP = 0x80
+        let zen4Report = HardwareValidation.report(zen4, samples: [], now: reportDate)
+        expect(zen4Report.contains("cpu:") && zen4Report.contains("sensors:"),
+               "the report carries the cpu and sensors sections")
+        expect(zen4Report.contains("\"AMD Ryzen 9 7950X 16-Core Processor\"  macOS 26.1 (25B78)"),
+               "the report names the CPU and the macOS build")
+        expect(zen4Report.contains("cpuid 0x00A60F12 -> family 19h model 61h stepping 2, microcode 0xA601209"),
+               "the report carries the raw CPUID signature and its decode")
+        expect(zen4Report.contains("kext family 19h model 61h, 16 cores, profile Zen 4 (Telemetry only, CPPC)"),
+               "the report carries the kext's own decode and profile")
+        expect(zen4Report.contains("decode: kext matches cpuid"),
+               "matching decodes are stated")
+        expect(zen4Report.contains("ccd temps (2): 45.2 47.5 C") || zen4Report.contains("ccd temps (2): 45.3 47.5 C"),
+               "CCD temperatures ride along")
+        expect(zen4Report.contains("core clocks (3): min=3000 avg=4200 max=5100 MHz")
+               && zen4Report.contains("  4500 5100 3000"),
+               "per-core clocks ride along, summary and list")
+        expect(zen4Report.contains("cppc: active=1 epp=0x80"), "the CPPC/EPP readback rides along")
+        expect(zen4Report.contains("ccd-scheduler: not loaded"), "a missing CCD scheduler is stated")
+
+        var mismatch = zen4
+        mismatch.kextCpuModel = 0x60
+        expect(HardwareValidation.report(mismatch, samples: [], now: reportDate)
+                   .contains("decode: MISMATCH between kext and cpuid"),
+               "a kext decode that disagrees with CPUID is flagged")
+
+        var scheduler = zen4
+        scheduler.ccdSchedulerStat = "state 3 mode 1 psets 2 new 0 kept 0 same 0 nohint 0\n"
+        scheduler.ccdSchedulerLog = "start\nlayout mismatch on 25B78"
+        let schedulerReport = HardwareValidation.report(scheduler, samples: [], now: reportDate)
+        expect(schedulerReport.contains("ccd-scheduler: state 3 mode 1 psets 2 new 0 kept 0 same 0 nohint 0")
+               && schedulerReport.contains("ccd-scheduler log: layout mismatch on 25B78"),
+               "the CCD scheduler state and its last log line ride along")
+
+        expect(emptyReport.contains("cpuid not reported by macOS")
+               && emptyReport.contains("kext did not report family/model")
+               && emptyReport.contains("ccd temps: none reported")
+               && emptyReport.contains("core clocks: none reported")
+               && emptyReport.contains("cppc: active=0 epp=n/a"),
+               "an empty snapshot states every missing CPU field")
+
         let timestamp = HardwareValidation.timestamp(reportDate)
         expect(timestamp.count == 23 && timestamp[timestamp.index(timestamp.startIndex, offsetBy: 10)] == " ",
                "timestamps use one fixed, locale-independent format: \(timestamp)")
