@@ -2,6 +2,19 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Decoder check: a warning when NootRX is loaded
+
+- `install/decoders.sh check` (and the app's decoder window) warns when NootRX is loaded.
+  NootRX loads GPU firmware of its own (SMU, PSP, VCN) in place of Apple's, and the decoders
+  were only ever tested with Apple's. A video-engine freeze reported on an RX 6600 with NootRX
+  (Tahoe 26.7.3, YouTube in a Chromium browser) did not come back on an RX 6800 XT with Apple's
+  firmware: the same two videos in Chrome and Comet, 46 switches, no GPU reset.
+- When Apple's driver supports the card by itself (its device ID is in the `IOPCIMatch` lists
+  of `AMDRadeonX6000.kext` on disk, read at check time), the warning says NootRX is not needed
+  there and to try WhateverGreen if videos freeze the Mac. Nothing is blocked.
+- `tests/nootrx_warning.sh`: six made-up Macs (native and non-native cards, no NootRX, an
+  unreadable driver plist), in `tests/run.sh`.
+
 ## Decoders 0.3.11 and VCNJpeg 1.0.1: fixes from Izzy (host tests only)
 
 From Izzy's vcn-video-decoders (c1d32438), ported to this tree.

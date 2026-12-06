@@ -120,6 +120,7 @@ The checks run in this order. `install` runs the same checks and stops if one fa
 | Authenticated-root disabled | macOS normally refuses to boot from a system volume that was changed. `csrutil authenticated-root status` must say `disabled`. You turn it off from Recovery with `csrutil authenticated-root disable` |
 | macOS accepts the plug-ins | Safari decodes video in protected Apple programs that refuse plug-ins not signed by Apple. One of the four options below must allow these exact plug-ins; `check` verifies them before anything is installed |
 | Supported AMD GPU | A warning only. Radeon RX 6800, 6800 XT and 6900 XT (Navi 21), plus RX 6950 XT and RX 6900 XT XTXH when OpenCore presents them as `0x73BF` (never run); see [docs/hardware.md](../docs/hardware.md) |
+| NootRX | A warning only, shown when NootRX is loaded. NootRX loads GPU firmware of its own in place of Apple's, and the decoders were only tested with Apple's. When Apple's driver supports the card by itself (its device ID is in `AMDRadeonX6000.kext`'s `IOPCIMatch`, such as the RX 6600 at `0x73FF`), it says NootRX is not needed there and to try WhateverGreen if videos freeze the Mac |
 | System video plug-ins intact | Apple's own plug-ins must all be in `/System/Library/Video/Plug-Ins`. If some are missing, `repair` puts them back |
 | Decoder bundles present | `decode/build` must hold both plug-ins. Run `./build.sh decode` |
 
