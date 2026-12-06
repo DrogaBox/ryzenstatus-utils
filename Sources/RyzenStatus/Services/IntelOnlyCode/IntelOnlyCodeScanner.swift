@@ -267,7 +267,9 @@ enum IntelOnlyCodeScanner {
                 checked += 1
                 if checked % 64 == 0 { progress(checked) }
                 guard startsWithMachOMagic(url) else { continue }
-                guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else { continue }
+                // Read, not mapped: a mapped file that another app truncates mid-scan (an update)
+                // would take the whole app down with SIGBUS.
+                guard let data = try? Data(contentsOf: url) else { continue }
                 let kinds = classify(data)
                 if !kinds.isEmpty { findings.append(Finding(file: url, kinds: kinds, root: root)) }
             }
