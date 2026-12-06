@@ -13,6 +13,22 @@ enum NotchHardwareAlertSupport {
         return value < release ? 0 : streak
     }
 
+    /// The island's hot-CPU and PPT marks are the ones set in Monitor > Alerts (the CPU
+    /// temperature and CPU power limits), so one number means "too hot" everywhere in the
+    /// app, whether or not the Monitor notification itself is on. The alert clears 7 °C or
+    /// 10 W below its mark.
+    static func thermalMarks(_ defaults: UserDefaults) -> (trigger: Double, release: Double) {
+        let limit = Defaults.sanitizedPercent(defaults.integer(forKey: DefaultsKey.monitorAlertCPUTemperatureThreshold),
+                                              fallback: 90, range: 70...105)
+        return (Double(limit), Double(limit) - 7)
+    }
+
+    static func powerMarks(_ defaults: UserDefaults) -> (trigger: Double, release: Double) {
+        let limit = Defaults.sanitizedMonitorAlertCPUPowerThreshold(
+            defaults.integer(forKey: DefaultsKey.monitorAlertCPUPowerThreshold))
+        return (Double(limit), Double(limit) - 10)
+    }
+
     static func cooledDown(_ last: Date?, now: Date, cooldown: TimeInterval) -> Bool {
         last.map { now.timeIntervalSince($0) >= cooldown } ?? true
     }
@@ -96,7 +112,9 @@ final class NotchHardwareAlertService {
         let text = FeatureStrings.notchIslandExtras(L10n.shared.language)
 
         if let temp = snapshot.cpuTemperature {
-            thermalStreak = NotchHardwareAlertSupport.nextStreak(thermalStreak, value: temp, trigger: 85, release: 78)
+            let marks = NotchHardwareAlertSupport.thermalMarks(.standard)
+            thermalStreak = NotchHardwareAlertSupport.nextStreak(thermalStreak, value: temp,
+                                                                 trigger: marks.trigger, release: marks.release)
             let unit = TemperatureUnit(rawValue: UserDefaults.standard.string(forKey: DefaultsKey.temperatureUnit) ?? "")
                 ?? .celsius
             if thermalStreak >= 3,
@@ -110,7 +128,9 @@ final class NotchHardwareAlertService {
         }
 
         if let power = snapshot.cpuPower {
-            powerStreak = NotchHardwareAlertSupport.nextStreak(powerStreak, value: power, trigger: 140, release: 130)
+            let marks = NotchHardwareAlertSupport.powerMarks(.standard)
+            powerStreak = NotchHardwareAlertSupport.nextStreak(powerStreak, value: power,
+                                                               trigger: marks.trigger, release: marks.release)
             if powerStreak >= 3,
                NotchHardwareAlertSupport.cooledDown(lastPowerAlert, now: now, cooldown: cooldown),
                NotchService.shared.show(NotchNotice(event: .hardwareAlert, title: text.powerAlert,
