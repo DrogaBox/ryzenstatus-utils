@@ -427,24 +427,29 @@ if [[ $created -ne 1 ]]; then
 fi
 ATTACH_OUTPUT="$(hdiutil attach "$RW" -nobrowse)"
 MOUNT="$(printf '%s\n' "$ATTACH_OUTPUT" | awk '/\/Volumes\// {print substr($0, index($0, "/Volumes/")); exit}')"
+MOUNT_DEV="$(printf '%s\n' "$ATTACH_OUTPUT" | awk '/^\/dev\/disk/ {print $1; exit}')"
 if [[ -z "$MOUNT" || ! -d "$MOUNT" ]]; then
     echo "✗ Could not find mounted volume in hdiutil output" >&2
     printf '%s\n' "$ATTACH_OUTPUT" >&2
     exit 1
 fi
 
-# Finder or Spotlight can hold the volume for a few seconds after the window
-# closes: a single detach then fails and, with -quiet under set -e, the script
-# stopped with exit 1 and no message (CI, Dec 2026). Retry, then force, and say
-# what failed.
+# Detach the image by its device, not its mount point: Finder can let go of the
+# volume late (a single detach failed), or the volume can already be gone from
+# /Volumes when the detach runs ("No such file or directory"), and with -quiet
+# under set -e either one stopped the script with exit 1 and no message (CI,
+# Dec 2026). Retry, then force; an image that is no longer attached is done.
+image_attached() { hdiutil info 2>/dev/null | grep -q "^$1[[:space:]]"; }
 detach_mount() {
-    local try
+    local dev="$1" try
     for try in 1 2 3 4 5; do
-        hdiutil detach "$1" -quiet 2>/dev/null && return 0
+        image_attached "$dev" || return 0
+        hdiutil detach "$dev" -quiet 2>/dev/null && return 0
         sleep 2
     done
-    hdiutil detach "$1" -force && return 0
-    echo "✗ Error: could not detach $1" >&2
+    image_attached "$dev" || return 0
+    hdiutil detach "$dev" -force && return 0
+    echo "✗ Error: could not detach $dev" >&2
     return 1
 }
 
@@ -508,7 +513,7 @@ elif (( STYLE_STATUS != 0 )); then
 fi
 
 sync
-detach_mount "$MOUNT"
+detach_mount "$MOUNT_DEV"
 MOUNT=""
 
 echo "▸ Compressing…"
@@ -520,6 +525,7 @@ hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -o "$OUT" -quiet
 echo "▸ Checking the finished image…"
 ATTACH_OUTPUT="$(hdiutil attach "$OUT" -readonly -nobrowse -noautoopen)"
 MOUNT="$(printf '%s\n' "$ATTACH_OUTPUT" | awk '/\/Volumes\// {print substr($0, index($0, "/Volumes/")); exit}')"
+MOUNT_DEV="$(printf '%s\n' "$ATTACH_OUTPUT" | awk '/^\/dev\/disk/ {print $1; exit}')"
 image_fail() {
     echo "✗ Error: $1" >&2
     rm -f "$OUT"
@@ -544,7 +550,7 @@ GPU_VERIFY_OUT="$(codesign --verify --deep --strict "$MOUNTED_GPU_APP" 2>&1)" \
 for item in GPUSensors.kext VCNVTLoader.kext VCNEncodeFloor.kext GPU-LICENSE.txt GPU-NOTICE.md; do
     [[ -e "$MOUNT/Kexts/$item" ]] || image_fail "Kexts/$item is missing from the DMG"
 done
-detach_mount "$MOUNT"
+detach_mount "$MOUNT_DEV"
 MOUNT=""
 echo "  ✓ one app at the top, $GPU_FOLDER/$GPU_APP_NAME.app finds its parts, Kexts/ complete"
 
