@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.91.2] — 2026-12-06 — kexts 3.42.0 (No kext changes)
+
+**The GPU installer now warns when NootRX is loaded.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change. Only the GPU package's installer changed: the decoder plug-ins are byte-for-byte the same as in 1.91.1, and the kexts are the same code rebuilt (only their build date changed), so there is nothing to update in the GPU package unless you want the new check.
+
+### GPU installer
+
+- **NootRX warning**: the decoder check (in the RyzenStatus GPU installer and in `install/decoders.sh check`) shows a warning when NootRX is loaded. NootRX replaces the card's firmware with its own, and the decoders were only tested with Apple's. A video freeze reported on an RX 6600 with NootRX could not be reproduced on a card with Apple's firmware.
+- When Apple's own driver already supports the card (RX 6800, 6800 XT, 6900 XT, RX 6600, 6600 XT), the warning says NootRX is not needed there and to use WhateverGreen if videos freeze the Mac. The list of supported cards is read from Apple's driver on the Mac, not written into the installer. Nothing is blocked.
+
 ## [1.91.1] — 2026-12-05 — kexts 3.42.0 (No kext changes)
 
 **Firefox shows hardware-decoded video, GPU control opens on the RX 6900 XT, the encoding fix reaches 1.5.0, and VP9 WebM clips decode on the GPU in DaVinci Resolve.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change. Everything below is in the GPU package: open the RyzenStatus GPU installer in the disk image's "GPU RX 6000" folder to update it, then restart.
