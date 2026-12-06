@@ -1,10 +1,22 @@
 # Changelog
 
-## [1.92.0] — Unreleased — kexts 3.42.0 (No kext changes)
+## [1.92.0] — 2026-12-06 — kexts 3.42.0 (No kext changes)
+
+**RyzenStatus finds apps with Intel-only code, Dynamic Island alerts follow your limits, the hardware report is ready for Ryzen 7000/9000 testers, and the GPU installer finds the right EFI on its own.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
 
 ### Hardware Validation
 
 - **Apps with Intel-only code**: a new section in Settings › Hardware Validation finds apps whose bundled Intel code can make features fail or the app crash on AMD processors: the Intel MKL processor check (Discord's and Krisp's noise suppression, MATLAB, Waves and others built with MKL 2023 or older) and the Intel compiler's processor-dispatching memory routines. It looks in Applications, the modules Discord downloads and audio plug-ins, only when you press Scan Apps, and can be cancelled. Each app can be revealed in Finder, and the section links the fixes that apply: IntelMKLFixup for the MKL check (or says it is already loaded) and FriendlyAMD. RyzenStatus only reads the files; it never patches, re-signs or changes another app.
+- **Report for Ryzen 7000 and 9000**: the copied report now says which processor it came from (name, macOS build, the CPUID family, model and stepping, microcode) next to what the kext decoded, and flags a mismatch. It also lists CCD temperatures, per-core clocks, CPPC and EPP, and the CCD scheduler's state. Building it sends nothing to the processor. RyzenStatus has not run on Zen 4 or Zen 5 yet; these reports are how it gets there.
+
+### Dynamic Island
+
+- **Heat and power alerts follow your limits**: the island's CPU temperature alert used a fixed 85 °C and its power alert a fixed 140 W. Both now use the limits in Settings › Monitor › Alerts (CPU temperature, CPU power), whether or not those notifications are on, and clear 7 °C / 10 W below the limit. With the default power limit the island's power alert now starts at 120 W.
+
+### GPU installer
+
+- **Two OpenCore EFI partitions**: when OpenCore is on more than one disk and does not say which one it started from, the installers that put a kext on the EFI no longer stop and ask for `--efi`. They pick the copy whose kexts match the ones this Mac is running; for identical copies, the one on macOS's own disk, stated as a guess. The decoder plug-ins and kexts are the same code as in 1.91.2, so the GPU package needs no update unless the installer stopped and asked for `--efi`.
+- `install/resolve.sh check`: on a Resolve other than 21.2 the message now says the library was made for 21.2 and to update Resolve.
 
 ## [1.91.2] — 2026-12-06 — kexts 3.42.0 (No kext changes)
 
