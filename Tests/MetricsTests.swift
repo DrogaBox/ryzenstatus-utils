@@ -14544,6 +14544,7 @@ struct MetricsTests {
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
                 ("LongHistoryCPUTests", LongHistoryCPUTests.run),
                 ("MonitorCSVTests", MonitorCSVTests.run),
+                ("IntelOnlyCodeTests", IntelOnlyCodeTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks
