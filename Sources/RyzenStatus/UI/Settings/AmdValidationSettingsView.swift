@@ -39,6 +39,7 @@ struct AmdValidationSettingsView: View {
             probesSection
             samplesSection
             reportSection
+            IntelOnlyAppsSection()
         }
         .formStyle(.grouped)
         .onAppear { refreshSnapshot() }

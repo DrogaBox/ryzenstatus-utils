@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.92.0] — Unreleased — kexts 3.42.0 (No kext changes)
+
+### Hardware Validation
+
+- **Apps with Intel-only code**: a new section in Settings › Hardware Validation finds apps whose bundled Intel code can make features fail or the app crash on AMD processors: the Intel MKL processor check (Discord's and Krisp's noise suppression, MATLAB, Waves and others built with MKL 2023 or older) and the Intel compiler's processor-dispatching memory routines. It looks in Applications, the modules Discord downloads and audio plug-ins, only when you press Scan Apps, and can be cancelled. Each app can be revealed in Finder, and the section links the fixes that apply: IntelMKLFixup for the MKL check (or says it is already loaded) and FriendlyAMD. RyzenStatus only reads the files; it never patches, re-signs or changes another app.
+
 ## [1.91.2] — 2026-12-06 — kexts 3.42.0 (No kext changes)
 
 **The GPU installer now warns when NootRX is loaded.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change. Only the GPU package's installer changed: the decoder plug-ins are byte-for-byte the same as in 1.91.1, and the kexts are the same code rebuilt (only their build date changed), so there is nothing to update in the GPU package unless you want the new check.

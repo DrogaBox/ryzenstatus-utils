@@ -449,7 +449,8 @@ enum SettingsDirectory {
                 SettingsDirectoryItem(page: .amdValidation, title: FeatureStrings.validation(language).sidebarTitle,
                                       icon: "checkmark.seal",
                                       keywords: ["validation", "probe", "kextstat", "hardware",
-                                                 "selftest", "validación"]),
+                                                 "selftest", "validación", "Intel", "MKL", "Krisp",
+                                                 FeatureStrings.intelOnlyCode(language).title]),
             ]),
             (categories.windowsControls, [
                 SettingsDirectoryItem(page: .mouse, title: s.tabMouse, icon: "computermouse",
