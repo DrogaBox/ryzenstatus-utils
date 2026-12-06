@@ -2,6 +2,21 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Two OpenCore EFI partitions: the right one is found without --efi
+
+- When more than one EFI partition holds OpenCore and OpenCore does not say which one it
+  started from (no bit `0x1` in `ExposeSensitiveData`), the installers that put a kext on
+  the EFI (sensors, loader, encoder, the window's Install) no longer stop and ask for
+  `--efi`. They compare each copy's `Kernel > Add` with the kexts this Mac is running: the
+  copy with the same versions is the one it started from, and an old copy on another disk
+  (older Lilu, WhateverGreen...) loses. Identical copies: the one on the disk macOS runs from,
+  stated as a guess with the other partition named. Only when even that cannot tell does it
+  stop as before. Reported by a tester with OpenCore on two disks.
+- `install/resolve.sh check`: on a Resolve other than 21.2 the message now says the library
+  was made for 21.2 and to update Resolve, instead of "not one the library knows".
+- `tests/efi_tiebreak.sh`: made-up EFI folders (same and older versions, codeless, disabled,
+  not running and out-of-range kexts, identical copies), in `tests/run.sh`.
+
 ## Decoder check: a warning when NootRX is loaded
 
 - `install/decoders.sh check` (and the app's decoder window) warns when NootRX is loaded.

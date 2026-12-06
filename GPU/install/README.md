@@ -267,7 +267,11 @@ reboot.
 
 Without `--efi` the script takes the EFI partition OpenCore says it started from. OpenCore
 only says so when `Misc > Security > ExposeSensitiveData` has bit `0x1`; otherwise the
-script takes the only partition that holds OpenCore. When there are several and it cannot
+script takes the only partition that holds OpenCore. When there are several, it compares
+each copy's `Kernel > Add` with the kexts this Mac is running: the copy with the same
+versions is the one this Mac started from (an old copy on another disk holds older versions
+of some of them). When the copies are identical it takes the one on the disk macOS runs
+from and says that this is a guess, naming the other partition. When even that cannot
 tell, it lists them and stops: run it again with `--efi diskNsM`. `--efi-folder DIR` works
 on a folder that holds `EFI/OC` instead, such as a USB stick that is already mounted, or a
 copy. `check` says so before any install, when it can tell without mounting anything: a

@@ -32,7 +32,8 @@
 #      (on made-up EFI folders), and that it accepts the AMFI functions of this Mac; and the
 #      boot arguments that decide whether it is needed at all: AMFI switched off and AMFIPass
 #      loaded but off, on made-up Macs (amfidetect); and the decoder check's NootRX warning,
-#      on made-up Macs (nootrx_warning)
+#      on made-up Macs (nootrx_warning); which of two OpenCore EFI partitions an install takes
+#      from the kexts this Mac is running, on made-up EFI folders (efi_tiebreak)
 #   5c. the GPU sensors: they build twice to the same bytes, their decisions, and that the
 #      kext accepts the PMLog function of this Mac's driver
 #   5d. the JPEG decoder kext: it builds twice to the same bytes, its door and the rule that
@@ -156,6 +157,9 @@ check "the boot arguments that decide whether the loader kext is needed" bootarg
 nootrx() { tests/nootrx_warning.sh > decode/build/tests/nootrx_warning.txt 2>&1 ||
   { cat decode/build/tests/nootrx_warning.txt; return 1; }; }
 check "the decoder check warns about NootRX, and names a card Apple's driver supports alone" nootrx
+efitb() { tests/efi_tiebreak.sh > decode/build/tests/efi_tiebreak.txt 2>&1 ||
+  { cat decode/build/tests/efi_tiebreak.txt; return 1; }; }
+check "with two OpenCore EFI partitions, the one whose kexts this Mac is running is taken" efitb
 layers() { decode/build/tests/layertest > decode/build/tests/layertest.txt ||
   { cat decode/build/tests/layertest.txt; return 1; }; }
 check "the MPEG-2, VC-1 and MPEG-4 codec layers send the firmware only what it decodes" layers

@@ -309,6 +309,91 @@ efi_booted() {
   return 2
 }
 
+# ---- telling two OpenCore copies apart ---------------------------------------------------------
+# When OpenCore does not say where it started from and more than one EFI partition holds it,
+# the kexts this Mac is running now tell the copies apart: the copy it started from holds the
+# same versions. An old copy on another disk (the usual case) holds older versions of some of
+# them. For each copy: the kexts its config.plist injects into this kernel (Kernel > Add,
+# enabled, for x86_64, inside MinKernel/MaxKernel) that are running, counted twice, by
+# whether the running one has the same version or another one. A kext that is not running
+# counts for neither (no matching hardware, codeless kexts), nor does one without a version.
+# Prints "<same> <other>" for the EFI/OC folder given.
+efi_running_match() { # folder-with-Kexts-and-config.plist
+  local oc=$1 loaded i entry bundle exe plist minv maxv arch id ver same=0 other=0 running
+  local kernel=${VCNVT_KERNEL_RELEASE-$(/usr/bin/uname -r)}
+  autoload -Uz is-at-least
+  loaded=$(loaded_kexts)
+  for (( i = 0; i < 512; i++ )); do
+    entry=$(/usr/bin/plutil -extract Kernel.Add.$i json -o - "$oc/config.plist" 2>/dev/null) || break
+    [[ $entry == *'"Enabled":true'* ]] || continue
+    bundle=$(print -r -- "$entry" | sed -n 's/.*"BundlePath":"\([^"]*\)".*/\1/p')
+    exe=$(print -r -- "$entry" | sed -n 's/.*"ExecutablePath":"\([^"]*\)".*/\1/p')
+    plist=$(print -r -- "$entry" | sed -n 's/.*"PlistPath":"\([^"]*\)".*/\1/p')
+    minv=$(print -r -- "$entry" | sed -n 's/.*"MinKernel":"\([^"]*\)".*/\1/p')
+    maxv=$(print -r -- "$entry" | sed -n 's/.*"MaxKernel":"\([^"]*\)".*/\1/p')
+    arch=$(print -r -- "$entry" | sed -n 's/.*"Arch":"\([^"]*\)".*/\1/p')
+    bundle=${bundle//\\\//\/}
+    plist=${plist//\\\//\/}
+    [[ -n $bundle && -n $exe ]] || continue
+    [[ -z $arch || $arch == Any || $arch == x86_64 ]] || continue
+    [[ -z $minv ]] || is-at-least $minv $kernel || continue
+    # OpenCore reads MaxKernel 25.0.0 as "any 25": the same here, plus a plain comparison.
+    [[ -z $maxv ]] || is-at-least $kernel $maxv ||
+      [[ ${kernel%%.*} == ${maxv%%.*} && ${maxv#*.} == 0.0 ]] || continue
+    id=$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$oc/Kexts/$bundle/${plist:-Contents/Info.plist}" 2>/dev/null)
+    ver=$(/usr/bin/plutil -extract CFBundleVersion raw -o - "$oc/Kexts/$bundle/${plist:-Contents/Info.plist}" 2>/dev/null)
+    [[ -n $id && -n $ver ]] || continue
+    running=$(print -r -- "$loaded" | awk -v id="$id" '{for (i = 1; i < NF; i++) if ($i == id) {v = $(i+1); gsub(/[()]/, "", v); print v; exit}}')
+    [[ -n $running ]] || continue
+    if [[ $running == $ver ]]; then (( same++ )); else (( other++ )); fi
+  done
+  print -r -- "$same $other"
+}
+# The whole disk (disk1) that macOS runs from, or nothing. A test stands in with VCNVT_ROOT_STORE.
+root_whole_disk() {
+  local store=${VCNVT_ROOT_STORE-$(/usr/sbin/diskutil info / 2>/dev/null | awk -F': *' '/APFS Physical Store/ {print $2; exit}')}
+  [[ $store =~ '^disk[0-9]+s[0-9]+$' ]] && print -r -- ${store%s*}
+}
+# Picks one of EFI_CANDIDATES from EFI_TB_MATCH (id -> "<same> <other>" of efi_running_match)
+# and EFI_TB_DISK (id -> its whole disk): of the copies with no running kext of another
+# version, the one with the most running kexts of the same version. When that leaves more
+# than one (identical copies), the one on the disk macOS runs from, said to be a guess. Sets
+# EFI_TB_ID and EFI_TB_WHY and returns 0, or returns 1 when nothing tells them apart.
+typeset -gA EFI_TB_MATCH EFI_TB_DISK
+EFI_TB_ID=""
+EFI_TB_WHY=""
+efi_tiebreak() {
+  local id same other best=-1 root
+  local -a clean=() top=() ondisk=() differs=() rest=()
+  EFI_TB_ID=""
+  EFI_TB_WHY=""
+  for id in $EFI_CANDIDATES; do
+    other=${${EFI_TB_MATCH[$id]:-0 0}#* }
+    if (( other )); then differs+=($id); else clean+=($id); fi
+  done
+  for id in $clean; do
+    same=${${EFI_TB_MATCH[$id]:-0 0}% *}
+    if (( same > best )); then best=$same; top=($id); elif (( same == best )); then top+=($id); fi
+  done
+  (( best > 0 )) || return 1
+  if (( ${#top} == 1 )); then
+    EFI_TB_ID=$top[1]
+    EFI_TB_WHY="it holds the same versions of the $best kexts this Mac is running"
+    (( ${#differs} )) && EFI_TB_WHY+="; ${(j:, :)differs} holds other versions of some of them"
+    rest=(${clean:#$EFI_TB_ID})
+    (( ${#rest} )) && EFI_TB_WHY+="; ${(j:, :)rest} holds fewer of them"
+    return 0
+  fi
+  root=$(root_whole_disk)
+  [[ -n $root ]] || return 1
+  for id in $top; do [[ ${EFI_TB_DISK[$id]:-} == $root ]] && ondisk+=($id); done
+  (( ${#ondisk} == 1 )) || return 1
+  EFI_TB_ID=$ondisk[1]
+  rest=(${top:#$EFI_TB_ID})
+  EFI_TB_WHY="a guess: ${(j: and :)top} hold the same kexts this Mac is running, and $EFI_TB_ID is on the disk macOS runs from ($root). If this Mac starts OpenCore from ${(j: or :)rest}, run again with --efi $rest[1]"
+  return 0
+}
+
 MOUNTED_BY_US=0
 EFI_MP=""
 OPEN_ID=""
@@ -316,7 +401,8 @@ OPEN_ID=""
 # Finds the EFI partition this Mac started OpenCore from, for a run that was not told which
 # one. Sets EFI_FOUND and returns 0; returns 1 with EFI_FIND_WHY set (and EFI_CANDIDATES
 # listing the partitions that hold OpenCore) when it cannot tell. First what OpenCore itself
-# says (boot-path), else the only EFI partition that holds OpenCore. Partitions are mounted
+# says (boot-path), else the only EFI partition that holds OpenCore, else the one whose kexts
+# match what this Mac is running (efi_tiebreak). Partitions are mounted
 # to look (so it needs root) and unmounted again; while one is open, OPEN_ID names it, so
 # the caller's exit trap unmounts it if the run is stopped.
 EFI_FOUND=""
@@ -330,6 +416,8 @@ efi_find_opencore() {
   EFI_FIND_WHY=""
   EFI_FIND_KIND=""
   EFI_CANDIDATES=()
+  EFI_TB_MATCH=()
+  EFI_TB_DISK=()
   id=$(efi_booted)
   rc=$?
   if (( rc == 0 )); then
@@ -349,7 +437,11 @@ efi_find_opencore() {
       MOUNTED_BY_US=1
     fi
     mp=$(efi_field $id 'Mount Point')
-    [[ -n $mp && -f $mp/EFI/OC/config.plist && -f $mp/EFI/OC/OpenCore.efi ]] && EFI_CANDIDATES+=($id)
+    if [[ -n $mp && -f $mp/EFI/OC/config.plist && -f $mp/EFI/OC/OpenCore.efi ]]; then
+      EFI_CANDIDATES+=($id)
+      EFI_TB_MATCH[$id]=$(efi_running_match $mp/EFI/OC)
+      EFI_TB_DISK[$id]=$(efi_field $id 'Part of Whole')
+    fi
     if [[ $OPEN_ID == $id ]]; then
       efi_close $id >/dev/null
       OPEN_ID=""
@@ -364,8 +456,13 @@ efi_find_opencore() {
        else
          EFI_FIND_WHY="no EFI partition with OpenCore was found; if yours is on a disk that is not connected, connect it"
        fi ;;
-    *) EFI_FIND_KIND=ambiguous
-       EFI_FIND_WHY="more than one EFI partition holds OpenCore (${(j:, :)EFI_CANDIDATES}) and OpenCore does not say which one this Mac started from" ;;
+    *) if efi_tiebreak; then
+         EFI_FOUND=$EFI_TB_ID
+         EFI_FIND_WHY="of the EFI partitions that hold OpenCore (${(j:, :)EFI_CANDIDATES}), $EFI_TB_WHY"
+       else
+         EFI_FIND_KIND=ambiguous
+         EFI_FIND_WHY="more than one EFI partition holds OpenCore (${(j:, :)EFI_CANDIDATES}), OpenCore does not say which one this Mac started from, and the kexts this Mac is running do not tell them apart"
+       fi ;;
   esac
   # A partition macOS cannot mount (a damaged or foreign FAT, another system's EFI) is not
   # where a kext can be put anyway; say it was skipped, so a wrong pick can be corrected
@@ -380,12 +477,12 @@ efi_find_opencore() {
 # The same choice for a plan or a check, before any password: no root, and nothing is
 # mounted, so a partition that is not mounted is not looked into. Sets EFI_GUESS to one of
 #   found      EFI_GUESS_ID is the partition an install takes: the one OpenCore says it
-#              started from, or the only one that holds OpenCore when every EFI partition is
-#              mounted
+#              started from, or, when every EFI partition is mounted, the only one that holds
+#              OpenCore or the one whose kexts match what this Mac is running (efi_tiebreak)
 #   open       the install decides, after the password: it mounts the partitions that are
 #              not mounted now to look inside
-#   ambiguous  more than one mounted EFI partition holds OpenCore and OpenCore does not say
-#              which one this Mac started from
+#   ambiguous  more than one mounted EFI partition holds OpenCore, OpenCore does not say
+#              which one this Mac started from, and the running kexts do not tell them apart
 #   foreign    OpenCore says it started from a partition that is not an EFI partition
 #   none       every EFI partition is mounted and none holds OpenCore
 # With ambiguous, foreign and none an install that is not told the partition stops before
@@ -401,6 +498,8 @@ efi_guess() {
   EFI_GUESS_ID=""
   EFI_GUESS_WHY=""
   EFI_CANDIDATES=()
+  EFI_TB_MATCH=()
+  EFI_TB_DISK=()
   id=$(efi_booted)
   rc=$?
   if (( rc == 0 )); then
@@ -420,15 +519,26 @@ efi_guess() {
       continue
     fi
     mp=$(efi_field $id 'Mount Point')
-    [[ -n $mp && -f $mp/EFI/OC/config.plist && -f $mp/EFI/OC/OpenCore.efi ]] && EFI_CANDIDATES+=($id)
+    if [[ -n $mp && -f $mp/EFI/OC/config.plist && -f $mp/EFI/OC/OpenCore.efi ]]; then
+      EFI_CANDIDATES+=($id)
+      EFI_TB_MATCH[$id]=$(efi_running_match $mp/EFI/OC)
+      EFI_TB_DISK[$id]=$(efi_field $id 'Part of Whole')
+    fi
   done
-  if (( ${#EFI_CANDIDATES} > 1 )); then
+  if (( ${#EFI_CANDIDATES} > 1 )) && (( ${#unmounted} == 0 )) && efi_tiebreak; then
+    EFI_GUESS=found
+    EFI_GUESS_ID=$EFI_TB_ID
+    EFI_GUESS_WHY="of the EFI partitions that hold OpenCore (${(j:, :)EFI_CANDIDATES}), $EFI_TB_WHY"
+  elif (( ${#EFI_CANDIDATES} > 1 )) && (( ${#unmounted} )) && efi_tiebreak; then
+    EFI_GUESS=open
+    EFI_GUESS_WHY="of the mounted EFI partitions that hold OpenCore (${(j:, :)EFI_CANDIDATES}), $EFI_TB_WHY; ${(j:, :)unmounted} is not mounted, so the install looks into it after the password and decides then"
+  elif (( ${#EFI_CANDIDATES} > 1 )); then
     EFI_GUESS=ambiguous
-    EFI_GUESS_WHY="more than one EFI partition holds OpenCore (${(j:, :)EFI_CANDIDATES}) and OpenCore does not say which one this Mac started from"
+    EFI_GUESS_WHY="more than one EFI partition holds OpenCore (${(j:, :)EFI_CANDIDATES}), OpenCore does not say which one this Mac started from, and the kexts this Mac is running do not tell them apart"
   elif (( ${#unmounted} )); then
     EFI_GUESS=open
     if (( ${#EFI_CANDIDATES} )); then
-      EFI_GUESS_WHY="$EFI_CANDIDATES[1] holds OpenCore; ${(j:, :)unmounted} is not mounted, so it is looked into only when installing, after the password. If it holds OpenCore too, the install stops before changing anything and says what to do"
+      EFI_GUESS_WHY="$EFI_CANDIDATES[1] holds OpenCore; ${(j:, :)unmounted} is not mounted, so it is looked into only when installing, after the password. If it holds OpenCore too, the install compares both with the kexts this Mac is running, and stops before changing anything when they do not tell them apart"
     else
       EFI_GUESS_WHY="no mounted EFI partition holds OpenCore; the install mounts ${(j:, :)unmounted} to look, after the password. If none or more than one holds OpenCore, it stops before changing anything and says what to do"
     fi
