@@ -385,6 +385,32 @@ extension HardwareValidation {
         snapshot.hasTelemetryPacket = packet != nil
         snapshot.packageTempC = packet.map { Double($0.packageTempC) } ?? 0
         snapshot.packagePowerW = packet.map { Double($0.packagePowerW) } ?? 0
+        if let packet {
+            let ccds = min(Int(packet.ccdCount), CPUSensorPacket.maxCCDs)
+            snapshot.ccdTempsC = packet.ccdTemperatures.prefix(ccds).map(Double.init)
+            snapshot.coreClocksMHz = packet.activeFrequenciesMHz.map(Double.init)
+        }
+
+        // CPU identity: sysctl reads plus values the sync already cached.
+        // Nothing here sends an SMU command or touches an MSR.
+        let osVersion = ProcessorModel.sysctlString(key: "kern.osproductversion")
+        let osBuild = ProcessorModel.sysctlString(key: "kern.osversion")
+        snapshot.osVersion = osBuild.isEmpty ? osVersion : "\(osVersion) (\(osBuild))"
+        snapshot.cpuBrand = ProcessorModel.sysctlString(key: "machdep.cpu.brand_string")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        snapshot.cpuSignature = UInt32(truncatingIfNeeded: ProcessorModel.sysctlInt64(key: "machdep.cpu.signature"))
+        snapshot.cpuMicrocode = ProcessorModel.sysctlInt64(key: "machdep.cpu.microcode_version")
+        snapshot.kextCpuFamily = controls.kextCpuFamily
+        snapshot.kextCpuModel = controls.kextCpuModel
+        snapshot.kextPhysicalCores = controls.kextPhysicalCores
+        let profile = controls.kextCpuProfile
+        if !profile.archName.isEmpty {
+            snapshot.kextProfile = "\(profile.archName) (\(profile.availableFeatures.joined(separator: ", ")))"
+        }
+        snapshot.cppcActive = controls.cppcActiveMode
+        snapshot.cppcEPP = controls.cppcCurrentEPP
+        snapshot.ccdSchedulerStat = CCDSchedulerService.readStat()
+        snapshot.ccdSchedulerLog = CCDSchedulerService.readLog()
 
         snapshot.privilegeChecked = controls.smuDiagnostics != nil || controls.smuDiagnosticsDenied
         snapshot.privilegeReported = controls.smuDiagnostics != nil

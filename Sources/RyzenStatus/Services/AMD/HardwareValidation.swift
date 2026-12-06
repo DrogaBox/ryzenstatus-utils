@@ -211,6 +211,35 @@ enum HardwareValidation {
         /// Whether its control found a card it supports; nil when the loaded
         /// service did not report a control state (or has an older kext).
         var gpuSensorsCardSupported: Bool? = nil
+        /// macOS version and build, e.g. "26.1 (25B78)".
+        var osVersion: String = ""
+        /// `machdep.cpu.brand_string`.
+        var cpuBrand: String = ""
+        /// `machdep.cpu.signature`: CPUID leaf 1 EAX as macOS read it. Kept
+        /// raw so a CPU the kext has never run on can be identified without
+        /// trusting the kext's own decode.
+        var cpuSignature: UInt32 = 0
+        /// `machdep.cpu.microcode_version`.
+        var cpuMicrocode: Int64 = 0
+        /// Family / model / physical cores as the kext decoded them
+        /// (selector 7); 0 when it did not answer.
+        var kextCpuFamily: Int = 0
+        var kextCpuModel: Int = 0
+        var kextPhysicalCores: Int = 0
+        /// The kext's profile name and capability list (selector 26), e.g.
+        /// "Zen 4 (Telemetry only, CPPC)"; empty when it did not answer.
+        var kextProfile: String = ""
+        /// Per-CCD temperatures and per-core effective clocks from the
+        /// selector 100 packet, as the kext delivers them.
+        var ccdTempsC: [Double] = []
+        var coreClocksMHz: [Double] = []
+        /// Selector 23 readback: CPPC autonomous mode and the EPP the kext holds.
+        var cppcActive: Bool = false
+        var cppcEPP: UInt8? = nil
+        /// `debug.ccd_stat` and `debug.ccd_log` from AMDCCDScheduler, nil when
+        /// the kext is not loaded.
+        var ccdSchedulerStat: String? = nil
+        var ccdSchedulerLog: String? = nil
         /// When the values above were read. The gates read like a live meter,
         /// so the page has to be able to say how stale they are.
         var capturedAt: Date? = nil
@@ -408,6 +437,85 @@ enum HardwareValidation {
         return "unrecognized (\(names.sorted().joined(separator: ", ")))"
     }
 
+    // MARK: - CPU identity
+
+    /// Family / model / stepping from a CPUID leaf 1 EAX, with the standard
+    /// extended-field rule (both extended fields apply when the base family
+    /// is 0xF, which every Zen part reports).
+    static func decodeCpuSignature(_ eax: UInt32) -> (family: Int, model: Int, stepping: Int) {
+        let baseFamily = Int((eax >> 8) & 0xF)
+        let baseModel = Int((eax >> 4) & 0xF)
+        let extFamily = Int((eax >> 20) & 0xFF)
+        let extModel = Int((eax >> 16) & 0xF)
+        let family = baseFamily == 0xF ? baseFamily + extFamily : baseFamily
+        let model = (baseFamily == 0xF || baseFamily == 0x6) ? (extModel << 4) | baseModel : baseModel
+        return (family, model, Int(eax & 0xF))
+    }
+
+    /// The "cpu:" block: what macOS read and what the kext decoded, side by
+    /// side, so a decode mismatch on a new CPU shows up in the paste itself.
+    static func cpuLines(_ s: Snapshot) -> [String] {
+        var lines: [String] = []
+        let brand = s.cpuBrand.isEmpty ? "?" : s.cpuBrand
+        lines.append("name \"\(brand)\"  macOS \(s.osVersion.isEmpty ? "?" : s.osVersion)")
+        var macosFamily: Int?
+        var macosModel: Int?
+        if s.cpuSignature != 0 {
+            let id = decodeCpuSignature(s.cpuSignature)
+            macosFamily = id.family
+            macosModel = id.model
+            lines.append(String(format: "cpuid 0x%08X -> family %02Xh model %02Xh stepping %d, microcode 0x%llX",
+                                s.cpuSignature, id.family, id.model, id.stepping, s.cpuMicrocode))
+        } else {
+            lines.append("cpuid not reported by macOS")
+        }
+        if s.kextCpuFamily != 0 {
+            let profile = s.kextProfile.isEmpty ? "no profile reported" : "profile \(s.kextProfile)"
+            lines.append(String(format: "kext family %02Xh model %02Xh, %d cores, %@",
+                                s.kextCpuFamily, s.kextCpuModel, s.kextPhysicalCores, profile))
+            if let f = macosFamily, let m = macosModel {
+                lines.append(f == s.kextCpuFamily && m == s.kextCpuModel
+                             ? "decode: kext matches cpuid"
+                             : "decode: MISMATCH between kext and cpuid")
+            }
+        } else {
+            lines.append("kext did not report family/model")
+        }
+        return lines
+    }
+
+    /// The "sensors:" block: CCD temperatures, per-core clocks, CPPC/EPP and
+    /// the CCD scheduler, all as already read; nothing here asks the kext.
+    static func sensorLines(_ s: Snapshot) -> [String] {
+        var lines: [String] = []
+        if s.ccdTempsC.isEmpty {
+            lines.append("ccd temps: none reported")
+        } else {
+            lines.append("ccd temps (\(s.ccdTempsC.count)): "
+                         + s.ccdTempsC.map(decimal).joined(separator: " ") + " C")
+        }
+        if s.coreClocksMHz.isEmpty {
+            lines.append("core clocks: none reported")
+        } else {
+            let clocks = s.coreClocksMHz
+            let avg = clocks.reduce(0, +) / Double(clocks.count)
+            lines.append("core clocks (\(clocks.count)): min=\(Int(clocks.min() ?? 0)) "
+                         + "avg=\(Int(avg)) max=\(Int(clocks.max() ?? 0)) MHz")
+            lines.append("  " + clocks.map { String(Int($0)) }.joined(separator: " "))
+        }
+        lines.append("cppc: active=\(s.cppcActive ? 1 : 0) epp="
+                     + (s.cppcEPP.map { String(format: "0x%02X", $0) } ?? "n/a"))
+        if let stat = s.ccdSchedulerStat {
+            lines.append("ccd-scheduler: \(stat.trimmingCharacters(in: .whitespacesAndNewlines))")
+            if let log = s.ccdSchedulerLog, !log.isEmpty {
+                lines.append("ccd-scheduler log: \(log.split(separator: "\n").last.map(String.init) ?? "")")
+            }
+        } else {
+            lines.append("ccd-scheduler: not loaded")
+        }
+        return lines
+    }
+
     // MARK: - Report
 
     /// The paste-able ASCII artifact for one probe snapshot.
@@ -422,6 +530,9 @@ enum HardwareValidation {
                      + "kext \(s.kextVersion.isEmpty ? "not connected" : s.kextVersion) "
                      + "(expected \(s.expectedKextVersion))")
         lines.append("captured \(timestamp(s.capturedAt ?? now))")
+        lines.append("")
+        lines.append("cpu:")
+        lines.append(contentsOf: cpuLines(s).map { "  " + $0 })
         lines.append("")
         lines.append("preconditions:")
         for result in gates(s) {
@@ -451,6 +562,9 @@ enum HardwareValidation {
                      + "  floor=PWM\(AMDFanSafety.minimumManualPWM)"
                      + " guard=\(decimal(AMDFanSafety.thermalGuardTempC)) C/PWM\(AMDFanSafety.thermalGuardPWM)"
                      + " failsafe=PWM\(AMDFanSafety.failsafePWM)")
+        lines.append("")
+        lines.append("sensors:")
+        lines.append(contentsOf: sensorLines(s).map { "  " + $0 })
         lines.append("")
         lines.append("smu:")
         if s.smuLines.isEmpty {

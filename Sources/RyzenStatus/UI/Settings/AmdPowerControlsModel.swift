@@ -33,6 +33,14 @@ final class AmdPowerControlsModel: ObservableObject {
     @Published private(set) var lastWriteStatus: kern_return_t?
     @Published var isLoading: Bool = false
 
+    /// What the kext decoded about this CPU (selector 7 family/model/cores,
+    /// selector 26 profile), copied on every sync for the hardware-validation
+    /// report. Not published: no view draws them, they only travel in text.
+    private(set) var kextCpuFamily = 0
+    private(set) var kextCpuModel = 0
+    private(set) var kextPhysicalCores = 0
+    private(set) var kextCpuProfile = ProcessorModel.CPUProfile()
+
     // Rolling history for the AMD panel graphs — 60 samples, at least 2.5 s
     // apart (about 3 min at the 3 s poll) however many surfaces call
     // syncFromKext. Sampled inside syncFromKext, so no new timers.
@@ -491,6 +499,10 @@ final class AmdPowerControlsModel: ObservableObject {
         // S8.2 fallback for the per-CCD row count when the kext's register
         // probe has not run (0): Vermeer packs 8 cores per CCD.
         let physicalCores = await ProcessorModel.shared.physicalCoreCount
+        kextCpuFamily = await ProcessorModel.shared.cpuFamily
+        kextCpuModel = await ProcessorModel.shared.cpuModel
+        kextPhysicalCores = physicalCores
+        kextCpuProfile = profile
 
         cppcSupported = kernelAnswered
         legacyPstateAllowed = profile.legacyPstateAllowed
