@@ -12709,11 +12709,11 @@ struct MetricsTests {
                 // The Wonder Boy side: the catalog, the state, the wardrobe, the words.
                 do {
                     let all = NotchMascotSynergyCatalog.all
-                    expect(all.count == 491 && NotchMascotSynergyCatalog.total == 491, "the catalog holds 491 combos")
-                    expect(all.map(\.number) == Array(1...491) && Set(all.map(\.id)).count == 491,
-                           "the combos are numbered 1 to 491 with an id each")
+                    expect(all.count == 546 && NotchMascotSynergyCatalog.total == 546, "the catalog holds 546 combos")
+                    expect(all.map(\.number) == Array(1...546) && Set(all.map(\.id)).count == 546,
+                           "the combos are numbered 1 to 546 with an id each")
                     let sizes = SynergyCategory.allCases.map { NotchMascotSynergyCatalog.synergies(in: $0).count }
-                    expect(sizes == [15, 20, 15, 15, 12, 12, 12, 16, 10, 8, 50, 47, 29, 12, 16, 22, 24, 20, 16, 8, 38, 37, 37],
+                    expect(sizes == [15, 20, 15, 15, 12, 12, 12, 16, 10, 8, 50, 47, 29, 12, 16, 22, 24, 20, 16, 8, 38, 37, 37, 55],
                            "each family holds its share: \(sizes)")
                     expect(NotchMascotSynergyCatalog.synergies(in: .oddities).allSatisfy { synergy in
                         switch synergy.match {
@@ -13698,20 +13698,22 @@ struct MetricsTests {
                            "snacks score in arcade points")
 
                     // The wardrobe: drawn and named in every language.
-                    expect(NotchMascotAccessory.allCases.count == 209 && NotchMascotAccessory.rpgItems.count == 32
+                    expect(NotchMascotAccessory.allCases.count == 225 && NotchMascotAccessory.rpgItems.count == 32
                            && NotchMascotAccessory.shopItems.count == 24 && NotchMascotAccessory.danceItems.count == 7
                            && NotchMascotAccessory.toyItems.count == 12 && NotchMascotAccessory.partyItems.count == 16
                            && NotchMascotAccessory.oddityItems.count == 16 && NotchMascotAccessory.craftItems.count == 8
                            && NotchMascotAccessory.fairItems.count == 24
                            && NotchMascotAccessory.labItems.count == 24 && NotchMascotAccessory.mayhemItems.count == 24
-                           && NotchMascotAccessory.wardrobe.count == 205,
-                           "two hundred and nine accessories, two hundred and five to pick")
+                           && NotchMascotAccessory.theaterItems.count == 16
+                           && NotchMascotAccessory.wardrobe.count == 221,
+                           "two hundred and twenty-five accessories, two hundred and twenty-one to pick")
                     expect(NotchMascotAccessory.rpgItems.allSatisfy { $0.isPurchasable }, "the thirty-two are bought in the shop now")
                     let sample = NotchMascotWearableFrame(outline: CGRect(x: 4, y: 6, width: 20, height: 18), size: 28,
                                                           leftEye: CGPoint(x: 11, y: 14), rightEye: CGPoint(x: 18, y: 14))
                     for item in NotchMascotAccessory.rpgItems + NotchMascotAccessory.danceItems + NotchMascotAccessory.toyItems
                         + NotchMascotAccessory.partyItems + NotchMascotAccessory.oddityItems + NotchMascotAccessory.craftItems
-                        + NotchMascotAccessory.fairItems + NotchMascotAccessory.labItems + NotchMascotAccessory.mayhemItems {
+                        + NotchMascotAccessory.fairItems + NotchMascotAccessory.labItems + NotchMascotAccessory.mayhemItems
+                        + NotchMascotAccessory.theaterItems {
                         let parts = NotchMascotWearableShapes.parts(for: item, in: sample)
                         expect(!parts.isEmpty && parts.allSatisfy { !$0.path.boundingBoxOfPath.isNull }, "\(item) is drawn")
                     }
@@ -13746,6 +13748,7 @@ struct MetricsTests {
                 let purchasable = NotchMascotAccessory.rpgItems + NotchMascotAccessory.shopItems + NotchMascotAccessory.danceItems + NotchMascotAccessory.toyItems
                     + NotchMascotAccessory.partyItems + NotchMascotAccessory.oddityItems + NotchMascotAccessory.craftItems
                     + NotchMascotAccessory.fairItems + NotchMascotAccessory.labItems + NotchMascotAccessory.mayhemItems
+                    + NotchMascotAccessory.theaterItems
                 expect(purchasable.allSatisfy { $0.price > 0 && $0.rarity.priceRange.contains($0.price) },
                        "every thing for sale costs what its rarity costs")
                 expect(NotchMascotAccessory.allCases.filter { !$0.isPurchasable }.allSatisfy { $0.price == 0 },
@@ -14025,7 +14028,7 @@ struct MetricsTests {
                    && NotchMascotAccessory.wardrobe.count == 18 + NotchMascotAccessory.rpgItems.count + NotchMascotAccessory.shopItems.count + NotchMascotAccessory.danceItems.count + NotchMascotAccessory.toyItems.count
                        + NotchMascotAccessory.partyItems.count + NotchMascotAccessory.oddityItems.count + NotchMascotAccessory.craftItems.count
                        + NotchMascotAccessory.fairItems.count + NotchMascotAccessory.labItems.count
-                       + NotchMascotAccessory.mayhemItems.count
+                       + NotchMascotAccessory.mayhemItems.count + NotchMascotAccessory.theaterItems.count
                    && NotchMascotAccessory.wardrobe.prefix(18).allSatisfy { $0.unlockLevel < NotchMascotForm.golden.unlockLevel },
                    "one accessory unlocks at each of the first eighteen levels, all before the first transformation")
             expect(NotchMascotAccessory.monocle.placement == .eyes && NotchMascotAccessory.eyePatch.placement == .eyes
@@ -14598,6 +14601,7 @@ struct MetricsTests {
                 ("NotchMascotFairTests", NotchMascotFairTests.run),
                 ("NotchMascotChainTests", NotchMascotChainTests.run),
                 ("NotchMascotLabTests", NotchMascotLabTests.run),
+                ("NotchMascotTheaterTests", NotchMascotTheaterTests.run),
                 ("NotchMascotWardrobeTests", NotchMascotWardrobeTests.run),
                 ("NotchMascotDisplaysTests", NotchMascotDisplaysTests.run),
                 ("NotchMascotAlarmTests", NotchMascotAlarmTests.run),

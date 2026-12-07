@@ -53,6 +53,10 @@ enum NotchMascotAccessory: String, CaseIterable, Identifiable, Codable {
     case giantMagnet, honeyJar, slimeBlaster, airHorn, hypnoSpiral, tickleFeather, hotSauce, bigRedButton
     case stickyHand, fireworkRocket, bubbleWrap, metalDetector, compass, batteryPack, tapShoes, jelly
     case trampoline, raincoat, garlicNecklace, voodooDoll, cheeseWheel, ghostTrap, lavaLamp, icePop
+    /// The theater: lights, masks, music and props, what a show needs on
+    /// stage and behind it, and what the audience throws when it ends.
+    case spotlight, clapperboard, dramaMasks, tomato, roseBouquet, conductorBaton, metronome, marionette
+    case magicHat, fogMachine, thunderSheet, castanets, operaGlasses, gramophone, unicycle, phantomMask
 
     var id: String { rawValue }
 
@@ -62,7 +66,7 @@ enum NotchMascotAccessory: String, CaseIterable, Identifiable, Codable {
                                                    .cap, .bowTie, .monocle, .cowboyHat, .halo, .horns,
                                                    .chefHat, .eyePatch] + rpgItems + shopItems + danceItems + toyItems
                                                    + partyItems + oddityItems + craftItems + fairItems
-                                                   + labItems + mayhemItems
+                                                   + labItems + mayhemItems + theaterItems
 
     /// The thirty-two of the Wonder Boy wardrobe, in the order they unlock
     /// after the first eighteen: one a level from the nineteenth.
@@ -124,10 +128,15 @@ enum NotchMascotAccessory: String, CaseIterable, Identifiable, Codable {
         .stickyHand, .fireworkRocket, .bubbleWrap, .metalDetector, .compass, .batteryPack, .tapShoes, .jelly,
         .trampoline, .raincoat, .garlicNecklace, .voodooDoll, .cheeseWheel, .ghostTrap, .lavaLamp, .icePop]
     var isMayhemItem: Bool { Self.mayhemItems.contains(self) }
+    /// The sixteen of the theater, a show's worth of lights, masks and props.
+    static let theaterItems: [NotchMascotAccessory] = [
+        .spotlight, .clapperboard, .dramaMasks, .tomato, .roseBouquet, .conductorBaton, .metronome, .marionette,
+        .magicHat, .fogMachine, .thunderSheet, .castanets, .operaGlasses, .gramophone, .unicycle, .phantomMask]
+    var isTheaterItem: Bool { Self.theaterItems.contains(self) }
     /// Bought with gold rather than earned by level.
     var isPurchasable: Bool {
         isRPGItem || isShopItem || isDanceItem || isToyItem || isPartyItem || isOddity || isCraftItem || isFairItem
-            || isLabItem || isMayhemItem
+            || isLabItem || isMayhemItem || isTheaterItem
     }
 
     /// Whether `style`, at `level`, may wear it: earned by its own level,
@@ -193,6 +202,14 @@ enum NotchMascotAccessory: String, CaseIterable, Identifiable, Codable {
         // the garlic round the neck, boots, skates, tap shoes and the
         // trampoline under the feet, the battery and the raincoat on its
         // back, and the rest in hand.
+        // The theater: the hat on the head, the masks and the glasses on
+        // the face, the wheel under the feet, and the rest in hand.
+        case .magicHat: return .head
+        case .dramaMasks, .operaGlasses, .phantomMask: return .eyes
+        case .unicycle: return .feet
+        case .spotlight, .clapperboard, .tomato, .roseBouquet, .conductorBaton, .metronome, .marionette,
+             .fogMachine, .thunderSheet, .castanets, .gramophone:
+            return .hand
         case .lightningRod: return .head
         case .gasMask: return .eyes
         case .garlicNecklace: return .neck

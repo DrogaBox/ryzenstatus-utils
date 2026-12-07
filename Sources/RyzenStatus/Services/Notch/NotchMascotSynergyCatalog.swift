@@ -17,6 +17,8 @@ enum SynergyCategory: Int, CaseIterable, Identifiable {
     case lab
     /// Mayhem: magnets, honey, goo, hypnosis and tickles.
     case mayhem
+    /// The theater: the stage, its props and its tricks.
+    case theater
 
     var id: Int { rawValue }
 
@@ -45,6 +47,7 @@ enum SynergyCategory: Int, CaseIterable, Identifiable {
         case .fair: return "The fair and the field"
         case .lab: return "The lab"
         case .mayhem: return "Mayhem"
+        case .theater: return "The theater"
         }
     }
 
@@ -73,6 +76,7 @@ enum SynergyCategory: Int, CaseIterable, Identifiable {
         case .fair: return "La feria y el campo"
         case .lab: return "El laboratorio"
         case .mayhem: return "El caos"
+        case .theater: return "El teatro"
         }
     }
 }
@@ -312,7 +316,7 @@ enum NotchMascotSynergyCatalog {
 
     static let all: [NotchMascotSynergy] = wonderBoy + combat + magic + tavern + music + rogues + sciFi + twin
         + species + quests + curiosities + mascots + dance + toys + legends + signals + party + oddities + fairground
-        + laboratory + mayhemCombos
+        + laboratory + mayhemCombos + theaterCombos
 
     static var total: Int { all.count }
 

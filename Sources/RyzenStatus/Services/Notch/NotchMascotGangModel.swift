@@ -363,7 +363,7 @@ enum NotchMascotGangCasting {
             // Its toys and party gear more often than its hats, so the gang
             // has something to play with.
             let playful = own.filter { $0.isPartyItem || $0.isToyItem || $0.isOddity || $0.isCraftItem || $0.isFairItem
-                || $0.isLabItem || $0.isMayhemItem }
+                || $0.isLabItem || $0.isMayhemItem || $0.isTheaterItem }
             let pool = random() < 0.6 && !playful.isEmpty ? playful : own
             if !pool.isEmpty { look.accessory = pick(pool) }
         }

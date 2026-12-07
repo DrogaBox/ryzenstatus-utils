@@ -331,6 +331,7 @@ extension NotchMascotWearableShapes {
             if accessory.isFairItem { return fairParts(for: accessory, in: f) }
             if accessory.isLabItem { return labParts(for: accessory, in: f) }
             if accessory.isMayhemItem { return mayhemParts(for: accessory, in: f) }
+            if accessory.isTheaterItem { return theaterParts(for: accessory, in: f) }
             return accessory.isToyItem ? toyParts(for: accessory, in: f) : danceParts(for: accessory, in: f)
         }
     }

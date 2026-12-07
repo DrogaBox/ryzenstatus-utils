@@ -81,7 +81,7 @@ extension FeatureStrings {
         case .enUS:
             return .init(search: "Search by name", all: "All",
                          families: ["Level rewards", "Wonder Boy", "Curiosities", "Dance", "Toys & luck", "Party",
-                                    "Oddities", "Workshop", "Fair & field", "The lab", "Mayhem"],
+                                    "Oddities", "Workshop", "Fair & field", "The lab", "Mayhem", "The theater"],
                          spots: ["Head", "Eyes", "Neck", "Hand", "Back", "Feet"],
                          owned: "Owned", notOwned: "Not owned", sortTitle: "Sort by",
                          sorts: ["Family", "Rarity", "Name", "Price"],
@@ -103,7 +103,7 @@ extension FeatureStrings {
         case .es:
             return .init(search: "Buscar por nombre", all: "Todo",
                          families: ["Premios de nivel", "Wonder Boy", "Curiosidades", "Danza", "Juguetes y suerte", "Fiesta",
-                                    "Rarezas", "Taller", "Feria y campo", "El laboratorio", "Caos"],
+                                    "Rarezas", "Taller", "Feria y campo", "El laboratorio", "Caos", "El teatro"],
                          spots: ["Cabeza", "Ojos", "Cuello", "Mano", "Espalda", "Pies"],
                          owned: "Lo tiene", notOwned: "No lo tiene", sortTitle: "Ordenar por",
                          sorts: ["Familia", "Rareza", "Nombre", "Precio"],
@@ -125,7 +125,7 @@ extension FeatureStrings {
         case .ptBR:
             return .init(search: "Buscar pelo nome", all: "Tudo",
                          families: ["Prêmios de nível", "Wonder Boy", "Curiosidades", "Dança", "Brinquedos e sorte", "Festa",
-                                    "Esquisitices", "Oficina", "Feira e campo", "O laboratório", "Caos"],
+                                    "Esquisitices", "Oficina", "Feira e campo", "O laboratório", "Caos", "O teatro"],
                          spots: ["Cabeça", "Olhos", "Pescoço", "Mão", "Costas", "Pés"],
                          owned: "Tem", notOwned: "Não tem", sortTitle: "Ordenar por",
                          sorts: ["Família", "Raridade", "Nome", "Preço"],
@@ -147,7 +147,7 @@ extension FeatureStrings {
         case .de:
             return .init(search: "Nach Namen suchen", all: "Alle",
                          families: ["Stufenbelohnungen", "Wonder Boy", "Kuriositäten", "Tanz", "Spielzeug & Glück", "Party",
-                                    "Absonderliches", "Werkstatt", "Jahrmarkt & Feld", "Das Labor", "Chaos"],
+                                    "Absonderliches", "Werkstatt", "Jahrmarkt & Feld", "Das Labor", "Chaos", "Das Theater"],
                          spots: ["Kopf", "Augen", "Hals", "Hand", "Rücken", "Füße"],
                          owned: "Im Besitz", notOwned: "Nicht im Besitz", sortTitle: "Sortieren nach",
                          sorts: ["Familie", "Seltenheit", "Name", "Preis"],
@@ -169,7 +169,7 @@ extension FeatureStrings {
         case .fr:
             return .init(search: "Rechercher par nom", all: "Tout",
                          families: ["Récompenses de niveau", "Wonder Boy", "Curiosités", "Danse", "Jouets et chance", "Fête",
-                                    "Bizarreries", "Atelier", "Foire et champs", "Le labo", "Chaos"],
+                                    "Bizarreries", "Atelier", "Foire et champs", "Le labo", "Chaos", "Le théâtre"],
                          spots: ["Tête", "Yeux", "Cou", "Main", "Dos", "Pieds"],
                          owned: "Possédé", notOwned: "Pas possédé", sortTitle: "Trier par",
                          sorts: ["Famille", "Rareté", "Nom", "Prix"],
@@ -191,7 +191,7 @@ extension FeatureStrings {
         case .it:
             return .init(search: "Cerca per nome", all: "Tutto",
                          families: ["Premi di livello", "Wonder Boy", "Curiosità", "Danza", "Giocattoli e fortuna", "Festa",
-                                    "Stranezze", "Bottega", "Fiera e campi", "Il laboratorio", "Caos"],
+                                    "Stranezze", "Bottega", "Fiera e campi", "Il laboratorio", "Caos", "Il teatro"],
                          spots: ["Testa", "Occhi", "Collo", "Mano", "Schiena", "Piedi"],
                          owned: "Posseduti", notOwned: "Non posseduti", sortTitle: "Ordina per",
                          sorts: ["Famiglia", "Rarità", "Nome", "Prezzo"],
@@ -213,7 +213,7 @@ extension FeatureStrings {
         case .sk:
             return .init(search: "Hľadať podľa názvu", all: "Všetko",
                          families: ["Odmeny za úroveň", "Wonder Boy", "Kuriozity", "Tanec", "Hračky a šťastie", "Párty",
-                                    "Čudesá", "Dielňa", "Jarmok a lúka", "Laboratórium", "Chaos"],
+                                    "Čudesá", "Dielňa", "Jarmok a lúka", "Laboratórium", "Chaos", "Divadlo"],
                          spots: ["Hlava", "Oči", "Krk", "Ruka", "Chrbát", "Nohy"],
                          owned: "Vlastní", notOwned: "Nevlastní", sortTitle: "Zoradiť podľa",
                          sorts: ["Rodina", "Vzácnosť", "Názov", "Cena"],
@@ -235,7 +235,7 @@ extension FeatureStrings {
         case .uk:
             return .init(search: "Пошук за назвою", all: "Усе",
                          families: ["Нагороди за рівень", "Wonder Boy", "Дивовижі", "Танець", "Іграшки й удача", "Вечірка",
-                                    "Дивацтва", "Майстерня", "Ярмарок і поле", "Лабораторія", "Хаос"],
+                                    "Дивацтва", "Майстерня", "Ярмарок і поле", "Лабораторія", "Хаос", "Театр"],
                          spots: ["Голова", "Очі", "Шия", "Рука", "Спина", "Ноги"],
                          owned: "Є", notOwned: "Немає", sortTitle: "Сортування",
                          sorts: ["Родина", "Рідкісність", "Назва", "Ціна"],
@@ -257,7 +257,7 @@ extension FeatureStrings {
         case .ru:
             return .init(search: "Поиск по названию", all: "Всё",
                          families: ["Награды за уровень", "Wonder Boy", "Диковинки", "Танец", "Игрушки и удача", "Вечеринка",
-                                    "Странности", "Мастерская", "Ярмарка и поле", "Лаборатория", "Хаос"],
+                                    "Странности", "Мастерская", "Ярмарка и поле", "Лаборатория", "Хаос", "Театр"],
                          spots: ["Голова", "Глаза", "Шея", "Рука", "Спина", "Ноги"],
                          owned: "Есть", notOwned: "Нет", sortTitle: "Сортировка",
                          sorts: ["Семейство", "Редкость", "Название", "Цена"],
@@ -279,7 +279,7 @@ extension FeatureStrings {
         case .tr:
             return .init(search: "Ada göre ara", all: "Tümü",
                          families: ["Seviye ödülleri", "Wonder Boy", "Kuriozite", "Dans", "Oyuncak ve şans", "Parti",
-                                    "Acayiplikler", "Atölye", "Panayır ve kır", "Laboratuvar", "Kaos"],
+                                    "Acayiplikler", "Atölye", "Panayır ve kır", "Laboratuvar", "Kaos", "Tiyatro"],
                          spots: ["Baş", "Gözler", "Boyun", "El", "Sırt", "Ayaklar"],
                          owned: "Sahip olunan", notOwned: "Sahip olunmayan", sortTitle: "Sırala",
                          sorts: ["Aile", "Nadirlik", "Ad", "Fiyat"],
@@ -301,7 +301,7 @@ extension FeatureStrings {
         case .ja:
             return .init(search: "名前で検索", all: "すべて",
                          families: ["レベル報酬", "Wonder Boy", "珍品", "ダンス", "おもちゃと運", "パーティー",
-                                    "へんてこ", "工房", "縁日と野原", "ラボ", "カオス"],
+                                    "へんてこ", "工房", "縁日と野原", "ラボ", "カオス", "劇場"],
                          spots: ["頭", "目", "首", "手", "背中", "足"],
                          owned: "所持", notOwned: "未所持", sortTitle: "並べ替え",
                          sorts: ["系統", "レア度", "名前", "価格"],
@@ -323,7 +323,7 @@ extension FeatureStrings {
         case .ko:
             return .init(search: "이름으로 검색", all: "전체",
                          families: ["레벨 보상", "Wonder Boy", "진기한 물건", "댄스", "장난감과 행운", "파티",
-                                    "괴짜 물건", "공방", "축제와 들판", "실험실", "대혼란"],
+                                    "괴짜 물건", "공방", "축제와 들판", "실험실", "대혼란", "극장"],
                          spots: ["머리", "눈", "목", "손", "등", "발"],
                          owned: "보유", notOwned: "미보유", sortTitle: "정렬",
                          sorts: ["계열", "희귀도", "이름", "가격"],
@@ -345,7 +345,7 @@ extension FeatureStrings {
         case .zhHans:
             return .init(search: "按名称搜索", all: "全部",
                          families: ["等级奖励", "Wonder Boy", "奇珍", "舞蹈", "玩具与好运", "派对",
-                                    "怪东西", "工坊", "集市与田野", "实验室", "大混乱"],
+                                    "怪东西", "工坊", "集市与田野", "实验室", "大混乱", "剧场"],
                          spots: ["头", "眼", "颈", "手", "背", "脚"],
                          owned: "已拥有", notOwned: "未拥有", sortTitle: "排序",
                          sorts: ["系列", "稀有度", "名称", "价格"],
@@ -367,7 +367,7 @@ extension FeatureStrings {
         case .zhHK, .zhTW:
             return .init(search: "依名稱搜尋", all: "全部",
                          families: ["等級獎勵", "Wonder Boy", "奇珍", "舞蹈", "玩具與好運", "派對",
-                                    "怪東西", "工坊", "市集與田野", "實驗室", "大混亂"],
+                                    "怪東西", "工坊", "市集與田野", "實驗室", "大混亂", "劇場"],
                          spots: ["頭", "眼", "頸", "手", "背", "腳"],
                          owned: "已擁有", notOwned: "未擁有", sortTitle: "排序",
                          sorts: ["系列", "稀有度", "名稱", "價格"],
