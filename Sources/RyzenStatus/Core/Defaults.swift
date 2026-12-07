@@ -439,6 +439,7 @@ enum Defaults {
         DefaultsKey.bluetoothSleepRestoreOnWake: true,
         DefaultsKey.bluetoothSleepRestorePending: false,
         DefaultsKey.brightnessControlEnabled: false,
+        DefaultsKey.brightnessDisplayNames: [String: String](),
         DefaultsKey.displayVolumeEnabled: false,
         DefaultsKey.displayVolumeKeysEnabled: false,
         DefaultsKey.ddcVolumeStep: MonitorVolumeKeySettings.defaultStepPercent,
