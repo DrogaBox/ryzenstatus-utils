@@ -192,7 +192,7 @@ sessions() {
     { cat decode/build/tests/sessiontest-av1.txt decode/build/tests/sessiontest-vp9.txt 2>/dev/null | grep -v ^PASS; return 1; }
 }
 check "decoder sessions release the driver once, also after failures and a stuck GPU; a sleep: decode on, rebuild at a key frame; hidden frames keep their picture; a VP9 reference more than 2x smaller is refused and such a frame empties its slots (made-up driver)" sessions
-check "sessiontest-vp9 notices when those two rules are broken (3 damaged builds)" ./decode/tests/mutants.sh
+check "sessiontest-vp9 notices when those two rules, or the quiet close after a stuck command, are broken (4 damaged builds)" ./decode/tests/mutants.sh
 
 step "decoders: loader kext"
 check "the kext's decisions" decode/build/tests/loadertest

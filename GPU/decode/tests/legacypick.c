@@ -43,7 +43,8 @@ static void expect(const char* what, int ok) {
 static int g_reached, g_sessions;
 static bool g_unavailable;
 int vcnlegacy_debug, vcnlegacy_gpu_armed;
-bool vcnlegacy_available(char* err, size_t n) {
+bool vcnlegacy_available(os_log_t log, char* err, size_t n) {
+  (void)log;
   if (g_unavailable) {
     snprintf(err, n, "stand-in: no usable driver");
     return false;

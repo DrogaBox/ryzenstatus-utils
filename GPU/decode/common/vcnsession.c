@@ -453,12 +453,22 @@ void vcn_session_drop_later(VcnDriverSession* s, const char* what,
 // notify (escape 0x34), which can wait after a failed wake. That is why a lost
 // or stuck session is closed on the teardown queue (vcn_teardown) and never on
 // the caller's thread.
+//
+// After the breaker tripped (vcndriver.h), every session of the process closes
+// the same way, the stuck one and any other one, in every plug-in.
+// DeleteContexts and DeleteDriver are submissions too: each sends the engine a
+// destroy command and waits for it with no limit. Apple's recovery of a hung
+// video engine only re-initialises its ring; when that fails the channel takes
+// nothing more, and a command sent to it is waited for forever. What the
+// skipped teardown leaves allocated stays until the process exits, which is
+// also when the breaker goes away.
 void vcn_session_close(VcnDriverSession* s) {
   // Asked here too: a session can be closed without having been asked since
   // the wake (a paused video that is closed after it).
   bool lost = vcn_session_lost(s);
+  bool tripped = vcn_breaker_tripped(NULL);
   if (s->accel) {
-    if (s->drv && !lost) {
+    if (s->drv && !lost && !tripped) {
       if (s->ctx) {
         void* ctxs[1] = {s->ctx};
         AVD_DriverContextDelete del = {.count = 1, .contexts = ctxs};
@@ -484,6 +494,16 @@ void vcn_session_close(VcnDriverSession* s) {
           s->destroy ? ""
                      : " (this driver build has no "
                        "AVD_DestroyAVDAccelerator: it stays open)");
+    } else if (tripped && s->drv) {
+      // The same accounting, for the closes after a stuck command.
+      static long trippedCloses;
+      long n = __atomic_add_fetch(&trippedCloses, 1, __ATOMIC_RELAXED);
+      os_log_error(
+          s->log,
+          "session closed without the driver's own teardown, hardware "
+          "decoding being off in this process: %ld so far, up to %lld MiB of "
+          "the driver's bitstream pool and its context not returned",
+          n, (long long)n * VCN_NUM_BS * VCN_BS_SIZE / (1024 * 1024));
     }
   }
   // Out of the list only now: until the accelerator is closed, the session
@@ -523,7 +543,11 @@ static void pin_this_image(void) {
 
 void vcn_teardown(bool stuck, bool lost, os_log_t log, const char* what,
                   const char* why, void (^close)(void)) {
-  if (!stuck && !lost) {
+  // After the breaker tripped, a close skips the driver's own teardown
+  // (vcn_session_close) and runs here as a lost one does: what is left can
+  // still wait in the kernel.
+  bool tripped = !stuck && !lost && vcn_breaker_tripped(NULL);
+  if (!stuck && !lost && !tripped) {
     close();
     return;
   }
@@ -538,13 +562,14 @@ void vcn_teardown(bool stuck, bool lost, os_log_t log, const char* what,
   // the close. This reference is given up on the block's last line. The
   // default log is a global that must not be retained or released.
   if (log != OS_LOG_DEFAULT) os_retain(log);
-  os_log_error(
-      log,
-      "%{public}s: %{public}s; closing the session on a background "
-      "thread, the close may wait for the GPU",
-      name ? name : "session",
-      why ? why : (stuck ? "a command never finished"
-                         : "the system slept since it opened"));
+  os_log_error(log,
+               "%{public}s: %{public}s; closing the session on a background "
+               "thread, the close may wait for the GPU",
+               name ? name : "session",
+               why ? why
+                   : (stuck  ? "a command never finished"
+                      : lost ? "the system slept since it opened"
+                             : "hardware decoding is off in this process"));
   dispatch_queue_t q = teardown_queue();  // also makes the group
   // dispatch_group_async copies this block, and with it close.
   dispatch_group_async(teardown_group, q, ^{
@@ -552,7 +577,10 @@ void vcn_teardown(bool stuck, bool lost, os_log_t log, const char* what,
     close();
     os_log_error(log, "%{public}s: %{public}s session closed after %.0f ms",
                  name ? name : "session",
-                 whyCopy ? whyCopy : (stuck ? "stuck" : "lost"),
+                 whyCopy ? whyCopy
+                 : stuck ? "stuck"
+                 : lost  ? "lost"
+                         : "stopped",
                  wait_now_ms() - t0);
     free(name);
     free(whyCopy);

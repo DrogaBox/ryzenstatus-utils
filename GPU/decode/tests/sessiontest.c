@@ -67,7 +67,10 @@
 //      ScheduleAVDCommands; a command that never finishes with no sleep trips
 //      it, a session still open beside the stuck one then fails its next frame
 //      as a device failure without sending anything, and a new session fails
-//      before the driver is loaded, the accelerator looked up or opened.
+//      before the driver is loaded, the accelerator looked up or opened; after
+//      the trip, the stuck session and the other one close on the background
+//      queue without the driver's own teardown (only
+//      AVD_DestroyAVDAccelerator).
 //      (Two copies of the code in one process: staletest.)
 //
 // usage: sessiontest <small IVF clip of the codec> [clip with hidden frames]
@@ -818,9 +821,12 @@ int main(int argc, char** argv) {
          rh != 0 && kh == FAIL_DEVICE);
   expect("later frames fail the same way and send nothing",
          rh2 != 0 && kh2 == FAIL_DEVICE && st.schedules == schedules);
-  bool background = d && closed_in_background(d);
-  expect("the stuck session is closed on the background queue, fully",
-         background && st.destroys == 1 && all_released());
+  // That timeout tripped the breaker: the close sends the engine nothing more.
+  bool background = d && closed_quietly(d);
+  expect(
+      "the stuck session is closed on the background queue, without the "
+      "driver's own teardown",
+      background && st.liveAccels == 0);
 
   reset();
   d = make();
@@ -1360,10 +1366,25 @@ int main(int argc, char** argv) {
       "looked up or opened",
       !refused && st.loads == loadsT && st.finds == findsT &&
           st.creates == createsT);
-  bool backgroundB = d && closed_in_background(d);
+  // After the trip, no session of the process sends anything more, its close
+  // included: no DeleteContexts, FreeBitstreamBufferPool or DeleteDriver, for
+  // the stuck one and for the other one. Both close on the background queue.
+  int driverCallsT = st.deleteCtx + st.frees + st.deleteDrivers;
+  int sentT = st.schedules + st.queries;
+  closeGate = dispatch_semaphore_create(0);  // marks a close on this thread
+  if (d) DESTROY(d);
   if (other) DESTROY(other);
-  expect("both sessions still close, the stuck one on the background queue",
-         backgroundB && all_released());
+  dispatch_semaphore_signal(closeGate);
+  bool drainedT = vcn_teardown_drain(10000);
+  if (drainedT) dispatch_release(closeGate);
+  closeGate = NULL;
+  expect(
+      "after the trip, both sessions close on the background queue and call "
+      "no driver function, only AVD_DestroyAVDAccelerator",
+      d && other && drainedT &&
+          st.deleteCtx + st.frees + st.deleteDrivers == driverCallsT &&
+          st.schedules + st.queries == sentT && st.destroys == 2 &&
+          st.liveAccels == 0 && !st.destroyOnMain && !st.useAfterDestroy);
   vcn_breaker_reset();
 
   clip_clear();

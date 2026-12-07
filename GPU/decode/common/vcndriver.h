@@ -139,8 +139,10 @@ VcnWaitResult vcn_wait_command(AVD_QueryAVDCommandStatus_fn query, void* driver,
 // for every VCN plug-in of the process: from then on a new session fails
 // before it touches the driver, as "decoder not available", and the sessions
 // still open fail their next frame as a device failure, so the client uses its
-// software decoder. It stays tripped until the process exits (quitting the
-// browser): no timer, no retry.
+// software decoder. Every session closed after it, the stuck one included,
+// skips the driver's own teardown as a lost one does (vcn_session_close): that
+// teardown sends the engine a command too. It stays tripped until the process
+// exits (quitting the browser): no timer, no retry.
 //
 // Each plug-in bundle has its own copy of this code. They share the state
 // through the process's local notification center, as the count of sessions
@@ -241,7 +243,8 @@ bool vcn_session_lost(VcnDriverSession* s);
 // was allocated), DeleteDriver, AVD_DestroyAVDAccelerator, then the service.
 // Every step can block in the kernel while a command is still on the GPU.
 //
-// A lost session (vcn_session_lost) skips the first three. DeleteContexts, and
+// A lost session (vcn_session_lost) skips the first three, and so does every
+// session once the breaker tripped (vcn_breaker_trip). DeleteContexts, and
 // DeleteDriver for a context still open, send the engine a destroy command for
 // the session and wait for it with no time limit (AMDRadeonVADriver2:
 // VADecoder::Terminate -> DestroyDecodeSession -> waitForCurrentEvent), for a
@@ -255,7 +258,8 @@ bool vcn_session_lost(VcnDriverSession* s);
 void vcn_session_close(VcnDriverSession* s);
 
 // Runs close() now, or on a background queue when stuck (a command never
-// finished) or lost (the system slept since the session opened), with a log
+// finished), lost (the system slept since the session opened) or after the
+// breaker tripped, with a log
 // line before and after: the teardown may then wait in the kernel, and the
 // caller (VideoToolbox's invalidate) must not wait with it. what names the
 // session in the log. why is the reason printed after the name; NULL keeps the

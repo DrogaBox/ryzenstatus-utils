@@ -689,11 +689,11 @@ static bool driver_validated(const VcnDriverLib* lib) {
   return false;
 }
 
-bool vcnlegacy_available(char* err, size_t errLen) {
+bool vcnlegacy_available(os_log_t log, char* err, size_t errLen) {
   // A command of this process never finished (vcndriver.h): the start is
   // refused before anything of the driver is loaded, so the host uses its
-  // software decoder. The plug-in logs err.
-  if (vcn_breaker_tripped(NULL)) {
+  // software decoder. Said once in the plug-in's log; it logs err itself.
+  if (vcn_breaker_tripped(log)) {
     if (err && errLen)
       snprintf(err, errLen,
                "hardware decoding is off in this process: an earlier GPU "
