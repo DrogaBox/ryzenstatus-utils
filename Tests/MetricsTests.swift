@@ -1251,6 +1251,57 @@ struct MetricsTests {
         )
         expectClose(genericCPU ?? -1, 51.6, "generic CPU sensor selection preserves previous hottest behavior")
 
+        // Intel: one TCxC key per core (Apple SMC, VirtualSMC's SMCProcessor).
+#if !arch(arm64)
+        expect(TemperatureSensorSelector.platform(brandString: "Intel(R) Core(TM) i9-9900K CPU @ 3.60GHz") == .intel
+               && TemperatureSensorSelector.platform(brandString: "12th Gen Intel(R) Core(TM) i7-12700KF") == .intel,
+               "an Intel brand string selects the Intel core map")
+        expect(TemperatureSensorSelector.platform(brandString: "AMD Ryzen 9 5900XT 16-Core Processor") == .generic,
+               "an AMD brand string keeps the generic sensor path")
+#endif
+        expect(TemperatureSensorSelector.hasCPUCoreSet(platform: .intel)
+               && TemperatureSensorSelector.isCPUCoreKey("TC0C", platform: .intel)
+               && TemperatureSensorSelector.isCPUCoreKey("TC7C", platform: .intel)
+               && TemperatureSensorSelector.isCPUCoreKey("TCJC", platform: .intel)
+               && !TemperatureSensorSelector.isCPUCoreKey("TC0c", platform: .intel)
+               && !TemperatureSensorSelector.isCPUCoreKey("TCaC", platform: .intel),
+               "Intel cores are TCxC with a digit or capital letter; lowercase twins are not cores")
+        expect(TemperatureSensorSelector.isCPUCoreKey("TC0P", platform: .intel)
+               && TemperatureSensorSelector.isCPUCoreKey("TC0D", platform: .intel),
+               "Intel keeps every key the generic set counted")
+        expect(!TemperatureSensorSelector.isCPUCoreKey("TC1C", platform: .generic)
+               && !TemperatureSensorSelector.isCPUCoreKey("TC7C", platform: .generic),
+               "the generic (AMD) set is unchanged: TC1C is a CCD there, not a listed core key")
+        let intelCPU = TemperatureSensorSelector.displayedCPUTemperature(
+            readings: [("TC0C", 41.0), ("TC5C", 63.0), ("TC0P", 48.0), ("TC0c", 41.0)],
+            platform: .intel
+        )
+        expectClose(intelCPU ?? -1, 63.0, "an Intel CPU shows its hottest core")
+        let intelPackageCPU = TemperatureSensorSelector.displayedCPUTemperature(
+            readings: [("TC0C", 41.0), ("TC3C", 52.0), ("TC0D", 58.0)],
+            platform: .intel
+        )
+        expectClose(intelPackageCPU ?? -1, 58.0, "an Intel CPU never shows less than the package key it showed before")
+        let genericSameReadings = TemperatureSensorSelector.displayedCPUTemperature(
+            readings: [("TC0C", 41.0), ("TC5C", 63.0), ("TC0P", 48.0)],
+            platform: .generic
+        )
+        expectClose(genericSameReadings ?? -1, 48.0, "the generic path still reads only its listed keys")
+        expect(TemperatureSensorSelector.intelIntegratedGPUKey(in: ["TC0C", "TC3C", "TCGC"]) == "TCGC"
+               && TemperatureSensorSelector.intelIntegratedGPUKey(in: ["TC0C", "TCGC", "TCHC"]) == nil
+               && TemperatureSensorSelector.intelIntegratedGPUKey(in: ["TC0C", "TC1C"]) == nil,
+               "TCGC is the integrated GPU only when no core past it exists")
+        expect(TemperatureSensorSelector.cpuUnitIndex(ofKey: "TC0C", platform: .generic) == 0
+               && TemperatureSensorSelector.cpuUnitIndex(ofKey: "TC1c", platform: .generic) == 1
+               && TemperatureSensorSelector.cpuUnitIndex(ofKey: "TCAC", platform: .generic) == 10
+               && TemperatureSensorSelector.cpuUnitIndex(ofKey: "TCGC", platform: .generic) == nil
+               && TemperatureSensorSelector.cpuUnitIndex(ofKey: "TC0P", platform: .generic) == nil,
+               "AMD TCxC keys keep their hex CCD index")
+        expect(TemperatureSensorSelector.cpuUnitIndex(ofKey: "TCGC", platform: .intel) == 16
+               && TemperatureSensorSelector.cpuUnitIndex(ofKey: "TC9C", platform: .intel) == 9
+               && TemperatureSensorSelector.cpuUnitIndex(ofKey: "TCgC", platform: .intel) == nil,
+               "Intel TCxC keys count cores past 16")
+
         // MARK: Uptime formatting
 
         expectEqual(MetricFormat.uptime(0), "0min", "uptime zero")

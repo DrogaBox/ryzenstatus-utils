@@ -1577,6 +1577,11 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
                 || name.hasPrefix("TC") || name.range(of: "^TB[0-9]T$", options: .regularExpression) != nil
         }
         cpuKeys = all.filter { $0.name.hasPrefix("Tp") || $0.name.hasPrefix("Te") || $0.name.hasPrefix("TC") }
+        // An Intel integrated GPU publishes TCGC, which would read as core 16.
+        if cpuTemperaturePlatform == .intel,
+           let igpu = TemperatureSensorSelector.intelIntegratedGPUKey(in: Set(cpuKeys.map(\.name))) {
+            cpuKeys.removeAll { $0.name == igpu }
+        }
         preferredCPUKeys = cpuKeys.filter {
             TemperatureSensorSelector.isCPUCoreKey($0.name, platform: cpuTemperaturePlatform)
         }
