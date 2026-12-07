@@ -766,6 +766,10 @@ extension DefaultsKey {
     static let notchPreferredPlayer = "notchPreferredPlayer"
     static let notchIncludeOtherPlayers = "notchIncludeOtherPlayers"
     static let notchTranslucentBackground = "notchTranslucentBackground"
+    // Glass in place of the closed island's solid black, with its tint and blur.
+    static let notchRestingGlass = "notchRestingGlass"
+    static let notchRestingGlassTint = "notchRestingGlassTint"
+    static let notchRestingGlassFrost = "notchRestingGlassFrost"
     static let notchLiquidGlassEnabled = "notchLiquidGlassEnabled"
     static let notchDefaultProfileInitialized = "notchDefaultProfileInitialized"
     static let notchInitialExtensionsInstalled = "notchInitialExtensionsInstalled"

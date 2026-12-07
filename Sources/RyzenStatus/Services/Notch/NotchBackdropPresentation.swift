@@ -7,6 +7,10 @@ import SwiftUI
 final class NotchBackdropPresentation: ObservableObject {
     @Published var contour = Path()
     @Published var usesGlass = false
+    /// The pointer is on the island, which darkens resting glass.
+    @Published var pointerOver = false
+    /// Resting glass is drawn now; the Command Bar keeps the island black.
+    @Published var restingGlass = false
     /// The camera strip's height in points, which the translucent background
     /// keeps black at every island height.
     @Published var stripHeight: CGFloat = 0
