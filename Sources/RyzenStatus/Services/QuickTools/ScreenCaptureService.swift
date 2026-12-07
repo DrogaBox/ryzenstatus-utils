@@ -49,11 +49,16 @@ final class ScreenCaptureService: ObservableObject {
     /// settings can say so.
     @Published private(set) var toolShortcutRegistrationFailures: Set<ScreenCaptureTool> = []
 
+    /// The first id of the block the capture tools take in the shared hotkey
+    /// table, one per tool in `ScreenCaptureTool` order. No other hotkey may
+    /// sit in it: two owners of one id answer each other's key.
+    static let firstToolHotkeyID: UInt32 = 25
+
     /// One hotkey per tool, built from the tool list so a new mode cannot be
     /// added without one. Ids continue past the hand-assigned quick tool
     /// range, which ends at 24.
     private let toolHotkeys: [ScreenCaptureTool: QuickToolHotkey] = {
-        var next: UInt32 = 25
+        var next = ScreenCaptureService.firstToolHotkeyID
         var hotkeys: [ScreenCaptureTool: QuickToolHotkey] = [:]
         for tool in ScreenCaptureTool.allCases {
             hotkeys[tool] = QuickToolHotkey(id: next)

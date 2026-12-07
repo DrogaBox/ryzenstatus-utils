@@ -59,6 +59,7 @@
 - The Switcher keeps its search chip inside the panel and skips the Feishu and Lark watermark overlay.
 - Window Layout reads its history faster.
 - A running media conversion keeps its inputs when its page is left and opened again.
+- The Now Playing shortcuts no longer share their slot with the screenshot and recording shortcuts: with both turned on, one key could open the other tool or stop answering.
 
 ## [1.92.0] — 2026-12-06 — kexts 3.42.0 (No kext changes)
 

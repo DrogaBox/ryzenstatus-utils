@@ -14592,6 +14592,7 @@ struct MetricsTests {
                 ("GPUFolderTests", GPUFolderTests.run),
                 ("GPUInstallerDMGTests", GPUInstallerDMGTests.run),
                 ("MonitorShortcutTests", MonitorShortcutTests.run),
+                ("HotkeyIDTests", HotkeyIDTests.run),
                 ("CppcIdleClockLimitTests", CppcIdleClockLimitTests.run),
                 ("BatteryPowerPolicyTests", BatteryPowerPolicyTests.run),
                 ("IStatsWidgetTests", IStatsWidgetTests.run),
