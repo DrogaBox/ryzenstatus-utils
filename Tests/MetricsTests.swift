@@ -14575,6 +14575,7 @@ struct MetricsTests {
                 ("LeakHistoryTests", LeakHistoryTests.run),
                 ("GPUSensorsTests", GPUSensorsTests.run),
                 ("AwdlActivityTests", AwdlActivityTests.run),
+                ("SystemWideAudioProcessorsTests", SystemWideAudioProcessorsTests.run),
                 ("GPUControlTests", GPUControlTests.run),
                 ("GPUControlChannelTests", GPUControlChannelTests.run),
                 ("GPUControlKext080Tests", GPUControlKext080Tests.run),
