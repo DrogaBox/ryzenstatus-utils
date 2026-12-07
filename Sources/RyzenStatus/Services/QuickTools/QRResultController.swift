@@ -31,7 +31,7 @@ final class QRResultController {
             payload: reading.payload,
             url: reading.url,
             strings: strings,
-            copy: { [weak self] in self?.copy(reading.payload) },
+            copy: { [weak self] in self?.copy(reading) },
             open: { [weak self] in reading.url.map { self?.open($0) } })
         let host = NSHostingController(rootView: content)
         host.view.layoutSubtreeIfNeeded()
@@ -88,10 +88,9 @@ final class QRResultController {
         panel = nil
     }
 
-    private func copy(_ payload: String) {
-        GeneralPasteboardAccess.shared.copyString(payload, ownCopy: true)
+    private func copy(_ reading: BarcodeDetector.Reading) {
+        guard ScreenTextService.copyAndConfirm(reading.payload, openURL: reading.url) else { return }
         close()
-        QuickToolHUD.show(icon: "qrcode", message: L10n.shared.s.ocrQRCopied)
     }
 
     private func open(_ url: URL) {

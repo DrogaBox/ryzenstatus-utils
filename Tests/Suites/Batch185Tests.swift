@@ -551,13 +551,14 @@ enum Batch185Tests {
     private static func captureAndMediaChecks(_ suite: TestSuite) {
         let captureTools = ScreenCaptureTool.allCases
         let withoutText = captureTools.filter { $0 != .text }
-        suite.expect(captureTools.compactMap { $0.shortcutKey(in: captureTools) } == ["1", "2", "3", "4", "5"],
+        suite.expect(captureTools.compactMap { $0.shortcutKey(in: captureTools) } == ["1", "2", "3", "4", "5", "6"],
                      "number keys follow the capture tools in order")
-        suite.expect(withoutText.compactMap { $0.shortcutKey(in: withoutText) } == ["1", "2", "3", "4"],
+        suite.expect(withoutText.compactMap { $0.shortcutKey(in: withoutText) } == ["1", "2", "3", "4", "5"],
                      "number keys follow available capture tools without gaps")
         suite.expect(ScreenCaptureTool.matchingShortcut("3", in: withoutText) == .color
                         && ScreenCaptureTool.matchingShortcut("4", in: withoutText) == .scrolling
-                        && ScreenCaptureTool.matchingShortcut("5", in: withoutText) == nil,
+                        && ScreenCaptureTool.matchingShortcut("5", in: withoutText) == .qr
+                        && ScreenCaptureTool.matchingShortcut("6", in: withoutText) == nil,
                      "a number key picks the tool shown under that number")
 
         let small = MediaImageResizeMode.exact(width: 144, height: 144)

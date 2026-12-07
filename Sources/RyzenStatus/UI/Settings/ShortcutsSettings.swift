@@ -218,6 +218,15 @@ struct ShortcutsSettings: View {
         }
     }
 
+    private func symbolName(for role: GlobalShortcutRole) -> String {
+        switch role {
+        case .screenshotScrolling: return ScreenCaptureTool.scrolling.systemImageName
+        case .screenQR: return ScreenCaptureTool.qr.systemImageName
+        case .monitorWindow: return MonitorWindowShortcut.symbolName
+        default: return role.isKeyboardBrightness ? "keyboard" : role.feature.symbolName
+        }
+    }
+
     @ViewBuilder
     private func roleRow(_ role: GlobalShortcutRole,
                          showsFeatureContext: Bool = true,
@@ -234,9 +243,7 @@ struct ShortcutsSettings: View {
             role: role,
             isEnabled: !role.isKeyboardBrightness || keyboardBrightnessShortcutsEnabled,
             label: title,
-            symbolName: role == .screenshotScrolling ? ScreenCaptureTool.scrolling.systemImageName
-                : role == .monitorWindow ? MonitorWindowShortcut.symbolName
-                : role.isKeyboardBrightness ? "keyboard" : role.feature.symbolName,
+            symbolName: symbolName(for: role),
             contextLabel: showsFeatureContext && title != featureTitle ? featureTitle : nil,
             statusText: active ? text.active : text.inactive,
             statusIsActive: active,
