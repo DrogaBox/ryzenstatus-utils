@@ -1727,7 +1727,9 @@ final class NotchService: ObservableObject {
         if calendarJoinHovered != entered { calendarJoinHovered = entered }
     }
 
-    func open(_ module: NotchModule? = nil, pinned: Bool = false, takeFocus: Bool = true,
+    /// Passing nil for focus navigates an already open island without changing
+    /// keyboard ownership or whether a pointer exit dismisses it.
+    func open(_ module: NotchModule? = nil, pinned: Bool = false, takeFocus: Bool? = true,
               appPanel: Bool = false, metric: MetricDetailKind? = nil, feedback: Bool = true, sections: Bool = false) {
         guard NotchSupport.isEnabled(), !suspended else { return }
         // The capture controls cover the open page and hold collapsing off, so
@@ -1776,7 +1778,8 @@ final class NotchService: ObservableObject {
         let mascotFrom = mascotBridgeStart(opening: true)
         // Read before the strip gives way to the page.
         let coverStart = coverFlightStart(destination: destination, appPanel: appPanel, sections: sections, metric: metric)
-        mutatePresentation(transitionContent: changesPresentation ? (expanded ? .replace : .reveal) : .none) {
+        mutatePresentation(transitionContent: !changesPresentation ? .none : !expanded ? .reveal
+                               : pageSlide(to: destination, appPanel: appPanel, metric: metric, sections: sections)) {
             showingCommandBar = false
             showingAppPanel = appPanel
             showingSections = sections
@@ -1784,7 +1787,7 @@ final class NotchService: ObservableObject {
             if pinned { self.pinned = true }
             selectedMetric = metric
             peeking = false
-            openedByHover = !takeFocus
+            if let takeFocus { openedByHover = !takeFocus }
             expanded = true
             // The open island covers a mirrored banner, and the inbox keeps
             // the message; a held one must not reappear after collapsing.
@@ -1795,12 +1798,13 @@ final class NotchService: ObservableObject {
         inside = windowHost?.containsHover(NSEvent.mouseLocation) == true
         installEventMonitors()
         syncVisibleConsumers()
-        if takeFocus { panel.makeKey() }
+        if takeFocus == true { panel.makeKey() }
         if feedback, changesPresentation { provideHapticFeedback() }
         if closesCommandBar { commandBarDidClose() }
         // Choosing the camera page by a click, a key or the sections is the
-        // request for the mirror; opening under the pointer still waits.
-        if changesPresentation, takeFocus, destination == .camera, !appPanel, !sections, metric == nil {
+        // request for the mirror; opening under the pointer, or swiping to the
+        // page, still waits.
+        if changesPresentation, takeFocus == true, destination == .camera, !appPanel, !sections, metric == nil {
             CameraPreviewService.shared.showEmbedded()
         }
     }
@@ -4988,7 +4992,13 @@ final class NotchService: ObservableObject {
         // Over another closed activity, a sideways swipe steps through the
         // activities the picker offers, as choosing the next one there.
         let activitySurface = !musicSurface && compactActivityIsVisible && compactActivities.count > 1
-        let horizontal = !interaction.control && !interaction.scroll && !inHeader && (musicSurface || activitySurface)
+        // An open page with neighbours swipes sideways to them, as Spaces do,
+        // from its top row or anywhere on a page that is not the player.
+        let panelSurface = expanded && !peeking && modules.count > 1 && !showingAppPanel && selectedMetric == nil
+            && !showingSections && !showingCommandBar
+        let panels = panelSurface && (inHeader || !musicSurface)
+        let horizontal = !interaction.control && !interaction.scroll
+            && (panels || (!inHeader && (musicSurface || activitySurface)))
         let dismissible = notice != nil && !expanded && !peeking
         // Only a trackpad, which reports where the fingers are, is followed;
         // a wheel opens and closes in steps, and so does Reduce Motion. An
@@ -5027,6 +5037,12 @@ final class NotchService: ObservableObject {
             dismissNotice()
             provideHapticFeedback()
         case .forward, .back:
+            if panels {
+                // Fingers moving left bring in what lies to the right, as Spaces do.
+                // Changing the page taps on its own.
+                stepPanel(backwards: action == .back)
+                return true
+            }
             if musicSurface {
                 NowPlayingService.shared.skipFromGesture(forward: action == .forward)
             } else if activitySurface {
@@ -5078,6 +5094,29 @@ final class NotchService: ObservableObject {
               let index = activities.firstIndex(of: current) else { return }
         let next = (index + (forward ? 1 : activities.count - 1)) % activities.count
         selectCompactActivity(activities[next])
+    }
+
+    /// Spaces stop at the first and last desktop; the swipe does too, and the
+    /// keyboard's Control-Tab keeps the wrapping cycle.
+    private func stepPanel(backwards: Bool) {
+        guard let next = NotchSupport.steppedItem(from: selected, in: modules, backwards: backwards),
+              next != selected else {
+            windowHost?.bumpContent(forward: !backwards)
+            return
+        }
+        open(next, takeFocus: nil)
+    }
+
+    /// One open page giving way to another slides along the page order;
+    /// anything else entering or leaving, such as a detail or the gallery, fades.
+    private func pageSlide(to destination: NotchModule, appPanel: Bool, metric: MetricDetailKind?,
+                           sections: Bool) -> NotchContentTransition {
+        guard destination != selected, !showingCommandBar, !showingAppPanel, !appPanel, selectedMetric == nil,
+              metric == nil, !showingSections, !sections,
+              let from = modules.firstIndex(of: selected), let to = modules.firstIndex(of: destination) else {
+            return .replace
+        }
+        return to > from ? .slideNext : .slidePrevious
     }
 
     private func removeEventMonitors() {
