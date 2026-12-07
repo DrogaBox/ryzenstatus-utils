@@ -52,6 +52,8 @@ struct NotchCalendarView: View {
                         if selectedDay == nil { focus = context.date }
                     }
                 }
+            } else if permissions.calendarAccess == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 permissionCard
             }
