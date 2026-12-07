@@ -777,6 +777,7 @@ struct Strings {
     let mixerOutputUnavailable: String
     let mixerOutputFallback: String
     let mixerBypassedCaption: String
+    let mixerOtherAudioName: String
     let mixerOutputTooltip: String
     let mixerSystemOutputTitle: String
     let mixerSystemOutputNoDevices: String
@@ -2005,6 +2006,7 @@ extension Strings {
         mixerOutputUnavailable: "Saída indisponível",
         mixerOutputFallback: "Usando o padrão até esse dispositivo voltar.",
         mixerBypassedCaption: "Este app controla o próprio áudio.",
+        mixerOtherAudioName: "Outros / Áudio do sistema",
         mixerOutputTooltip: "Escolher saída",
         mixerSystemOutputTitle: "Saída",
         mixerSystemOutputNoDevices: "Nenhuma saída encontrada",
@@ -3207,6 +3209,7 @@ extension Strings {
         mixerOutputUnavailable: "Output unavailable",
         mixerOutputFallback: "Using default until this device returns.",
         mixerBypassedCaption: "This app manages its own audio.",
+        mixerOtherAudioName: "Other / System audio",
         mixerOutputTooltip: "Choose output",
         mixerSystemOutputTitle: "Output",
         mixerSystemOutputNoDevices: "No outputs found",

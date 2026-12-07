@@ -1247,6 +1247,7 @@ enum Defaults {
         // Idempotent repairs, run on every launch.
         migrateSilentHeadphonesDisconnectVolume(in: defaults)
         migrateAppVolumesToPositions(in: defaults)
+        migrateOtherAudioRowIdentity(in: defaults)
         recheckBrightnessDDCWriteOnlyPaths(in: defaults)
         recheckBrightnessDDCHDMIConverterPaths(in: defaults)
         // The "all apps" output choice now lasts one session; a saved one
@@ -1720,6 +1721,19 @@ enum Defaults {
             positions[id] = MixerRoutingSupport.volume(forGain: sanitizedAppVolume(gain))
         }
         defaults.set(positions, forKey: DefaultsKey.appVolumes)
+    }
+
+    /// The shared row for audio no regular app owns was once saved under its
+    /// English label. Its volume, route and hidden state move to the fixed id.
+    static func migrateOtherAudioRowIdentity(in defaults: UserDefaults) {
+        let legacy = "Other / System audio"
+        let current = MixerRoutingSupport.otherAudioPersistenceID
+        for key in [DefaultsKey.appVolumes, DefaultsKey.appOutputDevices, DefaultsKey.mixerHiddenApps] {
+            guard var saved = defaults.dictionary(forKey: key), let value = saved[legacy] else { continue }
+            saved[legacy] = nil
+            if saved[current] == nil { saved[current] = value }
+            defaults.set(saved, forKey: key)
+        }
     }
 
     static func sanitizedAppOutputDeviceUID(_ value: Any?) -> String? {

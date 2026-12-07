@@ -605,6 +605,7 @@ extension Strings {
         mixerOutputUnavailable: "Ausgabe nicht verfügbar",
         mixerOutputFallback: "Standard wird verwendet, bis dieses Gerät zurück ist.",
         mixerBypassedCaption: "Diese App verwaltet ihr Audio selbst.",
+        mixerOtherAudioName: "Sonstiges / Systemaudio",
         mixerOutputTooltip: "Ausgabe wählen",
         mixerSystemOutputTitle: "Ausgabe",
         mixerSystemOutputNoDevices: "Keine Ausgabe gefunden",
