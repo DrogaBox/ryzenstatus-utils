@@ -139,6 +139,11 @@ rm -f "build/$EXECUTABLE"
 SWIFT_FLAGS=(-O -num-threads 8 -target "$TARGET" -sdk "$SDK")
 if (( DEV )); then
     SWIFT_FLAGS+=(-DDEBUG)
+else
+    # Release links drop code and data nothing references, as Xcode's
+    # release configuration does. Swift metadata, protocol conformances and
+    # Objective-C classes stay, so lookups by name keep working.
+    SWIFT_FLAGS+=(-Xlinker -dead_strip)
 fi
 swiftc "${SWIFT_FLAGS[@]}" \
     Sources/RyzenStatus/**/*.swift \
