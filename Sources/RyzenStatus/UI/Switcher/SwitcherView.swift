@@ -208,7 +208,7 @@ struct SwitcherView: View {
     /// visible edge is the surface above the row, and the preview surface
     /// follows the selected app, so a single card beside a long row sits near
     /// the leading side and a chip anchored to the trailing corner floated
-    /// away from it (#3508).
+    /// away from it.
     private var searchChipPlacement: (trailingInset: CGFloat, maxWidth: CGFloat) {
         guard SwitcherSupport.usesIconRowLayout(iconRowMode: iconRowMode,
                                                 simpleMode: simpleMode),
