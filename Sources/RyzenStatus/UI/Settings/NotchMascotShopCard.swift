@@ -110,8 +110,8 @@ struct NotchMascotShopCard: View {
                         .padding(.horizontal, 6).padding(.vertical, 1)
                         .background(Self.tint(item.rarity).opacity(0.18), in: Capsule())
                         .foregroundStyle(Self.tint(item.rarity))
-                    // The newest batches carry the wardrobe's own "new" mark.
-                    if item.isLabItem || item.isMayhemItem {
+                    // The newest batch carries the wardrobe's own "new" mark.
+                    if item.isTheaterItem {
                         NotchMascotNewBadge(text: FeatureStrings.notchMascotWardrobe(language).newBadge)
                     }
                     if owned {

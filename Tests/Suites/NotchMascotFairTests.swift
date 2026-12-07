@@ -35,9 +35,9 @@ enum NotchMascotFairTests {
         suite.expect(NotchMascotWearables.behindBody(.superCape) && NotchMascotWearables.coversHead(.astronautHelmet)
                      && NotchMascotWearables.coversHead(.hardHat),
                      "the cape goes behind the body and the helmets cover the head")
-        let afterFair = NotchMascotAccessory.labItems + NotchMascotAccessory.mayhemItems
+        let afterFair = NotchMascotAccessory.labItems + NotchMascotAccessory.mayhemItems + NotchMascotAccessory.theaterItems
         suite.expect(Array(NotchMascotAccessory.wardrobe.suffix(items.count + afterFair.count)) == items + afterFair,
-                     "the fair comes after the workshop, and the lab and the mayhem after the fair")
+                     "the fair comes after the workshop, and the lab, the mayhem and the theater after the fair")
     }
 
     private static func words(_ suite: TestSuite) {

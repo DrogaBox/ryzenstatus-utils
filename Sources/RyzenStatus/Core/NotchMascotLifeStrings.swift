@@ -121,7 +121,8 @@ struct NotchMascotLifeStrings {
                 ?? FeatureStrings.notchMascotOddities(language).name(of: accessory)
                 ?? FeatureStrings.notchMascotCraft(language).name(of: accessory)
                 ?? FeatureStrings.notchMascotFair(language).name(of: accessory)
-                ?? FeatureStrings.notchMascotLab(language).name(of: accessory) ?? ""
+                ?? FeatureStrings.notchMascotLab(language).name(of: accessory)
+                ?? FeatureStrings.notchMascotTheater(language).name(of: accessory) ?? ""
         }
     }
 }

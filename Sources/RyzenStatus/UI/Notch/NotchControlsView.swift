@@ -370,7 +370,7 @@ private struct NotchBrightnessControls: View {
                     readoutMenu
                 }
                 .frame(height: 28)
-                .help(display?.name ?? FeatureStrings.brightness(l10n.language).noDisplays)
+                .help(display?.label ?? FeatureStrings.brightness(l10n.language).noDisplays)
             } else {
                 VStack(spacing: 6) {
                     HStack(spacing: 7) {
@@ -387,7 +387,7 @@ private struct NotchBrightnessControls: View {
                     .font(.system(size: 12, weight: .semibold))
                     slider
                     if showsDevice, let display {
-                        NotchDeviceMenu(title: FeatureStrings.notch(l10n.language).brightness, current: display.name,
+                        NotchDeviceMenu(title: FeatureStrings.notch(l10n.language).brightness, current: display.label,
                                         width: 154, lines: 1, alignment: .leading, items: displayItems(current: display))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -410,7 +410,7 @@ private struct NotchBrightnessControls: View {
 
     private func displayItems(current: BrightnessDisplay) -> [NotchMenuItem] {
         displays.map { item in
-            NotchMenuItem(title: item.name, checked: item.id == current.id) { selectedID = item.id }
+            NotchMenuItem(title: item.label, checked: item.id == current.id) { selectedID = item.id }
         }
     }
 
@@ -418,8 +418,8 @@ private struct NotchBrightnessControls: View {
         if let display {
             NotchLevelReadoutMenu(title: FeatureStrings.notch(l10n.language).brightness,
                                   items: displayItems(current: display)) { percent }
-                .help(display.name)
-                .accessibilityValue(display.name)
+                .help(display.label)
+                .accessibilityValue(display.label)
         }
     }
 

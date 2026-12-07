@@ -90,7 +90,8 @@ final class NotchLockScreenService {
             music: NotchLockScreenSupport.showsMusic(), timer: NotchTimerSupport.isEnabled(),
             agents: NotchAgentSupport.showsLiveActivity(),
             downloads: NotchSupport.routes(.download), countdown: NotchCalendarSupport.showsCountdown(),
-            timeLeft: NotchCalendarSupport.showsTimeLeft())
+            timeLeft: NotchCalendarSupport.showsTimeLeft(),
+            joins: NotchCalendarSupport.showsJoinButton())
         if model.gates != gates { model.gates = gates }
         var scene: [NotchLockScreenPanel] = []
         if gates.music, let frame = frames.player {
@@ -146,7 +147,8 @@ final class NotchLockScreenService {
     private func startSources(_ gates: NotchLockScreenModel.Gates) {
         if gates.music { NowPlayingService.shared.startIslandFeed() }
         if gates.downloads { NotchDownloadService.shared.syncWithPreferences() }
-        if gates.countdown || gates.timeLeft || !NotchCalendarSupport.chosenCountdowns().isEmpty {
+        // An event chosen from its menu counts down with the countdown for every event off.
+        if gates.countdown || gates.timeLeft || gates.joins || !NotchCalendarSupport.chosenCountdowns().isEmpty {
             NotchCalendarService.shared.syncWithPreferences()
         }
         if gates.agents { AgentUsageService.shared.syncWithPreferences() }

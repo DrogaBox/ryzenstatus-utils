@@ -5,7 +5,7 @@ import AppKit
 import SwiftUI
 
 /// Settings > GPU control: the power limit held through GPUSensors.kext.
-/// Built like the read-only group on the Sensors page (#109): a grouped
+/// Built like the read-only group on the Sensors page: a grouped
 /// `Form`, system `Section`s, system text styles, captions for the
 /// explanations, nothing under 10 pt, no capsules or cards ("Settings",
 /// "Typography": 10 pt is the minimum on macOS).

@@ -422,6 +422,8 @@ enum Defaults {
         DefaultsKey.shelfShortcutEnabled: true,
         DefaultsKey.shelfShortcut: "control+option+command:2",
         DefaultsKey.shelfShakeToOpen: true,
+        // Pressing Shift during a drag is new Shelf behavior, so it stays opt-in.
+        DefaultsKey.shelfShiftToOpen: false,
         // On by default (owner's call): it costs nothing until the shelf itself
         // is on, and then the shelf lives handily under the menu bar icon.
         DefaultsKey.shelfDropZoneEnabled: true,
@@ -439,6 +441,7 @@ enum Defaults {
         DefaultsKey.bluetoothSleepRestoreOnWake: true,
         DefaultsKey.bluetoothSleepRestorePending: false,
         DefaultsKey.brightnessControlEnabled: false,
+        DefaultsKey.brightnessDisplayNames: [String: String](),
         DefaultsKey.displayVolumeEnabled: false,
         DefaultsKey.displayVolumeKeysEnabled: false,
         DefaultsKey.ddcVolumeStep: MonitorVolumeKeySettings.defaultStepPercent,
@@ -611,6 +614,7 @@ enum Defaults {
         DefaultsKey.notchCalendarEnabled: true,
         DefaultsKey.notchCalendarCountdown: false,
         DefaultsKey.notchCalendarTimeLeft: false,
+        DefaultsKey.notchCalendarJoinButton: false,
         DefaultsKey.notchCalendarWeekNumbers: false,
         DefaultsKey.notchCalendarHidesAllDay: false,
         DefaultsKey.notchCalendarExcluded: [String](),
@@ -661,6 +665,10 @@ enum Defaults {
         DefaultsKey.monitorWindowShortcut: GlobalShortcut.monitorWindowDefault.storageValue,
         DefaultsKey.commandBarPositionOffset: "",
         DefaultsKey.commandBarEmojiSkinTone: "",
+        DefaultsKey.commandBarEmojiTileSize: CommandBarEmojiTileSize.medium.rawValue,
+        DefaultsKey.commandBarEmojiShortcutEnabled: false,
+        DefaultsKey.commandBarEmojiShortcut: GlobalShortcut.commandBarEmojiDefault.storageValue,
+        DefaultsKey.commandBarEmojiApprovedShortcut: "",
         DefaultsKey.panelUtilityCommandBar: true,
         DefaultsKey.panelUtilityPortManager: true,
         DefaultsKey.panelUtilityURLCleaner: true,
@@ -863,6 +871,8 @@ enum Defaults {
         DefaultsKey.colorPickerBareHex: false,
         DefaultsKey.screenOCRShortcutEnabled: false,
         DefaultsKey.screenOCRShortcut: GlobalShortcut.screenOCRDefault.storageValue,
+        DefaultsKey.screenQRShortcutEnabled: false,
+        DefaultsKey.screenQRShortcut: GlobalShortcut.screenQRDefault.storageValue,
         DefaultsKey.screenOCRDetectQRCodes: true,
         DefaultsKey.micMuteShortcutEnabled: false,
         DefaultsKey.micMuteShortcut: GlobalShortcut.micMuteDefault.storageValue,
@@ -1079,6 +1089,9 @@ enum Defaults {
         DefaultsKey.notchLeaveTransport: "automobile",
         DefaultsKey.notchFocusEnabled: false,
         DefaultsKey.notchTranslucentBackground: false,
+        DefaultsKey.notchRestingGlass: false,
+        DefaultsKey.notchRestingGlassTint: NotchRestingGlass.defaultTint,
+        DefaultsKey.notchRestingGlassFrost: NotchRestingGlass.defaultFrost,
         DefaultsKey.notchShelf: true,
         DefaultsKey.notchDragReveal: true,
         DefaultsKey.notchCaptureControls: true,
@@ -1105,6 +1118,7 @@ enum Defaults {
         DefaultsKey.notchAgentsDailyBudget: 0.0,
         DefaultsKey.notchAgentsPriceUpdates: true,
         DefaultsKey.notchInputSource: true,
+        DefaultsKey.notchLevelBelow: false,
         DefaultsKey.radialMenuActivationMode: "pressOrHold", // RadialMenuActivationMode.pressOrHold
         DefaultsKey.windowMaximizeExcludedApps: [String](),
         DefaultsKey.cleaningModeKeepScreenVisible: false,
@@ -1169,7 +1183,8 @@ enum Defaults {
         DefaultsKey.panelUtilityScreenRecorder: true,
         DefaultsKey.screenshotShowCaptureMenuOnShortcut: true,
         DefaultsKey.recorderShowCaptureMenuOnShortcut: true,
-        DefaultsKey.screenOCRShowCaptureMenuOnShortcut: true,
+        DefaultsKey.screenOCRShowCaptureMenuOnShortcut: false,
+        DefaultsKey.screenQRShowCaptureMenuOnShortcut: false,
         DefaultsKey.colorPickerShowCaptureMenuOnShortcut: true,
 
         DefaultsKey.unifiedScreenCaptureShortcutMigrated: false,
@@ -1247,6 +1262,7 @@ enum Defaults {
         // Idempotent repairs, run on every launch.
         migrateSilentHeadphonesDisconnectVolume(in: defaults)
         migrateAppVolumesToPositions(in: defaults)
+        migrateOtherAudioRowIdentity(in: defaults)
         recheckBrightnessDDCWriteOnlyPaths(in: defaults)
         recheckBrightnessDDCHDMIConverterPaths(in: defaults)
         // The "all apps" output choice now lasts one session; a saved one
@@ -1720,6 +1736,19 @@ enum Defaults {
             positions[id] = MixerRoutingSupport.volume(forGain: sanitizedAppVolume(gain))
         }
         defaults.set(positions, forKey: DefaultsKey.appVolumes)
+    }
+
+    /// The shared row for audio no regular app owns was once saved under its
+    /// English label. Its volume, route and hidden state move to the fixed id.
+    static func migrateOtherAudioRowIdentity(in defaults: UserDefaults) {
+        let legacy = "Other / System audio"
+        let current = MixerRoutingSupport.otherAudioPersistenceID
+        for key in [DefaultsKey.appVolumes, DefaultsKey.appOutputDevices, DefaultsKey.mixerHiddenApps] {
+            guard var saved = defaults.dictionary(forKey: key), let value = saved[legacy] else { continue }
+            saved[legacy] = nil
+            if saved[current] == nil { saved[current] = value }
+            defaults.set(saved, forKey: key)
+        }
     }
 
     static func sanitizedAppOutputDeviceUID(_ value: Any?) -> String? {

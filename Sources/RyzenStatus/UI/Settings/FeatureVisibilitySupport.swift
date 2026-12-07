@@ -61,6 +61,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case screenRecorder
     case colorPicker
     case screenOCR
+    case screenQR
     case micMute
     case cameraPreview
     case wallpaper
@@ -90,7 +91,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
              .cleaningMode:
             return .quickTools
         // Every tool that starts from the screen shares one page.
-        case .screenshot, .screenshotScrolling, .screenRecorder, .colorPicker, .screenOCR:
+        case .screenshot, .screenshotScrolling, .screenRecorder, .colorPicker, .screenOCR, .screenQR:
             return .screenshot
         case .keyboardBrightnessShortcuts: return .shortcuts
         case .monitorAlerts: return .monitor

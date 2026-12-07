@@ -295,19 +295,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// or they are left typing on the borrowed one after quit.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if inputSourceRestorationPending { return .terminateLater }
+        // An audio-only recording is finished and saved before the process
+        // goes. The recorder is asked only when it is installed: quitting must
+        // not build a feature just to learn it has nothing to finish.
+        let audioPending = AppFeature.screenRecorder.isAvailable
+            && ScreenRecorderService.shared.beginTermination()
         // The borrowed layout is the neutral owner's, not the bar's: quitting
         // must not build a feature that is not installed just to give a
         // keyboard layout back.
-        guard InputSourceBorrow.restoreTo != nil else { return .terminateNow }
+        guard audioPending || InputSourceBorrow.restoreTo != nil else { return .terminateNow }
         inputSourceRestorationPending = true
         // Terminate-later runs a modal loop, which may be nested inside a
-        // main-queue callback. Schedule in both modes before approving quit.
-        RunLoop.main.perform(inModes: [.default, .modalPanel]) { [weak self] in
-            MainActor.assumeIsolated {
-                InputSourceBorrow.restoreAll()
-                self?.inputSourceRestorationPending = false
-                sender.reply(toApplicationShouldTerminate: true)
+        // main-queue callback. Both steps are delivered on the main run loop
+        // in its ordinary and modal modes.
+        let restoreAndReply: () -> Void = { [weak self] in
+            RunLoop.main.perform(inModes: [.default, .modalPanel]) { [weak self] in
+                MainActor.assumeIsolated {
+                    InputSourceBorrow.restoreAll()
+                    self?.inputSourceRestorationPending = false
+                    sender.reply(toApplicationShouldTerminate: true)
+                }
             }
+        }
+        if audioPending {
+            ScreenRecorderService.shared.finishAudioBeforeTermination(restoreAndReply)
+        } else {
+            restoreAndReply()
         }
         return .terminateLater
     }

@@ -25,8 +25,9 @@ enum NotchMascotWardrobeTests {
         for item in catalog {
             suite.expect(Family.of(item).map { $0.items.contains(item) } == true, "\(item.rawValue) knows its family")
         }
-        suite.expect(Family.of(.torch) == .lab && Family.of(.voodooDoll) == .mayhem && Family.of(.crown) == .levels,
-                     "the torch is in the lab, the doll in the mayhem, the crown a level reward")
+        suite.expect(Family.of(.torch) == .lab && Family.of(.voodooDoll) == .mayhem && Family.of(.crown) == .levels
+                     && Family.of(.spotlight) == .theater && Family.theater.items == NotchMascotAccessory.theaterItems,
+                     "the torch is in the lab, the doll in the mayhem, the spotlight in the theater, the crown a level reward")
         suite.expect(Family.levels.items.allSatisfy { !$0.isPurchasable }
                      && Family.allCases.filter { $0 != .levels }.allSatisfy { $0.items.allSatisfy(\.isPurchasable) },
                      "level rewards are earned, every other family is bought")
