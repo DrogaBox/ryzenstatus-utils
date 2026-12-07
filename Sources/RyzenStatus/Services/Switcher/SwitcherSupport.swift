@@ -1208,9 +1208,7 @@ enum SwitcherSupport {
     /// whoever shipped it. Compatibility-hosted windows
     /// keep their own exception for the surfaces that resolve to no window
     /// server id at all, and a screen-sized surface stays
-    /// switchable so full-screen playback on another desktop is not lost —
-    /// unless it carries no sign of being an interactive window at all, which
-    /// is what a painted overlay looks like (see `isUndescribedScreenOverlay`).
+    /// switchable so full-screen playback on another desktop is not lost.
     ///
     /// Every subrole the app did describe is left alone: a dialog, a sheet or
     /// a floating panel is filtered as before unless it fills the screen.
@@ -1229,21 +1227,10 @@ enum SwitcherSupport {
                                               hasNormalWindowLevel: Bool,
                                               acceptsUndescribedSubroles: Bool,
                                               canMinimize: Bool = false,
-                                              isExcludedFromWindowCycle: Bool = false,
-                                              isMain: Bool = false,
-                                              hasWindowButtons: Bool = false,
-                                              title: String = "") -> Bool {
+                                              isExcludedFromWindowCycle: Bool = false) -> Bool {
         guard role == "AXWindow", !isExcludedFromWindowCycle else { return false }
         if subrole == "AXUnknown" {
-            if acceptsUndescribedSubroles { return true }
-            // Only the normal level is ambiguous: a surface above it keeps
-            // the existing treatment.
-            if hasNormalWindowLevel,
-               isUndescribedScreenOverlay(fillsScreen: fillsScreen,
-                                          isMain: isMain,
-                                          hasWindowButtons: hasWindowButtons,
-                                          title: title) { return false }
-            return hasNormalWindowLevel || fillsScreen
+            return hasNormalWindowLevel || acceptsUndescribedSubroles || fillsScreen
         }
         if subrole == "AXDialog" {
             return hasNormalWindowLevel && canMinimize
@@ -1251,27 +1238,14 @@ enum SwitcherSupport {
         return fillsScreen && subrole == "AXFloatingWindow"
     }
 
-    /// Whether a screen-filling window that Accessibility left undescribed
-    /// (`AXUnknown`) offers nothing the user can work with.
-    ///
-    /// The window server cannot tell a borderless main window from a painted
-    /// overlay: both cover the screen at level 0. The app's own answer can. A
-    /// real window can be the app's main window, and it exposes window buttons
-    /// or a title; any one of those signs keeps it switchable. A watermark, a
-    /// scrim or a privacy shield owned by a service process has none of them:
-    /// it is never the main window, has no title bar controls, and carries no
-    /// title text.
-    ///
-    /// The shape alone never hides a window. Window enumeration resolves the
-    /// candidates against the app's assembled Accessibility snapshot and keeps
-    /// them when they are all the app has, so a lone borderless game or player
-    /// stays switchable.
-    static func isUndescribedScreenOverlay(fillsScreen: Bool,
-                                           isMain: Bool,
-                                           hasWindowButtons: Bool,
-                                           title: String) -> Bool {
-        guard fillsScreen, !isMain, !hasWindowButtons else { return false }
-        return title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    /// The mainland and international clients use separate identifiers for the
+    /// direct download and Mac App Store builds.
+    static func isFeishuOrLark(_ bundleIdentifier: String?) -> Bool {
+        switch bundleIdentifier?.lowercased() {
+        case "com.electron.lark", "com.larksuite.larkapp",
+             "com.bytedance.macos.feishu", "com.larksuite.macos.lark": return true
+        default: return false
+        }
     }
 
     /// Picks the entries that survive the visible cap, by index into `appPIDs`
@@ -1543,14 +1517,18 @@ enum SwitcherSupport {
     enum AccessibilityWitness: Equatable {
         /// The app described the window as user facing.
         case described
+        /// The app identified an overlay. The hidden-window fallback must skip it.
+        case overlay
         /// The app answered and the window did not qualify.
         case rejected
         /// The app listed the window but its reads timed out.
         case unanswered
     }
 
-    static func accessibilityWitness(isDescribed: Bool, isUnanswered: Bool) -> AccessibilityWitness {
+    static func accessibilityWitness(isDescribed: Bool, isUnanswered: Bool,
+                                     isOverlay: Bool = false) -> AccessibilityWitness {
         if isDescribed { return .described }
+        if isOverlay { return .overlay }
         return isUnanswered ? .unanswered : .rejected
     }
 
@@ -1572,6 +1550,7 @@ enum SwitcherSupport {
                              isLeftover: () -> Bool) -> Bool {
         switch witness {
         case .described: return true
+        case .overlay: return false
         case .rejected: return keepsUnmatched()
         case .unanswered: return !isExcludedFromWindowCycle() && !isLeftover()
         case nil: return !isLeftover()
