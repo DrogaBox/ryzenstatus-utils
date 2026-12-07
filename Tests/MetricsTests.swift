@@ -14577,7 +14577,6 @@ struct MetricsTests {
                 ("AwdlActivityTests", AwdlActivityTests.run),
                 ("MixerPanTests", MixerPanTests.run),
                 ("MixerEffectsTests", MixerEffectsTests.run),
-                ("SystemWideAudioProcessorsTests", SystemWideAudioProcessorsTests.run),
                 ("GPUControlTests", GPUControlTests.run),
                 ("GPUControlChannelTests", GPUControlChannelTests.run),
                 ("GPUControlKext080Tests", GPUControlKext080Tests.run),
@@ -14620,6 +14619,7 @@ struct MetricsTests {
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
                 ("LongHistoryCPUTests", LongHistoryCPUTests.run),
                 ("MonitorCSVTests", MonitorCSVTests.run),
+                ("SystemWideAudioProcessorsTests", SystemWideAudioProcessorsTests.run),
                 ("IntelOnlyCodeTests", IntelOnlyCodeTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
