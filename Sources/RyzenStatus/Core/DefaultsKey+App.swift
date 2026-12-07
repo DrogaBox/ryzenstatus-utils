@@ -665,6 +665,7 @@ extension DefaultsKey {
     static let notchProgressiveBlur = "notchProgressiveBlur"
     static let notchCalendarCountdown = "notchCalendarCountdown"
     static let notchCalendarTimeLeft = "notchCalendarTimeLeft"
+    static let notchCalendarJoinButton = "notchCalendarJoinButton" // Join on the closed island for a meeting link
     static let notchCalendarWeekNumbers = "notchCalendarWeekNumbers"
     static let notchCalendarHidesAllDay = "notchCalendarHidesAllDay" // all-day events stay out of the island
     static let notchCalendarExcluded = "notchCalendarExcluded"

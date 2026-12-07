@@ -28,6 +28,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchCalendarCountdown) private var calendarCountdown = false
     @AppStorage(DefaultsKey.notchCalendarCountdownLead) private var calendarCountdownLead = NotchCalendarSupport.defaultCountdownLeadMinutes
     @AppStorage(DefaultsKey.notchCalendarTimeLeft) private var calendarTimeLeft = false
+    @AppStorage(DefaultsKey.notchCalendarJoinButton) private var calendarJoinButton = false
     @AppStorage(DefaultsKey.notchCalendarWeekNumbers) private var calendarWeekNumbers = false
     @AppStorage(DefaultsKey.notchCalendarHidesAllDay) private var calendarHidesAllDay = false
     @AppStorage(DefaultsKey.notchAgentsEnabled) private var agentsEnabled = false
@@ -148,7 +149,7 @@ struct NotchSettings: View {
 
     private var configuration: [String] {
         [String(enabled), String(calendarEnabled), String(calendarCountdown), String(calendarCountdownLead),
-         String(calendarTimeLeft), String(calendarHidesAllDay),
+         String(calendarTimeLeft), String(calendarHidesAllDay), String(calendarJoinButton),
          String(notificationsEnabled), String(dismissNativeNotifications), String(gesturesEnabled),
          String(lyricsEnabled), String(lyricsOnline), String(queueEnabled), String(liveEqualizer),
          String(showPlayingMusic), String(includeOtherPlayers), idle, hiddenControls, controlOrder, size,
@@ -586,6 +587,7 @@ struct NotchSettings: View {
                 }
             }
             switchRow("hourglass", calendar.timeLeft, caption: calendar.timeLeftHint, isOn: $calendarTimeLeft)
+            switchRow("video", calendar.joinButton, caption: calendar.joinButtonHint, isOn: $calendarJoinButton)
             switchRow("number", calendar.weekNumbers, isOn: $calendarWeekNumbers)
             switchRow("eye.slash", calendar.hideAllDay, isOn: $calendarHidesAllDay)
             switchRow("figure.walk.departure", extras.leaveAlert, caption: extras.leaveAlertHint, isOn: $leaveAlert)

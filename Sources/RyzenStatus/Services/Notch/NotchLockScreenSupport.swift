@@ -23,6 +23,7 @@ final class NotchLockScreenModel: ObservableObject {
         var downloads = false
         var countdown = false
         var timeLeft = false
+        var joins = false
     }
 
     @Published var gates = Gates()
