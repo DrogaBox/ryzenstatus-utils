@@ -36,6 +36,7 @@ running on a GPU: compared in a disassembler, run on the CPU, or tested with fil
 | Two tabs at once: two 4K60 AV1 videos, and two 3840x2160 VP9 files | each tab its own session, both at full rate, 0 frames dropped | 0.3.1 | RX 6800 XT, Tahoe 26.7.3, 2026-11-18 |
 | Closing a tab while it plays (AV1 and VP9) | the other tab keeps playing; after the last one the video engine's clock goes back to 0; no decoder error line, no GPU error, no crash report | 0.3.1 | RX 6800 XT, Tahoe 26.7.3, 2026-11-18 |
 | 3840x2160 VP9 files in Chrome, eight jumps back and forth | playback resumed after each, 0 frames dropped of 1426 | 0.3.1 | RX 6800 XT, Tahoe 26.7.3, 2026-11-18 |
+| 0.3.11 and loader 1.1.0 installed with `sudo install/install.sh`, one reboot; YouTube 3840x2160 VP9 8-bit ~60 fps and 1280x720 AV1 in Safari, about 3.3 minutes (user report, issue #184) | `install/check.sh` working; `VTIsHardwareDecodeSupported` true for `av01`, and for `vp09` after `VTRegisterSupplementalVideoDecoderIfAvailable`; 86 `stats` windows (~10300 frames), decode avg 6.5 ms, firmware errors 0 in every window; 14 frames over the frame time in 9 windows; AV1 decode avg ~2.1 ms; WebContent ~9 % and WebKit GPU ~2.5 % CPU; no GPU hang, no panic. Not tried there: 10-bit, Chrome, longer runs, sleep with a video open | 0.3.11 | RX 6900 XT (`0x73BF`), Ryzen 9 7950X3D, MacPro7,1, Tahoe 26.7.3, no AMFIPass, 2026-12-06 |
 
 The jumps and tab checks ran in Chrome, which loads the plug-ins in `VTDecoderXPCService`;
 Safari can also run them inside `com.apple.WebKit.GPU`. The plug-in code is the same in both.
@@ -49,6 +50,9 @@ Chrome stall reported by a user on Sequoia 15.8.3 (videos that sometimes do not 
 Chrome restarts; a log was asked for). 0.3.3 fixes the most likely cause found in the code
 (every session left its accelerator, three IOKit connections, open until the process
 ended); that this was the user's problem is not shown.
+
+0.3.11, which carries 0.3.3's changes, has since run on an RX 6900 XT on Tahoe 26.7.3 in a
+user's report (the last row of the table); the paragraph above is otherwise unchanged.
 
 ## GPU sensors
 
