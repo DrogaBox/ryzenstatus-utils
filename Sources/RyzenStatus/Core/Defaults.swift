@@ -1118,6 +1118,7 @@ enum Defaults {
         DefaultsKey.notchAgentsDailyBudget: 0.0,
         DefaultsKey.notchAgentsPriceUpdates: true,
         DefaultsKey.notchInputSource: true,
+        DefaultsKey.notchLevelBelow: false,
         DefaultsKey.radialMenuActivationMode: "pressOrHold", // RadialMenuActivationMode.pressOrHold
         DefaultsKey.windowMaximizeExcludedApps: [String](),
         DefaultsKey.cleaningModeKeepScreenVisible: false,

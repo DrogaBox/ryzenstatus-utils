@@ -84,6 +84,8 @@ final class NotchService: ObservableObject {
     /// Kept after closing, so the next Fan Control detail opens at its size.
     @Published private(set) var power = PowerReading()
     @Published private var musicDetailVisible = false
+    /// Set by the open island while a level reading shows below its page.
+    @Published private var levelRowVisible = false
 
     private var windowHost: NotchWindowHost?
     /// The companion in the menu bar while a floating island is open below it.
@@ -1035,7 +1037,33 @@ final class NotchService: ObservableObject {
     }
 
 
+    /// The open island, with the row a level reading takes below the page
+    /// while it shows there.
     var expandedSize: CGSize {
+        expandedSize(for: pageExpandedSize)
+    }
+
+    func expandedSize(for page: CGSize) -> CGSize {
+        var size = page
+        size.height += NotchLayout.levelRowHeight(shown: levelRowVisible, event: notice?.event, hasLevel: notice?.level != nil,
+                                                  pageHeight: page.height, limit: levelRowLimit)
+        return size
+    }
+
+    /// Whether the island can grow by a level row within the display and a
+    /// custom height, as the page itself does. Where it cannot, the reading
+    /// keeps the top row and the page keeps its size.
+    func levelRowFits(pageHeight: CGFloat) -> Bool {
+        NotchLayout.levelRowFits(pageHeight: pageHeight, limit: levelRowLimit)
+    }
+
+    /// The display, or a custom height, bounds the open island.
+    private var levelRowLimit: CGFloat {
+        let limit = geometry.screen.height - 48 - geometry.quickAccessBottomInset
+        return geometry.layout == .custom ? min(limit, geometry.customHeight) : limit
+    }
+
+    var pageExpandedSize: CGSize {
         if showingSections {
             return geometry.sectionPickerSize(count: filteredSections.count)
         }
@@ -1160,7 +1188,7 @@ final class NotchService: ObservableObject {
         guard let metric = selectedMetric else { return FeatureStrings.notch(language).title }
         return metric.title(L10n.shared.s)
     }
-    var contentSize: CGSize { expandedGeometry.contentSize(for: expandedSize) }
+    var contentSize: CGSize { expandedGeometry.contentSize(for: pageExpandedSize) }
     var usesGlassSurface: Bool {
         // The Command Bar keeps the island black, as its drop is: it changes
         // height with every keystroke, and the glass is drawn a frame behind
@@ -1588,6 +1616,7 @@ final class NotchService: ObservableObject {
         }
         captureControlsWork?.cancel(); captureControlsWork = nil
         musicDetailVisible = false
+        levelRowVisible = false
         pageLayers.removeAll()
         clipboardPinnedOnly = false
         panel?.handleScroll = nil
@@ -1877,6 +1906,13 @@ final class NotchService: ObservableObject {
     func setMusicDetailsVisible(_ visible: Bool) {
         guard visible != musicDetailVisible else { return }
         mutatePresentation { musicDetailVisible = visible }
+    }
+
+    /// A level reading below the page takes a row of its own, and the island
+    /// grows by it while the reading shows.
+    func setLevelRowVisible(_ visible: Bool) {
+        guard visible != levelRowVisible else { return }
+        mutatePresentation { levelRowVisible = visible }
     }
 
     /// The Pomodoro's readouts add a row to the timer's page, so choosing a

@@ -11,6 +11,7 @@ struct NotchView: View {
     @ObservedObject private var launcher = QuickLauncherService.shared
     @ObservedObject private var updates = UpdateService.shared
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
+    @AppStorage(DefaultsKey.notchLevelBelow) private var levelBelow = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -351,6 +352,17 @@ struct NotchView: View {
         .padding(.top, service.expandedGeometry.headerTopInset)
         .padding(.bottom, NotchLayout.bottomInset)
         .frame(width: service.expandedSize.width, height: service.expandedSize.height, alignment: .top)
+        // The island grows by the row while the reading shows there.
+        .overlay(alignment: .bottom) {
+            if let feedback = bottomFeedback {
+                NotchExpandedLevelView(notice: feedback)
+                    .padding(.horizontal, 10)
+                    .frame(width: 170, height: 28)
+                    .background(.black, in: Capsule())
+                    .padding(.bottom, NotchLayout.bottomInset)
+            }
+        }
+        .onChange(of: bottomFeedback != nil, initial: true) { _, shows in service.setLevelRowVisible(shows) }
         // Opening the island makes its panel key, so Keyboard navigation would ring
         // the first header button. Show the ring once keyboard input begins.
         .focusEffectDisabled(!service.showsKeyboardFocus)
@@ -420,6 +432,16 @@ struct NotchView: View {
         return notice
     }
 
+    /// With the option on, a reading takes a row of its own below the page
+    /// when the island can grow by it; otherwise it covers the top row's
+    /// leading side for the moment it shows.
+    private var readsLevelBelow: Bool {
+        headerFeedback != nil && levelBelow && !service.choosingFileDropDestination
+            && service.levelRowFits(pageHeight: service.pageExpandedSize.height)
+    }
+    private var topFeedback: NotchNotice? { readsLevelBelow ? nil : headerFeedback }
+    private var bottomFeedback: NotchNotice? { readsLevelBelow ? headerFeedback : nil }
+
     private var header: some View {
         HStack(spacing: service.expandedGeometry.headerCameraGap > 0 ? 0 : 6) {
             let quickActions = NotchQuickAccessConfiguration.current().actions
@@ -454,11 +476,11 @@ struct NotchView: View {
                    alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             // Keep search mounted so a media key never discards its focus.
-            .opacity(headerFeedback == nil ? 1 : 0)
-            .allowsHitTesting(headerFeedback == nil)
-            .accessibilityHidden(headerFeedback != nil)
+            .opacity(topFeedback == nil ? 1 : 0)
+            .allowsHitTesting(topFeedback == nil)
+            .accessibilityHidden(topFeedback != nil)
             .overlay(alignment: .leading) {
-                if let notice = headerFeedback { NotchExpandedLevelView(notice: notice) }
+                if let notice = topFeedback { NotchExpandedLevelView(notice: notice) }
             }
             .clipped()
             if service.expandedGeometry.headerCameraGap > 0 {
