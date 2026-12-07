@@ -418,6 +418,7 @@ struct MixerSection: View {
         arrangement.ordered(mixer.apps, identity: { $0.persistenceID }).filter { app in
             MixerRoutingSupport.shouldShowApp(isPlaying: app.isPlaying,
                                               volume: app.volume,
+                                              pan: app.pan,
                                               selectedOutputDeviceUID: app.selectedOutputDeviceUID,
                                               hideInactiveApps: hideInactiveApps)
         }
@@ -916,6 +917,9 @@ private struct MixerRow: View {
     /// Tie the boost color to the displayed percentage.
     private var isBoosting: Bool { (app.volume * 100).rounded() > 100 }
     private var canResetVolume: Bool { mixer.canResetVolume(for: app) }
+    private var playsThroughAirPlay: Bool {
+        app.effectiveOutputDeviceUID.map(MixerRoutingSupport.isAirPlaySentinel) == true
+    }
 
     /// SoundSource-sized icon spanning the row's two lines; the
     /// bitmap must be requested at this size or the upscale looks blurry.
@@ -985,6 +989,15 @@ private struct MixerRow: View {
                                           glassEnabled: glassEnabled,
                                           maximum: AppVolumeMixer.maxVolume,
                                           accessibilityLabel: app.name)
+
+                        // AirPlay streams are not panned, so the control
+                        // is only offered where it has an effect.
+                        if !playsThroughAirPlay {
+                            MixerPanControl(value: Binding(get: { app.pan }, set: { mixer.setPan($0, for: app) }),
+                                            strings: .localized(l10n.language),
+                                            appName: app.name)
+                                .fixedSize()
+                        }
 
                         EditableVolumePercent(currentPercent: MixerRoutingSupport.displayPercent(forVolume: app.volume),
                                               maximumPercent: Int(AppVolumeMixer.maxVolume * 100),
