@@ -26,8 +26,10 @@ final class MixerOutputGain: ObservableObject {
     }
 
     /// The fader's level the way a desk prints it.
-    var readout: String {
-        MixerMeterLevel.readout(gain > 0 ? 20 * log10(gain) : MixerMeterLevel.floorDB)
+    var readout: String { Self.readout(forGain: gain) }
+
+    static func readout(forGain gain: Float) -> String {
+        MixerMeterLevel.readout(gain > 0 && gain.isFinite ? 20 * log10(gain) : MixerMeterLevel.floorDB)
     }
 
     /// The slider's position gives an answer at once; the output's real
