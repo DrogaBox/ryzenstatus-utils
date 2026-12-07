@@ -239,12 +239,13 @@ enum Batch185Tests {
         suite.expect(rechecks.record(online: [7], fingerprints: [7: "b"], responses: [7: false], now: 3) == nil,
                      "a replaced monitor does not inherit the retry budget")
 
-        suite.expect(ExtraBrightnessSupport.isNativeCaptureProcess("screencapture")
-                        && ExtraBrightnessSupport.isNativeCaptureProcess("screencaptureui"),
+        suite.expect(ExtraBrightnessSupport.isNativeCaptureWindow("screencapture", 1498)
+                        && ExtraBrightnessSupport.isNativeCaptureWindow("screencaptureui", 1498),
                      "the system capture tools count as a capture in progress")
-        suite.expect(!ExtraBrightnessSupport.isNativeCaptureProcess("ScreenshotControls")
-                        && !ExtraBrightnessSupport.isNativeCaptureProcess("RyzenStatus"),
-                     "capture detection ignores the persistent Screenshot controls extension")
+        suite.expect(!ExtraBrightnessSupport.isNativeCaptureWindow("ScreenshotControls", 1498)
+                        && !ExtraBrightnessSupport.isNativeCaptureWindow("RyzenStatus", 1498)
+                        && !ExtraBrightnessSupport.isNativeCaptureWindow("screencapture", 0),
+                     "capture detection ignores other processes and other window layers")
 
         // A dock's virtual monitor can report the same identity as a real
         // monitor of the same model connected beside it.

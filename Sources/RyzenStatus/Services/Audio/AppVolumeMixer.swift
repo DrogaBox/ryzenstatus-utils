@@ -71,8 +71,8 @@ struct MixerHiddenApp: Identifiable, Equatable {
 /// For every app the user turns down or routes to a specific output, a muted
 /// CoreAudio process tap removes the app's sound from the original output, and
 /// an aggregate device re-renders the tapped stream with the chosen gain. Apps
-/// already following the system default at 100% are left untouched unless the
-/// user explicitly chooses a per-app output.
+/// already following the system default at 100% need no new tap. An existing
+/// tap can stay active as the slider crosses 100% during playback.
 final class AppVolumeMixer: ObservableObject {
     static let shared = AppVolumeMixer()
 
@@ -119,7 +119,7 @@ final class AppVolumeMixer: ObservableObject {
     /// own toggle hides it, so the panel can offer to bring any of them back.
     @Published private(set) var hiddenApps: [MixerHiddenApp] = []
 
-    private var engines: [String: any GainEngine] = [:]
+    @Published private var engines: [String: any GainEngine] = [:]
     /// Arbitrates the engine builds running off-main: it suppresses duplicate
     /// builds while a slider keeps dragging, and discards a build that lands
     /// after the mixer moved on (which would leave two live taps on one app).
@@ -1192,24 +1192,32 @@ final class AppVolumeMixer: ObservableObject {
         return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value) == noErr
     }
 
-    /// A value the UI would round to 100% counts as unity. Without an output
-    /// route to enforce, that restores untouched passthrough; otherwise the
-    /// route keeps running at unity gain.
+    /// A value the UI would round to 100% counts as unity.
     private func isUnity(_ volume: Double) -> Bool { MixerRoutingSupport.isUnity(volume) }
 
-    func setVolume(_ volume: Double, for app: MixerApp) {
+    func canResetVolume(for app: MixerApp) -> Bool {
+        guard !app.isBypassed else { return false }
+        return !isUnity(app.volume) || (engines[app.id] != nil && !appNeedsEngine(app))
+    }
+
+    func resetVolume(for app: MixerApp) {
+        setVolume(1, for: app, keepingUnityTap: false)
+    }
+
+    func setVolume(_ volume: Double, for app: MixerApp, keepingUnityTap: Bool = true) {
         guard !app.isBypassed else { return }
         engineRecovery.clear(app.id)
         let clamped = Defaults.sanitizedAppVolume(volume)
         persistVolume(clamped, for: app)
         if clamped > 0.001 { lastAudibleVolume[app.id] = clamped }
+        var updated = app
         if let index = apps.firstIndex(where: { $0.id == app.id }) {
             apps[index].volume = clamped
-            let updated = apps[index]
-            applyRouting(for: updated)
+            updated = apps[index]
         } else {
-            applyRouting(for: app)
+            updated.volume = clamped
         }
+        applyRouting(for: updated, keepingUnityTap: keepingUnityTap)
         // Changing gain alone cannot revive a stalled aggregate. Check the
         // render path as well, including when the HAL snapshot did not change.
         reconcileEngines(with: apps)
@@ -1240,7 +1248,7 @@ final class AppVolumeMixer: ObservableObject {
             // The running tap is left alone here: applyRouting builds the one
             // for the new device first and only then stops this one, so the
             // sound never falls back to the old output in between.
-            applyRouting(for: apps[index])
+            applyRouting(for: apps[index], keepingUnityTap: false)
         }
         refreshApps()
     }
@@ -1399,7 +1407,7 @@ final class AppVolumeMixer: ObservableObject {
     /// aggregate, so an engine that goes away for even a moment hands the app
     /// straight back to the speakers at full volume. Replacements are built
     /// first and the old engine is stopped only once the new one is running.
-    private func applyRouting(for app: MixerApp) {
+    private func applyRouting(for app: MixerApp, keepingUnityTap: Bool = true) {
         guard !stopped else { return }
         guard !app.isBypassed else {
             discardEngine(for: app.id)
@@ -1407,9 +1415,7 @@ final class AppVolumeMixer: ObservableObject {
         }
         guard let targetOutputDeviceUID = app.effectiveOutputDeviceUID,
               appNeedsEngine(app) else {
-            if let engine = engines[app.id], keepsTapAtUnity(app, engine: engine) {
-                // Exactly what the app plays without a tap, so leaving the
-                // tap later changes nothing either.
+            if keepingUnityTap, let engine = engines[app.id], keepsTapAtUnity(app, engine: engine) {
                 engine.gain = 1
                 return
             }
@@ -1629,7 +1635,8 @@ final class AppVolumeMixer: ObservableObject {
         return MixerRoutingSupport.keepsTapAtUnity(
             volume: app.volume,
             isPlaying: app.isPlaying,
-            engineMatchesRoute: engine.tappedObjects == app.audioObjects
+            engineMatchesRoute: engine.capturesOnlyTargetOutput
+                && engine.tappedObjects == app.audioObjects
                 && engine.outputDeviceUID == target
                 && !engine.requiresRebuild)
     }
@@ -2365,6 +2372,7 @@ final class AppVolumeMixer: ObservableObject {
             // an engine on a default the list hides is otherwise left alone.
             let clockIsGone = engine.clockDeviceUID.map { !listedUIDs.contains($0) } == true
             let keepsAtUnity = keepsTapAtUnity(app, engine: engine)
+            if keepsAtUnity, engine.gain != 1 { engine.gain = 1 }
             guard engine.tappedObjects != app.audioObjects
                 || engine.outputDeviceUID != app.effectiveOutputDeviceUID
                 || !(appNeedsEngine(app) || keepsAtUnity)
@@ -3078,6 +3086,8 @@ private protocol GainEngine: AnyObject {
     /// The hardware output that clocks an engine streaming elsewhere (AirPlay),
     /// nil for an engine that plays on `outputDeviceUID` itself.
     var clockDeviceUID: String? { get }
+    /// True when keeping the tap would play on the app's own output.
+    var capturesOnlyTargetOutput: Bool { get }
     /// How many IO callbacks the engine has completed. A count that stops
     /// moving while the tapped app is playing means the aggregate is no
     /// longer rendering, so the tap can only mute.
@@ -3092,6 +3102,7 @@ private protocol GainEngine: AnyObject {
 
 private extension GainEngine {
     var requiresRebuild: Bool { false }
+    var capturesOnlyTargetOutput: Bool { false }
 }
 
 /// Keeps a tap's level correct for the outputs its processes play to.
@@ -3115,6 +3126,7 @@ final class LevelCompensationWatch {
     /// Set when the watch follows every process but these.
     private let excluded: Set<AudioObjectID>?
     private let store: (Float) -> Void
+    private let onSoleOutputChange: ((AudioObjectID?) -> Void)?
     /// Guards the listener bookkeeping, which a followed process list
     /// changes on `queue` while `stopListening` may run on a teardown queue.
     private let listenLock = NSLock()
@@ -3134,6 +3146,7 @@ final class LevelCompensationWatch {
     private let queue = DispatchQueue(label: "com.ryzenstatus.utils.mixer.level",
                                       qos: .userInitiated)
     private var lastDevices = Set<AudioObjectID>()
+    private var lastSoleOutput: AudioObjectID?
     private var lastReadAt: CFAbsoluteTime = 0
 
     /// How long an engine being built waits for its first read. Long enough
@@ -3143,9 +3156,11 @@ final class LevelCompensationWatch {
     private let firstRead = DispatchSemaphore(value: 0)
 
     private init(objects: [AudioObjectID], excluded: Set<AudioObjectID>? = nil,
+                 onSoleOutputChange: ((AudioObjectID?) -> Void)? = nil,
                  store: @escaping (Float) -> Void) {
         self.objects = objects
         self.excluded = excluded
+        self.onSoleOutputChange = onSoleOutputChange
         self.store = store
     }
 
@@ -3156,8 +3171,9 @@ final class LevelCompensationWatch {
     /// or for an app that plays nowhere yet, the app plays with no
     /// correction and gets it once its output answers or is announced.
     static func started(objects: [AudioObjectID],
+                        onSoleOutputChange: ((AudioObjectID?) -> Void)? = nil,
                         store: @escaping (Float) -> Void) -> LevelCompensationWatch {
-        let watch = LevelCompensationWatch(objects: objects, store: store)
+        let watch = LevelCompensationWatch(objects: objects, onSoleOutputChange: onSoleOutputChange, store: store)
         let client = Unmanaged.passRetained(watch).toOpaque()
         for object in objects {
             var address = Self.address
@@ -3302,7 +3318,19 @@ final class LevelCompensationWatch {
     private func read() {
         lastReadAt = CFAbsoluteTimeGetCurrent()
         var devices = Set<AudioObjectID>()
-        for object in objects { devices.formUnion(Self.processOutputDevices(of: object)) }
+        var allOutputsKnown = true
+        for object in objects {
+            let outputs = Self.processOutputDevices(of: object)
+            if outputs.isEmpty { allOutputsKnown = false }
+            devices.formUnion(outputs)
+        }
+        if let onSoleOutputChange {
+            let soleOutput = allOutputsKnown && devices.count == 1 ? devices.first : nil
+            if lastSoleOutput != soleOutput {
+                lastSoleOutput = soleOutput
+                onSoleOutputChange(soleOutput)
+            }
+        }
         if let first = MixerRoutingSupport.tapLevelBeforeReading(
             devices: devices,
             lastDevices: lastDevices,
@@ -3578,6 +3606,8 @@ private final class TapGainEngine: GainEngine {
     let tappedObjects: [AudioObjectID]
     let outputDeviceUID: String
     var clockDeviceUID: String? { nil }
+    private let matchesNativeOutput = AtomicFloatBox(0)
+    var capturesOnlyTargetOutput: Bool { matchesNativeOutput.value != 0 }
     var gain: Float {
         get { gainBox.value }
         set { gainBox.value = min(max(newValue, 0), Float(AppVolumeMixer.maxVolume)) }
@@ -3642,7 +3672,22 @@ private final class TapGainEngine: GainEngine {
         // aggregate is built. Every failure from here on calls stop().
         let compensation = compensationBox
         if capture.source == nil {
-            levelWatch = LevelCompensationWatch.started(objects: objects) { compensation.value = $0 }
+            // A stereo mixdown hears the app on every device. Retaining it at
+            // unity is safe only while every process reports our target output.
+            let targetDevice = AppVolumeMixer.deviceID(forUID: outputDeviceUID)
+            let matches = matchesNativeOutput
+            levelWatch = LevelCompensationWatch.started(objects: objects, onSoleOutputChange: { device in
+                let wasMatching = matches.value != 0
+                let isMatching = device != nil && device == targetDevice
+                matches.value = isMatching ? 1 : 0
+                if wasMatching && !isMatching {
+                    DispatchQueue.main.async { AppVolumeMixer.shared.reconcileAudioConfigurationChanges() }
+                }
+            }) { compensation.value = $0 }
+        } else {
+            // The tap captures this device stream only. Its configuration
+            // already invalidates the engine when the app changes device.
+            matchesNativeOutput.value = 1
         }
 
         let aggregate: [String: Any] = [

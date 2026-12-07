@@ -563,9 +563,9 @@ enum MixerRoutingSupport {
     /// The tapped copy runs about 28 ms behind the app's own output, and the
     /// system switches between the two without a ramp, so dropping the tap
     /// while the app plays cuts the sound for a moment every time a slider
-    /// passes through 100%. At unity the tap plays the app
-    /// untouched, so keeping it changes nothing audible; once the app goes
-    /// quiet the next pass removes it, where the switch cannot be heard.
+    /// passes through 100%. While retained at unity, the tap
+    /// still adds its latency and peak limiting. An explicit reset releases it,
+    /// as does the next reconcile pass after the app goes quiet.
     static func keepsTapAtUnity(volume: Double, isPlaying: Bool, engineMatchesRoute: Bool) -> Bool {
         isUnity(volume) && isPlaying && engineMatchesRoute
     }
