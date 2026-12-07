@@ -2,7 +2,6 @@
 // Copyright (C) 2026 RyzenStatus
 
 import AppKit
-import Darwin
 import Metal
 import QuartzCore
 
@@ -58,6 +57,9 @@ final class ExtraBrightnessService: ObservableObject {
     private var metalDevice: MTLDevice?
     private var commandQueue: MTLCommandQueue?
     private var pollTimer: Timer?
+    private var nativeCaptureActive = false
+    private var nativeCaptureCheckPending = false
+    private var nativeCaptureGeneration = 0
     private var screenObserver: NSObjectProtocol?
     private var workspaceObservers: [NSObjectProtocol] = []
     /// While the screens sleep the compositor stops recycling drawables and
@@ -161,11 +163,13 @@ final class ExtraBrightnessService: ObservableObject {
         // sliders or alerts tracks the mouse; the default mode alone pauses
         // there, long enough for the grant to lapse.
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            self?.checkNativeCapture()
             self?.renderIfNeeded()
         }
         timer.tolerance = 0.05
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
+        checkNativeCapture()
         renderIfNeeded()
     }
 
@@ -177,6 +181,9 @@ final class ExtraBrightnessService: ObservableObject {
         guard pollTimer != nil || !overlayWindows.isEmpty || screenObserver != nil else { return }
         pollTimer?.invalidate()
         pollTimer = nil
+        nativeCaptureGeneration &+= 1
+        nativeCaptureCheckPending = false
+        nativeCaptureActive = false
         if !preservingObservers { removeObserver() }
         overlayWindows.forEach { $0.orderOut(nil) }
         overlayWindows = []
@@ -321,27 +328,21 @@ final class ExtraBrightnessService: ObservableObject {
         return NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.AppStore"
     }
 
-    /// Native screenshot selection treats the full-screen brightness windows
-    /// as selectable windows even though they do not share their contents.
-    private static func nativeScreenshotPickerIsActive() -> Bool {
-        let capacity = proc_listallpids(nil, 0) + 32
-        guard capacity > 0 else { return false }
-        var pids = [pid_t](repeating: 0, count: Int(capacity))
-        let count = pids.withUnsafeMutableBufferPointer {
-            proc_listallpids($0.baseAddress, Int32($0.count * MemoryLayout<pid_t>.stride))
-        }
-        guard count > 0 else { return false }
-        for pid in pids.prefix(Int(count)) where pid > 0 {
-            let nameSize = 64
-            var name = [CChar](repeating: 0, count: nameSize)
-            let length = name.withUnsafeMutableBufferPointer {
-                proc_name(pid, $0.baseAddress, UInt32(nameSize))
-            }
-            if length > 0, ExtraBrightnessSupport.isNativeCaptureProcess(String(cString: name)) {
-                return true
+    private func checkNativeCapture() {
+        guard !screensAsleep, !nativeCaptureCheckPending else { return }
+        nativeCaptureCheckPending = true
+        let generation = nativeCaptureGeneration
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let captureWindows = ExtraBrightnessSupport.nativeCaptureWindowNumbers()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.nativeCaptureGeneration == generation else { return }
+                self.nativeCaptureCheckPending = false
+                let active = ExtraBrightnessSupport.nativeCaptureSelectorReceivesInput(captureWindows)
+                guard self.nativeCaptureActive != active else { return }
+                self.nativeCaptureActive = active
+                self.renderIfNeeded()
             }
         }
-        return false
     }
 
     /// The windows belong to every Space and sit out Exposé. Bound to a single
@@ -509,7 +510,7 @@ final class ExtraBrightnessService: ObservableObject {
         // third-party app's own in-app purchase flow — that would not make
         // the App Store frontmost, and neither signal here is confirmed to
         // catch it; that path is still untested and may still be affected.
-        guard !Self.systemAuthorizationUIIsActive(), !Self.nativeScreenshotPickerIsActive() else {
+        guard !Self.systemAuthorizationUIIsActive(), !nativeCaptureActive else {
             overlayWindows.forEach { $0.orderOut(nil) }
             triggerWindow?.orderOut(nil)
             return
