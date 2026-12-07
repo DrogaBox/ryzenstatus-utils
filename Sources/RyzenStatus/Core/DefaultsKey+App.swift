@@ -121,6 +121,7 @@ extension DefaultsKey {
     static let shelfShortcutEnabled = "shelfShortcutEnabled"
     static let shelfShortcut = "shelfShortcut"            // GlobalShortcut storage value
     static let shelfShakeToOpen = "shelfShakeToOpen"
+    static let shelfShiftToOpen = "shelfShiftToOpen"
     static let shelfDropZoneEnabled = "shelfDropZoneEnabled"
     static let shelfCloseAfterDrop = "shelfCloseAfterDrop"
     static let shelfRemoveAfterDrop = "shelfRemoveAfterDrop"
