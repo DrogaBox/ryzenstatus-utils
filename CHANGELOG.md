@@ -1,5 +1,65 @@
 # Changelog
 
+## [1.93.0] — 2026-12-07 — kexts 3.42.0 (No kext changes)
+
+**The companions get a theater, the Dynamic Island swipes between pages and joins your calls, the clipboard's card layout becomes a shelf over the Dock, and the Command Bar gains an emoji grid.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Companions
+
+- **The theater**: sixteen new things in the shop, from a spotlight and a clapperboard to a marionette, a magic hat, a gramophone, a unicycle and a mask for the phantom of the house. Each shows while it is worn, puts on a little show of its own, and plays its part in chain reactions: the spotlight throws light, the tomato throws what tomatoes throw, the thunder sheet turns a bonk into thunder for everyone, and the gramophone makes any sound louder.
+- **New combos**: Fifty-five new combos between the theater's things and the ones the companions already had, under "The theater" in the combo list. Nine figures take one of the new things their own way, and some of the new things bring rare visitors in.
+
+### Dynamic Island
+
+- **Swipe between pages**: with the island open, a sideways swipe on its top row, or anywhere on a page that is not the player, moves to the next or previous page. The first and last page give a little and stop, like Spaces. Over the music the swipe still changes tracks.
+- **Join a call from the calendar**: an event with a Zoom, Teams or Google Meet link shows a Join button in the island's calendar, with a setting to turn it off.
+- **Glass for the closed island**: a new option draws the closed island as tinted glass over the desktop instead of black, with its own tint and frost, darkening while the pointer is on it.
+- **Level readings below the page**: a new option shows the volume, brightness and keyboard light readings in a row below the open island instead of over its top row.
+- **Close after a click**: the option that closes a click-opened island when the pointer leaves now also counts a drag that began inside the island, and it waits the island's close delay.
+- A mirrored notification that makes no sound now expires on its own while the pointer rests on it, and its preview opens wide enough to stay under the pointer.
+- Banners hidden by the system are restored before a notification is opened from the island.
+- The resting island no longer takes clicks meant for menu bar items next to it.
+
+### Clipboard
+
+- **A shelf over the Dock**: the card layout of the clipboard panel is now a row of cards along the bottom of the screen, with each card's actions under the pointer.
+- **Descriptions**: a history entry can carry a short description of your own, which search also finds.
+- Image files copied in Finder can be edited from the history.
+
+### Command Bar
+
+- **Emoji grid**: emoji results show as a grid with a choice of tile sizes, and the emoji search has a global shortcut of its own.
+- **Drag files out**: a file found in the bar can be dragged straight to another app.
+
+### Capture and recording
+
+- **Screen text and QR codes from their own shortcuts**: the shortcuts for reading text and QR codes can copy the result at once instead of opening the capture menu first.
+- **Audio only**: the recorder can record sound without recording the screen.
+- The Copy button stays available on screenshot previews, and a capture set to copy on its own is no longer copied twice.
+
+### Sound and display
+
+- The mixer shows audio from processes that belong to no regular app in one "Other / System audio" row, and keeps a playing app's volume when its slider passes 100%.
+- **Monitor names**: an external display can be given a name of your own, used wherever its brightness is shown.
+- After a wake, brightness asks the system again when it has gone quiet for a display, and the brightness overlay stays out of native screen captures.
+
+### Shelf, files and tools
+
+- **Shift opens the shelf**: pressing Shift during a drag opens the shelf.
+- The shelf resolves a file once for a drag and for its actions.
+- **Uninstaller**: the app picker shows each app's size and when it was last used, and can be sorted.
+- **Port Manager** lists UDP listeners too.
+- **Features page**: a search field finds a feature by its name or description.
+- Thumbnails across the app come from one cache with fixed memory limits.
+
+### Fixes
+
+- Keep Awake ends its session when macOS refuses the sleep assertion, instead of showing a session that does nothing.
+- Calendar permission is checked off the main thread, so opening Settings or the island's calendar no longer waits on it.
+- The Switcher keeps its search chip inside the panel and skips the Feishu and Lark watermark overlay.
+- Window Layout reads its history faster.
+- A running media conversion keeps its inputs when its page is left and opened again.
+
 ## [1.92.0] — 2026-12-06 — kexts 3.42.0 (No kext changes)
 
 **RyzenStatus finds apps with Intel-only code, Dynamic Island alerts follow your limits, the hardware report is ready for Ryzen 7000/9000 testers, and the GPU installer finds the right EFI on its own.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
