@@ -228,13 +228,16 @@ enum Batch185Tests {
     // MARK: Displays: routes, virtual displays and capture detection
 
     private static func displayRouteChecks(_ suite: TestSuite) {
-        suite.expect(BrightnessSupport.systemRouteRecheckDelay(attempt: 1) == 2
-                        && BrightnessSupport.systemRouteRecheckDelay(attempt: 2) == 5
-                        && BrightnessSupport.systemRouteRecheckDelay(attempt: 3) == 15,
-                     "a display the system stopped answering for is asked about again three times")
-        suite.expect(BrightnessSupport.systemRouteRecheckDelay(attempt: 0) == nil
-                        && BrightnessSupport.systemRouteRecheckDelay(attempt: 4) == nil,
-                     "after the third attempt the display is left to its own control")
+        var rechecks = BrightnessSupport.SystemRouteRechecks()
+        suite.expect(rechecks.record(online: [7], fingerprints: [7: "a"], responses: [7: false], now: 0) == nil,
+                     "a display the system never answered for is left to its own control")
+        _ = rechecks.record(online: [7], fingerprints: [7: "a"], responses: [7: true], now: 0)
+        suite.expect(rechecks.record(online: [7], fingerprints: [7: "a"], responses: [7: false], now: 1) == 2,
+                     "a display the system stopped answering for is asked about again")
+        suite.expect(rechecks.record(online: [7], fingerprints: [7: "a"], responses: [7: false], now: 2) == 1,
+                     "a scan before the deadline waits for the same recheck")
+        suite.expect(rechecks.record(online: [7], fingerprints: [7: "b"], responses: [7: false], now: 3) == nil,
+                     "a replaced monitor does not inherit the retry budget")
 
         suite.expect(ExtraBrightnessSupport.isNativeCaptureProcess("screencapture")
                         && ExtraBrightnessSupport.isNativeCaptureProcess("screencaptureui"),
