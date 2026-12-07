@@ -2726,9 +2726,16 @@ final class AppVolumeMixer: ObservableObject {
 
     // MARK: - CoreAudio plumbing
 
-    /// Every process object the audio HAL knows about. The island's level
-    /// reader groups them by responsible app the same way this mixer does.
+    /// Every process object the audio HAL knows about, but for system-wide
+    /// processors such as an equalizer's daemon, which carry other apps'
+    /// sound and must never be tapped. The island's level reader groups them
+    /// by responsible app the same way this mixer does.
     static func audioProcessObjects() -> [AudioObjectID] {
+        SystemWideAudioProcessors.excluding(allAudioProcessObjects())
+    }
+
+    /// Every process object, processors included.
+    static func allAudioProcessObjects() -> [AudioObjectID] {
         objectList(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)
     }
 
