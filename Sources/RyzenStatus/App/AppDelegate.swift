@@ -328,6 +328,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
         InputSourceBorrow.restoreAll()
+        // Plugin settings changed in the last two seconds are still waiting.
+        MixerEffects.shared.saveAll()
         // Takes the island down without replaying a capture it was holding:
         // the process is going, so there is nowhere left to hand it back to.
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }

@@ -14576,6 +14576,7 @@ struct MetricsTests {
                 ("GPUSensorsTests", GPUSensorsTests.run),
                 ("AwdlActivityTests", AwdlActivityTests.run),
                 ("MixerPanTests", MixerPanTests.run),
+                ("MixerEffectsTests", MixerEffectsTests.run),
                 ("GPUControlTests", GPUControlTests.run),
                 ("GPUControlChannelTests", GPUControlChannelTests.run),
                 ("GPUControlKext080Tests", GPUControlKext080Tests.run),

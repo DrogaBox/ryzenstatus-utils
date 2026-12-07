@@ -89,6 +89,7 @@ enum SettingsBackupSupport {
         DefaultsKey.appVolumesArePositions,
         DefaultsKey.appOutputDevices,
         DefaultsKey.appPans,
+        DefaultsKey.appEffectChains,
         DefaultsKey.mixerCallAppVolumeEnabled,
         DefaultsKey.mixerHiddenApps,
         DefaultsKey.preferredInputDevice,
@@ -387,6 +388,11 @@ enum SettingsBackupSupport {
             case DefaultsKey.appPans:
                 guard let pans = value as? [String: Any] else { return false }
                 return pans.values.allSatisfy(isNumber)
+            case DefaultsKey.appEffectChains:
+                // Each app's chain is a list; a record the app cannot read
+                // is skipped when it loads, not here.
+                guard let chains = value as? [String: Any] else { return false }
+                return chains.values.allSatisfy { $0 is [Any] }
             default: return true
             }
         }

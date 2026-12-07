@@ -100,6 +100,7 @@ extension DefaultsKey {
     static let appVolumesArePositions = "appVolumesArePositions" // appVolumes hold slider positions, not gains; travels with them so an older backup converts on restore
     static let appOutputDevices = "appOutputDevices"      // [bundle id: audio device UID]
     static let appPans = "appPans"                        // [bundle id: pan, -1 (left) to 1 (right)]
+    static let appEffectChains = "appEffectChains"        // [bundle id: Audio Unit effects in order, each with its saved state]
     static let mixerShowFinder = "mixerShowFinder"
     static let mixerLowerVolumeOnHeadphonesDisconnect = "mixerLowerVolumeOnHeadphonesDisconnect"
     static let mixerHeadphonesDisconnectVolumePercent = "mixerHeadphonesDisconnectVolumePercent"
