@@ -609,6 +609,11 @@ final class NotchService: ObservableObject {
             : UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)
     }
 
+    private var closesAfterClick: Bool {
+        !UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)
+            && UserDefaults.standard.bool(forKey: DefaultsKey.notchCloseOnPointerExit)
+    }
+
     /// Out of sight at rest, the island has no window for the pointer to
     /// enter, so hover follows the pointer over its place instead.
     private var watchesHiddenHover: Bool {
@@ -1890,7 +1895,7 @@ final class NotchService: ObservableObject {
         return true
     }
 
-    func hover(_ entered: Bool) {
+    func hover(_ entered: Bool, afterIslandDrag: Bool = false) {
         guard running, !suspended, !hiddenAtRestInFullscreen || watchesHiddenHover else { removeHoverExitMonitors(); return }
         let point = NSEvent.mouseLocation
         let wasInside = inside
@@ -2000,7 +2005,7 @@ final class NotchService: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         } else if holdsNotification
                     || NotchSupport.closesOnPointerExit(expanded: expanded, peeking: peeking, openedByHover: openedByHover,
-                        closeAfterClick: wasInside && UserDefaults.standard.bool(forKey: DefaultsKey.notchCloseOnPointerExit)) {
+                        closeAfterClick: (wasInside || afterIslandDrag) && closesAfterClick) {
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.hoverWork = nil
@@ -2012,7 +2017,7 @@ final class NotchService: ObservableObject {
                       !AssistiveKeyboard.ownsCocoaPoint(NSEvent.mouseLocation),
                       NotchSupport.closesOnPointerExit(expanded: self.expanded, peeking: self.peeking, openedByHover: self.openedByHover,
                                                        typing: self.typingHoldsIsland,
-                                                       closeAfterClick: UserDefaults.standard.bool(forKey: DefaultsKey.notchCloseOnPointerExit)) else { return }
+                                                       closeAfterClick: self.closesAfterClick) else { return }
                 self.collapse()
             }
             hoverWork = work
@@ -2044,7 +2049,7 @@ final class NotchService: ObservableObject {
         let keepsMusicStrip = musicStripNamed || musicStripHeldSong != nil
         let watching = ((hoverEmphasized || followsClosedHover || keepsMusicStrip) && captureHover == nil
                 || !entered && NotchSupport.closesOnPointerExit(expanded: expanded, peeking: peeking, openedByHover: openedByHover,
-                    closeAfterClick: UserDefaults.standard.bool(forKey: DefaultsKey.notchCloseOnPointerExit)))
+                    closeAfterClick: closesAfterClick))
             && captureControls == nil && !pinned && !heldDrag && !hiddenUntilHover && !keepsWorkingSurface
             // Once watching, a pointer that leaves and slips back unreported is still seen.
             && (!hoverExitMonitors.isEmpty || windowHost?.containsHover(point) == true)
@@ -2406,6 +2411,9 @@ final class NotchService: ObservableObject {
 
     func fileDragChanged(_ active: Bool, internalDrag: Bool = false) {
         guard running, !suspended, internalDrag || NotchSupport.routesShelf() else { return }
+        // A drag that began in the island counts as a visit even when AppKit
+        // last reported an exit while the drag still held the page open.
+        let finishedIslandDrag = heldDrag && internalDrag && !active
         heldDrag = active && internalDrag
         if !heldDrag { shelfDragExitWork?.cancel(); shelfDragExitWork = nil }
         if active, !internalDrag, NotchSupport.revealsShelfDrag(), !expanded {
@@ -2413,7 +2421,7 @@ final class NotchService: ObservableObject {
         } else if !active {
             mutatePresentation { dragPlaceholder = false }
             inside = windowHost?.containsHover(NSEvent.mouseLocation) == true
-            if !inside, !pinned { hover(false) }
+            if !inside, !pinned { hover(false, afterIslandDrag: finishedIslandDrag) }
         }
         // The companion in the drop hint watches the file come.
         if active, dragPlaceholder, NotchMascotSupport.isEnabled() {

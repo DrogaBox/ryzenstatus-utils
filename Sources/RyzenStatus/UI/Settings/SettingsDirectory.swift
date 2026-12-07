@@ -35,6 +35,7 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.switcherIconRowMode, DefaultsKey.notchLyricsEnabled, DefaultsKey.notchShelf,
             DefaultsKey.notchClipboardWindow, DefaultsKey.notchLowBatteryTint, DefaultsKey.notchLowBatteryEarly,
             DefaultsKey.notchHideInFullscreen, DefaultsKey.notchHoverInFullscreen, DefaultsKey.notchOpenOnHover,
+            DefaultsKey.notchCloseOnPointerExit,
             DefaultsKey.notchHideUntilHover, DefaultsKey.notchHoverExpands, DefaultsKey.notchAgentsClaude,
             DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsLimitAlert,
             DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
@@ -345,7 +346,10 @@ enum SettingsDirectory {
             .init([notchEditor.growOnHover], notch: .behavior,
                   when: !hover || (!state.on(DefaultsKey.notchHoverExpands) && !state.on(DefaultsKey.notchHideUntilHover))),
             .init([notchEditor.activationTime], notch: .behavior, when: hoverDelay),
-            .init([notchEditor.closeTime], notch: .behavior, when: hoverDelay && state.on(DefaultsKey.notchHoverExpands)),
+            .init([notchEditor.closeOnPointerExit], notch: .behavior, when: !hover),
+            .init([notchEditor.closeTime], notch: .behavior,
+                  when: (hoverDelay && state.on(DefaultsKey.notchHoverExpands))
+                      || (!hover && state.on(DefaultsKey.notchCloseOnPointerExit))),
             .init([notch.hoverInFullscreen], notch: .behavior, when: hideFullscreen),
         ] + [AppFeature.screenshot, .screenRecorder, .screenOCR, .colorPicker].map {
             SettingsSearchTerms([notch.captureActivity], feature: $0, notch: .module(.captures))
