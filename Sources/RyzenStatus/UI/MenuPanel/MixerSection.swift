@@ -21,6 +21,7 @@ struct MixerSection: View {
     private var arrangementValue = ""
     @AppStorage(DefaultsKey.mixerHideInactiveApps)
     private var hideInactiveApps = false
+    @AppStorage(DefaultsKey.mixerShowLevelMeters) private var showLevelMeters = true
     @State private var optionsExpanded = false
     @State private var normalSliderTint = Color(nsColor: .controlAccentColor)
     @State private var accentRevision = 0
@@ -174,14 +175,21 @@ struct MixerSection: View {
                     .help(silent ? l10n.s.mixerUnmuteTooltip : l10n.s.mixerMuteTooltip)
                     .accessibilityLabel(silent ? l10n.s.mixerUnmuteTooltip : l10n.s.mixerMuteTooltip)
 
-                    MixerVolumeSlider(value: systemOutputVolumeBinding,
-                                      normalTint: normalSliderTint,
-                                      boostTint: normalSliderTint,
-                                      isBoosting: false,
-                                      accentRevision: accentRevision,
-                                      glassEnabled: glassEnabled,
-                                      maximum: 1,
-                                      accessibilityLabel: l10n.s.mixerSystemOutputTitle)
+                    VStack(spacing: 3) {
+                        MixerVolumeSlider(value: systemOutputVolumeBinding,
+                                          normalTint: normalSliderTint,
+                                          boostTint: normalSliderTint,
+                                          isBoosting: false,
+                                          accentRevision: accentRevision,
+                                          glassEnabled: glassEnabled,
+                                          maximum: 1,
+                                          accessibilityLabel: l10n.s.mixerSystemOutputTitle)
+                        // Everything the Mac plays, after the output's own volume.
+                        if showLevelMeters {
+                            MixerMeterBar(appID: MixerLevelMeters.mainOutputID)
+                                .frame(height: 3)
+                        }
+                    }
 
                     EditableVolumePercent(currentPercent: MixerRoutingSupport.displayPercent(forVolume: volume),
                                           maximumPercent: 100,
@@ -900,6 +908,7 @@ private struct MixerRow: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var effects = MixerEffects.shared
     @State private var showsEffects = false
+    @AppStorage(DefaultsKey.mixerShowLevelMeters) private var showLevelMeters = true
     @Environment(\.colorScheme) private var colorScheme
     let app: MixerApp
     let normalTint: Color
@@ -984,14 +993,22 @@ private struct MixerRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     HStack(spacing: 8) {
-                        MixerVolumeSlider(value: volumeBinding,
-                                          normalTint: normalTint,
-                                          boostTint: boostColor,
-                                          isBoosting: isBoosting,
-                                          accentRevision: accentRevision,
-                                          glassEnabled: glassEnabled,
-                                          maximum: AppVolumeMixer.maxVolume,
-                                          accessibilityLabel: app.name)
+                        VStack(spacing: 3) {
+                            MixerVolumeSlider(value: volumeBinding,
+                                              normalTint: normalTint,
+                                              boostTint: boostColor,
+                                              isBoosting: isBoosting,
+                                              accentRevision: accentRevision,
+                                              glassEnabled: glassEnabled,
+                                              maximum: AppVolumeMixer.maxVolume,
+                                              accessibilityLabel: app.name)
+                            // The app as it leaves the mixer: after its
+                            // effects, fader and pan.
+                            if showLevelMeters {
+                                MixerMeterBar(appID: app.id)
+                                    .frame(height: 3)
+                            }
+                        }
 
                         // AirPlay streams are not panned, so the control
                         // is only offered where it has an effect.

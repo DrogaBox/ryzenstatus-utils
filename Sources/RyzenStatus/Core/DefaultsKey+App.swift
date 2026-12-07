@@ -102,6 +102,7 @@ extension DefaultsKey {
     static let appPans = "appPans"                        // [bundle id: pan, -1 (left) to 1 (right)]
     static let appEffectChains = "appEffectChains"        // [bundle id: Audio Unit effects in order, each with its saved state]
     static let mixerShowFinder = "mixerShowFinder"
+    static let mixerShowLevelMeters = "mixerShowLevelMeters" // a level meter under each playing app and the output
     static let mixerLowerVolumeOnHeadphonesDisconnect = "mixerLowerVolumeOnHeadphonesDisconnect"
     static let mixerHeadphonesDisconnectVolumePercent = "mixerHeadphonesDisconnectVolumePercent"
     static let mixerHeadphonesDisconnectSilenceAllowed = "mixerHeadphonesDisconnectSilenceAllowed" // one-time: volumes below 10% were rewritten before silence became a choice
