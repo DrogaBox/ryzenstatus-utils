@@ -38,7 +38,7 @@ for m in no-guard no-drop too-eager; do
   if cmp -s $SRC "$B/vcnvp9-$m.c"; then
     print "FAIL $m: the edit did not change vcnvp9.c (the source moved?)"; bad=1; continue
   fi
-  xcrun clang "${TFLAGS[@]}" -DTEST_VP9 -Idecode/common -Idecode/vp9 decode/tests/sessiontest.c \
+  xcrun clang "${TFLAGS[@]}" -DTEST_VP9 -DVCN_TEST_HOOKS -Idecode/common -Idecode/vp9 decode/tests/sessiontest.c \
     "$B/vcnvp9-$m.c" decode/vp9/vp9parse.c decode/common/vcnsession.c \
     -framework CoreFoundation -framework CoreVideo -framework IOKit -framework IOSurface \
     -o "$B/sessiontest-$m" 2> "$B/$m.log" \

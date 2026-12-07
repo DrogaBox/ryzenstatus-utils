@@ -690,6 +690,16 @@ static bool driver_validated(const VcnDriverLib* lib) {
 }
 
 bool vcnlegacy_available(char* err, size_t errLen) {
+  // A command of this process never finished (vcndriver.h): the start is
+  // refused before anything of the driver is loaded, so the host uses its
+  // software decoder. The plug-in logs err.
+  if (vcn_breaker_tripped(NULL)) {
+    if (err && errLen)
+      snprintf(err, errLen,
+               "hardware decoding is off in this process: an earlier GPU "
+               "command never finished");
+    return false;
+  }
   char why[200];
   VcnDriverLib lib;
   if (!vcn_driver_load(&lib, why, sizeof(why))) {
@@ -755,6 +765,12 @@ VcnLegacy* vcnlegacy_create(const VcnLegacyConfig* cfg, char* err,
   bool armed = __atomic_load_n(&vcnlegacy_gpu_armed, __ATOMIC_RELAXED) ||
                (arm && !strcmp(arm, "yes-i-know-it-can-hang"));
   if (!armed) FAIL("GPU submission disabled (set VCNLEGACY_ALLOW_GPU)");
+  // The session is made at the first picture, which can come after another
+  // session of the process hung (vcndriver.h).
+  if (vcn_breaker_tripped(d->log))
+    FAIL(
+        "hardware decoding is off in this process: an earlier GPU command "
+        "never finished");
   char why[200];
   VcnDriverLib lib;
   if (!vcn_driver_load(&lib, why, sizeof(why))) FAIL("%s", why);
@@ -894,6 +910,15 @@ int vcnlegacy_decode(VcnLegacy* d, const void* block, uint32_t blockSize,
     d->failure = VCNLEGACY_FAIL_DEVICE;
     return -1;
   }
+  // Another session of this process left a command on the GPU that never
+  // finished: this one sends nothing more either (vcndriver.h).
+  if (vcn_breaker_tripped(d->log)) {
+    snprintf(d->err, sizeof(d->err),
+             "session stopped: hardware decoding is off in this process after "
+             "a GPU command never finished");
+    d->failure = VCNLEGACY_FAIL_DEVICE;
+    return -1;
+  }
   size_t size = 0;
   for (int i = 0; i < nparts; i++) size += parts[i].size;
   if (!size || size > VCN_BS_SIZE - 256) {
@@ -972,6 +997,10 @@ int vcnlegacy_decode(VcnLegacy* d, const void* block, uint32_t blockSize,
   uint64_t took = (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0) / 1000000;
   if (w == VCN_WAIT_TIMEOUT) {
     d->stuck = d->broken = true;
+    // Unless a sleep explains it, the engine may be wedged, and the next
+    // submission from any session of this process could freeze the Mac:
+    // nothing more goes to it (vcndriver.h).
+    if (!vcn_session_lost(&d->s)) vcn_breaker_trip(d->log);
     snprintf(d->err, sizeof(d->err),
              "the GPU did not finish a picture in %u ms; session stopped",
              timeout);

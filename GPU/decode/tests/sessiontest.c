@@ -61,6 +61,14 @@
 //      usual 1 s is back once one has finished; the restart predicate takes an
 //      AV1 intra-only frame that refreshes all eight slots and a VP9 one that
 //      resets all four contexts, with its negatives.
+//  14. 0.3.12, the breaker for the whole process (vcndriver.h): a timeout that
+//      a sleep explains (inside the decode call, or on the session from before
+//      the sleep) does not trip it, nor do a failed QueryAVDCommandStatus or
+//      ScheduleAVDCommands; a command that never finishes with no sleep trips
+//      it, a session still open beside the stuck one then fails its next frame
+//      as a device failure without sending anything, and a new session fails
+//      before the driver is loaded, the accelerator looked up or opened.
+//      (Two copies of the code in one process: staletest.)
 //
 // usage: sessiontest <small IVF clip of the codec> [clip with hidden frames]
 // Exit status 0 = pass.
@@ -129,6 +137,8 @@ static void expect(const char* what, bool ok) {
 static struct {
   int creates, destroys, createDrivers, deleteDrivers, allocs, frees, createCtx,
       deleteCtx, schedules, queries;
+  int loads, finds;  // calls to the stand-ins for vcn_driver_load and
+                     // vcn_find_accelerator
   int seq, seqDeleteCtx, seqFree, seqDeleteDriver, seqDestroy;
   uint32_t mask, index, service;  // what CreateAVDAccelerator was asked for
   int liveAccels, liveDrivers;
@@ -371,6 +381,7 @@ bool vcn_codec_is_amd(CFTypeRef codec) {
   return true;
 }
 io_service_t vcn_find_accelerator(void) {
+  st.finds++;
   // A real registry entry, so the session's IOObjectRelease is a real one.
   return IOServiceGetMatchingService(kIOMainPortDefault,
                                      IOServiceMatching("IOResources"));
@@ -382,6 +393,7 @@ bool vcn_driver_uuid(char out[33]) {
 void vcn_sleep_mark(VcnSleepMark* m) { *m = fakeSleep; }
 bool vcn_driver_load(VcnDriverLib* lib, char* err, size_t errLen) {
   (void)err, (void)errLen;
+  st.loads++;
   *lib = (VcnDriverLib){.create = f_create_accel,
                         .destroy = fault.noDestroy ? NULL : f_destroy_accel};
   vcn_driver_uuid(lib->uuid);
@@ -409,6 +421,9 @@ static bool read_first_frame(const char* path) {
 static void reset(void) {
   memset(&st, 0, sizeof(st));
   memset(&fault, 0, sizeof(fault));
+  // A stuck command trips the breaker for the rest of the process; each case
+  // here stands for a process of its own.
+  vcn_breaker_reset();
 }
 // The calls a close made come in Apple's order, whichever of them ran.
 static bool released_in_order(void) {
@@ -1058,6 +1073,8 @@ int main(int argc, char** argv) {
         "old accelerator closed on the background queue",
         d && dh == 0 && shownH == 0 && st.creates == 2 && drainedH &&
             st.destroys == 1 && !st.destroyOnMain && st.deleteCtx == 0);
+    expect("that timeout, explained by the sleep, does not trip the breaker",
+           !vcn_breaker_tripped(NULL));
     int shownHK = 0;
     int dhk =
         d ? DECODE(d, clip[0].data, clip[0].size, 2, on_out, &shownHK) : -1;
@@ -1277,6 +1294,77 @@ int main(int argc, char** argv) {
       "SKIP the restart predicate is not exposed in this tree (0.3.7 takes "
       "key frames only)\n");
 #endif
+
+  // 14. 0.3.12, the breaker for the whole process (vcndriver.h).
+  reset();
+  d = make();
+  if (d) DECODE(d, frame0, frame0Size, 0, on_out, NULL);
+  fault.hang = true;
+  fault.sleepWhileHanging = true;
+  int db = d ? DECODE(d, frame0, frame0Size, 1, on_out, NULL) : -1;
+  fault.hang = false;
+  expect(
+      "a timeout that a sleep inside the decode call explains does not trip "
+      "the breaker",
+      d && db == 0 && !vcn_breaker_tripped(NULL));
+  if (d) DESTROY(d);
+  vcn_teardown_drain(10000);
+
+  reset();
+  d = make();
+  fault.queryFail = 4;
+  int bq = d ? DECODE(d, frame0, frame0Size, 0, on_out, NULL) : 0;
+  fault.queryFail = 0;
+  Vcn* d2 = make();
+  fault.schedule = 3;
+  int bs = d2 ? DECODE(d2, frame0, frame0Size, 0, on_out, NULL) : 0;
+  fault.schedule = 0;
+  expect(
+      "a failed QueryAVDCommandStatus or ScheduleAVDCommands stops only its "
+      "session: the breaker stays off",
+      bq != 0 && bs != 0 && !vcn_breaker_tripped(NULL));
+  if (d2) DESTROY(d2);
+  if (d) DESTROY(d);
+  vcn_teardown_drain(10000);
+  Vcn* d3 = make();
+  expect("and a new session still opens", d3 != NULL);
+  if (d3) DESTROY(d3);
+
+  reset();
+  Vcn* other = make();  // stays open beside the stuck one
+  int bo = other ? DECODE(other, frame0, frame0Size, 0, on_out, NULL) : -1;
+  d = make();
+  fault.hang = true;
+  int bt = d ? DECODE(d, frame0, frame0Size, 0, on_out, NULL) : 0;
+  fault.hang = false;
+  expect(
+      "a command that never finishes, with no sleep, trips the breaker",
+      d && bt != 0 && FAILURE(d) == FAIL_DEVICE && vcn_breaker_tripped(NULL));
+  int schedulesB = st.schedules;
+  int bo2 = other ? DECODE(other, frame0, frame0Size, 1, on_out, NULL) : 0;
+  printf("     the other session: %s\n", other ? LASTERR(other) : "");
+  expect(
+      "a session still open fails its next frame as a device failure, and "
+      "sends nothing",
+      other && bo == 0 && bo2 != 0 && FAILURE(other) == FAIL_DEVICE &&
+          st.schedules == schedulesB);
+  int loadsT = st.loads, findsT = st.finds, createsT = st.creates;
+  char errB[256] = "";
+  Vcn* refused = CREATE(4096, 2304, errB, sizeof(errB));
+  printf("     a new session: %s\n", errB);
+  // The plug-ins answer a failed create with
+  // kVTVideoDecoderNotAvailableNowErr, a failed frame of a device failure
+  // with kVTVideoDecoderMalfunctionErr: the host then uses another decoder.
+  expect(
+      "a new session fails before the driver is loaded, the accelerator "
+      "looked up or opened",
+      !refused && st.loads == loadsT && st.finds == findsT &&
+          st.creates == createsT);
+  bool backgroundB = d && closed_in_background(d);
+  if (other) DESTROY(other);
+  expect("both sessions still close, the stuck one on the background queue",
+         backgroundB && all_released());
+  vcn_breaker_reset();
 
   clip_clear();
   if (argc >= 3) hidden_frames(argv[2]);
