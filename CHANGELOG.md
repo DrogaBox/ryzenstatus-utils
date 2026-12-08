@@ -1,8 +1,8 @@
 # Changelog
 
-## [1.94.5] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+## [1.94.5] — 2026-12-08 — kexts 3.43.0 (No kext changes)
 
-**Zen 4 desktop processors (Ryzen 7000) get their SMU power table read in the app, and every CCD shows its own clocks next to its temperature, with the 3D V-Cache CCD named on two-CCD X3D processors.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+**Zen 4 desktop processors (Ryzen 7000) get their SMU power table read in the app, and every CCD shows its own clocks next to its temperature, with the 3D V-Cache CCD named on two-CCD X3D processors.** The AMD processor kexts stay at 3.43.0, so your EFI's CPU kexts need no change.
 
 ### Processor
 
@@ -11,6 +11,21 @@
 - **Hardware Validation**: the PM table section of the report now lists every decoded value and names the ones that are not mapped, so a report can be checked against the BIOS.
 - **Clocks per CCD**: in Settings > Sensors, each CCD temperature now has the average and highest clock of that CCD's own cores under it (CCD 1 is cores 1–8 on a 16-core part, 1–6 on a 12-core part). A CCD with no clock reading shows none rather than 0.
 - **3D V-Cache CCD**: on a two-CCD X3D processor (Ryzen 9 7950X3D, 7900X3D, 9950X3D, 9900X3D), the CCD with the stacked cache is labeled "3D V-Cache". It is found from the processor's own per-core performance ceilings: the cache CCD runs a lower clock ceiling, so every one of its cores reports a lower ceiling than every core of the other CCD. Without that clean split nothing is labeled. This only shows which CCD is which: nothing is moved to the cache CCD. The optional CCD scheduler keeps each process on one CCD but does not pick which one. The Hardware Validation report lists each CCD's ceiling range and which CCD was labeled.
+
+## [1.94.4] — 2026-12-08 — kexts 3.43.0
+
+**On boards with a Nuvoton NCT6799D, fan channels the board does not wire are no longer listed as fans.** The AMD processor kexts move to 3.43.0: replace both kexts in your EFI together, as always.
+
+### Fans
+
+- **NCT6799D**: the kext reads the chip's pin configuration at startup, the way the Linux `nct6775` driver does, and a fan channel whose tachometer and PWM pins are both given to other functions is left out of the fan list. The other fans keep their numbers, so curves, names and hidden fans stay on the same headers. If a left-out channel ever reads a turning fan, it is listed again.
+- A fan header that exists on the board but has nothing plugged in still reads 0 rpm: the chip cannot tell it from a stopped fan. Hide it from the fan list if you do not want to see it.
+- A stopped fan, for example in a zero-RPM fan mode, keeps showing a trusted 0 rpm.
+- Other Super I/O chips are unchanged.
+
+### Sensors
+
+- The processor kext also publishes the CPU package temperature as `TCAD` and the package power as `PCPT`, two names that monitoring apps such as Stats look for.
 
 ## [1.94.3] — 2026-12-08 — kexts 3.42.0 (No kext changes)
 

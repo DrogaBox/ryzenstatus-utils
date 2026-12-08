@@ -580,6 +580,10 @@ enum HardwareLayerTests {
         let model = source("Sources/RyzenStatus/Services/AMD/ProcessorModel.swift", suite)
         suite.expect(model.contains("await self.forgetUnloadedKext()"),
                      "the watchdog clears the kext's caches when it unloads")
+        let getFans = body(of: "getFans", in: model)
+        suite.expect(getFans.contains("guard AMDFanSafety.isHeaderWired(raw: raw) else { continue }")
+                     && getFans.contains("FanSnapshot(id: i,"),
+                     "an unwired fan channel is left out and the others keep their kext index as id")
         suite.expect(body(of: "_finishInit", in: model).contains("kextChanged(loaded: true)")
                      && body(of: "_finishInit", in: model).contains("reapplySaved()")
                      && body(of: "_finishInit", in: model).contains("reapplyC6Idle()")

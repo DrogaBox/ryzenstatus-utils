@@ -53,8 +53,8 @@ class SMCAMDProcessor : public IOService {
     /**
      *  SMC keys this plugin publishes (registered in setupKeysVsmc).
      *
-     *  - TC0D/E/F/J/P/T/p: package temperature (SP78)
-     *  - PCPR, PSTR: package power (SP96)
+     *  - TC0D/E/F/J/P/T/p, TCAD: package temperature (SP78)
+     *  - PCPR, PSTR, PCPT: package power (SP96)
      *  - PC0C, PCPC: summed CPU core power (SP96), only where
      *    CORE_ENERGY_STAT reads
      *  - TCxC/TCxc: per-CCD temperature (SP78), x = CCD index
@@ -65,6 +65,11 @@ class SMCAMDProcessor : public IOService {
      */
     static constexpr SMC_KEY KeyPCPR = SMC_MAKE_IDENTIFIER('P','C','P','R');
     static constexpr SMC_KEY KeyPSTR = SMC_MAKE_IDENTIFIER('P','S','T','R');
+    // Package total power. VirtualSMC's SMCProcessor publishes it as SP96
+    // next to PCPR; Stats lists it as "CPU Package total".
+    static constexpr SMC_KEY KeyPCPT = SMC_MAKE_IDENTIFIER('P','C','P','T');
+    // Package temperature alias Stats lists as "CPU package" (sp78 on Macs).
+    static constexpr SMC_KEY KeyTCAD = SMC_MAKE_IDENTIFIER('T','C','A','D');
     // CPU cores power (sum of the per-core energy counters), the keys
     // SMCProcessor fills on Intel and iStat Menus / Stats label "CPU Cores".
     static constexpr SMC_KEY KeyPC0C = SMC_MAKE_IDENTIFIER('P','C','0','C');

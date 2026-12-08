@@ -141,6 +141,49 @@ looks permanently stalled to every RPM-based heuristic — the rotor-start floor
 selector 95, and any frozen-fan detector — so a healthy pump trips all of them at
 once.
 
+### Channels the board does not wire (NCT6799D)
+
+A chip can have more fan channels than the board connects: firmware gives the
+pins of unused channels to other functions, and their RPM registers then read 0
+forever. On an NCT6799D the probe reads the pin configuration, as Linux
+`nct6775_check_fan_inputs()` does: global `CR1B`, `CR1C`, `CR1D`, `CR2A`,
+`CR2B`, `CR2D`, `CR2F`, `CRE6` of the hardware monitor (LDN `0x0B`), and `CRE0`,
+`CREB`, `CRED` of LDN `0x12`. From those it builds Linux's `has_fan` (tachometer
+inputs) and `has_pwm` (PWM outputs). Note the 6799 quirk: `CR1C` bits 6 and 7
+enable the tachometers of channels 3 and 4 when **set**, the opposite of the
+older parts, while the PWM bits of `CR1C` keep the old polarity.
+
+A channel with neither pin wired reports `isFanPresent() == false`, and
+selector 94 sets bit 2 for it. The app leaves such a channel out of its list but
+keeps every other fan's index, so curve mappings, names and hidden flags stay on
+the same header, and a saved mapping for a left-out channel is kept, not erased.
+A channel with only its PWM pin wired stays listed: a fan run without a
+tachometer must stay controllable. If a channel marked not wired ever reads
+100 rpm or more, the driver lists it again and logs it: a misread configuration
+can never hide a real fan. Every other chip reports all its channels wired.
+
+The probe logs the registers and the masks:
+
+```sh
+/usr/bin/log show --last boot --predicate 'eventMessage CONTAINS "NCT6799D"'
+```
+
+What this does **not** do: a header that exists on the board but has nothing
+plugged in is wired, so it stays listed at 0 rpm. Nothing in the chip tells an
+empty header from a stopped fan.
+
+### 0 rpm on a wired channel
+
+0 is a trusted reading. On the NCT6798D/6799D the registers at
+`0x4C0`..`0x4CE` hold RPM directly (Linux `fan_from_reg_rpm`, VirtualSMC reads
+the same table); a stopped rotor reads 0 there. LibreHardwareMonitor reads the
+13-bit counts at `0x4B0`..`0x4BA` and `0x4CC` instead (`rpm = 1350000 / count`),
+and a stopped or absent fan saturates that count at `0x1FFF`, which it also
+reports as 0 rpm. So falling back to the count when the RPM register reads 0
+would gain nothing for a stopped fan, and would break zero-RPM fan modes if the
+count ever held a stale value. The probe logs both registers per channel on an
+NCT6799D, so a board where they disagree would show it.
+
 ## Why duty and RPM come from different places
 
 Under BIOS SmartFan / SmartGuardian control the chip runs the fan itself and, on

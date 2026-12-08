@@ -39,7 +39,7 @@ enum HardwareValidation {
     /// so a probe against an unknown build is void before it starts. Pinned by
     /// a test that reads `Config/Version.xcconfig`, the single source of truth,
     /// so bumping the kext cannot silently leave this pointing backwards.
-    static let expectedKextVersion = "3.42.0"
+    static let expectedKextVersion = "3.43.0"
 
     /// The app release that introduced this harness. Informational — the app
     /// version coming from the bundle is what gets reported.
