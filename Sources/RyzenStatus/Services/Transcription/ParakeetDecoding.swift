@@ -270,10 +270,11 @@ struct ParakeetTdt {
     /// - Parameters:
     ///   - encoderLength: the `encoder_length` the encoder reported.
     ///   - frameCount: frames that can be read (encoder length, at most the tensor's).
-    ///   - audioFrames: frames that hold audio rather than padding.
+    ///   - audioFrames: frames after the context that hold audio rather than padding.
     ///   - contextFrames: leading frames already decoded by the previous window.
     ///   - isLast: the last window also flushes the tokens pending at the end.
-    ///   - frameOffset: the window's first frame, from the start of the audio.
+    ///   - frameOffset: the audio frame of the window's first frame after the
+    ///     context. Window frame `contextFrames` is audio frame `frameOffset`.
     func decode(_ steps: ParakeetJointStepping, encoderLength: Int, frameCount: Int,
                 audioFrames: Int, contextFrames: Int, isLast: Bool,
                 frameOffset: Int) throws -> [ParakeetToken] {
@@ -312,7 +313,11 @@ struct ParakeetTdt {
         let wantsTopK = filter != nil
 
         var time = contextFrames
-        let length = min(encoderLength, audioFrames)
+        // Window frame 0 is the context frame, so window frame t is audio
+        // frame t - contextFrames + frameOffset, and the audio runs up to
+        // window frame contextFrames + audioFrames.
+        let origin = frameOffset - contextFrames
+        let length = min(encoderLength, contextFrames + audioFrames)
         guard time < length else { return [] }
         let lastFrame = length - 1
         var safeTime = min(time, lastFrame)
@@ -373,7 +378,7 @@ struct ParakeetTdt {
                 if let handOffFrame, handOff == nil, labelTime >= handOffFrame {
                     handOff = try steps.saveDecoder()
                 }
-                tokens.append(ParakeetToken(id: label, frame: labelTime + frameOffset,
+                tokens.append(ParakeetToken(id: label, frame: labelTime + origin,
                                                 confidence: score, duration: duration))
                 try steps.advanceDecoder(with: label)
                 if labelTime == lastEmissionTime {
@@ -414,7 +419,7 @@ struct ParakeetTdt {
             } else {
                 blanksInRow = 0
                 tokens.append(ParakeetToken(id: decision.token,
-                                                frame: min(finalTime, length - 1) + frameOffset,
+                                                frame: min(finalTime, length - 1) + origin,
                                                 confidence: Self.clamp(decision.probability),
                                                 duration: duration))
                 try steps.advanceDecoder(with: decision.token)

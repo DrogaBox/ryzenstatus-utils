@@ -247,7 +247,8 @@ enum ParakeetTests {
         suite.expect(plan.count == 2 && plan[0].handOffFrame == 161 && plan[1].handOffFrame == nil,
                      "a window hands over at the frame where the next one's new audio starts; the last one does not")
 
-        func run(carrying: Bool) -> (text: String, restored: [[Int]]) {
+        func run(carrying: Bool) -> (text: String, restored: [[Int]], windows: [[ParakeetToken]],
+                                     stitched: [ParakeetToken]) {
             let steps = SentenceSteps(script: script, sentenceStarts: [100, 200])
             var seam = ParakeetSeam()
             var windows: [[ParakeetToken]] = []
@@ -267,7 +268,7 @@ enum ParakeetTests {
                 }
             }
             let stitched = ParakeetStitcher(vocabulary: vocabulary).stitch(windows)
-            return (ParakeetText.text(of: stitched, vocabulary: vocabulary), steps.restored)
+            return (ParakeetText.text(of: stitched, vocabulary: vocabulary), steps.restored, windows, stitched)
         }
 
         let before = run(carrying: false)
@@ -279,6 +280,19 @@ enum ParakeetTests {
         // Tokens before audio frame 161: Empieza (140) and w1-w5 (144-160).
         suite.expect(after.restored == [[ParakeetShape.blankId, 100, 1, 2, 3, 4, 5]],
                      "the second window starts from the decoder as it was just before audio frame 161")
+
+        // Timing across the seam: the second window starts one context frame
+        // early, and its tokens used to land one frame (80 ms) late.
+        func heard(_ tokens: [ParakeetToken], _ frames: ClosedRange<Int>) -> [String] {
+            tokens.filter { frames.contains($0.frame) }.map { "\($0.id)@\($0.frame)" }
+        }
+        let shared = 161...185
+        let first = heard(after.windows[0], shared)
+        let second = heard(after.windows.count > 1 ? after.windows[1] : [], shared)
+        suite.expect(!first.isEmpty && first == second,
+                     "a word both windows hear gets the same audio frame from each: \(first) vs \(second)")
+        suite.expect(after.stitched.map(\.frame) == script.keys.sorted(),
+                     "every stitched token keeps the audio frame it was spoken at, before and after the seam")
     }
 
     private static func computeUnits(_ suite: TestSuite) {
