@@ -10333,6 +10333,17 @@ struct MetricsTests {
         let decLegacyOOB = AMDFanSafety.decodeSelector94(raw: (51 << 8) | 0x00 | 0x01, rawRPM: 65535, kextVersion: "3.34.14")
         expect(decLegacyOOB.rpmValid == false, "legacy kext still rejects implausible RPM > 10500")
 
+        // Bit 2 (kext 3.43.0): channel not wired on the board, left out of the list.
+        expect(AMDFanSafety.isHeaderWired(raw: (127 << 8) | 0x02 | 0x01) == true,
+               "a fan without bit 2 is listed")
+        expect(AMDFanSafety.isHeaderWired(raw: 0x04 | 0x02 | 0x01) == false,
+               "bit 2 marks a channel the board did not wire")
+        expect(AMDFanSafety.isHeaderWired(raw: 0) == true,
+               "an older kext never sets bit 2, so every fan stays listed")
+        let wiredDecode = AMDFanSafety.decodeSelector94(raw: (80 << 8) | 0x04 | 0x02 | 0x01, rawRPM: 0, kextVersion: "3.43.0")
+        expect(wiredDecode.throttle == 80 && wiredDecode.isAuto && wiredDecode.rpmValid,
+               "bit 2 leaves throttle, auto and tach validity decoding unchanged")
+
         // MARK: Pure Thermal Invariants & Frozen Tachometer Tests
         expect(AMDFanSafety.isTempValid(Double.nan) == false, "isTempValid rejects NaN")
         expect(AMDFanSafety.isTempValid(Double.infinity) == false, "isTempValid rejects +Inf")

@@ -536,6 +536,15 @@ public enum AMDFanSafety {
         return (throttle, isAuto, rpmValid, rpm)
     }
 
+    /// Selector 94 bit 2 (kext 3.43.0): the chip says this fan channel is not
+    /// wired on the board, neither its tachometer nor its PWM pin. Such a
+    /// channel always reads 0 rpm and is left out of the fan list; the other
+    /// fans keep their indices. Older kexts never set the bit, so every fan
+    /// stays listed with them.
+    public static func isHeaderWired(raw: UInt64) -> Bool {
+        (raw & 0x04) == 0
+    }
+
     /// Kernel fallback PWM applied when a curve source sensor is invalid or missing (~62.7% duty).
     /// Mirrors `kFAILSAFE_PWM` in `AMDRyzenCPUPowerManagement.hpp`.
     public static let failsafePWM: UInt8 = 160
