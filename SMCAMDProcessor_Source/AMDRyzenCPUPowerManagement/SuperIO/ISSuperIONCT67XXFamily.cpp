@@ -7,9 +7,11 @@
 
 #include "ISSuperIONCT67XXFamily.hpp"
 
-ISSuperIONCT67XXFamily::ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t chipIntel){
+ISSuperIONCT67XXFamily::ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t chipIntel,
+                                               uint8_t presentMask){
     lpcPortSel = psel;
     chipAddr = addr;
+    fanPresentMask = presentMask;
 
     switch (chipIntel) {
         case CHIP_NCT6779D:
@@ -35,6 +37,67 @@ ISSuperIONCT67XXFamily::ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t
     for (int i = 0; i < activeFansOnSystem; i++) {
         fanDefaultControlMode[i] = readByte(kFAN_CTRL_MODE_REGS[i]);
     }
+
+    // One line per input for a tester's log: the RPM register every reading
+    // comes from, and the 13-bit count LibreHardwareMonitor reads instead.
+    // A stopped fan reads 0 in the first and a saturated 0x1FFF in the
+    // second; a fan turning while the RPM register says 0 would show here.
+    if (chipIntel == CHIP_NCT6799D) {
+        for (int i = 0; i < activeFansOnSystem; i++) {
+            const uint16_t rpm = readWord(kFAN_RPM_REGS[i]);
+            const uint8_t cntHi = readByte(kFAN_COUNT_REGS[i]);
+            const uint8_t cntLo = readByte(static_cast<uint16_t>(kFAN_COUNT_REGS[i] + 1));
+            const uint16_t count = (uint16_t)((cntHi << 5) | (cntLo & 0x1F));
+            IOLog("NCT6799D fan %d (%s): %s, rpm reg %u, count 0x%04X\n",
+                  i, kFAN_READABLE_STRS[i],
+                  (fanPresentMask & (1u << i)) ? "wired" : "not wired",
+                  rpm, count);
+        }
+    }
+}
+
+// Both masks are transcribed from Linux drivers/hwmon/nct6775-platform.c,
+// nct6775_check_fan_inputs(): the branch shared by the NCT6779D and later
+// parts, then its nct6799 case. Linux numbers the channels from 1, so its
+// fan3pin is channel 2 here. On this chip CR1C bits 6 and 7 enable the
+// tachometers of channels 3 and 4 when SET, the opposite of the older parts,
+// while the PWM bits of CR1C keep the older polarity.
+uint8_t ISSuperIONCT67XXFamily::nct6799FanInputMask(const NCT6799PinConfig &c){
+    const bool vsbCtlEn = c.cr2f & 0x01;
+    const bool asSeq1En = c.cr2f & 0x80;
+
+    const bool fan3 = !(c.cr1c & 0x20);
+    const bool fan4 = c.cr1c & 0x40;
+    const bool fan5 = c.cr1c & 0x80;
+    const bool fan6 = (!(c.cr1b & 0x01) && (c.cre0 & 0x08))
+                   || (c.cre6 & 0x20)
+                   || (c.creb & 0x20)
+                   || (!asSeq1En && (c.cr2a & 0x10));
+    const bool fan7 = (c.cr1b & 0x20)
+                   || (!vsbCtlEn && !(c.cr2b & 0x04))
+                   || (c.creb & 0x08);
+
+    return (uint8_t)(0x03 | (fan3 << 2) | (fan4 << 3) | (fan5 << 4)
+                     | (fan6 << 5) | (fan7 << 6));
+}
+
+uint8_t ISSuperIONCT67XXFamily::nct6799PWMOutputMask(const NCT6799PinConfig &c){
+    const bool vsbCtlEn = c.cr2f & 0x01;
+    const bool asSeq1En = c.cr2f & 0x80;
+
+    const bool pwm3 = !(c.cr1c & 0x01);
+    const bool pwm4 = !(c.cr1c & 0x02);
+    const bool pwm5 = !(c.cr1c & 0x04);
+    const bool pwm6 = (!(c.cr1b & 0x01) && (c.cre0 & 0x10))
+                   || (!asSeq1En && !(c.cred & 0x04) && (c.cr2a & 0x08))
+                   || ((c.creb & 0x10) && !(c.cr2a & 0x01))
+                   || (c.cre6 & 0x08);
+    const bool pwm7 = (!vsbCtlEn && !(c.cr1d & 0x0C))
+                   || (c.creb & 0x04)
+                   || (c.cr2d & 0x80);
+
+    return (uint8_t)(0x03 | (pwm3 << 2) | (pwm4 << 3) | (pwm5 << 4)
+                     | (pwm6 << 5) | (pwm7 << 6));
 }
 
 ISSuperIONCT67XXFamily* ISSuperIONCT67XXFamily::getDevice(uint16_t *chipIntel, bool allowUnlock){
@@ -141,10 +204,44 @@ ISSuperIONCT67XXFamily* ISSuperIONCT67XXFamily::getDevice(uint16_t *chipIntel, b
             break;
     }
 
+    // Which fan channels the board wired (NCT6799D only; every other chip
+    // keeps all its channels listed). Reads only, in config mode, before the
+    // close. A channel counts as wired when its tachometer input or its PWM
+    // output is: a fan run without a tachometer stays controllable.
+    uint8_t presentMask = 0x7F;
+    if (*chipIntel == CHIP_NCT6799D) {
+        NCT6799PinConfig pins{};
+        // The hardware monitor (LDN 0x0B) is still selected: CRE6 is its
+        // register, CR1x/CR2x are global.
+        pins.cr1b = ISLPCPort::readByte(portSel, 0x1B);
+        pins.cr1c = ISLPCPort::readByte(portSel, 0x1C);
+        pins.cr1d = ISLPCPort::readByte(portSel, 0x1D);
+        pins.cr2a = ISLPCPort::readByte(portSel, 0x2A);
+        pins.cr2b = ISLPCPort::readByte(portSel, 0x2B);
+        pins.cr2d = ISLPCPort::readByte(portSel, 0x2D);
+        pins.cr2f = ISLPCPort::readByte(portSel, 0x2F);
+        pins.cre6 = ISLPCPort::readByte(portSel, 0xE6);
+        ISLPCPort::select(portSel, CHIP_LDN_12);
+        pins.cre0 = ISLPCPort::readByte(portSel, 0xE0);
+        pins.creb = ISLPCPort::readByte(portSel, 0xEB);
+        pins.cred = ISLPCPort::readByte(portSel, 0xED);
+        ISLPCPort::select(portSel, CHIP_HWM_LDN);
+
+        const uint8_t fanMask = nct6799FanInputMask(pins);
+        const uint8_t pwmMask = nct6799PWMOutputMask(pins);
+        presentMask = (uint8_t)((fanMask | pwmMask) & 0x7F);
+        IOLog("NCT6799D pins: CR1B %02X CR1C %02X CR1D %02X CR2A %02X CR2B %02X CR2D %02X "
+              "CR2F %02X CRE6 %02X, LDN12 E0 %02X EB %02X ED %02X\n",
+              pins.cr1b, pins.cr1c, pins.cr1d, pins.cr2a, pins.cr2b, pins.cr2d,
+              pins.cr2f, pins.cre6, pins.cre0, pins.creb, pins.cred);
+        IOLog("NCT6799D fan channels: tach 0x%02X pwm 0x%02X -> wired 0x%02X\n",
+              fanMask, pwmMask, presentMask);
+    }
+
     //close port
     outb(regport, 0xaa);
 
-    ISSuperIONCT67XXFamily *device = new ISSuperIONCT67XXFamily(portSel, devAddr, *chipIntel);
+    ISSuperIONCT67XXFamily *device = new ISSuperIONCT67XXFamily(portSel, devAddr, *chipIntel, presentMask);
     if (device) device->ioSpaceUnlockRequested = unlockRequested;
     return device;
 }
@@ -222,6 +319,11 @@ bool ISSuperIONCT67XXFamily::getFanRPMValid(int fan){
     return fanRPMValid[fan];
 }
 
+bool ISSuperIONCT67XXFamily::isFanPresent(int fan){
+    if(fan < 0 || fan >= activeFansOnSystem) return false;
+    return (fanPresentMask & (1u << fan)) != 0;
+}
+
 bool ISSuperIONCT67XXFamily::getFanAutoControlMode(int fan){
     if(fan < 0 || fan >= activeFansOnSystem) return 0;
     return fanControlMode[fan] != 0;
@@ -246,6 +348,8 @@ void ISSuperIONCT67XXFamily::updateFanRPMS(){
     // through selector 94 into the app's manual set-point.
     //
     static const int kMAX_PLAUSIBLE_RPM = 10500;
+    // A disabled input seen turning at least this fast is listed again.
+    static const int kPRESENT_RPM = 100;
 
     for (int i = 0; i < activeFansOnSystem; i++) {
         int v = (int)readWord(kFAN_RPM_REGS[i]);
@@ -257,8 +361,22 @@ void ISSuperIONCT67XXFamily::updateFanRPMS(){
             continue;
         }
 
+        // 0 is a trusted reading, not a fault: a fan that is stopped (a
+        // zero-RPM fan mode, a pump or fan the curve parks) reads 0 here, and
+        // so does the 13-bit count path LibreHardwareMonitor uses (it
+        // saturates at 0x1FFF, which LHM reports as 0 rpm). Linux nct6775
+        // and VirtualSMC publish this register as is. An input with nothing
+        // connected also reads 0; where the chip says the input is not
+        // wired, isFanPresent() hides it instead.
         fanRPMs[i] = v;
         fanRPMValid[i] = true;
+
+        if (v >= kPRESENT_RPM && !(fanPresentMask & (1u << i))) {
+            // The configuration said this input is not wired, yet a fan is
+            // turning on it: trust the fan, list the input again.
+            fanPresentMask = (uint8_t)(fanPresentMask | (1u << i));
+            IOLog("NCT67XX fan %d reads %d rpm on an input marked not wired; listing it\n", i, v);
+        }
 
         // Track peak RPM for PWM estimation in Auto mode. Only trusted samples
         // may raise the high-water mark.

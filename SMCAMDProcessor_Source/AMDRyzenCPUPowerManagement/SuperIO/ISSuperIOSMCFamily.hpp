@@ -57,6 +57,16 @@ public:
 
     virtual uint8_t readReg(uint16_t reg) { return 0; }
     virtual void writeReg(uint16_t reg, uint8_t val) {}
+
+    // Is a fan input wired up on this board? A chip can have more tachometer
+    // inputs than the board connects: the firmware gives the pins of unused
+    // inputs to other functions, and their registers then read 0 rpm forever.
+    // A family that can tell (NCT6799D reads its pin configuration, as Linux
+    // nct6775 does) returns false for those, and selector 94 flags them so the
+    // app leaves them out. Fan indices never move: an input that is not wired
+    // keeps its slot. Kept last so the vtable layout of the entries above is
+    // unchanged. The default is that every input is wired.
+    virtual bool isFanPresent(int fan) { return true; }
 };
 
 #endif /* ISSuperIOSMCFamily_hpp */

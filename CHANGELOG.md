@@ -1,14 +1,28 @@
 # Changelog
 
-## [1.94.6] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+## [1.94.6] — 2026-12-08 — kexts 3.43.0 (No kext changes)
 
-**Hardware Validation now checks the USB port map, the audio path and sleep, the three things most often behind a hackintosh that freezes on wake, stays silent or never sleeps.** Nothing is installed or changed: the checks only read what macOS is using. The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+**Hardware Validation now checks the USB port map, the audio path and sleep, the three things most often behind a hackintosh that freezes on wake, stays silent or never sleeps.** Nothing is installed or changed: the checks only read what macOS is using. The AMD processor kexts stay at 3.43.0, so your EFI's CPU kexts need no change since 1.94.4.
 
 ### Hardware Validation
 
 - **USB Port Map**: reads the map macOS actually applied on each USB controller and says whether it is good, worth a look or a problem, with the reason in one line. It counts the mapped ports against the limit of 15 per controller, checks that every connected device sits on a mapped port (matched by port name, since the map's port numbers differ from the ones ioreg shows), names the map kext (USBToolBox, UTBMap, USBMap or USBPorts) and shows the USB power limits. On macOS 26 it flags map entries without `usb-port-number`: macOS 26 does not create those ports, so a map made for an earlier version leaves them dead. A map kext that is loaded but matches no controller (often a map made for another SMBIOS model) is called out too. Each controller opens to list its ports, their connector type and what is plugged in.
 - **Audio**: shows the analog driver that is loaded (AppleHDA, AppleALC, HDAUniversal, SimpleHDA or VoodooHDA) with its version, the layout from `alcid=` and the controller's properties, the codec, the built-in outputs and every other output that works (USB, DisplayPort, HDMI, Bluetooth). With no analog driver but a USB interface or a monitor playing, it says so, for example "Built-in audio: no driver loaded. Using: AudioBox USB (USB)". Only when nothing can play does it list the usual ways to get built-in audio on your macOS version.
 - **Sleep and Wake**: reads the last seven days of the power log and shows sleeps, wakes, dark wakes, sleeps under a minute, failed attempts and the most common wake reason. When the Mac has not slept at all, it says so and names what held it awake. The log is read only while the page is open, and reading stops when you leave it.
+## [1.94.4] — 2026-12-08 — kexts 3.43.0
+
+**On boards with a Nuvoton NCT6799D, fan channels the board does not wire are no longer listed as fans.** The AMD processor kexts move to 3.43.0: replace both kexts in your EFI together, as always.
+
+### Fans
+
+- **NCT6799D**: the kext reads the chip's pin configuration at startup, the way the Linux `nct6775` driver does, and a fan channel whose tachometer and PWM pins are both given to other functions is left out of the fan list. The other fans keep their numbers, so curves, names and hidden fans stay on the same headers. If a left-out channel ever reads a turning fan, it is listed again.
+- A fan header that exists on the board but has nothing plugged in still reads 0 rpm: the chip cannot tell it from a stopped fan. Hide it from the fan list if you do not want to see it.
+- A stopped fan, for example in a zero-RPM fan mode, keeps showing a trusted 0 rpm.
+- Other Super I/O chips are unchanged.
+
+### Sensors
+
+- The processor kext also publishes the CPU package temperature as `TCAD` and the package power as `PCPT`, two names that monitoring apps such as Stats look for.
 
 ## [1.94.3] — 2026-12-08 — kexts 3.42.0 (No kext changes)
 

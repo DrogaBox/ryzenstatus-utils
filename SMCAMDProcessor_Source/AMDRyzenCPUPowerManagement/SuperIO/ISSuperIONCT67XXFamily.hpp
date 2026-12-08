@@ -37,6 +37,7 @@
 #define CHIP_SIO_OPEN 0x87
 #define CHIP_SIO_CLOSE 0xaa
 #define CHIP_HWM_LDN 0x0b
+#define CHIP_LDN_12 0x12
 
 #define CHIP_IO_SPACE_LOCK 0x28
 #define CHIP_ADDR_REG_OFFSET 0x05
@@ -61,7 +62,8 @@ public:
     static ISSuperIONCT67XXFamily* getDevice(uint16_t *chipIntel, bool allowUnlock = true);
 
 
-    ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t chipIntel);
+    ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t chipIntel,
+                           uint8_t presentMask = 0x7F);
 
     int fanRPMs[NCT67XX_MAX_NUMFAN]{};
     uint8_t fanThrottles[NCT67XX_MAX_NUMFAN]{};
@@ -74,6 +76,26 @@ public:
 
     int activeFansOnSystem = 0;
 
+    // Bit i set: fan channel i is wired on this board, its tachometer input
+    // or its PWM output. All set unless the chip can say otherwise
+    // (NCT6799D, from its pin configuration at probe time); a channel marked
+    // not wired that turns out to read a turning fan is set again in
+    // updateFanRPMS(), so a misread configuration can never hide a real fan.
+    uint8_t fanPresentMask = 0x7F;
+
+    // The Super I/O configuration registers the NCT6799D pin check reads:
+    // global CR1B..CR2F, CRE6 of the hardware monitor (LDN 0x0B), CRE0,
+    // CREB and CRED of LDN 0x12.
+    struct NCT6799PinConfig {
+        uint8_t cr1b, cr1c, cr1d, cr2a, cr2b, cr2d, cr2f, cre6, cre0, creb, cred;
+    };
+
+    // Linux nct6775_check_fan_inputs() for the NCT6799D: which of the seven
+    // tachometer inputs (has_fan) and PWM outputs (has_pwm) the board wired.
+    // Channels 0 and 1 are always wired.
+    static uint8_t nct6799FanInputMask(const NCT6799PinConfig &c);
+    static uint8_t nct6799PWMOutputMask(const NCT6799PinConfig &c);
+
     int getNumberOfFans() override;
     const char *getReadableStringForFan(int fan) override;
 
@@ -84,6 +106,8 @@ public:
 
     void updateFanRPMS() override;
     void updateFanControl() override;
+
+    bool isFanPresent(int fan) override;
 
     void overrideFanControl(int fan, uint8_t thr) override;
     void setDefaultFanControl(int fan) override;
@@ -100,6 +124,11 @@ public:
 private:
 
     static constexpr uint16_t kFAN_RPM_REGS[] = { 0x4c0, 0x4c2, 0x4c4, 0x4c6, 0x4c8, 0x4ca, 0x4ce };
+    // 13-bit tachometer counts of the same inputs (LibreHardwareMonitor's
+    // table for NCT6779D and later, rpm = 1350000 / count). Read once at
+    // probe on an NCT6799D for the log only; the RPM registers above stay
+    // the source of every reading, as in Linux nct6775 and VirtualSMC.
+    static constexpr uint16_t kFAN_COUNT_REGS[] = { 0x4b0, 0x4b2, 0x4b4, 0x4b6, 0x4b8, 0x4ba, 0x4cc };
     static constexpr uint16_t kFAN_PWMCMD_REGS[] = { 0x109, 0x209, 0x309, 0x809, 0x909, 0xA09, 0xB09 };
     static constexpr uint16_t kFAN_CTRL_MODE_REGS[] = { 0x102, 0x202, 0x302, 0x802, 0x902, 0xA02, 0xB02 };
 

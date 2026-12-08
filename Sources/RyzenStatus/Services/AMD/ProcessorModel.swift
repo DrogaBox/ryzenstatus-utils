@@ -1866,7 +1866,10 @@ actor ProcessorModel {
         }
     }
 
-    /// Every fan header the kext reports. Names are the hardware's; the
+    /// Every fan header the kext reports, less the channels the chip says
+    /// the board did not wire. `id` stays the kext's channel index, so a
+    /// left-out channel leaves a gap and curve mappings, names and hidden
+    /// flags keep pointing at the same header. Names are the hardware's; the
     /// names the user gives fans live in `FanState.customName`.
     nonisolated func getFans(includeNames: Bool = true) -> [FanSnapshot] {
         let fansRes = kernelGetUInt64(count: 1, selector: AMDKextSelector.fanCountRead.id)
@@ -1880,13 +1883,14 @@ actor ProcessorModel {
         let kextVer = identityCache.kextVersion
         var fans: [FanSnapshot] = []
         for i in 0..<numFans {
+            let raw = (i < fanCtrls.count) ? fanCtrls[i] : 0
+            guard AMDFanSafety.isHeaderWired(raw: raw) else { continue }
             let name = includeNames
                 ? kernelGetString(selector: AMDKextSelector.fanName, args: [UInt64(i)])
                 : ""
             let finalName = name.isEmpty ? "Fan \(i + 1)" : name
 
             let rawRPM = (i < fanRpms.count) ? fanRpms[i] : 0
-            let raw = (i < fanCtrls.count) ? fanCtrls[i] : 0
             let decoded = AMDFanSafety.decodeSelector94(raw: raw, rawRPM: rawRPM, kextVersion: kextVer)
 
             fans.append(FanSnapshot(id: i, name: finalName, rpm: decoded.rpm, rpmValid: decoded.rpmValid, throttle: decoded.throttle, isOverridden: !decoded.isAuto))
