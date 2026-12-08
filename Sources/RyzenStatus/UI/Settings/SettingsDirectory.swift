@@ -708,6 +708,12 @@ enum SettingsDirectory {
                                                  FeatureStrings.radialMenu(language).kindMedia,
                                                  FeatureStrings.radialMenu(language).kindSubmenu,
                                                  FeatureStrings.radialMenu(language).mouseTriggerRequirement]),
+                SettingsDirectoryItem(page: .fileTranscription,
+                                      title: FeatureStrings.fileTranscription(language).title,
+                                      icon: "waveform.and.mic",
+                                      keywords: ["transcribe", "transcription", "speech to text", "subtitles",
+                                                 "srt", "Parakeet",
+                                                 FeatureStrings.fileTranscription(language).barTranscribe]),
             ]),
             (categories.app, [
                 SettingsDirectoryItem(page: .shortcuts, title: s.shortcutsPageTitle, icon: "command"),

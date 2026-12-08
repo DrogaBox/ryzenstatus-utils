@@ -55,6 +55,7 @@ extension AppFeature {
         case .killProcess: return FeatureStrings.killProcess(language).hubDescription
         case .wallpaper: return FeatureStrings.wallpaper(language).hubDescription
         case .portManager: return FeatureStrings.portManager(language).hubDescription
+        case .fileTranscription: return FeatureStrings.fileTranscription(language).hubDescription
         case .worldClock: return FeatureStrings.worldClock(language).hubDescription
         case .cleaningMode: return hub.descCleaningMode
         case .mediaTools: return hub.descMediaTools

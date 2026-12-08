@@ -281,6 +281,11 @@ enum Defaults {
         // World clocks.
         DefaultsKey.panelShowWorldClock: true,
         DefaultsKey.worldClockZones: "",
+        // File Transcription.
+        DefaultsKey.fileTranscriptionLanguage: FileTranscriptionLanguage.auto.rawValue,
+        DefaultsKey.fileTranscriptionFormats: FileTranscriptionOutput.stored([.md]),
+        DefaultsKey.fileTranscriptionUsesFolder: false,
+        DefaultsKey.fileTranscriptionNotifies: true,
         DefaultsKey.whatsAppDownloadsAutomaticEnabled: false,
         DefaultsKey.whatsAppDownloadsCategories: "image,video,audio",
         DefaultsKey.whatsAppDownloadsRetentionDays: 7,
