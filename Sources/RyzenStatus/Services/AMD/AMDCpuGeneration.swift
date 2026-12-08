@@ -357,13 +357,18 @@ enum AMDSmuPMTable {
                (raw >> 16) & 0xFF, (raw >> 8) & 0xFF, raw & 0xFF)
     }
 
-    /// Known Vermeer/Chagall table sizes (bytes) — mirrors the kext's
-    /// fail-closed size table (Ryzen-Master-sourced, reference smu.c).
-    /// Used app-side only to display "unknown" when the kext reports 0.
+    /// Known Matisse/Vermeer/Chagall and Raphael table versions — mirrors
+    /// those entries of the kext's fail-closed size table (Ryzen-Master-
+    /// sourced, reference smu.c). Used app-side only to display "unknown"
+    /// when the kext reports 0.
     static func isKnownVersion(_ raw: UInt32) -> Bool {
         switch raw {
         case 0x2D0803, 0x2D0903, 0x380005, 0x380505, 0x380605,
              0x380705, 0x380804, 0x380805, 0x380904, 0x380905:
+            return true
+        case 0x540000, 0x540001, 0x540002, 0x540003, 0x540004, 0x540005,
+             0x540100, 0x540101, 0x540102, 0x540103, 0x540104, 0x540105,
+             0x540108, 0x540208:
             return true
         default:
             return false
@@ -407,36 +412,44 @@ enum AMDSmuPMTable {
         }
     }
 
-    /// Package-level fields decoded from the table head (elements 0…51 + PC6).
+    /// Package-level fields decoded from the table head. A nil field is one
+    /// the version's layout does not map: the public element maps disagree
+    /// on it or never documented it for that version. Callers show nil as
+    /// unavailable, never as a number. The four Zen 3 layouts map every
+    /// field except the two SVI3 rails, which only the Raphael maps carry.
     struct Summary: Equatable {
-        let pptLimitW: Float
-        let pptValueW: Float
-        let tdcLimitA: Float
-        let tdcValueA: Float
-        let edcLimitA: Float
-        let edcValueA: Float
-        let thmLimitC: Float
+        let pptLimitW: Float?
+        let pptValueW: Float?
+        let tdcLimitA: Float?
+        let tdcValueA: Float?
+        let edcLimitA: Float?
+        let edcValueA: Float?
+        let thmLimitC: Float?
         /// THM_VALUE — the package temperature the SMU regulates against
         /// THM_LIMIT, °C. This is the package reading to show.
-        let thmValueC: Float
+        let thmValueC: Float?
         /// VID_VALUE — core VRM voltage in V (limit is element 10).
-        let coreVoltageV: Float
-        let coreVoltageLimitV: Float
+        let coreVoltageV: Float?
+        let coreVoltageLimitV: Float?
         /// CPU_TELEMETRY_VOLTAGE — SVI2 telemetry V.
-        let cpuTelemetryV: Float
+        let cpuTelemetryV: Float?
         /// SOCKET_POWER — package socket power in W.
-        let socketPowerW: Float
+        let socketPowerW: Float?
         /// FCLK/UCLK/MEMCLK in MHz.
-        let fclkMHz: Float
-        let uclkMHz: Float
-        let memclkMHz: Float
+        let fclkMHz: Float?
+        let uclkMHz: Float?
+        let memclkMHz: Float?
         /// PEAK_TEMP — marked unverified in the reference map. On live 5900XT
         /// captures it reads above every sensor and falls as load rises
         /// (65 °C idle, 62.5 °C light load), so it is not a current
         /// temperature; it is shown only as a raw diagnostic.
-        let peakTempC: Float
+        let peakTempC: Float?
         /// PC6 — package C6 residency % (0 = unsupported/never sleeps).
-        let pc6Percent: Float
+        let pc6Percent: Float?
+        /// VDDCR_SOC — SoC rail voltage in V (SVI3 rail on Raphael).
+        let socVoltageV: Float?
+        /// CLDO_VDDP — DDR PHY LDO voltage in V.
+        let cldoVddpV: Float?
     }
 
     /// One decoded L3 (GameCache) cache row. Fields mirror the L3 block of
@@ -463,13 +476,23 @@ enum AMDSmuPMTable {
 
     /// Decoded snapshot for one capture. `cores` has one slot per core the
     /// version's layout defines: 16 for 0x380805 (Vermeer dual-CCD), 8 for
-    /// 0x380904/0x380905 (single-CCD parts like the 5600X). Disabled slots
-    /// carry `isPresent == false`. `l3` follows the version's cache count
-    /// (2 for the 16-core layouts, 1 for the 8-core ones).
+    /// 0x380904/0x380905 (single-CCD parts like the 5600X), none for the
+    /// Raphael layouts (the public per-core maps disagree there). Disabled
+    /// slots carry `isPresent == false`. `l3` follows the version's cache
+    /// count (2 for the 16-core layouts, 1 for the 8-core ones, none for
+    /// Raphael).
     struct Decoded: Equatable {
         let summary: Summary
         let cores: [CoreRow]
         let l3: [L3Row]
+
+        /// True when the decode carries what the package-and-cores views are
+        /// built around: socket power, the PPT limit and per-core rows. The
+        /// Zen 3 layouts do; the Raphael ones do not yet, so those views keep
+        /// their kernel-side fallback instead of showing empty rows.
+        var coversPackageAndCores: Bool {
+            summary.socketPowerW != nil && summary.pptLimitW != nil && !cores.isEmpty
+        }
     }
 
     /// Freshness gate for promoting SMU-native values over the kext's
@@ -502,33 +525,114 @@ enum AMDSmuPMTable {
         static let peakTemp = 140
     }
 
-    /// Per-version deltas within the family: telemetry-voltage/PC6 head
-    /// positions, core count, and the per-core block bases (element of slot
-    /// 0; each block is `maxCores` consecutive elements).
-    private struct Layout {
+    /// Element index of each package field for one version, nil where the
+    /// layout leaves the field unmapped (decodes to nil, shown unavailable).
+    private struct HeadMap {
+        var pptLimit: Int?
+        var pptValue: Int?
+        var tdcLimit: Int?
+        var tdcValue: Int?
+        var edcLimit: Int?
+        var edcValue: Int?
+        var thmLimit: Int?
+        var thmValue: Int?
+        var vidLimit: Int?
+        var vidValue: Int?
+        var cpuTelemetryVoltage: Int?
+        var socketPower: Int?
+        var fclk: Int?
+        var uclk: Int?
+        var memclk: Int?
+        var peakTemp: Int?
+        var pc6: Int?
+        var socVoltage: Int?
+        var cldoVddp: Int?
+
+        /// The shared Zen 3 head plus the two per-version positions:
+        /// CPU_TELEMETRY_VOLTAGE (0x380805/0x380905: 40; 0x380804/0x380904:
+        /// 41) and PC6 (155 / 152).
+        static func zen3(cpuTelemetryVoltage: Int, pc6: Int) -> HeadMap {
+            HeadMap(pptLimit: PmHead.pptLimit, pptValue: PmHead.pptValue,
+                    tdcLimit: PmHead.tdcLimit, tdcValue: PmHead.tdcValue,
+                    edcLimit: PmHead.edcLimit, edcValue: PmHead.edcValue,
+                    thmLimit: PmHead.thmLimit, thmValue: PmHead.thmValue,
+                    vidLimit: PmHead.vidLimit, vidValue: PmHead.vidValue,
+                    cpuTelemetryVoltage: cpuTelemetryVoltage,
+                    socketPower: PmHead.socketPower,
+                    fclk: PmHead.fclk, uclk: PmHead.uclk, memclk: PmHead.memclk,
+                    peakTemp: PmHead.peakTemp, pc6: pc6)
+        }
+
+        /// Raphael (Zen 4 desktop, family 19h model 61h) system block, the
+        /// part every public map places at the same elements for the whole
+        /// 0x5400xx/0x5401xx family: FCLK 0x118, UCLK 0x128, MCLK 0x138,
+        /// VDDCR_SOC 0x0D0, CLDO_VDDP 0x430 (ZenStates-Core PowerTable.cs
+        /// and nwinfo ryzen_smu.c for every version; LibreHardwareMonitor
+        /// RyzenSMU.cs and TuxTimings pm_table.c agree for 0x540004).
+        /// `shift` is 1 for 0x540208 (Dragon Range), whose system block
+        /// sits one element later in the same two sources.
+        static func raphaelSystem(shift: Int = 0) -> HeadMap {
+            HeadMap(fclk: 70 + shift, uclk: 74 + shift, memclk: 78 + shift,
+                    socVoltage: 52 + shift, cldoVddp: 268 + shift)
+        }
+
+        /// 0x540004 (7950X/7900X/7950X3D): the system block plus the head
+        /// fields the sources agree on for this version.
+        /// - PPT limit 0x000 (RyzenAdj and nwinfo, every version).
+        /// - TDC limit 0x020, Tctl limit/value 0x028/0x02C (RyzenAdj for the
+        ///   same family; LibreHardwareMonitor reads Tctl from 0x02C here).
+        /// - EDC 0x0C4: LibreHardwareMonitor's EDC reading, a core-rail
+        ///   current inside ZenStates' SVI3 block — a live value, so it
+        ///   decodes as `edcValueA`; the EDC limit is unmapped.
+        /// Left unmapped because the maps disagree: PPT value (0x004 vs
+        /// 0x00C), TDC value (0x024 vs 0x0C0), core voltage (0x048, 0x0BC
+        /// or 0x43C), socket/SoC power (0x0D8/0x0DC are SoC-rail fields of
+        /// the SVI3 block in ZenStates, power in one hwmon driver, and
+        /// LibreHardwareMonitor puts power at 0x054/0x068), and every
+        /// per-core array (frequency at 0x554 or 0x594, which collides with
+        /// the per-core power block).
+        static let raphael540004: HeadMap = {
+            var map = raphaelSystem()
+            map.pptLimit = 0
+            map.tdcLimit = 8
+            map.thmLimit = 10
+            map.thmValue = 11
+            map.edcValue = 49
+            return map
+        }()
+    }
+
+    /// Per-core block bases for one version (element of slot 0; each block
+    /// is `maxCores` consecutive elements).
+    private struct CoreBlock {
         let maxCores: Int
-        /// min_size from pm_tables.c (highest accessed element + 1) × 4 —
-        /// equals the kext size-table entry for the version.
+        let power: Int
+        let voltage: Int
+        let temp: Int
+        let freqEff: Int
+        let c0: Int
+        let cc1: Int
+        let cc6: Int
+    }
+
+    /// One version's layout: head map, per-core block and L3 block.
+    private struct Layout {
+        /// Smallest snapshot the layout may read. Zen 3: min_size from
+        /// pm_tables.c (highest accessed element + 1) × 4, equal to the kext
+        /// size-table entry. Raphael: the version's full table size (same in
+        /// the kext, ryzen_smu and ZenStates-Core), so a short capture is
+        /// refused rather than read.
         let minBytes: Int
-        /// CPU_TELEMETRY_VOLTAGE (0x380805/0x380905: 40; 0x380904: 41).
-        let cpuTelemetryVoltage: Int
-        /// PC6 package residency (0x380805/0x380905: 155; 0x380904: 152).
-        let pc6: Int
-        let corePower: Int
-        let coreVoltage: Int
-        let coreTemp: Int
-        let coreFreqEff: Int
-        let coreC0: Int
-        let coreCC1: Int
-        let coreCC6: Int
+        let head: HeadMap
+        /// Nil when the version has no agreed per-core map.
+        let cores: CoreBlock?
         /// First element of the L3 (GameCache) block, or nil when a version
-        /// has no L3 map documented (all four supported Zen3 versions do).
-        /// The block is the tail of every layout: pm_tables.c sets each
-        /// table's `min_size = (highest L3 element + 1) × 4`, so the existing
-        /// minimum-size gate already bounds-checks the whole block.
-        let l3Base: Int?
+        /// has no L3 map documented. On Zen 3 the block is the tail of every
+        /// layout: pm_tables.c sets each table's `min_size = (highest L3
+        /// element + 1) × 4`, so the minimum-size gate bounds-checks it.
+        var l3Base: Int? = nil
         /// Caches in the L3 block (1 = single-CCD parts, 2 = Vermeer).
-        let l3Count: Int
+        var l3Count: Int = 0
     }
 
     /// Supported layouts. Status of each map, per pm_tables.c:
@@ -545,29 +649,58 @@ enum AMDSmuPMTable {
     /// hattedsquirrel pm_tables.c nor leogx9r monitor_cpu.c defines it),
     /// so it stays fail-closed — the kext may capture it, the app must not
     /// guess telemetry offsets.
-    private static let layouts: [UInt32: Layout] = [
-        0x380805: Layout(maxCores: 16, minBytes: 572 * 4, cpuTelemetryVoltage: 40, pc6: 155,
-                         corePower: 172, coreVoltage: 188, coreTemp: 204, coreFreqEff: 268,
-                         coreC0: 284, coreCC1: 300, coreCC6: 316,
-                         l3Base: 540, l3Count: 2),
-        0x380905: Layout(maxCores: 8, minBytes: 372 * 4, cpuTelemetryVoltage: 40, pc6: 155,
-                         corePower: 172, coreVoltage: 180, coreTemp: 188, coreFreqEff: 220,
-                         coreC0: 228, coreCC1: 236, coreCC6: 244,
-                         l3Base: 356, l3Count: 1),
-        0x380904: Layout(maxCores: 8, minBytes: 361 * 4, cpuTelemetryVoltage: 41, pc6: 152,
-                         corePower: 169, coreVoltage: 177, coreTemp: 185, coreFreqEff: 217,
-                         coreC0: 225, coreCC1: 233, coreCC6: 241,
-                         l3Base: 345, l3Count: 1),
-        0x380804: Layout(maxCores: 16, minBytes: 553 * 4, cpuTelemetryVoltage: 41, pc6: 152,
-                         corePower: 169, coreVoltage: 185, coreTemp: 201, coreFreqEff: 249,
-                         coreC0: 265, coreCC1: 281, coreCC6: 297,
-                         l3Base: 521, l3Count: 2),
-    ]
+    /// Raphael: only the fields the public maps agree on (see `HeadMap`).
+    /// No Raphael map is checked against a live capture yet; synthetic tests
+    /// pin the element positions.
+    private static let layouts: [UInt32: Layout] = {
+        var table: [UInt32: Layout] = [
+            0x380805: Layout(minBytes: 572 * 4,
+                             head: .zen3(cpuTelemetryVoltage: 40, pc6: 155),
+                             cores: CoreBlock(maxCores: 16, power: 172, voltage: 188, temp: 204,
+                                              freqEff: 268, c0: 284, cc1: 300, cc6: 316),
+                             l3Base: 540, l3Count: 2),
+            0x380905: Layout(minBytes: 372 * 4,
+                             head: .zen3(cpuTelemetryVoltage: 40, pc6: 155),
+                             cores: CoreBlock(maxCores: 8, power: 172, voltage: 180, temp: 188,
+                                              freqEff: 220, c0: 228, cc1: 236, cc6: 244),
+                             l3Base: 356, l3Count: 1),
+            0x380904: Layout(minBytes: 361 * 4,
+                             head: .zen3(cpuTelemetryVoltage: 41, pc6: 152),
+                             cores: CoreBlock(maxCores: 8, power: 169, voltage: 177, temp: 185,
+                                              freqEff: 217, c0: 225, cc1: 233, cc6: 241),
+                             l3Base: 345, l3Count: 1),
+            0x380804: Layout(minBytes: 553 * 4,
+                             head: .zen3(cpuTelemetryVoltage: 41, pc6: 152),
+                             cores: CoreBlock(maxCores: 16, power: 169, voltage: 185, temp: 201,
+                                              freqEff: 249, c0: 265, cc1: 281, cc6: 297),
+                             l3Base: 521, l3Count: 2),
+            0x540004: Layout(minBytes: 0x8BC, head: HeadMap.raphael540004, cores: nil),
+            0x540208: Layout(minBytes: 0x8D0, head: .raphaelSystem(shift: 1), cores: nil),
+        ]
+        // The rest of the Raphael family: system block only. Sizes from the
+        // kext's size table (= ryzen_smu smu.c and ZenStates-Core).
+        let raphaelSizes: [UInt32: Int] = [
+            0x540000: 0x828, 0x540001: 0x82C, 0x540002: 0x87C, 0x540003: 0x89C,
+            0x540005: 0x8C8,
+            0x540100: 0x618, 0x540101: 0x61C, 0x540102: 0x66C, 0x540103: 0x68C,
+            0x540104: 0x6A8, 0x540105: 0x6B4, 0x540108: 0x6BC,
+        ]
+        for (version, size) in raphaelSizes {
+            table[version] = Layout(minBytes: size, head: .raphaelSystem(), cores: nil)
+        }
+        return table
+    }()
+
+    /// True when `version` has a layout here (decodes at least in part).
+    static func hasLayout(_ version: UInt32) -> Bool {
+        layouts[version] != nil
+    }
 
     /// Decode a captured snapshot for one table version. Fail-closed:
     /// returns nil for any version without a layout in `layouts` (e.g.
     /// 0x380705 — the kext can capture it but the app cannot yet decode it)
-    /// or snapshots shorter than the layout's documented minimum.
+    /// or snapshots shorter than the layout's documented minimum. Fields the
+    /// layout leaves unmapped decode as nil.
     static func decode(version: UInt32, data: Data) -> Decoded? {
         guard let l = layouts[version], data.count >= l.minBytes else { return nil }
 
@@ -576,40 +709,48 @@ enum AMDSmuPMTable {
                 raw.loadUnaligned(fromByteOffset: element * 4, as: UInt32.self)
             })
         }
+        func mapped(_ element: Int?) -> Float? {
+            element.map(f)
+        }
 
+        let h = l.head
         let summary = Summary(
-            pptLimitW: f(PmHead.pptLimit),
-            pptValueW: f(PmHead.pptValue),
-            tdcLimitA: f(PmHead.tdcLimit),
-            tdcValueA: f(PmHead.tdcValue),
-            edcLimitA: f(PmHead.edcLimit),
-            edcValueA: f(PmHead.edcValue),
-            thmLimitC: f(PmHead.thmLimit),
-            thmValueC: f(PmHead.thmValue),
-            coreVoltageV: f(PmHead.vidValue),
-            coreVoltageLimitV: f(PmHead.vidLimit),
-            cpuTelemetryV: f(l.cpuTelemetryVoltage),
-            socketPowerW: f(PmHead.socketPower),
-            fclkMHz: f(PmHead.fclk),
-            uclkMHz: f(PmHead.uclk),
-            memclkMHz: f(PmHead.memclk),
-            peakTempC: f(PmHead.peakTemp),
-            pc6Percent: f(l.pc6)
+            pptLimitW: mapped(h.pptLimit),
+            pptValueW: mapped(h.pptValue),
+            tdcLimitA: mapped(h.tdcLimit),
+            tdcValueA: mapped(h.tdcValue),
+            edcLimitA: mapped(h.edcLimit),
+            edcValueA: mapped(h.edcValue),
+            thmLimitC: mapped(h.thmLimit),
+            thmValueC: mapped(h.thmValue),
+            coreVoltageV: mapped(h.vidValue),
+            coreVoltageLimitV: mapped(h.vidLimit),
+            cpuTelemetryV: mapped(h.cpuTelemetryVoltage),
+            socketPowerW: mapped(h.socketPower),
+            fclkMHz: mapped(h.fclk),
+            uclkMHz: mapped(h.uclk),
+            memclkMHz: mapped(h.memclk),
+            peakTempC: mapped(h.peakTemp),
+            pc6Percent: mapped(h.pc6),
+            socVoltageV: mapped(h.socVoltage),
+            cldoVddpV: mapped(h.cldoVddp)
         )
 
         var cores = [CoreRow]()
-        cores.reserveCapacity(l.maxCores)
-        for slot in 0..<l.maxCores {
-            cores.append(CoreRow(
-                slot: slot,
-                powerW: f(l.corePower + slot),
-                voltageRaw: f(l.coreVoltage + slot),
-                tempC: f(l.coreTemp + slot),
-                freqMHz: f(l.coreFreqEff + slot) * 1000,
-                c0Percent: f(l.coreC0 + slot),
-                cc1Percent: f(l.coreCC1 + slot),
-                cc6Percent: f(l.coreCC6 + slot)
-            ))
+        if let c = l.cores {
+            cores.reserveCapacity(c.maxCores)
+            for slot in 0..<c.maxCores {
+                cores.append(CoreRow(
+                    slot: slot,
+                    powerW: f(c.power + slot),
+                    voltageRaw: f(c.voltage + slot),
+                    tempC: f(c.temp + slot),
+                    freqMHz: f(c.freqEff + slot) * 1000,
+                    c0Percent: f(c.c0 + slot),
+                    cc1Percent: f(c.cc1 + slot),
+                    cc6Percent: f(c.cc6 + slot)
+                ))
+            }
         }
 
         // L3 (GameCache) block. Element(field j, cache i) =
@@ -630,5 +771,33 @@ enum AMDSmuPMTable {
             }
         }
         return Decoded(summary: summary, cores: cores, l3: l3)
+    }
+
+    /// One ASCII line of the decoded package fields for the hardware-
+    /// validation report and the diagnostics bundle, so a tester can check
+    /// each value against BIOS/Ryzen Master. Unmapped fields are listed by
+    /// name instead of printed as numbers.
+    static func reportLine(_ d: Decoded) -> String {
+        let s = d.summary
+        func n(_ v: Float?, _ format: String) -> String? { v.map { String(format: format, $0) } }
+        let fields: [(String, String?)] = [
+            ("ppt", n(s.pptValueW, "%.1f W")), ("ppt-limit", n(s.pptLimitW, "%.1f W")),
+            ("tdc", n(s.tdcValueA, "%.1f A")), ("tdc-limit", n(s.tdcLimitA, "%.1f A")),
+            ("edc", n(s.edcValueA, "%.1f A")), ("edc-limit", n(s.edcLimitA, "%.1f A")),
+            ("thm", n(s.thmValueC, "%.1f C")), ("thm-limit", n(s.thmLimitC, "%.1f C")),
+            ("core-v", n(s.coreVoltageV, "%.3f V")), ("telemetry-v", n(s.cpuTelemetryV, "%.3f V")),
+            ("socket", n(s.socketPowerW, "%.1f W")),
+            ("fclk", n(s.fclkMHz, "%.0f MHz")), ("uclk", n(s.uclkMHz, "%.0f MHz")),
+            ("memclk", n(s.memclkMHz, "%.0f MHz")),
+            ("soc-v", n(s.socVoltageV, "%.3f V")), ("vddp", n(s.cldoVddpV, "%.3f V")),
+        ]
+        var line = fields.compactMap { name, value in value.map { "\(name)=\($0)" } }
+            .joined(separator: " ")
+        let present = d.cores.filter(\.isPresent).count
+        line += d.cores.isEmpty ? "" : " cores=\(present)/\(d.cores.count)"
+        var unmapped = fields.filter { $0.1 == nil }.map(\.0)
+        if d.cores.isEmpty { unmapped.append("cores") }
+        if !unmapped.isEmpty { line += " unmapped=" + unmapped.joined(separator: ",") }
+        return line
     }
 }

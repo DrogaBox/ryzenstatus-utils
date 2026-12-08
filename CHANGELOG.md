@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.94.5] — 2026-12-08 — kexts 3.43.0 (No kext changes)
+
+**Zen 4 desktop processors (Ryzen 7000) get their SMU power table read in the app, and every CCD shows its own clocks next to its temperature, with the 3D V-Cache CCD named on two-CCD X3D processors.** The AMD processor kexts stay at 3.43.0, so your EFI's CPU kexts need no change.
+
+### Processor
+
+- **Zen 4 power table**: the kext already captured the power table of Ryzen 7000 desktop processors, but the app had no map for it and showed nothing. For table 0x540004 (Ryzen 9 7950X, 7900X and 7950X3D) the app now reads the package temperature and its limit, the PPT and TDC limits, the EDC current, the FCLK, UCLK and memory clocks, and the SoC and VDDP voltages. The other Ryzen 7000 tables get the clocks and the two voltages.
+- Only values that the public maps of this table agree on are shown. Package power, per-core clocks, temperatures and power, and the core voltage are left out for now because those maps disagree; they show as "—" in Settings > Power, and the menu bar panel and the Dashboard keep their usual readings for them.
+- **Hardware Validation**: the PM table section of the report now lists every decoded value and names the ones that are not mapped, so a report can be checked against the BIOS.
+- **Clocks per CCD**: in Settings > Sensors, each CCD temperature now has the average and highest clock of that CCD's own cores under it (CCD 1 is cores 1–8 on a 16-core part, 1–6 on a 12-core part). A CCD with no clock reading shows none rather than 0.
+- **3D V-Cache CCD**: on a two-CCD X3D processor (Ryzen 9 7950X3D, 7900X3D, 9950X3D, 9900X3D), the CCD with the stacked cache is labeled "3D V-Cache". It is found from the processor's own per-core performance ceilings: the cache CCD runs a lower clock ceiling, so every one of its cores reports a lower ceiling than every core of the other CCD. Without that clean split nothing is labeled. This only shows which CCD is which: nothing is moved to the cache CCD. The optional CCD scheduler keeps each process on one CCD but does not pick which one. The Hardware Validation report lists each CCD's ceiling range and which CCD was labeled.
+
 ## [1.94.4] — 2026-12-08 — kexts 3.43.0
 
 **On boards with a Nuvoton NCT6799D, fan channels the board does not wire are no longer listed as fans.** The AMD processor kexts move to 3.43.0: replace both kexts in your EFI together, as always.

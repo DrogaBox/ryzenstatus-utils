@@ -182,18 +182,32 @@ struct SensorsView: View {
                             .padding(.bottom, 2)
                         
                         // 2-column Grid for CPU Cores to save vertical space
+                        let ccdCaptions = ccdCaptions(ccdSensorCount: cpuSensors.count)
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
                             ForEach(cpuSensors) { sensor in
-                                HStack {
-                                    Image(systemName: "cpu")
-                                        .foregroundColor(.blue)
-                                        .font(.caption)
-                                    Text(sensorDisplayName(for: sensor.key))
-                                        .font(.subheadline)
-                                    Spacer(minLength: 4)
-                                    Text(formatValue(sensor))
-                                        .font(.system(.subheadline, design: .monospaced, weight: .semibold))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack {
+                                        Image(systemName: "cpu")
+                                            .foregroundColor(.blue)
+                                            .font(.caption)
+                                        Text(sensorDisplayName(for: sensor.key))
+                                            .font(.subheadline)
+                                        Spacer(minLength: 4)
+                                        Text(formatValue(sensor))
+                                            .font(.system(.subheadline, design: .monospaced, weight: .semibold))
+                                    }
+                                    // The CCD's clocks (and its 3D V-Cache)
+                                    // under its temperature.
+                                    if let unit = TemperatureSensorSelector.cpuUnitIndex(ofKey: sensor.key, platform: Self.cpuPlatform),
+                                       let caption = ccdCaptions[unit] {
+                                        Text(caption)
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.8)
+                                    }
                                 }
+                                .accessibilityElement(children: .combine)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 6)
                                 .background(Color.primary.opacity(0.04))
@@ -659,6 +673,32 @@ struct SensorsView: View {
         try? csv.write(to: url, atomically: true, encoding: .utf8)
     }
     
+    private static let cpuBrand = ProcessorModel.sysctlString(key: "machdep.cpu.brand_string")
+
+    /// Per-CCD line under each CCD temperature, keyed by CCD index: the
+    /// average and maximum clock of the CCD's own cores, and "3D V-Cache" on
+    /// the cache CCD of a two-CCD X3D part. Empty on Intel, or when the
+    /// cores cannot be mapped to CCDs.
+    private func ccdCaptions(ccdSensorCount: Int) -> [Int: String] {
+        guard Self.cpuPlatform != .intel else { return [:] }
+        let snapshot = monitor.snapshot
+        let ccdCount = snapshot.ccdTemperatures.isEmpty ? ccdSensorCount : snapshot.ccdTemperatures.count
+        let physical = snapshot.numPhysicalCores
+        guard ccdCount > 0, physical > 0 else { return [:] }
+        let clocks = AMDCCDTopology.clocks(
+            physicalMHz: AMDCCDTopology.perPhysicalCore(snapshot.cores.map { Double($0.freqMHz) }, physicalCount: physical),
+            ccdCount: ccdCount)
+        let cache = AMDCCDTopology.cacheCCDs(
+            brand: Self.cpuBrand,
+            highestPerf: AMDCCDTopology.perPhysicalCore(ProcessorModel.shared.favoriteThreadsCache.scores, physicalCount: physical),
+            ccdCount: ccdCount)
+        var out: [Int: String] = [:]
+        for ccd in 0..<ccdCount {
+            out[ccd] = AMDCCDTopology.caption(for: ccd, clocks: clocks, cacheCCDs: cache, clockFormat: strings.ccdClockFormat)
+        }
+        return out
+    }
+
     /// The kext publishes TCxC/TCxc once per CCD (Zen has no per-core
     /// temperature sensor), so this lists the CCDs it actually reports and
     /// never fills in rows for keys that do not exist.
