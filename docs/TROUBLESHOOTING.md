@@ -6,10 +6,12 @@ The permission and uninstall commands below all point at RyzenStatus's bundle id
 
 ## The app will not open
 
-Since RyzenStatus is an open-source tool and is not signed with a paid Apple Developer ID, macOS Gatekeeper will stop it on the first launch. To open it, do one of these:
+RyzenStatus is not signed with a paid Apple Developer ID, so macOS Gatekeeper stops it on the first launch. To open it:
 
-1. Right click, or Control click, RyzenStatus in Applications, choose Open, and confirm.
-2. Or open System Settings, Privacy and Security, find the note about RyzenStatus being blocked, and click Open Anyway.
+1. Try to open RyzenStatus once, and close the warning.
+2. Open System Settings, Privacy and Security, find the note about RyzenStatus being blocked, and click Open Anyway.
+
+On macOS 14 Sonoma you can instead Control click RyzenStatus in Applications, choose Open, and confirm. macOS 15 and later no longer offer that shortcut.
 
 RyzenStatus lives in the menu bar, so once it starts, look for its icon up there rather than in the Dock.
 
@@ -59,11 +61,14 @@ Since macOS 15.4, Now Playing reads Music and Spotify by asking them directly, w
 
 - **A control says your processor does not accept it.** The driver reports what each family supports, and the app only offers those controls. The table of families and command sets is in the [driver README](../SMCAMDProcessor_Source/README.md#supported-amd-processors).
 - **Changes are refused.** Hardware writes need root, or the `-amdpnopchk` boot argument on a trusted personal machine. Reading telemetry needs neither.
-- **The app warns about the driver version.** Install the two kexts from the same release as the app, into `EFI/OC/Kexts`, and restart. [Updating the AMD kexts](KEXTS.md) has the steps, with a way back if the Mac does not boot.
+- **The app warns about the driver version.** Install the two kexts from the same release as the app, into `EFI/OC/Kexts`, and restart. [Installing and updating the AMD kexts](KEXTS.md) has the steps, with a way back if the Mac does not boot.
 - **The Mac restarts while booting after a kext update.** Add `-amdoff` to OpenCore's boot-args so the CPU kext does not start, or boot your backup EFI; then restore the old kexts. [Updating the AMD kexts](KEXTS.md#4-if-the-mac-does-not-boot) has both steps.
 - **You want to know whether the energy preference reaches the CPU.** Settings › AMD Ryzen › Hardware Validation shows the path it takes (CPPC MSRs or ACPI) and can read the values back from the firmware.
 - **Deep idle cannot be switched on.** The `amdcstate=1` or `-amdnoidle` boot arguments forbid it; remove them and restart.
 - **Two programs fight over fan control.** With kext 3.42.0, programs talking to the CPU kext coordinate fan writes so they no longer undo each other.
+- **A fan you had put on a curve shows as BIOS-controlled after an update.** Before 1.94.1 a fan write refused at login could erase the assignment. Assign the curve once more; since 1.94.1 a refused write keeps your choice and applies it again on the next successful write. Turning dynamic fan curves off also hands every fan to the BIOS, and since 1.94.2 turning them back on restores each fan's curve.
+- **An app crashes or a feature fails only on this AMD Mac.** Some apps bundle Intel code that checks for an Intel processor. **Scan Apps** under Settings › AMD Ryzen › Hardware Validation finds them and links the fixes that apply. It only reads files.
+- **Asking for help with the AMD pages.** Attach the report from **Copy validation report** in Hardware Validation: it says which processor and macOS build it came from and what the driver decoded.
 
 If another driver also attaches to the AMD host bridge at 00:00.0 to reach the SMU, the two drivers cannot share a lock, and their SMU mailbox commands could overlap. RyzenStatus checks for that before each of those writes and pauses its own power-limit, Curve Optimizer and preset writes while the other driver is there; sensors and readings keep working. Hardware Validation shows the same warning until the other driver is removed and the Mac restarts.
 
@@ -72,9 +77,19 @@ If another driver also attaches to the AMD host bridge at 00:00.0 to reach the S
 NVIDIA cards and NullMoth are not supported or tested.
 
 - **GPU control says changes are refused or busy.** Hardware writes need an administrator password via Allow GPU Changes (`-amdpnopchk` is for the CPU kext and does not open GPU changes). Power limit and OverDrive settings (clocks, fan, voltage) cannot be held at the same time. The hotspot temperature watchdog puts stock settings back and closes changes if hotspot hits 95 °C or if sensor readings stop for 10 seconds.
-- **Only readings show, with no controls to change.** Only the RX 6800 XT writes. The RX 6900 XT is read-only, and other Navi cards are not supported for writes yet. Hardware Validation shows whether GPUSensors.kext is loaded and found a supported card.
-- **Video playback after a system sleep.** GPU decoders (0.3.9) drop in-flight frames during sleep and start clean at the next key frame. If a video player hung after a wake on an older release, update the decoders using the GPU installer.
+- **Only readings show, with no controls to change.** The RX 6800 XT and, since GPUSensors 0.9.4, the RX 6900 XT write; other Navi cards are not supported for writes yet. An RX 6900 XT with an older GPUSensors shows readings only: update it with the GPU installer. Hardware Validation shows whether GPUSensors.kext is loaded and found a supported card.
+- **Video playback after a system sleep.** The GPU decoders (0.3.9 and later) drop the frames in flight during a sleep and start clean at the next key frame. If a video player hung after a wake on an older release, update the decoders using the GPU installer.
+- **Firefox plays sound over a black picture.** Decoders older than 0.3.11 made frames only their own process could open, and Firefox opens them from another process. Update the decoders with the GPU installer.
+- **The installer warns about NootRX.** NootRX replaces the card's firmware with its own, and the decoders were tested only with Apple's. The warning blocks nothing. On cards Apple's driver already supports (RX 6800, 6800 XT, 6900 XT, RX 6600, 6600 XT) the warning also says NootRX is not needed there and names WhateverGreen as the alternative if videos freeze the Mac. Which one you use is your choice.
+- **The installer asks for `--efi`.** Since 1.92.0 the installers that put a kext on the EFI pick the right copy on their own when OpenCore is on more than one disk: the one whose kexts match the running ones, or, for identical copies, the one on macOS's own disk. If an older installer stopped and asked, run the current one.
 - **Safari or apps do not load the video decoders.** The decoders are ad-hoc signed, so macOS must accept them: with AMFIPass active, with the VCNVTLoader kext, or with AMFI switched off (`amfi=0x80`). `-amfipassoff` or `-liluoff` switch AMFIPass off, and then the loader or `amfi=0x80` is needed. The GPU installer reads your setup and tells you which one applies.
+
+## Sleep, wake, USB and audio
+
+RyzenStatus does not map USB ports, patch ACPI or install an audio driver, so it does not change how the Mac sleeps or which built-in audio outputs work.
+
+- **The Mac does not sleep, wakes at once, or USB devices stop after a wake.** On a Hackintosh these usually come from the USB port map or ACPI in your EFI, not from this app. A Hardware Validation check for the USB map and for sleep and wake is coming in the next release.
+- **No built-in analog audio.** That depends on the audio driver you chose for your EFI (AppleALC with AppleHDA, HDAUniversal, VoodooHDA or others); RyzenStatus does not ship one and works with any of them. The mixer works on each app's audio and needs no driver: it also works with USB, HDMI, DisplayPort and Bluetooth outputs.
 
 ## Resetting permissions
 
