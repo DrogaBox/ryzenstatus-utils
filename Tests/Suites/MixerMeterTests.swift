@@ -168,3 +168,16 @@ enum MixerMeterSettingTests {
                      "the output's meter id cannot be taken for an app's row id")
     }
 }
+
+/// The output's fader printed in decibels beside its slider.
+enum MixerOutputReadoutTests {
+    static func run(_ suite: TestSuite) {
+        let mark = Locale.current.decimalSeparator ?? "."
+        suite.expect(MixerOutputGain.readout(forGain: 1) == "0\(mark)0", "an output at full volume reads 0 dB")
+        suite.expect(MixerOutputGain.readout(forGain: 0.5) == "−6\(mark)0", "half the level reads −6 dB")
+        suite.expect(MixerOutputGain.readout(forGain: 0.1) == "−20", "a tenth reads −20 dB, without a decimal")
+        suite.expect(MixerOutputGain.readout(forGain: 0) == "−∞" && MixerOutputGain.readout(forGain: .nan) == "−∞"
+                        && MixerOutputGain.readout(forGain: -1) == "−∞",
+                     "a silent or broken level reads −∞")
+    }
+}

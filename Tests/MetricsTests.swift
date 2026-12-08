@@ -14632,6 +14632,7 @@ struct MetricsTests {
                 ("MixerMeterHoldTests", MixerMeterHoldTests.run),
                 ("MixerOutputProbeTests", MixerOutputProbeTests.run),
                 ("MixerMeterSettingTests", MixerMeterSettingTests.run),
+                ("MixerOutputReadoutTests", MixerOutputReadoutTests.run),
                 ("GPUControlTests", GPUControlTests.run),
                 ("GPUControlChannelTests", GPUControlChannelTests.run),
                 ("GPUControlKext080Tests", GPUControlKext080Tests.run),

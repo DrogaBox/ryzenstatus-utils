@@ -22,6 +22,7 @@ struct MixerSection: View {
     @AppStorage(DefaultsKey.mixerHideInactiveApps)
     private var hideInactiveApps = false
     @AppStorage(DefaultsKey.mixerShowLevelMeters) private var showLevelMeters = true
+    @ObservedObject private var outputGain = MixerOutputGain.shared
     @State private var optionsExpanded = false
     @State private var normalSliderTint = Color(nsColor: .controlAccentColor)
     @State private var accentRevision = 0
@@ -204,6 +205,20 @@ struct MixerSection: View {
                     } onCommit: {
                         setSystemOutputVolume($0)
                     }
+
+                    // What the output's own volume control does, the way a
+                    // desk prints its fader: in decibels, from the device
+                    // when it reports them.
+                    let meterStrings = MixerMeterStrings.localized(l10n.language)
+                    Text("\(outputGain.readout) dB")
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .help(meterStrings.outputLevel)
+                        .accessibilityLabel(meterStrings.outputLevel)
+                        .accessibilityValue("\(outputGain.readout) dB")
                 }
             }
 
