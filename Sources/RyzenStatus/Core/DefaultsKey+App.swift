@@ -532,6 +532,7 @@ extension DefaultsKey {
     static let pboLastScalarTenths = "pboLastScalarTenths"       // Double, last applied PBO scalar ×10
     static let showPreciseTemperature = "showPreciseTemperature" // Bool, Sensors page shows one decimal
     static let showRawSMCSensors = "showRawSMCSensors"           // Bool, Sensors page lists every SMC key
+    static let boardVoltageProfile = "boardVoltageProfile"       // String, Voltages board: "" automatic, "raw" chip inputs, else a BoardVoltageProfile id
     static let fanCurvesEditorEnabled = "fanCurvesEditorEnabled"   // Bool, Fans & Cooling curve editor toggle (persisted)
     static let customCurvesV2 = "customCurves_v2"                 // Data: [FanCurveDefinition] JSON
     static let fanMappingsV2 = "fanMappings_v2"                   // Data: [Int: Int] JSON (fanId -> curveSlot, -1 = auto)
