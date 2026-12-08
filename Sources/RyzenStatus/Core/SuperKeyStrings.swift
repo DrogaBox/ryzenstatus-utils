@@ -66,7 +66,7 @@ extension SuperKeyStrings {
     }
 
     static let enUS = SuperKeyStrings(
-        pageTitle: "Super key",
+        pageTitle: "Super Key",
         hubDescription: "Turns one key into the modifier combination you choose.",
         enableToggle: "Use this key as the super key",
         enableCaption: "Hold it and press any key. Choose one or more modifiers below.",
@@ -75,14 +75,14 @@ extension SuperKeyStrings {
         capsLockKey: "Caps Lock",
         rightKeyFormat: "Right %@",
         holdHint: "Hold",
-        soloSection: "A tap on its own",
+        soloSection: "A Tap on Its Own",
         soloCaption: "What a quick tap does when no other key is pressed.",
         soloNothing: "Nothing",
         soloCapsLock: "Turn capitals on and off",
         soloEscape: "Press Escape",
         activeNow: "Working now",
         panelCaptionFormat: "%1$@ holds %2$@.",
-        manageButton: "Set up…",
+        manageButton: "Set Up…",
         soloInputSource: "Switch input source; hold for Caps Lock",
         mappingForeignMapping: "Another app’s key mapping uses the selected key. Remove it in that app: quitting it is not enough.",
         mappingSystemRefused: "macOS refused the key mapping. Reconnect the keyboard or restart the Mac, then switch this on again.",

@@ -110,7 +110,7 @@ extension WhatsAppDownloadStrings {
         includeExisting: "Include existing files",
         trashNote: "Files are moved to the Trash and remain recoverable until you empty it.",
         localNote: "Only local file metadata is inspected. RyzenStatus never reads chats or file contents.",
-        notificationTitle: "WhatsApp cleanup",
+        notificationTitle: "WhatsApp Cleanup",
         notificationFormat: "%1$d files (%2$@) moved to the Trash. %3$d failed.",
         scanFailed: "Downloads could not be scanned. Check Files & Folders in System Settings.",
         manageButton: "Manage…"

@@ -171,7 +171,7 @@ extension FeatureStrings {
             hidesWhenIdle: "Hide when idle",
             hidesWhenIdleHint: "After half a minute with nothing going on, it hops into the island and the island goes back to its usual size. Visits and reactions still bring it out.",
             sayHi: "Say Hi", sayHiHint: "Plays a visit in the Dynamic Island now.",
-            momentsTitle: "See how it reacts",
+            momentsTitle: "See How It Reacts",
             visitMoment: "A visit", timerStarted: "Timer started", downloadFailed: "Download failed", unlocked: "Mac unlocked",
             petTip: "Rest the pointer on it to pet it. Left alone, it dozes off until you come back.",
             livesInIsland: "The companion lives in the Dynamic Island.",

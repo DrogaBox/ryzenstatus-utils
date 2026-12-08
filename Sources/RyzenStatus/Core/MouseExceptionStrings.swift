@@ -57,8 +57,8 @@ extension FeatureStrings {
 
 extension MouseExceptionStrings {
     static let enUS = MouseExceptionStrings(
-        listTitle: "Apps to leave alone",
-        addButton: "Add an app…",
+        listTitle: "Apps to Leave Alone",
+        addButton: "Add an App…",
         removeButton: "Remove",
         captionSmoothScroll: "The wheel keeps its plain steps in these apps, for apps that read it their own way, like 3D and design tools.",
         captionLinearScroll: "The wheel keeps the pace macOS gives it in these apps, for games and 3D tools that count the notches themselves.",

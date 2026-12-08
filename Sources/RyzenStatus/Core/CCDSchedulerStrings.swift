@@ -62,7 +62,7 @@ extension CCDSchedulerStrings {
     }
 
     static let enUS = CCDSchedulerStrings(
-        header: "CCD scheduler",
+        header: "CCD Scheduler",
         footer: "Keeps the threads of each app on one CCD while that CCD has a free core, so they share its L3 cache instead of crossing the Infinity Fabric. Threads that pass data to each other gain: a Node worker pool ran about 12% faster on a 5900XT. Work that fills every core still spreads over both CCDs, at the same speed. Needs AMDCCDScheduler.kext.",
         statusActive: "Active",
         statusOff: "Switched off",
@@ -84,7 +84,7 @@ extension CCDSchedulerStrings {
         notLoadedHint: "This CPU has %d CCDs. AMDCCDScheduler.kext keeps each app's threads on one of them; add it to OpenCore after Lilu.",
         adminPrompt: "RyzenStatus needs your password to change the CCD scheduler.",
         toggleFailed: "The mode was not changed.",
-        logTitle: "Kext log"
+        logTitle: "Kext Log"
     )
 
     static let es = CCDSchedulerStrings(
@@ -100,7 +100,7 @@ extension CCDSchedulerStrings {
         statusSingleL3: "No hace falta: este CPU tiene una sola caché L3",
         statusUnknown: "Estado desconocido",
         toggle: "Mantener los hilos de cada app en un CCD",
-        toggleNote: "Hasta reiniciar. Agregá ccdmode=0 a los boot-args para que arranque apagado.",
+        toggleNote: "Hasta reiniciar. Agrega ccdmode=0 a los boot-args para que arranque apagado.",
         statNew: "Ubicaciones revisadas",
         statKept: "Llevados al CCD de su app",
         statSame: "Ya estaban en el CCD de su app",

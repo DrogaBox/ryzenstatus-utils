@@ -233,11 +233,11 @@ extension MenuBarAppearanceStrings {
 
     static let es = MenuBarAppearanceStrings(
         bars: "Barras",
-        pie: "Anillo Circular",
-        sparkline: "Gráfico de Historial",
+        pie: "Anillo circular",
+        sparkline: "Gráfico de historial",
         histogram: "Histograma",
-        popoverStyle: "Estilo de Panel",
-        classicCards: "Tarjetas Clásicas",
+        popoverStyle: "Estilo de panel",
+        classicCards: "Tarjetas clásicas",
         iStatsWidgets: "Widgets iStats",
         caption: "Cada dato tiene su propio estilo. Los estilos de gráfico son para los datos de uso.",
         customize: "Colores y límites de las barras",

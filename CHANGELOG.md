@@ -14,6 +14,16 @@
 
 - New README screenshots in English and dark mode: the menu bar panel's System and AMD Ryzen Power tabs, the Features, Menu bar and Dynamic Island pages, and Fans & Cooling with the curve editor.
 
+## [1.95.2] — 2026-12-08 — kexts 3.44.0 (No kext changes)
+
+**Interface text reads the same way everywhere, in English and in Spanish.** The AMD processor kexts stay at 3.44.0, so your EFI's CPU kexts need no change.
+
+### Interface text
+
+- **English**: buttons, menu items, window and section titles use title-style capitalization, as macOS does ("Add an App…", "Custom Profiles", "Export Settings…"), while control labels such as "Idle threshold" or "Package power" use sentence case, like System Settings. The CPU Profile footer now says what a kext is, and the OC mode footer what the SMU is.
+- **Spanish**: titles and labels capitalize only their first word ("Control de ventiladores y refrigeración", "Umbral de inactividad"), as Apple does in Spanish. Every text now uses the same "tú" form; a few still used the Argentine "vos" form ("relanzá", "Agregá"). "Bypass" becomes "Omitir privilegios de root", "En batería" becomes "Con batería", the SMU diagnostics button no longer talks about a "buzón", and the Keep Awake mentions use its Spanish name, «Mantener activo».
+- **Other languages**: "Loading AMD power controls…" and a few CPPC, SPPT and clock labels that still showed in English are now translated.
+
 ## [1.95.1] — 2026-12-08 — kexts 3.44.0 (No kext changes)
 
 **Settings > Sensors uses less processor time while it is open.** Every reading and every section stays as it was.
@@ -49,6 +59,7 @@
 - **USB Port Map**: reads the map macOS actually applied on each USB controller and says whether it is good, worth a look or a problem, with the reason in one line. It counts the mapped ports against the limit of 15 per controller, checks that every connected device sits on a mapped port (matched by port name, since the map's port numbers differ from the ones ioreg shows), names the map kext (USBToolBox, UTBMap, USBMap or USBPorts) and shows the USB power limits. On macOS 26 it flags map entries without `usb-port-number`: macOS 26 does not create those ports, so a map made for an earlier version leaves them dead. A map kext that is loaded but matches no controller (often a map made for another SMBIOS model) is called out too. Each controller opens to list its ports, their connector type and what is plugged in.
 - **Audio**: shows the analog driver that is loaded (AppleHDA, AppleALC, HDAUniversal, SimpleHDA or VoodooHDA) with its version, the layout from `alcid=` and the controller's properties, the codec, the built-in outputs and every other output that works (USB, DisplayPort, HDMI, Bluetooth). With no analog driver but a USB interface or a monitor playing, it says so, for example "Built-in audio: no driver loaded. Using: AudioBox USB (USB)". Only when nothing can play does it list the usual ways to get built-in audio on your macOS version.
 - **Sleep and Wake**: reads the last seven days of the power log and shows sleeps, wakes, dark wakes, sleeps under a minute, failed attempts and the most common wake reason. When the Mac has not slept at all, it says so and names what held it awake. The log is read only while the page is open, and reading stops when you leave it.
+
 ## [1.94.5] — 2026-12-08 — kexts 3.43.0 (No kext changes)
 
 **Zen 4 desktop processors (Ryzen 7000) get their SMU power table read in the app, and every CCD shows its own clocks next to its temperature, with the 3D V-Cache CCD named on two-CCD X3D processors.** The AMD processor kexts stay at 3.43.0, so your EFI's CPU kexts need no change.

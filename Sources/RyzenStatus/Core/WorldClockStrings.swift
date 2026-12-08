@@ -46,7 +46,7 @@ extension FeatureStrings {
 
 extension WorldClockStrings {
     static let enUS = WorldClockStrings(
-        pageTitle: "World clocks",
+        pageTitle: "World Clocks",
         hubDescription: "Shows the time in the cities you choose, with the day and the difference from your own.",
         panelDescription: "The time in other cities",
         emptyHint: "No cities yet. Add the ones you follow in Settings.",

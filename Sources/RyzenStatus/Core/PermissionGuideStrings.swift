@@ -74,7 +74,7 @@ extension PermissionGuideStrings {
 
 extension PermissionGuideStrings {
     static let enUS = PermissionGuideStrings(
-        title: "One step left",
+        title: "One Step Left",
         stepOpen: "macOS opened System Settings on the right list.",
         stepToggle: "Turn RyzenStatus on in that list.",
         stepReturn: "Come back. This card notices by itself.",
