@@ -130,6 +130,12 @@ final class AmdPresetController: ObservableObject {
                 AmdSettingsStore.shared.manualEpp = previousManualEpp
                 if self.selectedCustomName == nil {
                     self.setSelectedCustom(previousCustomName)
+                    // The transaction put a saved preset back; a custom
+                    // profile that was in force is written back here.
+                    if !autoEppWasOn, let name = previousCustomName,
+                       let restored = await self.restore(.custom(name)) {
+                        self.privilegeMessage = PowerChoiceRestore.message(applied: result, restored: restored)
+                    }
                 }
                 if autoEppWasOn && !AutoEppService.shared.isActive {
                     AutoEppService.shared.setEnabled(true)
@@ -157,7 +163,15 @@ final class AmdPresetController: ObservableObject {
             // also means the CPU is not running this profile, so it does not
             // become the saved one and the preset in force stays saved.
             AmdSettingsStore.shared.manualEpp = previousManualEpp
-            privilegeMessage = result.firstFailureMessage
+            // The levers that landed are written back to the choice still
+            // saved, once; a failed restore is reported, not retried.
+            let target = PowerChoiceRestore.target(autoEppDriving: autoEppWasOn,
+                                                   customInForce: selectedCustomName,
+                                                   savedPreset: AMDPowerPreset.saved(),
+                                                   failed: .custom(profile.name))
+            var restored: AMDPowerProfileApplyResult?
+            if let target { restored = await restore(target) }
+            privilegeMessage = PowerChoiceRestore.message(applied: result, restored: restored)
             if autoEppWasOn && !AutoEppService.shared.isActive {
                 AutoEppService.shared.setEnabled(true)
             }
@@ -251,8 +265,19 @@ final class AmdPresetController: ObservableObject {
                 // Roll back: the kext did not take the whole preset, so the
                 // persisted key must not claim it did. Keep the error visible.
                 AmdSettingsStore.shared.amdPowerPreset = previousKey
-                self?.selectedPreset = previousKey.flatMap(AMDPowerPreset.init(rawValue:))
-                self?.privilegeMessage = result.firstFailureMessage
+                let previousPreset = previousKey.flatMap(AMDPowerPreset.init(rawValue:))
+                self?.selectedPreset = previousPreset
+                // The levers that landed are written back to the choice
+                // still saved, once; a failed restore is reported, not retried.
+                var restored: AMDPowerProfileApplyResult?
+                if let self, let target = PowerChoiceRestore.target(
+                    autoEppDriving: self.autoPreset != nil,
+                    customInForce: self.selectedCustomName,
+                    savedPreset: previousPreset,
+                    failed: .preset(preset)) {
+                    restored = await self.restore(target)
+                }
+                self?.privilegeMessage = PowerChoiceRestore.message(applied: result, restored: restored)
                     ?? "Requires admin privileges (-amdpnopchk)."
             } else {
                 self?.privilegeMessage = nil
@@ -266,6 +291,18 @@ final class AmdPresetController: ObservableObject {
         // so the chain must keep pointing at it).
         if presetQueueSequence == sequence + 1 { presetQueueTail = nil }
         return result
+    }
+
+    /// Writes `target` back to the kext directly, outside the transaction
+    /// queue (a transaction calls this), so it never chains or retries.
+    private func restore(_ target: PowerChoiceRestore) async -> AMDPowerProfileApplyResult? {
+        switch target {
+        case .preset(let preset):
+            return await ProcessorModel.shared.applyPreset(preset)
+        case .custom(let name):
+            guard let profile = customProfiles.first(where: { $0.name == name }) else { return nil }
+            return await ProcessorModel.shared.applyPowerProfile(profile)
+        }
     }
 
     func refreshPresetClass() async {

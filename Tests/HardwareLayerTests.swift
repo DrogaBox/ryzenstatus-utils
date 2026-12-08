@@ -21,6 +21,7 @@ enum HardwareLayerTests {
         pStateRoutes(suite)
         presetFailureMessage(suite)
         failedPowerWritesSaveNothing(suite)
+        failedPresetWritesBackTheSavedChoice(suite)
         gamingModeSavedOnlyOnceApplied(suite)
         pmTableAgeAtReadTime(suite)
         cachesClear(suite)
@@ -348,6 +349,52 @@ enum HardwareLayerTests {
                      && AdaptivePowerPolicy.target(stored: 20) == AdaptivePowerPolicy.targetRange.lowerBound
                      && AdaptivePowerPolicy.target(stored: 82) == 82,
                      "the adaptive target stays inside its range, unset is the default")
+    }
+
+    /// A preset that failed part-way rolled the saved choice back but left
+    /// the levers that landed in the CPU, so hardware and settings disagreed.
+    private static func failedPresetWritesBackTheSavedChoice(_ suite: TestSuite) {
+        suite.expect(PowerChoiceRestore.target(autoEppDriving: false, customInForce: nil,
+                                               savedPreset: .balance, failed: .preset(.extreme)) == .preset(.balance),
+                     "a failed preset writes the saved preset back")
+        suite.expect(PowerChoiceRestore.target(autoEppDriving: false, customInForce: "Quiet",
+                                               savedPreset: .balance, failed: .preset(.extreme)) == .custom("Quiet"),
+                     "a custom profile in force is written back before the saved preset")
+        suite.expect(PowerChoiceRestore.target(autoEppDriving: false, customInForce: nil,
+                                               savedPreset: .extreme, failed: .preset(.extreme)) == nil
+                     && PowerChoiceRestore.target(autoEppDriving: false, customInForce: "Quiet",
+                                                  savedPreset: nil, failed: .custom("Quiet")) == nil,
+                     "the choice that just failed is not tried again")
+        suite.expect(PowerChoiceRestore.target(autoEppDriving: true, customInForce: nil,
+                                               savedPreset: .balance, failed: .preset(.extreme)) == nil
+                     && PowerChoiceRestore.target(autoEppDriving: false, customInForce: nil,
+                                                  savedPreset: nil, failed: .preset(.extreme)) == nil,
+                     "nothing is written while Auto EPP drives or when nothing was saved")
+
+        var timedOut = AMDPowerProfileApplyResult()
+        timedOut.statuses = [(.powerLimits, kIOReturnTimeout)]
+        var denied = AMDPowerProfileApplyResult()
+        denied.statuses = [(.powerLimits, ProcessorModel.kIOReturnNotPrivilegedCode)]
+        var landed = AMDPowerProfileApplyResult()
+        landed.statuses = [(.powerLimits, KERN_SUCCESS)]
+        let first = timedOut.firstFailureMessage ?? ""
+        let second = denied.firstFailureMessage ?? ""
+        suite.expect(!first.isEmpty && first != second
+                     && PowerChoiceRestore.message(applied: timedOut, restored: landed) == first
+                     && PowerChoiceRestore.message(applied: timedOut, restored: nil) == first
+                     && PowerChoiceRestore.message(applied: timedOut, restored: timedOut) == first
+                     && PowerChoiceRestore.message(applied: timedOut, restored: denied) == "\(first) \(second)",
+                     "a failed restore adds its own reason once, after the first one")
+
+        let presets = source("Sources/RyzenStatus/Services/AMD/AmdPresetController.swift", suite)
+        for name in ["withPresetTransaction", "apply(custom"] {
+            suite.expect(body(of: name, in: presets).contains("PowerChoiceRestore.target("),
+                         "\(name) writes the saved choice back after a failure")
+        }
+        suite.expect(body(of: "apply(_ preset", in: presets).contains("restore(.custom("),
+                     "a failed preset writes back the custom profile it replaced")
+        suite.expect(!body(of: "restore(_ target", in: presets).contains("withPresetTransaction"),
+                     "the restore writes to the kext directly, never through the queue it runs in")
     }
 
     /// Gaming Mode was saved before Extreme was applied: a refusal left the

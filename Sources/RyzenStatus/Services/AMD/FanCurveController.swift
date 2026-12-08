@@ -773,7 +773,9 @@ final class FanCurveController: ObservableObject {
         case .curve:
             let targetIdx = curveIndex ?? 0
             guard targetIdx >= 0 && targetIdx < customCurves.count else { return }
-            let wasEnabled = curvesEnabled
+            // Picking a curve turns the curves on. The Fans page observes the
+            // switch and calls enableCurves(), which brings back the other
+            // fans' saved assignments; it is the only caller of this method.
             UserDefaults.standard.set(true, forKey: DefaultsKey.fanCurvesEditorEnabled)
             // The mapping's didSet queues the curve upload and then the
             // mapping write, so the fan only follows a slot already uploaded.
@@ -781,9 +783,6 @@ final class FanCurveController: ObservableObject {
             updated[fanId] = targetIdx
             fanMappings = updated
             updateFanLocalState(fanId: fanId, mode: .curve, curveIdx: targetIdx, manualPWM: nil)
-            // Picking a curve turns the curves on: the other fans' saved
-            // assignments come back with it.
-            if !wasEnabled { enableCurves() }
 
         case .manual:
             var updated = fanMappings

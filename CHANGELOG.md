@@ -11,7 +11,7 @@
 
 ### Power
 
-- **Presets and custom profiles**: a preset or profile the kext does not fully apply (a timeout, an unsupported or out-of-range value, not only missing privileges) is no longer saved as the one in use. The previous preset, profile and EPP stay saved, the reason is shown, and Auto EPP is switched back on if applying the preset had turned it off.
+- **Presets and custom profiles**: a preset or profile the kext does not fully apply (a timeout, an unsupported or out-of-range value, not only missing privileges) is no longer saved as the one in use. The previous preset, profile and EPP stay saved and are written to the processor again, so the settings that did land do not stay in force under the old name. The reason is shown, with a second one if writing the previous choice back fails too, and Auto EPP is switched back on if applying the preset had turned it off.
 - **Gaming Mode**: if the Extreme preset cannot be applied, Gaming Mode stays off, Auto EPP resumes and the menu bar icon and Keep Awake are restored, with the reason shown. Before, the mode stayed on and Auto EPP stayed paused at every launch after, while the processor ran your usual profile.
 - **Adaptive power limit**: the target temperature is kept inside its 60–95 °C range even when it comes from an imported or hand-edited setting.
 

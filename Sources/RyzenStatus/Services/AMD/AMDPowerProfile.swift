@@ -109,6 +109,41 @@ struct AMDPowerProfileApplyResult: Sendable {
     }
 }
 
+/// What goes back to the hardware after a preset or custom profile failed
+/// part-way: the levers that landed stay in force while the saved choice was
+/// rolled back, so the choice still saved is written again. Nothing is
+/// written while Auto EPP drives (it applies its own preset on its next
+/// poll), when nothing was saved, or when the saved choice is the one that
+/// just failed (a re-apply at launch or after wake): that would only fail
+/// again.
+enum PowerChoiceRestore: Equatable {
+    case preset(AMDPowerPreset)
+    case custom(String)
+
+    static func target(autoEppDriving: Bool, customInForce: String?, savedPreset: AMDPowerPreset?,
+                       failed: PowerChoiceRestore) -> PowerChoiceRestore? {
+        guard !autoEppDriving else { return nil }
+        let inForce: PowerChoiceRestore?
+        if let customInForce {
+            inForce = .custom(customInForce)
+        } else {
+            inForce = savedPreset.map(PowerChoiceRestore.preset)
+        }
+        guard let inForce, inForce != failed else { return nil }
+        return inForce
+    }
+
+    /// The message for a failed apply, with the failed restore's own reason
+    /// after it when that differs.
+    static func message(applied: AMDPowerProfileApplyResult,
+                        restored: AMDPowerProfileApplyResult?) -> String? {
+        let first = applied.firstFailureMessage
+        guard let restored, !restored.succeeded,
+              let second = restored.firstFailureMessage, second != first else { return first }
+        return [first, second].compactMap { $0 }.joined(separator: " ")
+    }
+}
+
 // MARK: - Built-in presets per CPU class
 
 /// The ZenTune preset class of a CPU (ZenTune engine/presets.py), from its

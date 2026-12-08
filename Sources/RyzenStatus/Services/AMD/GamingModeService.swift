@@ -130,8 +130,8 @@ final class GamingModeService: ObservableObject {
 
     /// Undoes what activate() did before Extreme was refused: the mode is
     /// off, Auto EPP runs again, the Keep Awake session it started ends and
-    /// the icon is back. The preset key was already rolled back by the
-    /// transaction, so there is no preset to restore.
+    /// the icon is back. The transaction already rolled the preset key back
+    /// and wrote the preset saved before to the CPU again.
     private func rollBackFailedActivation() {
         isActive = false
         AmdSettingsStore.shared.gamingModeActive = false
