@@ -584,7 +584,7 @@ extension AMDPowerFeatureStrings {
         amdGPUHeader: "GPU AMD",
         amdGPUFooter: "Telemetría de GPU AMD dedicada desde el kext (selectores 27-30). Oculta cuando no se detecta una GPU AMD discreta.",
 
-        powerPresetsHeader: "Presets de Energía",
+        powerPresetsHeader: "Presets de energía",
         powerPresetsFooter: "Perfiles de un toque que aplican EPP, CPB y PPM/LPM juntos. Los C-States profundos (C6) siguen tus boot-args de NVRAM y requieren reinicio, por lo que los presets no los modifican.",
         presetsDisableAutoEppHint: "Aplicar un preset desactiva Auto EPP para que el perfil se mantenga.",
 
