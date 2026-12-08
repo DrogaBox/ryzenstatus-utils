@@ -1,6 +1,6 @@
 import Foundation
 
-struct SMCSensorReading: Identifiable {
+struct SMCSensorReading: Identifiable, Equatable {
     // The SMC key is the stable identity. A per-refresh UUID forced
     // SwiftUI to diff every row as insert+delete on each readAll() (flicker +
     // lost selection/scroll anchor).
@@ -87,7 +87,8 @@ class SMCDumpService: ObservableObject {
             let newReadings = reader.readAll()
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.readings = newReadings
+                // An unchanged sweep would still redraw the whole Sensors page.
+                if self.readings != newReadings { self.readings = newReadings }
                 self.refreshInFlight = false
             }
         }

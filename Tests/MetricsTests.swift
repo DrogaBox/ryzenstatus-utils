@@ -15,6 +15,9 @@ import QuartzCore
 @main
 struct MetricsTests {
     static func main() {
+        if CommandLine.arguments.contains(UIRefreshCostTests.childFlag) {
+            UIRefreshCostTests.childMain()
+        }
         var failures: [String] = []
         var checks = 0
 
@@ -14827,6 +14830,7 @@ struct MetricsTests {
                 ("SystemWideAudioProcessorsTests", SystemWideAudioProcessorsTests.run),
                 ("IntelOnlyCodeTests", IntelOnlyCodeTests.run),
                 ("SystemChecksTests", SystemChecksTests.run),
+                ("UIRefreshCostTests", UIRefreshCostTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks
