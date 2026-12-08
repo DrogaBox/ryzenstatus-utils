@@ -38,6 +38,23 @@ ISSuperIONCT67XXFamily::ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t
         fanDefaultControlMode[i] = readByte(kFAN_CTRL_MODE_REGS[i]);
     }
 
+    // Analog inputs: 18 on the NCT6799D class, 15 on the others (Linux
+    // in_num); the scaling follows the Linux class, not this driver's name
+    // for the chip.
+    const bool class6799 = isNCT6799Class(chipIntel);
+    const uint32_t doubled = (class6799 || isNCT6798Class(chipIntel))
+        ? kVOLTAGE_DOUBLED_6798 : kVOLTAGE_DOUBLED_6779;
+    voltageCount = class6799 ? 18 : 15;
+    voltageStep = 800;  // 8 mV
+    for (int i = 0; i < voltageCount; i++) {
+        voltageNames[i] = kVOLTAGE_NAMES[i];
+        voltageFlags[i] = (uint8_t)(kVOLTAGE_PRESENT | ((doubled & (1u << i)) ? kVOLTAGE_DOUBLED : 0));
+    }
+    const uint8_t vbatCtrl = readByte(kVBAT_CTRL_REG);
+    IOLog("NCT67XX voltages: %d inputs, %s scaling, VBAT monitor %s\n", voltageCount,
+          doubled == kVOLTAGE_DOUBLED_6798 ? "NCT6798" : "NCT6779",
+          (vbatCtrl & 0x01) ? "on" : "off");
+
     // One line per input for a tester's log: the RPM register every reading
     // comes from, and the 13-bit count LibreHardwareMonitor reads instead.
     // A stopped fan reads 0 in the first and a saturated 0x1FFF in the
@@ -414,4 +431,21 @@ void ISSuperIONCT67XXFamily::overrideFanControl(int fan, uint8_t thr){
 void ISSuperIONCT67XXFamily::setDefaultFanControl(int fan){
     if(fan < 0 || fan >= activeFansOnSystem) return;
     writeByte(kFAN_CTRL_MODE_REGS[fan], fanDefaultControlMode[fan]);
+}
+
+// One byte per input, in the same pass and under the same lock as the
+// tachometers. readByte() selects the bank on every access, so the bank 4
+// voltage registers and the fan registers in other banks never mix. A byte
+// read cannot tear. The VBAT monitor's enable bit is read every pass:
+// firmware may turn it on or off across a sleep.
+void ISSuperIONCT67XXFamily::updateVoltages(){
+    const bool vbatOn = (readByte(kVBAT_CTRL_REG) & 0x01) != 0;
+    for (int i = 0; i < voltageCount; i++) {
+        if (i == kVBAT_INPUT) {
+            voltageFlags[i] = vbatOn
+                ? (uint8_t)(voltageFlags[i] | kVOLTAGE_PRESENT)
+                : (uint8_t)(voltageFlags[i] & ~kVOLTAGE_PRESENT);
+        }
+        storeVoltage(i, readByte(kVOLTAGE_REGS[i]));
+    }
 }

@@ -67,6 +67,60 @@ public:
     // keeps its slot. Kept last so the vtable layout of the entries above is
     // unchanged. The default is that every input is wired.
     virtual bool isFanPresent(int fan) { return true; }
+
+    // ------------------------------------------------------------------
+    // Board voltages (kext 3.44.0).
+    //
+    // A family reads the analog inputs of its chip in updateVoltages(),
+    // called from the same once-a-second pass as the tachometers
+    // (refreshFanTelemetryIfStale, caller holds superIOLock, inside
+    // beginAccess/endAccess). It keeps the raw ADC codes; the app turns them
+    // into volts: code x the chip's ADC step (getVoltageStep), doubled where
+    // the chip divides the input by two internally (kVOLTAGE_DOUBLED). What
+    // an input is wired to on a given board, and the board's resistor
+    // divider, the chip cannot know: the app takes that from a board table.
+    // Kept last so the vtable layout of the entries above is unchanged.
+    // ------------------------------------------------------------------
+    static constexpr int kMAX_VOLTAGES = 24;
+    // getVoltageFlags() bits, published as bits 16+ of selector 105.
+    static constexpr uint8_t kVOLTAGE_SAMPLED = 0x01; // code holds a real read
+    static constexpr uint8_t kVOLTAGE_PRESENT = 0x02; // input enabled on this chip/board
+    static constexpr uint8_t kVOLTAGE_DOUBLED = 0x04; // internal /2 divider: volts = 2 x code x step
+
+    virtual void updateVoltages() {}
+
+    // The chip's fans can be read but not driven: fan writes are refused
+    // (user client) or dropped (curve engine, thermal guard).
+    virtual bool isFanControlReadOnly() { return false; }
+
+    int getNumberOfVoltages() const { return voltageCount; }
+    // The ADC step in units of 10 uV (800 = 8 mV); 0 when the chip has none.
+    uint16_t getVoltageStep() const { return voltageCount > 0 ? voltageStep : 0; }
+    uint16_t getVoltageCode(int input) const {
+        return (input >= 0 && input < voltageCount) ? voltageCodes[input] : 0;
+    }
+    uint8_t getVoltageFlags(int input) const {
+        return (input >= 0 && input < voltageCount) ? voltageFlags[input] : 0;
+    }
+    // The chip's own name for the input (its pin, or "" for a plain one).
+    const char *getVoltageName(int input) const {
+        if (input < 0 || input >= voltageCount || !voltageNames[input]) return "";
+        return voltageNames[input];
+    }
+
+protected:
+    int voltageCount = 0;
+    uint16_t voltageStep = 0;
+    uint16_t voltageCodes[kMAX_VOLTAGES]{};
+    uint8_t voltageFlags[kMAX_VOLTAGES]{};
+    const char *voltageNames[kMAX_VOLTAGES]{};
+
+    // Records one read of input i.
+    void storeVoltage(int i, uint16_t code) {
+        if (i < 0 || i >= voltageCount) return;
+        voltageCodes[i] = code;
+        voltageFlags[i] = (uint8_t)(voltageFlags[i] | kVOLTAGE_SAMPLED);
+    }
 };
 
 #endif /* ISSuperIOSMCFamily_hpp */

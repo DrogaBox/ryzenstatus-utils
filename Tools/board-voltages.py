@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Builds Sources/RyzenStatus/Services/AMD/BoardVoltageTable.swift.
+
+The table says, per motherboard, which Super I/O analog input carries which
+rail and through which resistor divider. Its data comes from two public
+sources; only facts are taken (input numbers, names, divider values), no code:
+
+- LibreHardwareMonitor (MPL-2.0), LibreHardwareMonitorLib/Hardware/Motherboard:
+  SuperIOHardware.cs (GetIteConfigurationsB and GetNuvotonConfigurationD, the
+  configurations of every chip this app's kext reads) and Identification.cs
+  (the SMBIOS board names of each model). A rail reads
+  V = v + (v - Vf) * Ri / Rf, with v = code x the chip's flat ADC step.
+- lm-sensors (GPL-2.0) configs/, for three boards LibreHardwareMonitor lacks,
+  copied by hand below (HAND_BOARDS). A rail reads V = factor x the Linux
+  driver's value, which includes the chip's internal /2 dividers.
+
+Only AMD boards are kept (the app runs on AMD only), only rails
+LibreHardwareMonitor shows (not hidden), and not boards whose comment names a
+chip the kext does not read.
+
+Usage:
+    Tools/board-voltages.py <dir with SuperIOHardware.cs and Identification.cs> <LHM commit>
+Writes the Swift file to stdout.
+"""
+import re
+import sys
+
+AMD_MODEL = re.compile(
+    r"(^|_)(A320|A520|A620|AB350|AX370|B350|B450|B550|B650|B840|B850|X370|X399|X470|X570|X670|X870|TRX40|TRX50|WRX80|WRX90)",
+    re.I)
+UNSUPPORTED_CHIPS = ("IT8696", "IT8625", "IT8792", "NCT6683", "NCT6686", "NCT6687")
+FAMILY = {"GetIteConfigurationsB": "ite", "GetNuvotonConfigurationD": "nuvoton"}
+
+# lm-sensors boards: (vendor, display model, SMBIOS names, family, chip,
+# source file, [(input, name, factor)]). A name is matched whole, or as
+# ("prefix", name). Each factor is the config's compute line read by hand; an
+# input without one is x1.
+#
+# The MSI boards' NCT6687D runs on Linux's nct6683 driver (their configs say
+# so), which numbers the inputs in the order firmware assigned them through
+# MON_CFG, as the kext does.
+HAND_BOARDS = [
+    ("ASRock", "B550 Steel Legend", ["B550 Steel Legend"], "nuvoton", "NCT6798D",
+     "lm-sensors configs/ASRock/B550-Steel-Legend.conf",
+     [(0, "CPU Vcore", 1.0), (1, "+5V", 3.0), (3, "+3.3V", 1.0), (4, "+12V", 6.6),
+      (5, "CPU VDDCR", 1.0), (6, "DRAM", 1.0), (11, "VPPM", 4.0),
+      (13, "1.05V PROM S5", 1.0), (14, "CPU VDD 1.8V", 2.0)]),
+    ("ASUS", "TUF GAMING X570-PLUS", ["TUF GAMING X570-PLUS"], "nuvoton", "NCT6798D",
+     "lm-sensors configs/Asus/TUF-GAMING-X570-PLUS.conf",
+     [(0, "Vcore", 1.0), (2, "AVSB", 1.0), (3, "3VCC", 1.0), (4, "+12V", 12.0),
+      (6, "+5V", 5.0), (7, "3.3V", 1.0), (8, "Vbat", 1.0)]),
+    ("Gigabyte", "X470 AORUS ULTRA GAMING", ["X470 AORUS ULTRA GAMING"], "ite", "IT8686E",
+     "lm-sensors configs/Gigabyte/X470-AORUS-ULTRA-GAMING.conf",
+     [(0, "CPU Vcore", 1.0), (1, "+3.3V", 1.65), (2, "+12V", 6.0), (3, "+5V", 2.5),
+      (4, "CPU Vcore SOC", 1.0), (5, "CPU Vddp", 1.0), (6, "DRAM A/B", 1.0)]),
+    ("MSI", "MAG B550 TOMAHAWK", [("prefix", "MAG B550 TOMAHAWK")], "nct668x", "NCT6687D",
+     "lm-sensors configs/MSI/MS-7C91-B550-TOMAHAWK.conf",
+     [(0, "+12V", 12.0), (1, "+5V", 5.0), (2, "CPU NB/SoC", 1.0), (3, "DRAM", 2.0),
+      (4, "CPU Vcore", 1.0), (5, "Chipset", 1.0), (7, "CPU VDDP", 1.0), (8, "+3.3V", 1.0),
+      (9, "CPU 1.8V", 1.0)]),
+    ("MSI", "B550-A PRO",
+     [("prefix", "B550-A PRO"), "PRO B550-VC (MS-7C56)", "MPG B550 GAMING PLUS (MS-7C56)"],
+     "nct668x", "NCT6687D",
+     "lm-sensors configs/MSI/MS-7C56-B550-A-Pro.conf",
+     [(0, "+12V", 12.0), (1, "+5V", 5.0), (2, "CPU NB/SoC", 1.0), (3, "DRAM", 2.0),
+      (4, "CPU Vcore", 1.0), (5, "Chipset", 1.0), (7, "CPU VDDP", 1.0), (8, "+3.3V", 1.0),
+      (9, "CPU 1.8V", 1.0)]),
+]
+
+
+def model_names(ident):
+    names, pending = {}, []
+    for line in ident:
+        m = re.search(r'name\.(Equals|StartsWith|Contains)\("([^"]+)"', line)
+        if m:
+            pending.append(("equals" if m.group(1) == "Equals" else
+                            "prefix" if m.group(1) == "StartsWith" else "contains", m.group(2)))
+            continue
+        m = re.search(r"return Model\.(\w+);", line)
+        if m and pending:
+            for p in pending:
+                if p not in names.setdefault(m.group(1), []):
+                    names[m.group(1)].append(p)
+        if "return " in line:
+            pending = []
+    return names
+
+
+def parse_voltage(args):
+    m = re.match(r'\s*"([^"]*)"\s*,\s*(\d+)\s*(.*)$', args)
+    if not m:
+        raise ValueError(args)
+    name, idx, rest = m.group(1), int(m.group(2)), m.group(3)
+    hidden, nums, named = False, [], {}
+    for p in [p.strip() for p in rest.split(",") if p.strip()]:
+        nm = re.match(r"(\w+)\s*:\s*(.+)$", p)
+        if nm:
+            if nm.group(1) == "hidden":
+                hidden = nm.group(2) == "true"
+            else:
+                named[nm.group(1)] = float(nm.group(2).rstrip("fF"))
+        elif p in ("true", "false"):
+            hidden = p == "true"
+        else:
+            nums.append(float(p.rstrip("fF")))
+    if len(nums) == 1:
+        raise ValueError(args)
+    ri, rf, vf = (nums + [0.0, 1.0, 0.0][len(nums):])[:3] if nums else (0.0, 1.0, 0.0)
+    return dict(name=name, index=idx, ri=named.get("ri", ri), rf=named.get("rf", rf),
+                vf=named.get("vf", vf), hidden=hidden)
+
+
+def boards(hw, func):
+    start = next(i for i, l in enumerate(hw) if f"private static void {func}(" in l)
+    end = next(i for i in range(start + 1, len(hw)) if re.match(r"    private static void ", hw[i]))
+    out, manuf, labels, volts, open_block = [], None, [], [], False
+    for i in range(start, end):
+        line = hw[i]
+        m = re.match(r"\s*case Manufacturer\.(\w+)\s*:", line)
+        if m:
+            manuf, labels, volts, open_block = m.group(1), [], [], False
+            continue
+        m = re.match(r"\s*case Model\.(\w+)\s*:(.*)$", line)
+        if m:
+            if volts:
+                raise ValueError(f"line {i + 1}: case label after statements")
+            open_block = True
+            labels.append((m.group(1), m.group(2).split("//", 1)[1].strip() if "//" in m.group(2) else "", i + 1))
+            continue
+        if re.match(r"\s*default\s*:", line):
+            labels, volts, open_block = [], [], False
+            continue
+        if line.strip().startswith("//"):
+            continue
+        if "v.Add(new Voltage(" in line and open_block:
+            context = " ".join(hw[max(start, i - 4):i])
+            if "index != 0" in context or "second SIO" in context:
+                continue
+            volts.append(parse_voltage(line.split("new Voltage(", 1)[1].rsplit("));", 1)[0]))
+            continue
+        if re.match(r"\s*break;", line) and open_block:
+            for model, comment, line_no in labels:
+                out.append(dict(manufacturer=manuf, model=model, comment=comment,
+                                volts=[v for v in volts if not v["hidden"]], line=line_no))
+            labels, volts, open_block = [], [], False
+    return out
+
+
+def swift_string(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def num(x):
+    return repr(float(x)).rstrip("0").rstrip(".") if float(x) != int(x) else str(int(x))
+
+
+def chip_of(comment):
+    m = re.search(r"(IT8\d{3}E?|NCT\d{4}[A-Z]*(-[A-Z])?)", comment.upper())
+    return m.group(1) if m else ""
+
+
+def main():
+    src, commit = sys.argv[1], sys.argv[2]
+    hw = open(f"{src}/SuperIOHardware.cs", encoding="utf-8").read().splitlines()
+    ident = open(f"{src}/Identification.cs", encoding="utf-8").read().splitlines()
+    names = model_names(ident)
+    rows = []
+    for func, family in FAMILY.items():
+        for b in boards(hw, func):
+            chip = chip_of(b["comment"])
+            if not AMD_MODEL.search(b["model"]) or not b["volts"]:
+                continue
+            if any(chip.startswith(u) for u in UNSUPPORTED_CHIPS):
+                continue
+            smbios = names.get(b["model"])
+            if not smbios:
+                raise SystemExit(f"no SMBIOS name for Model.{b['model']}")
+            rows.append((b["manufacturer"], smbios, family, chip, b, func))
+    rows.sort(key=lambda r: (r[0].lower(), r[1][0][1].lower()))
+
+    print("// SPDX-License-Identifier: GPL-3.0-or-later")
+    print("// Copyright (C) 2026 RyzenStatus")
+    print("//")
+    print("// Generated by Tools/board-voltages.py. Do not edit by hand: change the")
+    print("// script and run it again.")
+    print("//")
+    print("// Data only, no code, from:")
+    print(f"// - LibreHardwareMonitor (MPL-2.0) at commit {commit},")
+    print("//   LibreHardwareMonitorLib/Hardware/Motherboard/SuperIOHardware.cs and")
+    print("//   Identification.cs;")
+    print("// - lm-sensors (GPL-2.0) configs/, for the boards marked so.")
+    print("")
+    print("extension BoardVoltageProfile {")
+    print(f"    static let lhmCommit = {swift_string(commit)}")
+    print("")
+    print("    static let table: [BoardVoltageProfile] = [")
+    seen = set()
+    for manuf, smbios, family, chip, b, func in rows:
+        pid = f"{manuf}/{b['model']}"
+        if pid in seen:
+            continue
+        seen.add(pid)
+        name_list = ", ".join(f".{k}({swift_string(v)})" for k, v in smbios)
+        print(f"        BoardVoltageProfile(")
+        print(f"            id: {swift_string(pid)}, vendor: {swift_string(manuf)}, model: {swift_string(smbios[0][1])},")
+        print(f"            names: [{name_list}],")
+        print(f"            family: .{family}, chip: {swift_string(chip)},")
+        print(f"            source: {swift_string(f'LibreHardwareMonitor SuperIOHardware.cs {func}, case Model.{b['model']} (line {b['line']})')},")
+        print("            rails: [")
+        for v in b["volts"]:
+            extra = ""
+            if v["ri"] != 0 or v["rf"] != 1:
+                extra += f", ri: {num(v['ri'])}, rf: {num(v['rf'])}"
+            if v["vf"] != 0:
+                extra += f", vf: {num(v['vf'])}"
+            print(f"                .lhm({swift_string(v['name'])}, input: {v['index']}{extra}),")
+        print("            ]),")
+    for manuf, model, smbios, family, chip, source, rails in HAND_BOARDS:
+        pid = f"{manuf}/{model}"
+        name_list = ", ".join(f".{n[0]}({swift_string(n[1])})" if isinstance(n, tuple)
+                              else f".equals({swift_string(n)})" for n in smbios)
+        print(f"        BoardVoltageProfile(")
+        print(f"            id: {swift_string(pid)}, vendor: {swift_string(manuf)}, model: {swift_string(model)},")
+        print(f"            names: [{name_list}],")
+        print(f"            family: .{family}, chip: {swift_string(chip)},")
+        print(f"            source: {swift_string(source)},")
+        print("            rails: [")
+        for idx, name, factor in rails:
+            print(f"                .linux({swift_string(name)}, input: {idx}, factor: {num(factor)}),")
+        print("            ]),")
+    print("    ]")
+    print("}")
+    print(f"{len(seen) + len(HAND_BOARDS)} boards", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
