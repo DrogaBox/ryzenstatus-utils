@@ -7,12 +7,35 @@
 
 #include "ISSuperIONCT668X.hpp"
 
-ISSuperIONCT668X::ISSuperIONCT668X(int psel, uint16_t addr, uint16_t chipIntel){
+ISSuperIONCT668X::ISSuperIONCT668X(int psel, uint16_t addr, uint16_t chipIntel, bool altFanMap){
     lpcPortSel = psel;
     chipAddr = addr;
     activeFansOnSystem = NCT668X_MAX_NUMFAN;
+    is6687 = (chipIntel & NCT668X_ID_MASK) == CHIP_NCT6687;
+    altFanMap6687 = is6687 && altFanMap;
+    fanWritesAllowed = !is6687;
+    if (is6687) {
+        IOLog("NCT6687D: %s fan map, fans read-only\n", altFanMap6687 ? "MSI alternate" : "default");
+    }
     // No control-mode backup: setDefaultFanControl() hands a fan back to the
     // EC by writing PWM command 0, which is "automatic" on this family.
+
+    // Which monitoring channels firmware gave to voltages (see the header).
+    voltageStep = 1600;  // 16 mV
+    voltageCount = 0;
+    for (int ch = 0; ch < kMON_CHANNELS && voltageCount < kMAX_VOLTAGES; ch++) {
+        const uint8_t src = static_cast<uint8_t>(readByte(static_cast<uint16_t>(kMON_CFG_REG + ch)) & 0x7f);
+        if (src < kMON_SRC_VOLTAGE_FIRST || src >= kMON_SRC_VOLTAGE_FIRST + kVOLTAGE_SOURCES)
+            continue;
+        const int n = src - kMON_SRC_VOLTAGE_FIRST;
+        // VCC, VSB, AVSB (0x60-0x62) and VBAT (0x64) are doubled.
+        const bool doubled = n <= 2 || n == 4;
+        voltageChannel[voltageCount] = static_cast<uint8_t>(ch);
+        voltageNames[voltageCount] = kVOLTAGE_SOURCE_NAMES[n];
+        voltageFlags[voltageCount] = (uint8_t)(kVOLTAGE_PRESENT | (doubled ? kVOLTAGE_DOUBLED : 0));
+        voltageCount++;
+    }
+    IOLog("NCT668X voltages: %d input(s) assigned by firmware\n", voltageCount);
 }
 
 // Super-I/O config mode, as Linux nct6683 superio_enter/superio_exit.
@@ -28,7 +51,25 @@ static void superioExit(int portSel){
     outb(ISLPCPort::kVALUE_PORTS[portSel], 0x02);
 }
 
-ISSuperIONCT668X* ISSuperIONCT668X::getDevice(uint16_t *chipIntel, bool allowUnlock){
+// haystack contains needle (DMI_MATCH is a substring match).
+static bool containsString(const char *haystack, const char *needle){
+    for (; *haystack; haystack++) {
+        const char *h = haystack, *n = needle;
+        while (*n && *h == *n) { h++; n++; }
+        if (!*n) return true;
+    }
+    return false;
+}
+
+bool ISSuperIONCT668X::usesAlternateFanMap6687(const char *boardName){
+    if (!boardName || !boardName[0]) return false;
+    for (const char *board : kALT_FAN_BOARDS_6687) {
+        if (containsString(boardName, board)) return true;
+    }
+    return false;
+}
+
+ISSuperIONCT668X* ISSuperIONCT668X::getDevice(uint16_t *chipIntel, bool allowUnlock, const char *boardName){
     IOLog("probe NCT668X\n");
 
     for (int portSel = 0; portSel < 2; portSel++) {
@@ -43,6 +84,7 @@ ISSuperIONCT668X* ISSuperIONCT668X::getDevice(uint16_t *chipIntel, bool allowUnl
         switch (chipID & NCT668X_ID_MASK) {
             case CHIP_NCT6681:
             case CHIP_NCT6683:
+            case CHIP_NCT6687:
                 break;
             default:
                 superioExit(portSel);
@@ -77,7 +119,8 @@ ISSuperIONCT668X* ISSuperIONCT668X::getDevice(uint16_t *chipIntel, bool allowUnl
         }
 
         superioExit(portSel);
-        ISSuperIONCT668X *device = new ISSuperIONCT668X(portSel, devAddr, chipID);
+        const bool altFanMap = (chipID & NCT668X_ID_MASK) == CHIP_NCT6687 && usesAlternateFanMap6687(boardName);
+        ISSuperIONCT668X *device = new ISSuperIONCT668X(portSel, devAddr, chipID, altFanMap);
         if (device) device->ecEnableRequested = allowUnlock;
         return device;
     }
@@ -133,6 +176,7 @@ int ISSuperIONCT668X::getNumberOfFans(){
 
 const char *ISSuperIONCT668X::getReadableStringForFan(int fan){
     if (fan < 0 || fan >= activeFansOnSystem) return nullptr;
+    if (is6687) return kFAN_READABLE_STRS_6687[fan];
     const int kLabelCount = (int)(sizeof(kFAN_READABLE_STRS) / sizeof(kFAN_READABLE_STRS[0]));
     if (fan >= kLabelCount) return "Fan";
     return kFAN_READABLE_STRS[fan];
@@ -166,7 +210,7 @@ void ISSuperIONCT668X::updateFanRPMS(){
     static const int kMAX_PLAUSIBLE_RPM = 10500;
 
     for (int i = 0; i < activeFansOnSystem; i++) {
-        int v = (int)readWord(static_cast<uint16_t>(FAN_RPM_REGS(i)));
+        int v = (int)readWord(fanRPMReg(i));
 
         if (v == 0xFFFF || v < 0 || v > kMAX_PLAUSIBLE_RPM) {
             fanRPMValid[i] = false;
@@ -184,12 +228,22 @@ void ISSuperIONCT668X::updateFanRPMS(){
 
 void ISSuperIONCT668X::updateFanControl(){
     for (int i = 0; i < activeFansOnSystem; i++) {
-        uint8_t mode = readByte(static_cast<uint16_t>(FAN_PWMCMD_REGS(i)));
-        fanControlMode[i] = (mode == 0) ? 1 : 0;
-        // FAN_PWM_REGS: actual PWM duty cycle register.
-        // In Auto mode this register should be updated by the EC firmware,
-        // but some firmware versions don't update it -> read 0.
-        fanThrottles[i] = readByte(static_cast<uint16_t>(FAN_PWM_REGS(i)));
+        if (is6687) {
+            // Nothing here drives these fans, so the BIOS has them. The
+            // alternate map reads system fans 1-6 duty at 0xE05 down to 0xE00.
+            fanControlMode[i] = 1;
+            const uint16_t pwmReg = altFanMap6687 && i >= 2
+                ? static_cast<uint16_t>(kFAN_PWM_REG_6687_ALT_SYS1 - (i - 2))
+                : static_cast<uint16_t>(FAN_PWM_REGS(i));
+            fanThrottles[i] = readByte(pwmReg);
+        } else {
+            uint8_t mode = readByte(static_cast<uint16_t>(FAN_PWMCMD_REGS(i)));
+            fanControlMode[i] = (mode == 0) ? 1 : 0;
+            // FAN_PWM_REGS: actual PWM duty cycle register.
+            // In Auto mode this register should be updated by the EC firmware,
+            // but some firmware versions don't update it -> read 0.
+            fanThrottles[i] = readByte(static_cast<uint16_t>(FAN_PWM_REGS(i)));
+        }
 
         // Fallback: if register reports 0 but fan is spinning,
         // estimate throttle from RPM/peakRPM ratio.
@@ -202,7 +256,7 @@ void ISSuperIONCT668X::updateFanControl(){
 }
 
 void ISSuperIONCT668X::overrideFanControl(int fan, uint8_t thr){
-    if(fan < 0 || fan >= activeFansOnSystem) return;
+    if(fan < 0 || fan >= activeFansOnSystem || !fanWritesAllowed) return;
     writeByte(FAN_CFG_CTRL_REG, FAN_CFG_REQ);
     // IODelay (µs) instead of IOSleep (ms): evaluateFanCurves may hold superIOLock;
     // sleeping while holding the lock stalls concurrent UserClient SuperIO calls.
@@ -212,10 +266,17 @@ void ISSuperIONCT668X::overrideFanControl(int fan, uint8_t thr){
 }
 
 void ISSuperIONCT668X::setDefaultFanControl(int fan){
-    if(fan < 0 || fan >= activeFansOnSystem) return;
+    if(fan < 0 || fan >= activeFansOnSystem || !fanWritesAllowed) return;
     writeByte(FAN_CFG_CTRL_REG, FAN_CFG_REQ);
     IODelay(50);
     writeByte(static_cast<uint16_t>(FAN_PWMCMD_REGS(fan)), 0);
     writeByte(FAN_CFG_CTRL_REG, FAN_CFG_DONE);
     fanControlMode[fan] = 1;
+}
+
+// One byte per assigned channel, in the fan pass and under its lock.
+void ISSuperIONCT668X::updateVoltages(){
+    for (int i = 0; i < voltageCount; i++) {
+        storeVoltage(i, readByte(static_cast<uint16_t>(kMON_REG + 2 * voltageChannel[i])));
+    }
 }

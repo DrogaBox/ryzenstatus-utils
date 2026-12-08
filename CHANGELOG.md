@@ -1,13 +1,30 @@
 # Changelog
 
-## [1.94.8] — 2026-12-08 — kexts 3.43.0 (No kext changes)
+## [1.95.1] — 2026-12-08 — kexts 3.44.0 (No kext changes)
 
 **Settings > Sensors uses less processor time while it is open.** Every reading and every section stays as it was.
 
 ### Performance
 
-- **Sensors page**: the page used to rebuild all of its sections each time the system monitor, the SMC sweep or the GPU sensors refreshed, about three times a second. Now each part follows only its own source: the CPU, CCD, core power and GPU rows follow the system monitor, and the rest of the page follows the SMC sweep, which redraws nothing when no value changed.
+- **Sensors page**: the page used to rebuild all of its sections each time the system monitor, the SMC sweep or the GPU sensors refreshed, about three times a second. Now each part follows only its own source: the CPU, CCD, core power and GPU rows follow the system monitor, the Voltages group follows the Super I/O readings, and the rest of the page follows the SMC sweep, which redraws nothing when no value changed.
 - **GPU temperature source**: the source picker in the GPU section is laid out on its own, so the GPU readings updating around it no longer lay it out again each second.
+
+## [1.95.0] — 2026-12-08 — kexts 3.44.0
+
+**Settings > Sensors gets a Voltages group with the motherboard's own voltages, read from its Super I/O chip: CPU core, SoC, +12 V, +5 V, +3.3 V, standby, the CMOS battery, memory and the rest your board wires.** The AMD processor kexts move to 3.44.0: replace both kexts in your EFI together, as always.
+
+### Sensors
+
+- **Voltages**: the kext now reads the analog inputs of the Super I/O chip it already uses for the fans (Nuvoton NCT6779D to NCT6799D and NCT6701D, NCT6681, NCT6683 and NCT6687D, ITE IT8665E, IT8686E, IT8688E and IT8689E), in the same once-a-second pass and only while the Sensors page is open.
+- **Pick your motherboard**: a chip does not know what each input is wired to on your board or how far the board divides it, so the group has a Motherboard menu with 112 AMD boards. Choosing yours names each rail and applies the board's dividers. The rail names and dividers come from LibreHardwareMonitor's board table, and for five boards from lm-sensors.
+- **Automatic**: when OpenCore passes your real board name to macOS, the board is picked by itself. On most hackintoshes macOS sees the Mac model OpenCore reports instead, so you pick it once.
+- **Without a board**: every input the chip has enabled is listed as IN0, IN1 and so on, at the chip's own scale and with the chip's name for it (such as 3VSB or VBAT). No rail name is made up. Rails above 2 V read low there, because the board's dividers are not applied.
+- **MSI boards with the Nuvoton NCT6687D** (MAG B550 TOMAHAWK, B550-A PRO, B450/X570/B650 TOMAHAWK and the other MSI boards built on it) are now detected: their fan speeds and duty show in RyzenStatus, and their voltages in the new group, with rail names for the MAG B550 TOMAHAWK and the B550-A PRO. Fan control stays with the BIOS on this chip for now: the speed menus refuse a manual duty or a curve and say so. MSI's B840, B850 and X870 boards wire their system fans to other inputs; the kext picks that layout from the board name OpenCore passes.
+- An input that reads 0 shows "—", never 0 V, and an input the chip has switched off is not listed. The VBAT input is listed only while the board's firmware has its monitor turned on.
+
+### Fixes
+
+- The processor kext now rejects an out-of-range manual fan duty, fan number, Curve Optimizer core or Curve Optimizer offset instead of wrapping it into a valid one. A duty of 256 used to become 0, and an offset of 200 used to become −56. RyzenStatus never sent such values; other tools talking to the kext could.
 
 ## [1.94.6] — 2026-12-08 — kexts 3.43.0 (No kext changes)
 

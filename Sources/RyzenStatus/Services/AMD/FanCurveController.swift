@@ -424,7 +424,7 @@ final class FanCurveController: ObservableObject {
                 controller.lastUploadedCurvesFingerprint = fingerprint
                 controller.lastWriteStatus = nil
             } else {
-                controller.privilegeError = ProcessorModel.privilegeHint(for: status)
+                controller.privilegeError = FanCurveController.writeHint(for: status)
                 controller.lastWriteStatus = status
             }
         }
@@ -522,7 +522,7 @@ final class FanCurveController: ObservableObject {
             }
         }
         if firstFailure != KERN_SUCCESS {
-            privilegeError = ProcessorModel.privilegeHint(for: firstFailure)
+            privilegeError = Self.writeHint(for: firstFailure)
             lastWriteStatus = firstFailure
         } else {
             lastWriteStatus = nil
@@ -530,6 +530,16 @@ final class FanCurveController: ObservableObject {
         // The kext checks the privilege per connection, not per fan: a write
         // that landed means the refused ones can be tried again.
         if anySucceeded { restoreRefusedMappings() }
+    }
+
+    /// The message for a refused fan write. kIOReturnUnsupported means the
+    /// board's chip is read-only in the kext (the NCT6687D), not a missing
+    /// privilege.
+    static func writeHint(for status: kern_return_t) -> String? {
+        if status == kIOReturnUnsupported {
+            return FeatureStrings.superIOFanReadOnly(L10n.shared.language)
+        }
+        return ProcessorModel.privilegeHint(for: status)
     }
 
     /// Puts the user's values back in the live mappings after a refusal;

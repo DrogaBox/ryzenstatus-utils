@@ -318,6 +318,13 @@ struct SensorsView: View {
                     }
                 }
                 
+                // 6b. The motherboard's voltages from its Super I/O chip
+                // (kext 3.44.0); absent without one.
+                // Its own view, so the readings changing each second redraw
+                // only this group, not the whole page.
+                SensorsBoardVoltagesGroup(language: l10n.language,
+                                          isExpanded: $boardVoltagesExpanded)
+
                 // 7. System & Airflow Section
                 if !airSensors.isEmpty || !batterySensors.isEmpty {
                     Section {
@@ -375,10 +382,12 @@ struct SensorsView: View {
             GPUSensorsService.shared.start()
             smcDump.rediscoverKeys()
             smcDump.refresh()
+            BoardVoltageService.shared.refresh()
             loadTimer?.invalidate()
             let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
                 Task { @MainActor in
                     smcDump.refresh()
+                    BoardVoltageService.shared.refresh()
                 }
             }
             timer.tolerance = 0.2
@@ -410,6 +419,7 @@ struct SensorsView: View {
     @State private var ramExpanded = false
     @State private var fansExpanded = false
     @State private var powerExpanded = false
+    @State private var boardVoltagesExpanded = false
     @State private var systemExpanded = false
     
     /// Follows the app's temperature unit; the precise option adds one decimal.
@@ -807,6 +817,25 @@ private struct SensorsGPUSection: View {
 /// the GPU readings leaves it alone. The segmented control asks SwiftUI for
 /// its baseline on each layout; at its ideal size it is measured once
 /// instead of against every width the row proposes.
+/// Settings > Sensors: the motherboard's voltages group. It observes the
+/// voltage service itself, so a new reading redraws only this group.
+private struct SensorsBoardVoltagesGroup: View {
+    let language: AppLanguage
+    @Binding var isExpanded: Bool
+    @ObservedObject private var boardVoltages = BoardVoltageService.shared
+    @AppStorage(DefaultsKey.boardVoltageProfile) private var choice = BoardVoltageChoice.automatic
+
+    var body: some View {
+        if let reading = boardVoltages.reading, !reading.inputs.isEmpty {
+            BoardVoltagesSection(reading: reading,
+                                 strings: FeatureStrings.boardVoltages(language),
+                                 sensorCount: FeatureStrings.sensors(language).sensorCount,
+                                 choice: $choice,
+                                 isExpanded: $isExpanded)
+        }
+    }
+}
+
 private struct SensorsGPUSourcePicker: View, Equatable {
     let title: String
     let hotspot: String
