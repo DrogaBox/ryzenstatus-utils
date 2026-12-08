@@ -7,6 +7,7 @@
 ### Performance
 
 - **Sensors page**: the page used to rebuild all of its sections each time the system monitor, the SMC sweep or the GPU sensors refreshed, about three times a second. Now each part follows only its own source: the CPU, CCD, core power and GPU rows follow the system monitor, and the rest of the page follows the SMC sweep, which redraws nothing when no value changed.
+- **GPU temperature source**: the source picker in the GPU section is laid out on its own, so the GPU readings updating around it no longer lay it out again each second.
 
 ## [1.94.6] — 2026-12-08 — kexts 3.43.0 (No kext changes)
 
