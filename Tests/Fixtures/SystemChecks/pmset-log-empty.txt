@@ -1,0 +1,1 @@
+PM ASL data store: /var/log/powermanagement

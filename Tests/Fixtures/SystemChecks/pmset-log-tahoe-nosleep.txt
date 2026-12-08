@@ -1,0 +1,294 @@
+PM ASL data store: /var/log/powermanagement
+2026-12-01 05:47:06 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:09:32  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 06:01:28 -0300 Assertions          	PID 505(cloudd) Created SystemIsActive "NSURLSessionTask A6CFE6CC-7FC5-4E5E-B2D6-3834EC8ABFCC" 00:00:00  id:0x0xc00008c65 [System: PrevIdle DeclUser SysAct kDisp]          
+2026-12-01 06:01:29 -0300 Assertions          	PID 505(cloudd) Created SystemIsActive "NSURLSessionTask C7A6C6F5-94DB-4F5D-8649-2511E170FE43" 00:00:00  id:0x0xc00008c69 [System: PrevIdle DeclUser BGTask SysAct kDisp]          
+2026-12-01 06:01:29 -0300 Assertions          	PID 505(cloudd) Created SystemIsActive "NSURLSessionTask 1626827A-2550-4876-81DF-4DF0A77A748C" 00:00:00  id:0x0xc00008c6a [System: PrevIdle DeclUser BGTask SysAct kDisp]          
+2026-12-01 06:01:32 -0300 Assertions          	PID 505(cloudd) Released SystemIsActive "NSURLSessionTask A6CFE6CC-7FC5-4E5E-B2D6-3834EC8ABFCC" 00:00:03  id:0x0xc00008c65 [System: PrevIdle DeclUser SysAct kDisp]          
+2026-12-01 06:01:32 -0300 Assertions          	PID 505(cloudd) Released SystemIsActive "NSURLSessionTask C7A6C6F5-94DB-4F5D-8649-2511E170FE43" 00:00:03  id:0x0xc00008c69 [System: PrevIdle DeclUser SysAct kDisp]          
+2026-12-01 06:01:32 -0300 Assertions          	PID 505(cloudd) Released SystemIsActive "NSURLSessionTask 1626827A-2550-4876-81DF-4DF0A77A748C" 00:00:03  id:0x0xc00008c6a [System: PrevIdle DeclUser kDisp]          
+2026-12-01 06:25:14 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:38:08  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 06:31:06 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:05:51  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 06:46:42 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:15:35  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 06:58:26 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:11:44  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 07:00:03 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:01:37  id:0x0x100008b66 [System: PrevIdle DeclUser DispWake kDisp]          
+2026-12-01 07:08:08 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:08:04  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 07:14:20 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:06:12  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 07:22:15 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:07:54  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 07:32:28 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:10:12  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 07:34:23 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:01:55  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 08:00:35 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:26:12  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 08:05:39 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:05:03  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 08:12:27 -0300 Assertions          	PID 237(coreaudiod) TurnedOff PreventUserIdleSystemSleep "com.apple.audio.HDAUniversalEngineOutput:pci-1022-1487-r00-b10-d00-f4-path782eb801:10ec1220:0:14:02:FullPathMixer13.context.preventuseridlesleep" 00:06:48  id:0x0x100008b66 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 16:48:30 -0300 Assertions          	PID 664(Studio) Created PreventSystemSleep "Preparing update" 00:00:00  id:0x0x700009471 [System: PrevIdle PrevSleep DeclUser kCPU kDisp]          
+2026-12-01 16:48:30 -0300 Assertions          	PID 664(Studio) Released PreventSystemSleep "Preparing update" 00:00:00  id:0x0x700009471 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 16:59:02 -0300 Assertions          	PID 664(Studio) Created PreventSystemSleep "Preparing to relaunch" 00:00:00  id:0x0x700009493 [System: PrevIdle PrevSleep DeclUser kCPU kDisp]          
+2026-12-01 16:59:02 -0300 Assertions          	PID 664(Studio) Released PreventSystemSleep "Preparing to relaunch" 00:00:00  id:0x0x700009493 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 16:59:02 -0300 Assertions          	PID 664(Studio) Released NoIdleSleepAssertion "Electron" 13:10:42  id:0x0x100008519 [System: PrevIdle DeclUser kDisp]          
+2026-12-01 17:45:30 -0300 Assertions          	PID 228(runningboardd) Released PreventUserIdleSystemSleep  00:09:50  id:0x0x1000095eb [System: PrevIdle DeclUser IntPrevDisp kDisp]          
+2026-12-01 17:45:35 -0300 Assertions          	PID 228(runningboardd) Released PreventUserIdleSystemSleep "app<application.com.apple.SafariTechnologyPreview.15217075.15218262(501)>228-47769-36082:WebKit Media Playback" 00:09:55  id:0x0x1000095ec [System: PrevIdle DeclUser IntPrevDisp kDisp]          
+2026-12-01 17:45:35 -0300 Assertions          	PID 228(runningboardd) Released PreventUserIdleSystemSleep  00:09:55  id:0x0x1000095ed [System: PrevIdle DeclUser IntPrevDisp kDisp]          
+2026-12-01 18:08:08 -0300 Assertions          	PID 228(runningboardd) Released PreventUserIdleSystemSleep  00:07:39  id:0x0x100009666 [System: PrevIdle DeclUser IntPrevDisp kDisp]          
+2026-12-01 18:26:58 -0300 Assertions          	PID 228(runningboardd) Released PreventUserIdleSystemSleep  00:18:47  id:0x0x100009682 [System: PrevIdle DeclUser IntPrevDisp kDisp]          
+2026-12-01 18:27:03 -0300 Assertions          	PID 228(runningboardd) Released PreventUserIdleSystemSleep "app<application.com.apple.SafariTechnologyPreview.15217075.15218262(501)>228-47769-37610:WebKit Media Playback" 00:26:34  id:0x0x100009667 [System: PrevIdle DeclUser IntPrevDisp kDisp]          
+2026-12-01 18:28:10 -0300 Assertions          	PID 174(AirPlayXPCHelper) Released PreventUserIdleSystemSleep "com.apple.airplay.APAudioEngineBuffered.timed" 00:52:45  id:0x0x1000095e3 [System: PrevIdle DeclUser SysAct IntPrevDisp kDisp]          
+2026-12-01 18:28:10 -0300 Assertions          	PID 174(AirPlayXPCHelper) Released PreventUserIdleSystemSleep "com.apple.airplay.APAudioEngineBuffered.counted" 00:52:45  id:0x0x1000095e2 [System: PrevIdle DeclUser SysAct IntPrevDisp kDisp]          
+2026-12-01 18:28:10 -0300 Assertions          	PID 174(AirPlayXPCHelper) Released PreventUserIdleSystemSleep "com.apple.airplay.APAudioEngineBuffered.timed" 00:52:43  id:0x0x1000095e5 [System: PrevIdle DeclUser SysAct IntPrevDisp kDisp]          
+2026-12-01 18:28:10 -0300 Assertions          	PID 174(AirPlayXPCHelper) Released PreventUserIdleSystemSleep "com.apple.airplay.APAudioEngineBuffered.counted" 00:52:43  id:0x0x1000095e4 [System: PrevIdle DeclUser SysAct IntPrevDisp kDisp]          
+2026-12-01 18:28:20 -0300 Assertions          	PID 46711(Studio) Released NoIdleSleepAssertion "Electron" 01:29:13  id:0x0x100009499 [System: DeclUser IntPrevDisp kDisp]          
+2026-12-01 21:11:56 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-01 21:11:56 -0300 Start               	powerd process is started                                                  	          
+2026-12-01 21:11:56 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-01 21:11:58 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-01 21:12:17 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-01 23:30:34 -0300 Assertions          	PID 174(AirPlayXPCHelper) Released PreventUserIdleSystemSleep "com.apple.airplay.APAudioEngineBuffered.timed" 02:17:42  id:0x0x1000085d1 [System: PrevIdle DeclUser SysAct IntPrevDisp kDisp]          
+2026-12-01 23:30:34 -0300 Assertions          	PID 174(AirPlayXPCHelper) Released PreventUserIdleSystemSleep "com.apple.airplay.APAudioEngineBuffered.counted" 02:17:42  id:0x0x1000085d0 [System: PrevIdle DeclUser SysAct IntPrevDisp kDisp]          
+2026-12-01 23:31:38 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-01 21:11:56 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-01 23:31:38 -0300 Start               	powerd process is started                                                  	          
+2026-12-01 23:31:38 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-01 23:31:40 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-01 23:31:55 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-02 03:34:33 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-01 23:31:38 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-02 03:34:33 -0300 Start               	powerd process is started                                                  	          
+2026-12-02 03:34:33 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-02 03:34:35 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-02 03:34:53 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-02 03:44:27 -0300 Assertions          	Summary- [System: PrevIdle DeclUser NetAcc kCPU kDisp] Using AC          
+2026-12-02 03:49:27 -0300 Assertions          	Summary- [System: PrevIdle DeclUser kDisp] Using AC          
+2026-12-02 04:03:32 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-02 03:34:33 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-02 04:03:32 -0300 Start               	powerd process is started                                                  	          
+2026-12-02 04:03:32 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-02 04:03:34 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-02 04:03:54 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-02 04:18:31 -0300 Assertions          	Summary- [System: PrevIdle DeclUser SysAct NetAcc kCPU kDisp] Using AC          
+2026-12-02 04:18:41 -0300 Assertions          	Summary- [System: PrevIdle DeclUser SysAct kDisp] Using AC          
+2026-12-02 04:59:45 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-02 04:03:32 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-02 04:59:45 -0300 Start               	powerd process is started                                                  	          
+2026-12-02 04:59:45 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-02 04:59:47 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-02 05:00:13 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-02 18:33:49 -0300 Assertions          	PID 33711(Editor) Created PreventSystemSleep "Preparing update" 00:00:00  id:0x0x70000923f [System: PrevIdle PrevSleep DeclUser kCPU kDisp]          
+2026-12-02 18:33:49 -0300 Assertions          	PID 33711(Editor) Released PreventSystemSleep "Preparing update" 00:00:00  id:0x0x70000923f [System: PrevIdle DeclUser kDisp]          
+2026-12-02 18:33:49 -0300 Assertions          	PID 33711(Editor) Created PreventSystemSleep "Preparing to relaunch" 00:00:00  id:0x0x700009240 [System: PrevIdle PrevSleep DeclUser kCPU kDisp]          
+2026-12-02 20:03:20 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-02 04:59:45 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-02 20:03:20 -0300 Start               	powerd process is started                                                  	          
+2026-12-02 20:03:20 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-02 20:03:22 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-02 20:03:40 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-03 05:32:27 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-02 20:03:20 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-03 05:32:27 -0300 Start               	powerd process is started                                                  	          
+2026-12-03 05:32:27 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-03 05:32:29 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-03 05:32:47 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct IPushSrvc kDisp] Using AC          
+2026-12-03 06:56:06 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-03 05:32:27 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-03 06:56:06 -0300 Start               	powerd process is started                                                  	          
+2026-12-03 06:56:06 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-03 06:56:08 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-03 06:56:28 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-03 07:19:58 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-03 06:56:06 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-03 07:19:58 -0300 Start               	powerd process is started                                                  	          
+2026-12-03 07:19:58 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-03 07:20:00 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-03 07:20:17 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-04 00:11:08 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-03 07:19:58 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-04 00:11:08 -0300 Start               	powerd process is started                                                  	          
+2026-12-04 00:11:08 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-04 00:11:10 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-04 00:11:30 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-04 01:35:28 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-04 00:11:08 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-04 01:35:28 -0300 Start               	powerd process is started                                                  	          
+2026-12-04 01:35:28 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-04 01:35:30 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-04 01:35:52 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-04 17:33:03 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-04 01:35:28 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-04 17:33:03 -0300 Start               	powerd process is started                                                  	          
+2026-12-04 17:33:03 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-04 17:33:05 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-04 17:33:27 -0300 Assertions          	Summary- [System: PrevIdle DeclUser SysAct kDisp] Using AC          
+2026-12-04 19:25:04 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-04 17:33:03 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-04 19:25:04 -0300 Start               	powerd process is started                                                  	          
+2026-12-04 19:25:04 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-04 19:25:06 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-04 19:26:44 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-04 19:49:22 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-04 19:25:04 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-04 19:49:22 -0300 Start               	powerd process is started                                                  	          
+2026-12-04 19:49:22 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-04 19:49:24 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-04 19:49:42 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-04 20:06:51 -0300 Assertions          	Summary- [System: PrevIdle PrevDisp DeclUser SysAct IntPrevDisp NetAcc kCPU kDisp] Using AC          
+2026-12-04 20:11:51 -0300 Assertions          	Summary- [System: PrevIdle DeclUser IntPrevDisp kDisp] Using AC          
+2026-12-05 00:32:28 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-04 19:49:22 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-05 00:32:28 -0300 Start               	powerd process is started                                                  	          
+2026-12-05 00:32:28 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-05 00:32:30 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-05 00:32:48 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-05 01:49:12 -0300 Assertions          	Summary- [System: PrevIdle PrevDisp DeclUser IntPrevDisp NetAcc kCPU kDisp] Using AC          
+2026-12-05 01:54:12 -0300 Assertions          	Summary- [System: PrevIdle DeclUser IntPrevDisp kDisp] Using AC          
+2026-12-05 10:59:41 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-05 00:32:28 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-05 10:59:41 -0300 Start               	powerd process is started                                                  	          
+2026-12-05 10:59:41 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-05 10:59:43 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-05 11:00:01 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-05 18:28:26 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-05 10:59:41 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-05 18:28:26 -0300 Start               	powerd process is started                                                  	          
+2026-12-05 18:28:26 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-05 18:28:28 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-05 18:28:47 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-05 18:29:33 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask NetAcc kCPU kDisp] Using AC          
+2026-12-05 18:29:34 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask kDisp] Using AC          
+2026-12-06 12:50:56 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-05 18:28:26 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-06 12:50:56 -0300 Start               	powerd process is started                                                  	          
+2026-12-06 12:50:56 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-06 12:50:58 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-06 12:51:16 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-06 13:00:44 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-06 12:50:56 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-06 13:00:44 -0300 Start               	powerd process is started                                                  	          
+2026-12-06 13:00:44 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-06 13:00:46 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-06 13:01:11 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-06 23:38:51 -0300 ShutdownCause       	SMC shutdown cause: 5: Software initiated shutdown                         	          
+Sleep/Wakes since boot at 2026-12-06 13:00:44 -0300 :0   Dark Wake Count in this sleep cycle:0
+
+Time stamp                Domain              	Message                                                                    	Duration  	Delay     
+==========                ======              	=======                                                                    	========  	=====     
+UUID: (null)
+2026-12-06 23:38:51 -0300 Start               	powerd process is started                                                  	          
+2026-12-06 23:38:51 -0300 Assertions          	Summary- [System: No Assertions] Using AC          
+2026-12-06 23:38:53 -0300 Assertions          	Kernel Idle sleep preventers: IODisplayWrangler          
+2026-12-06 23:50:14 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask SysAct kDisp] Using AC          
+2026-12-07 01:40:49 -0300 Assertions          	Summary- [System: PrevIdle PrevDisp DeclUser NetAcc kCPU kDisp] Using AC          
+2026-12-07 01:41:01 -0300 Assertions          	Summary- [System: PrevIdle PrevDisp DeclUser kDisp] Using AC          
+2026-12-07 20:31:17 -0300 Assertions          	Summary- [System: PrevIdle DeclUser SysAct NetAcc kCPU kDisp] Using AC          
+2026-12-07 20:31:37 -0300 Assertions          	Summary- [System: PrevIdle DeclUser kDisp] Using AC          
+2026-12-07 20:37:00 -0300 Assertions          	Summary- [System: PrevIdle DeclUser NetAcc kCPU kDisp] Using AC          
+2026-12-07 20:47:46 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask kDisp] Using AC          
+2026-12-07 23:33:12 -0300 Assertions          	Summary- [System: PrevIdle DeclUser NetAcc kCPU kDisp] Using AC          
+2026-12-07 23:33:26 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask kDisp] Using AC          
+2026-12-07 23:36:15 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask NetAcc kCPU kDisp] Using AC          
+2026-12-07 23:36:23 -0300 Assertions          	Summary- [System: PrevIdle DeclUser kDisp] Using AC          
+2026-12-07 23:50:41 -0300 Assertions          	Summary- [System: PrevIdle DeclUser BGTask NetAcc kCPU kDisp] Using AC          
+2026-12-07 23:50:52 -0300 Assertions          	Summary- [System: PrevIdle DeclUser kDisp] Using AC          
+2026-12-08 01:10:53 -0300 Assertions          	Summary- [System: PrevIdle DeclUser NetAcc kCPU kDisp] Using AC          
+2026-12-08 01:12:44 -0300 Assertions          	Summary- [System: PrevIdle DeclUser kDisp] Using AC          
+2026-12-08 01:39:36 -0300 Assertions          	Summary- [System: PrevIdle DeclUser NetAcc kCPU kDisp] Using AC          
+2026-12-08 01:39:57 -0300 Assertions          	Summary- [System: PrevIdle DeclUser kDisp] Using AC          
+
+2026-12-08 05:39:26 -0300 : Showing all currently held IOKit power assertions
+Assertion status system-wide:
+   BackgroundTask                 0
+   ApplePushServiceTask           0
+   UserIsActive                   1
+   PreventUserIdleDisplaySleep    0
+   SoftwareUpdateTask             0
+   PreventSystemSleep             0
+   ExternalMedia                  0
+   PreventUserIdleSystemSleep     1
+   NetworkClientActive            0
+Listed by owning process:
+   pid 214(WindowServer): [0x000002a5000981ad] 00:03:52 UserIsActive named: "com.apple.iohideventsystem.queue.tickle serviceID:100001bc4 service:AppleUserHIDEventService product:USB Gaming Mouse eventType:17"  
+   pid 9358(Studio): [0x0000f445000195e2] 12:38:22 NoIdleSleepAssertion named: "Electron"  
+   pid 59315(rcd): [0x00002eda00098cc4] 03:12:46 UserIsActive named: "com.apple.rcdevent"  
+Kernel Assertions: 0x4=USB
+   id=501  level=255 0x4=USB creat=6/12/26, 23:41 description=com.apple.usb.externaldevice.60500000 owner=802.11ac NIC
+   id=502  level=255 0x4=USB creat=6/12/26, 23:42 description=com.apple.usb.externaldevice.00700000 owner=SB Omni Surround 5.1
+   id=503  level=255 0x4=USB creat=6/12/26, 23:42 description=com.apple.usb.externaldevice.01200000 owner=USB3.0 Hub
+   id=505  level=255 0x4=USB creat=6/12/26, 23:44 description=com.apple.usb.externaldevice.00b00000 owner=IOUSBHostDevice
+   id=506  level=255 0x4=USB creat=6/12/26, 23:45 description=com.apple.usb.externaldevice.01400000 owner=USB3.0 Hub
+   id=508  level=255 0x4=USB creat=6/12/26, 23:45 description=com.apple.usb.externaldevice.00800000 owner=AudioBox USB
+   id=509  level=255 0x4=USB creat=6/12/26, 23:46 description=com.apple.usb.externaldevice.60200000 owner=IOUSBHostDevice
+   id=511  level=255 0x4=USB creat=6/12/26, 23:48 description=com.apple.usb.externaldevice.60400000 owner=CORSAIR K70 RGB MK.2 SE Mechanical Gaming Keyboard
+   id=516  level=255 0x4=USB creat=7/12/26, 02:25 description=com.apple.usb.externaldevice.60300000 owner=USB Gaming Mouse
+Idle sleep preventers: IODisplayWrangler
