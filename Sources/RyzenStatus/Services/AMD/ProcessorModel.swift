@@ -1905,6 +1905,30 @@ actor ProcessorModel {
         return fans
     }
 
+    // MARK: - Board voltages (Super I/O, kext 3.44.0+)
+
+    /// The Super I/O analog inputs (selectors 104-106), or nil when the kext
+    /// is older than 3.44.0, has no Super I/O chip, or the chip has no
+    /// inputs. `knownPins` are the chip's input names from an earlier call
+    /// for the same chip; selector 106 is only asked when they are missing.
+    nonisolated func getSuperIOVoltages(knownPins: [String] = []) -> SuperIOVoltageReading? {
+        let kextVer = identityCache.kextVersion
+        guard !kextVer.isEmpty, kextVer.compare("3.44.0", options: .numeric) != .orderedAscending else { return nil }
+        let info = kernelGetUInt64(count: 3, selector: AMDKextSelector.superIOVoltageInfo.id)
+        guard info.count == 3 else { return nil }
+        let count = min(Int(info[0]), 24)
+        guard count > 0, info[2] > 0 else { return nil }
+        let raw = kernelGetUInt64(count: count, selector: AMDKextSelector.superIOVoltageRead.id)
+        guard raw.count == count else { return nil }
+        let pins = knownPins.count == count
+            ? knownPins
+            : (0..<count).map { kernelGetString(selector: AMDKextSelector.superIOVoltageName.id, args: [UInt64($0)]) }
+        return SuperIOVoltageReading(
+            chipID: UInt16(truncatingIfNeeded: info[1]),
+            step10uV: UInt16(truncatingIfNeeded: info[2]),
+            inputs: (0..<count).map { SuperIOVoltageInput(index: $0, raw: raw[$0], pin: pins[$0]) })
+    }
+
     // MARK: - SMC Fan Control
 
     /// Returns the kext's own status, so callers can say why a write failed.

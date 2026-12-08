@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+	<dict>
+		<key>CFBundleIdentifier</key>
+		<string>org.olarila.driver.HDAUniversal</string>
+		<key>HDAUniversalCodecCAD0ID</key>
+		<integer>268610049</integer>
+		<key>HDAUniversalControllerRoleDetail</key>
+		<string>DedicatedGraphicsDigitalAudio</string>
+		<key>IOAudioDeviceManufacturerName</key>
+		<string>HDAUniversal</string>
+		<key>IOAudioDeviceName</key>
+		<string>HDAUniversal GPU Digital Audio</string>
+		<key>IOObjectClass</key>
+		<string>HDAUniversalDevice</string>
+		<key>IORegistryEntryName</key>
+		<string>HDAUniversalDevice</string>
+	</dict>
+	<dict>
+		<key>CFBundleIdentifier</key>
+		<string>org.olarila.driver.HDAUniversal</string>
+		<key>HDAUniversalCodecCAD0ID</key>
+		<integer>283906592</integer>
+		<key>HDAUniversalControllerRoleDetail</key>
+		<string>AnalogHDEF</string>
+		<key>IOAudioDeviceManufacturerName</key>
+		<string>HDAUniversal</string>
+		<key>IOAudioDeviceName</key>
+		<string>ALC1220 Analog Audio</string>
+		<key>IOObjectClass</key>
+		<string>HDAUniversalDevice</string>
+		<key>IORegistryEntryName</key>
+		<string>HDAUniversalDevice</string>
+	</dict>
+</array>
+</plist>

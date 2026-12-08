@@ -239,6 +239,7 @@ These are in open pull requests and are **not** in the current release yet:
 - Zen 4 desktop (Ryzen 7000) power table values in the app, clocks for each CCD, and the 3D V-Cache CCD named on two-CCD X3D processors.
 - AMD kexts 3.43.0: on Nuvoton NCT6799D boards, fan channels the board does not wire are no longer listed, and the CPU kext also publishes the `TCAD` and `PCPT` SMC keys.
 - Interface text with consistent capitalization in English and wording in Spanish.
+- AMD kexts 3.44.0: motherboard voltages from the Super I/O chip in Settings › Sensors, with a menu of 112 AMD boards that names each rail and applies the board's dividers. MSI boards with the Nuvoton NCT6687D get fan speeds (read-only) and voltages.
 
 ## Private by default
 

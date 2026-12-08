@@ -14768,6 +14768,8 @@ struct MetricsTests {
                 ("NotchMascotRuntimeTests", NotchMascotRuntimeTests.run),
                 ("LeakHistoryTests", LeakHistoryTests.run),
                 ("GPUSensorsTests", GPUSensorsTests.run),
+                ("BoardVoltageTests", BoardVoltageTests.run),
+                ("KextSelectorBoundsTests", KextSelectorBoundsTests.run),
                 ("AwdlActivityTests", AwdlActivityTests.run),
                 ("MixerPanTests", MixerPanTests.run),
                 ("MixerEffectsTests", MixerEffectsTests.run),
@@ -14824,6 +14826,7 @@ struct MetricsTests {
                 ("MonitorCSVTests", MonitorCSVTests.run),
                 ("SystemWideAudioProcessorsTests", SystemWideAudioProcessorsTests.run),
                 ("IntelOnlyCodeTests", IntelOnlyCodeTests.run),
+                ("SystemChecksTests", SystemChecksTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks
@@ -14845,8 +14848,8 @@ struct MetricsTests {
 
             if let userClientSrc = try? String(contentsOf: userClientURL, encoding: .utf8) {
                 let selectors = AMDKextSelector.allKnownSelectors
-                expect(selectors.count == 70,
-                       "AMDKextSelector enumerates all 70 app-used IOKit selectors (got \(selectors.count))")
+                expect(selectors.count == 73,
+                       "AMDKextSelector enumerates all 73 app-used IOKit selectors (got \(selectors.count))")
                 expect(AMDKextSelector.corePower.rawValue == 60, "corePower selector is 60")
                 expect(userClientSrc.contains("provider->corePowerW_perCore[i]")
                        && userClientSrc.contains("if (numPhyCores > CPUInfo::MaxCpus) numPhyCores = CPUInfo::MaxCpus;"),

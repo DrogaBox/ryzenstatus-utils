@@ -1,0 +1,121 @@
+{
+  "SPAudioDataType" : [
+    {
+      "_items" : [
+        {
+          "_name" : "SB Omni Surround 5.1 Digital Out",
+          "coreaudio_device_manufacturer" : "Creative Technology Ltd",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_usb",
+          "coreaudio_output_source" : "spaudio_default"
+        },
+        {
+          "_name" : "SB Omni Surround 5.1",
+          "coreaudio_device_input" : 2,
+          "coreaudio_device_manufacturer" : "Creative Technology Ltd",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 96000,
+          "coreaudio_device_transport" : "coreaudio_device_type_usb",
+          "coreaudio_input_source" : "Line In",
+          "coreaudio_output_source" : "spaudio_default"
+        },
+        {
+          "_name" : "AudioBox USB",
+          "coreaudio_device_input" : 2,
+          "coreaudio_device_manufacturer" : "PreSonus Audio",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_usb",
+          "coreaudio_input_source" : "spaudio_default",
+          "coreaudio_output_source" : "spaudio_default"
+        },
+        {
+          "_name" : "Unknown USB Audio Device",
+          "coreaudio_device_input" : 1,
+          "coreaudio_device_manufacturer" : "Unknown Manufacturer",
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_usb",
+          "coreaudio_input_source" : "spaudio_default"
+        },
+        {
+          "_name" : "ZOWIE XL LCD",
+          "coreaudio_device_manufacturer" : "HDAUniversal",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_displayport",
+          "coreaudio_output_source" : "spaudio_default"
+        },
+        {
+          "_name" : "Internal Microphone",
+          "coreaudio_device_input" : 2,
+          "coreaudio_device_manufacturer" : "HDAUniversal",
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_builtin",
+          "coreaudio_input_source" : "External Microphone"
+        },
+        {
+          "_name" : "Line In",
+          "coreaudio_device_input" : 2,
+          "coreaudio_device_manufacturer" : "HDAUniversal",
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_builtin",
+          "coreaudio_input_source" : "Line In"
+        },
+        {
+          "_name" : "Internal Speakers",
+          "coreaudio_device_manufacturer" : "HDAUniversal",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 192000,
+          "coreaudio_device_transport" : "coreaudio_device_type_builtin",
+          "coreaudio_output_source" : "Internal Speakers"
+        },
+        {
+          "_name" : "Line Out",
+          "coreaudio_device_manufacturer" : "HDAUniversal",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_builtin",
+          "coreaudio_output_source" : "Line Out"
+        },
+        {
+          "_name" : "Line Out",
+          "coreaudio_device_manufacturer" : "HDAUniversal",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_builtin",
+          "coreaudio_output_source" : "Line Out"
+        },
+        {
+          "_name" : "Line Out",
+          "coreaudio_device_manufacturer" : "HDAUniversal",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_builtin",
+          "coreaudio_output_source" : "Line Out"
+        },
+        {
+          "_name" : "Microfono",
+          "coreaudio_default_audio_input_device" : "spaudio_yes",
+          "coreaudio_device_input" : 2,
+          "coreaudio_device_manufacturer" : "Rogue Amoeba Software, Inc.",
+          "coreaudio_device_srate" : 48000,
+          "coreaudio_device_transport" : "coreaudio_device_type_virtual",
+          "coreaudio_input_source" : "spaudio_default"
+        },
+        {
+          "_name" : "Internal Speakers (EQ)",
+          "_properties" : "coreaudio_default_audio_system_device",
+          "coreaudio_default_audio_output_device" : "spaudio_yes",
+          "coreaudio_default_audio_system_device" : "spaudio_yes",
+          "coreaudio_device_manufacturer" : "eqaudio",
+          "coreaudio_device_output" : 2,
+          "coreaudio_device_srate" : 192000,
+          "coreaudio_device_transport" : "coreaudio_device_type_virtual",
+          "coreaudio_output_source" : "spaudio_default"
+        }
+      ],
+      "_name" : "coreaudio_device"
+    }
+  ]
+}

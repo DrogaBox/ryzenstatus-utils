@@ -14,6 +14,8 @@ struct SensorsView: View {
     @ObservedObject private var monitor = SystemMonitor.shared
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var gpuSensorsService = GPUSensorsService.shared
+    @ObservedObject private var boardVoltages = BoardVoltageService.shared
+    @AppStorage(DefaultsKey.boardVoltageProfile) private var boardVoltageChoice = BoardVoltageChoice.automatic
 
     private var strings: SensorStrings { FeatureStrings.sensors(l10n.language) }
     /// TCxC keys are one CCD each on AMD and one core each on Intel.
@@ -464,6 +466,16 @@ struct SensorsView: View {
                     }
                 }
                 
+                // 6b. The motherboard's voltages from its Super I/O chip
+                // (kext 3.44.0); absent without one.
+                if let reading = boardVoltages.reading, !reading.inputs.isEmpty {
+                    BoardVoltagesSection(reading: reading,
+                                         strings: FeatureStrings.boardVoltages(l10n.language),
+                                         sensorCount: strings.sensorCount,
+                                         choice: $boardVoltageChoice,
+                                         isExpanded: $boardVoltagesExpanded)
+                }
+
                 // 7. System & Airflow Section
                 if !airSensors.isEmpty || !batterySensors.isEmpty {
                     Section {
@@ -521,10 +533,12 @@ struct SensorsView: View {
             gpuSensorsService.start()
             smcDump.rediscoverKeys()
             smcDump.refresh()
+            boardVoltages.refresh()
             loadTimer?.invalidate()
             let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
                 Task { @MainActor in
                     smcDump.refresh()
+                    boardVoltages.refresh()
                 }
             }
             timer.tolerance = 0.2
@@ -556,6 +570,7 @@ struct SensorsView: View {
     @State private var ramExpanded = false
     @State private var fansExpanded = false
     @State private var powerExpanded = false
+    @State private var boardVoltagesExpanded = false
     @State private var systemExpanded = false
     
     /// Follows the app's temperature unit; the precise option adds one decimal.

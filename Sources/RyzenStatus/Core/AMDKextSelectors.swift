@@ -240,6 +240,17 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// Write current GPU temperature into kext for GPU-sourced fan curves.
     case gpuTempWrite      = 103
 
+    // MARK: — Board voltages (via SuperIO, kext 3.44.0+)
+
+    /// 3 × UInt64: number of analog inputs, chip id, ADC step in 10 µV units.
+    case superIOVoltageInfo = 104
+    /// One UInt64 per input: bits 15:0 raw ADC code, bit 16 sampled,
+    /// bit 17 present, bit 18 internally halved. Keeps the inputs being
+    /// read in the kext's once-a-second Super I/O pass while it is called.
+    case superIOVoltageRead = 105
+    /// The chip's own name for input N (1 scalar in, string out).
+    case superIOVoltageName = 106
+
     // MARK: — Curve Optimizer
 
     /// Read current Curve Optimizer per-core offsets.

@@ -121,6 +121,39 @@ public:
     uint8_t readReg(uint16_t reg) override { return readByte(reg); }
     void writeReg(uint16_t reg, uint8_t val) override { writeByte(reg, val); }
 
+    void updateVoltages() override;
+
+    // Analog inputs, from Linux drivers/hwmon/nct6775-core.c (register
+    // addresses and scaling only): NCT6779_REG_IN, scale_in and
+    // scale_in_6798. Bank 4 (0x480..0x48F), plus 0x470/0x471 on the
+    // NCT6799D class. The labels are the chip's pin names, as Linux lists
+    // them for the NCT6779D and later.
+    static constexpr uint16_t kVOLTAGE_REGS[] = {
+        0x480, 0x481, 0x482, 0x483, 0x484, 0x485, 0x486, 0x487,
+        0x488, 0x489, 0x48a, 0x48b, 0x48c, 0x48d, 0x48e, 0x48f,
+        0x470, 0x471 };
+    static constexpr const char *kVOLTAGE_NAMES[] = {
+        "CPUVCORE", "VIN1", "AVSB", "3VCC", "VIN0", "VIN8", "VIN4", "3VSB",
+        "VBAT", "VTT", "VIN5", "VIN6", "VIN2", "VIN3", "VIN7", "VIN9",
+        "VHIF", "VIN10" };
+    // Inputs read through an internal /2 divider (16 mV steps instead of
+    // 8 mV). scale_in: in2, in3, in7, in8. scale_in_6798 adds in9, in10,
+    // in11 and in16.
+    static constexpr uint32_t kVOLTAGE_DOUBLED_6779 = 0x0018C;
+    static constexpr uint32_t kVOLTAGE_DOUBLED_6798 = 0x10F8C;
+    // Bit 0 of bank 0 register 0x5D turns the VBAT monitor on (Linux
+    // NCT6775_REG_VBAT). Linux sets it at load; this driver only reads it,
+    // and an input the firmware left off is reported as not present.
+    static constexpr uint16_t kVBAT_CTRL_REG = 0x05d;
+    static constexpr int kVBAT_INPUT = 8;
+
+    // The Linux driver class of a chip id, by its SIO_ID_MASK (0xFFF8):
+    // 0xD428..0xD42F is nct6798, 0xD800..0xD807 is nct6799. That puts the
+    // ids this driver calls NCT6796D_ALT (0xD428) and NCT6796DR (0xD42A)
+    // with the NCT6798D, and the NCT6701D (0xD806) with the NCT6799D.
+    static bool isNCT6798Class(uint16_t chipIntel) { return (chipIntel & 0xFFF8) == 0xD428; }
+    static bool isNCT6799Class(uint16_t chipIntel) { return (chipIntel & 0xFFF8) == 0xD800; }
+
 private:
 
     static constexpr uint16_t kFAN_RPM_REGS[] = { 0x4c0, 0x4c2, 0x4c4, 0x4c6, 0x4c8, 0x4ca, 0x4ce };
