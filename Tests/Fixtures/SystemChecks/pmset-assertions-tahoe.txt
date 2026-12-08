@@ -1,0 +1,26 @@
+2026-12-08 05:39:26 -0300 
+Assertion status system-wide:
+   BackgroundTask                 0
+   ApplePushServiceTask           0
+   UserIsActive                   1
+   PreventUserIdleDisplaySleep    0
+   SoftwareUpdateTask             0
+   PreventSystemSleep             0
+   ExternalMedia                  0
+   PreventUserIdleSystemSleep     1
+   NetworkClientActive            0
+Listed by owning process:
+   pid 214(WindowServer): [0x000002a5000981ad] 00:03:52 UserIsActive named: "com.apple.iohideventsystem.queue.tickle serviceID:100001bc4 service:AppleUserHIDEventService product:USB Gaming Mouse eventType:17"  
+   pid 9358(Studio): [0x0000f445000195e2] 12:38:22 NoIdleSleepAssertion named: "Electron"  
+   pid 59315(rcd): [0x00002eda00098cc4] 03:12:46 UserIsActive named: "com.apple.rcdevent"  
+Kernel Assertions: 0x4=USB
+   id=501  level=255 0x4=USB creat=6/12/26, 23:41 description=com.apple.usb.externaldevice.60500000 owner=802.11ac NIC
+   id=502  level=255 0x4=USB creat=6/12/26, 23:42 description=com.apple.usb.externaldevice.00700000 owner=SB Omni Surround 5.1
+   id=503  level=255 0x4=USB creat=6/12/26, 23:42 description=com.apple.usb.externaldevice.01200000 owner=USB3.0 Hub
+   id=505  level=255 0x4=USB creat=6/12/26, 23:44 description=com.apple.usb.externaldevice.00b00000 owner=IOUSBHostDevice
+   id=506  level=255 0x4=USB creat=6/12/26, 23:45 description=com.apple.usb.externaldevice.01400000 owner=USB3.0 Hub
+   id=508  level=255 0x4=USB creat=6/12/26, 23:45 description=com.apple.usb.externaldevice.00800000 owner=AudioBox USB
+   id=509  level=255 0x4=USB creat=6/12/26, 23:46 description=com.apple.usb.externaldevice.60200000 owner=IOUSBHostDevice
+   id=511  level=255 0x4=USB creat=6/12/26, 23:48 description=com.apple.usb.externaldevice.60400000 owner=CORSAIR K70 RGB MK.2 SE Mechanical Gaming Keyboard
+   id=516  level=255 0x4=USB creat=7/12/26, 02:25 description=com.apple.usb.externaldevice.60300000 owner=USB Gaming Mouse
+Idle sleep preventers: IODisplayWrangler

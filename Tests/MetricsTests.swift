@@ -14827,6 +14827,7 @@ struct MetricsTests {
                 ("MonitorCSVTests", MonitorCSVTests.run),
                 ("SystemWideAudioProcessorsTests", SystemWideAudioProcessorsTests.run),
                 ("IntelOnlyCodeTests", IntelOnlyCodeTests.run),
+                ("SystemChecksTests", SystemChecksTests.run),
                 ("UIRefreshCostTests", UIRefreshCostTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }

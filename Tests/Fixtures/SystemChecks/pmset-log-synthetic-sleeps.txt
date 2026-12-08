@@ -1,0 +1,24 @@
+PM ASL data store: /var/log/powermanagement
+Time stamp                Domain             	Message                                                                   	Duration  	Delay
+==========                ======             	=======                                                                   	========  	=====
+2026-12-01 21:11:56 -0300 Start              	powerd process is started
+2026-12-01 21:11:56 -0300 Wake Requests      	[process=powerd request=UserWake deltaSecs=28800 wakeAt=2026-12-02 05:11:56]
+2026-12-01 23:40:12 -0300 Sleep              	Entering Sleep state due to 'Idle Sleep':TCPKeepAlive=active Using AC (Charge:100%)
+2026-12-02 03:41:22 -0300 DarkWake           	DarkWake from Normal Sleep [CDNPB] : due to RTC/Maintenance Using AC (Charge:100%) 45 secs
+2026-12-02 03:42:07 -0300 Sleep              	Entering Sleep state due to 'Maintenance Sleep': Using AC (Charge:100%)
+2026-12-02 07:15:00 -0300 Wake               	Wake from Normal Sleep [CDNVA] : due to XHC/HID Activity Using AC (Charge:100%) 3 secs
+2026-12-02 12:00:00 -0300 Sleep              	Entering Sleep state due to 'Idle Sleep': Using AC (Charge:100%)
+2026-12-02 12:00:41 -0300 Wake               	Wake from Normal Sleep [CDNVA] : due to PWRB/UserActivity Using AC (Charge:100%) 2 secs
+2026-12-02 14:30:00 -0300 Sleep              	Entering Sleep state due to 'Idle Sleep': Using AC (Charge:100%)
+2026-12-02 14:30:03 -0300 Failure            	Sleep failure: 0x00000040 - PME_ack timeout, aborting sleep
+2026-12-03 01:00:00 -0300 Sleep              	Entering Sleep state due to 'Idle Sleep': Using AC (Charge:100%)
+2026-12-03 09:32:10 -0300 Wake               	Wake from Normal Sleep [CDNVA] : due to GLAN/Wake on LAN Using AC (Charge:100%) 4 secs
+2026-12-03 10:00:00 -0300 Sleep              	Entering Sleep state due to 'Idle Sleep': Using AC (Charge:100%)
+2026-12-03 10:00:15 -0300 Wake               	Wake from Normal Sleep [CDNVA] : due to EC.SleepTimer Using AC (Charge:100%) 1 secs
+2026-12-03 18:00:00 -0300 Assertions         	PID 505(cloudd) Created SystemIsActive "NSURLSessionTask AAA" 00:00:00  id:0x0xc000001
+2026-12-03 18:00:03 -0300 Assertions         	PID 505(cloudd) Released SystemIsActive "NSURLSessionTask AAA" 00:00:03  id:0x0xc000001
+2026-12-03 19:00:00 -0300 Assertions         	PID 900(Music) Created PreventUserIdleSystemSleep "com.apple.audio.context" 00:00:00  id:0x0x100000002
+2026-12-03 19:45:00 -0300 Assertions         	PID 900(Music) Released PreventUserIdleSystemSleep "com.apple.audio.context" 00:45:00  id:0x0x100000002
+2026-12-03 20:00:00 -0300 Wake Requests      	[process=backupd request=Maintenance deltaSecs=3600 wakeAt=2026-12-03 21:00:00]
+2026-12-04 00:05:00 -0300 Sleep              	Entering Sleep state due to 'Idle Sleep': Using AC (Charge:100%)
+2026-12-04 00:05:50 -0300 Wake               	Wake from Normal Sleep [CDNVA] : due to GPP/PCIe device Using AC (Charge:100%) 2 secs

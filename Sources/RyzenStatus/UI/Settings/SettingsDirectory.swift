@@ -465,7 +465,12 @@ enum SettingsDirectory {
                                       icon: "checkmark.seal",
                                       keywords: ["validation", "probe", "kextstat", "hardware",
                                                  "selftest", "validación", "Intel", "MKL", "Krisp",
-                                                 FeatureStrings.intelOnlyCode(language).title]),
+                                                 FeatureStrings.intelOnlyCode(language).title,
+                                                 "USB", "USBToolBox", "USBMap", "AppleALC", "HDAUniversal",
+                                                 "layout-id", "pmset", "wake",
+                                                 FeatureStrings.systemChecks(language).usbTitle,
+                                                 FeatureStrings.systemChecks(language).audioTitle,
+                                                 FeatureStrings.systemChecks(language).sleepTitle]),
             ]),
             (categories.windowsControls, [
                 SettingsDirectoryItem(page: .mouse, title: s.tabMouse, icon: "computermouse",
