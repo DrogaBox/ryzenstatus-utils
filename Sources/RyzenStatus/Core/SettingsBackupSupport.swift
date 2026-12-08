@@ -88,6 +88,7 @@ enum SettingsBackupSupport {
         DefaultsKey.appVolumes,
         DefaultsKey.appVolumesArePositions,
         DefaultsKey.appOutputDevices,
+        DefaultsKey.appPans,
         DefaultsKey.mixerCallAppVolumeEnabled,
         DefaultsKey.mixerHiddenApps,
         DefaultsKey.preferredInputDevice,
@@ -383,6 +384,9 @@ enum SettingsBackupSupport {
                 guard let levels = value as? [String: Any] else { return false }
                 let validUnit = settings[DefaultsKey.appVolumesArePositions].map(isBoolean) ?? true
                 return validUnit && levels.values.allSatisfy(isNumber)
+            case DefaultsKey.appPans:
+                guard let pans = value as? [String: Any] else { return false }
+                return pans.values.allSatisfy(isNumber)
             default: return true
             }
         }

@@ -35,7 +35,7 @@ struct NotchMixerView: View {
     /// The same order and the same hidden rows as the panel's list.
     private var apps: [MixerApp] {
         arrangement.ordered(mixer.apps, identity: { $0.persistenceID }).filter { app in
-            MixerRoutingSupport.shouldShowApp(isPlaying: app.isPlaying, volume: app.volume,
+            MixerRoutingSupport.shouldShowApp(isPlaying: app.isPlaying, volume: app.volume, pan: app.pan,
                                               selectedOutputDeviceUID: app.selectedOutputDeviceUID,
                                               hideInactiveApps: hideInactiveApps)
         }
