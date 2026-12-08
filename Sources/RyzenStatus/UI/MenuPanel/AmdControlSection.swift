@@ -177,8 +177,9 @@ struct AmdControlSection: View {
                         // temps, power) decoded from the kext's 1 Hz snapshot
                         // and refreshed by the same 3 s sync as everything else
                         // in this section — no extra timers, no extra kext
-                        // traffic. Hidden on old kexts / undecoded table versions.
-                        if let decoded = controls.pmTableDecoded {
+                        // traffic. Hidden on old kexts / undecoded table versions
+                        // and on layouts without an agreed per-core map.
+                        if let decoded = controls.pmTableDecoded, !decoded.cores.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
                                 Button {
                                     withAnimation(.easeInOut(duration: 0.2)) { showPmTableCores.toggle() }
@@ -192,7 +193,9 @@ struct AmdControlSection: View {
                                             .foregroundColor(.secondary)
                                         Spacer()
                                         // At-a-glance package state while collapsed.
-                                        Text(String(format: "%.0f W · %.0f °C", decoded.summary.socketPowerW, decoded.summary.thmValueC))
+                                        Text([decoded.summary.socketPowerW.map { String(format: "%.0f W", $0) },
+                                              decoded.summary.thmValueC.map { String(format: "%.0f °C", $0) }]
+                                                .map { $0 ?? "—" }.joined(separator: " · "))
                                             .font(.system(size: 9, weight: .medium, design: .monospaced))
                                             .foregroundColor(.secondary)
                                     }

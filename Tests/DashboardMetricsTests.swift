@@ -15,6 +15,7 @@ enum DashboardMetricsTests {
     static func run(_ suite: TestSuite) {
         coreLoadBaselines(suite)
         coreTopology(suite)
+        ccdTopology(suite)
         temperatureBridge(suite)
         alertNeeds(suite)
         kextPollRules(suite)
@@ -70,6 +71,105 @@ enum DashboardMetricsTests {
         suite.expect(SystemMonitor.coreTopology(logicalCount: 0, physicalCount: 8).isEmpty,
                      "no CPUs reported is no topology")
         suite.expect(SystemMonitor.hostPhysicalCoreCount >= 1, "the kernel's core count is at least one")
+    }
+
+    /// Fixtures: a 5800X (1 CCD), a 5900XT (2×8) and a 5900X (2×6), and
+    /// two-CCD X3D parts with and without a clean CPPC split.
+    private static func ccdTopology(_ suite: TestSuite) {
+        typealias T = AMDCCDTopology
+        // Core → CCD in blocks.
+        suite.expect((0..<16).map { T.ccd(ofPhysicalCore: $0, physicalCount: 16, ccdCount: 2) }
+                        == (0..<16).map { $0 < 8 ? 0 : 1 }, "5900XT: cores 0–7 on CCD 0, 8–15 on CCD 1")
+        suite.expect((0..<12).map { T.ccd(ofPhysicalCore: $0, physicalCount: 12, ccdCount: 2) }
+                        == (0..<12).map { $0 < 6 ? 0 : 1 }, "5900X: six cores per CCD")
+        suite.expect((0..<8).allSatisfy { T.ccd(ofPhysicalCore: $0, physicalCount: 8, ccdCount: 1) == 0 },
+                     "5800X: every core on the one CCD")
+        suite.expect(T.ccd(ofPhysicalCore: 0, physicalCount: 10, ccdCount: 3) == nil
+                        && T.ccd(ofPhysicalCore: 16, physicalCount: 16, ccdCount: 2) == nil
+                        && T.ccd(ofPhysicalCore: 0, physicalCount: 16, ccdCount: 0) == nil,
+                     "uneven splits, cores past the end and no CCDs map to nothing")
+
+        // Per-thread values to per-core, in the core grid's order.
+        suite.expect(T.perPhysicalCore([10, 11, 20, 21, 30, 31, 40, 41], physicalCount: 4) == [10, 20, 30, 40],
+                     "with SMT the first thread of each core stands for it")
+        suite.expect(T.perPhysicalCore([1, 2, 3, 4], physicalCount: 4) == [1, 2, 3, 4], "without SMT nothing is dropped")
+
+        // Clocks per CCD.
+        let one = T.clocks(physicalMHz: [4000, 4200, 0, 4400, 3600, 3800, 4600, 4000], ccdCount: 1)
+        suite.expect(one.count == 1 && one[0]?.maxMHz == 4600
+                        && abs((one[0]?.averageMHz ?? 0) - 28600.0 / 7) < 0.001,
+                     "1 CCD: average over the cores with a reading, 0 MHz left out")
+        let twoMHz: [Double] = [4800, 4700, 4600, 4500, 4400, 4300, 4200, 4100,
+                                3600, 3600, 3600, 3600, 3700, 3700, 3700, 3900]
+        let two = T.clocks(physicalMHz: twoMHz, ccdCount: 2)
+        suite.expect(two.count == 2 && two[0]?.maxMHz == 4800 && two[0]?.averageMHz == 4450
+                        && two[1]?.maxMHz == 3900 && two[1]?.averageMHz == 3675,
+                     "2 CCD: each CCD averages and peaks over its own eight cores")
+        let asleep = T.clocks(physicalMHz: [4000, 4100, 0, 0], ccdCount: 2)
+        suite.expect(asleep.count == 2 && asleep[0]?.maxMHz == 4100 && asleep[1] == nil,
+                     "a CCD with no reading has no clock, not 0 MHz")
+        suite.expect(T.clocks(physicalMHz: [4000, 4100, 4200], ccdCount: 2).isEmpty,
+                     "cores that do not split evenly give no per-CCD clocks")
+
+        // 3D V-Cache detection.
+        let x3dSplit: [UInt8] = [166, 166, 161, 166, 156, 161, 151, 156,
+                                 196, 201, 206, 201, 196, 191, 206, 201]
+        suite.expect(T.cacheCCDs(brand: "AMD Ryzen 9 7950X3D 16-Core Processor", highestPerf: x3dSplit, ccdCount: 2) == [0],
+                     "7950X3D: the CCD whose every core is below the other's is the cache CCD")
+        let flipped = Array(x3dSplit[8...] + x3dSplit[..<8])
+        suite.expect(T.cacheCCDs(brand: "AMD Ryzen 9 7950X3D 16-Core Processor", highestPerf: flipped, ccdCount: 2) == [1],
+                     "the cache CCD is found on either side")
+        let x3d12: [UInt8] = [151, 156, 151, 146, 156, 151, 186, 191, 196, 186, 191, 181]
+        suite.expect(T.cacheCCDs(brand: "AMD Ryzen 9 7900X3D 12-Core Processor", highestPerf: x3d12, ccdCount: 2) == [0],
+                     "7900X3D: six-core CCDs")
+        suite.expect(T.cacheCCDs(brand: "AMD Ryzen 9 5950X 16-Core Processor", highestPerf: x3dSplit, ccdCount: 2).isEmpty,
+                     "a part not named X3D never gets a cache CCD, whatever its scores")
+        let overlap: [UInt8] = [166, 166, 161, 196, 156, 161, 151, 156,
+                                196, 201, 206, 201, 196, 191, 206, 160]
+        suite.expect(T.cacheCCDs(brand: "AMD Ryzen 9 7950X3D 16-Core Processor", highestPerf: overlap, ccdCount: 2).isEmpty,
+                     "overlapping scores mark nothing: the cache CCD is never guessed")
+        suite.expect(T.cacheCCDs(brand: "AMD Ryzen 9 7950X3D 16-Core Processor", highestPerf: Array(repeating: 166, count: 16), ccdCount: 2).isEmpty,
+                     "equal scores mark nothing")
+        suite.expect(T.cacheCCDs(brand: "AMD Ryzen 9 7950X3D 16-Core Processor", highestPerf: [], ccdCount: 2).isEmpty
+                        && T.cacheCCDs(brand: "AMD Ryzen 9 7950X3D 16-Core Processor",
+                                       highestPerf: [0] + Array(x3dSplit.dropFirst()), ccdCount: 2).isEmpty,
+                     "no CPPC, or a core without a score, marks nothing")
+        suite.expect(T.cacheCCDs(brand: "AMD Ryzen 7 7800X3D 8-Core Processor", highestPerf: Array(x3dSplit[..<8]), ccdCount: 1).isEmpty,
+                     "a single-CCD X3D part has nothing to tell apart")
+        suite.expect(T.cacheCCDs(brand: "AMD Ryzen 9 9950X3D2 16-Core Processor", highestPerf: Array(repeating: 200, count: 16), ccdCount: 2) == [0, 1],
+                     "an X3D2 part has the cache on both CCDs")
+
+        // The line under a CCD temperature.
+        let clock = T.Clock(averageMHz: 4450, maxMHz: 4800)
+        suite.expect(T.caption(for: 0, clocks: [clock, nil], cacheCCDs: [0], clockFormat: "avg %@ · max %@")
+                        == "3D V-Cache · avg " + MetricFormat.fixed(4.45, decimals: 2, unit: "GHz")
+                        + " · max " + MetricFormat.fixed(4.8, decimals: 2, unit: "GHz"),
+                     "cache CCD: the label, then its clocks")
+        suite.expect(T.caption(for: 1, clocks: [clock, nil], cacheCCDs: [0], clockFormat: "avg %@ · max %@") == nil,
+                     "no clock and no cache: no line")
+        suite.expect(T.caption(for: 1, clocks: [clock], cacheCCDs: [1], clockFormat: "avg %@ · max %@") == "3D V-Cache",
+                     "the label alone when the CCD has no clock")
+
+        // Every language has the clock line with its two slots.
+        for language in AppLanguage.allCases {
+            let format = FeatureStrings.sensors(language).ccdClockFormat
+            suite.expect(format.components(separatedBy: "%@").count == 3, "\(language): ccdClockFormat has two %@ slots")
+        }
+
+        // Hardware Validation names the CPPC split it saw.
+        var hv = HardwareValidation.Snapshot()
+        hv.cpuBrand = "AMD Ryzen 9 7950X3D 16-Core Processor"
+        hv.ccdTempsC = [55, 63.75]
+        hv.coreHighestPerf = x3dSplit
+        suite.expect(HardwareValidation.ccdHighestPerfLine(hv) == "ccd cppc highest: 1=151-166 2=191-206 v-cache=1",
+                     "the report gives each CCD's CPPC range and the cache CCD")
+        hv.cpuBrand = "AMD Ryzen 9 5900XT 16-Core Processor"
+        suite.expect(HardwareValidation.ccdHighestPerfLine(hv)?.hasSuffix("v-cache=none") == true,
+                     "a part without X3D says none")
+        hv.coreHighestPerf = []
+        suite.expect(HardwareValidation.ccdHighestPerfLine(hv) == nil, "no CPPC scores, no line")
+        suite.expect(HardwareValidation.sensorLines(hv).allSatisfy { !$0.hasPrefix("ccd cppc") },
+                     "and the sensors block leaves it out")
     }
 
     private static func temperatureBridge(_ suite: TestSuite) {

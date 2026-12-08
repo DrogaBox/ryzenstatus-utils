@@ -222,7 +222,7 @@ final class NotchMascotAutomation: ObservableObject {
             let (rpm, watts, limit) = await Task.detached(priority: .utility) { () -> (UInt64?, Double, Double?) in
                 let model = ProcessorModel.shared
                 let rpm = NotchMascotHardware.cpuFanRPM(model.getFans(includeNames: true))
-                let limit = model.pmTableBox.decoded.map { Double($0.summary.pptLimitW) }
+                let limit = model.pmTableBox.decoded?.summary.pptLimitW.map { Double($0) }
                 return (rpm, model.lastCPUPowerWatts, limit)
             }.value
             // Stopped meanwhile: a newer read, if any, owns the handle and the values.
