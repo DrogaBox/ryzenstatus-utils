@@ -193,7 +193,7 @@ struct MetricsTests {
         expect(FeatureStrings.clipboard(.tr).clickRowShortcut == "Satıra tıkla",
                "clipboard visual shortcut exposes row click in Turkish")
         let featureTitles: [(AppLanguage, String, String, String, String)] = [
-            (.enUS, "Clipboard", "Window layout", "Utilities", "Alerts"),
+            (.enUS, "Clipboard", "Window Layout", "Utilities", "Alerts"),
             (.ptBR, "Clipboard", "Layout de janelas", "Utilitários", "Alertas"),
             (.tr, "Pano", "Pencere yerleşimi", "Araçlar", "Uyarılar"),
             (.es, "Portapapeles", "Diseño de ventanas", "Utilidades", "Alertas"),
