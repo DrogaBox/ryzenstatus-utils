@@ -527,12 +527,6 @@ struct InteractiveFanCurveEditor: View {
                              }
                          }
                      }
-                     .background(Color.primary.opacity(0.02))
-                     .cornerRadius(8)
-                     .overlay(
-                         RoundedRectangle(cornerRadius: 8)
-                             .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-                     )
                      .gesture(
                          SpatialTapGesture()
                              .onEnded { val in
@@ -563,6 +557,15 @@ struct InteractiveFanCurveEditor: View {
                              }
                      )
                  }
+                 // Room for a whole point at 0 or 100 % and at either end
+                 // of the temperature range, inside the rounded frame.
+                 .padding(7)
+                 .background(Color.primary.opacity(0.02))
+                 .cornerRadius(8)
+                 .overlay(
+                     RoundedRectangle(cornerRadius: 8)
+                         .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                 )
                  .frame(height: 180)
 
                  HStack(spacing: 8) {

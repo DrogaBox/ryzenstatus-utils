@@ -312,6 +312,7 @@ struct FanControlCard: View {
     @State private var sliderValue: Double = 0
     @State private var isDraggingSlider = false
     @State private var writeTask: Task<Void, Never>?
+    @State private var nameWidth: CGFloat = 144
 
     private var currentCurveName: String {
         if let idx = fan.mappedCurveIndex, idx >= 0 && idx < controller.customCurves.count {
@@ -351,7 +352,16 @@ struct FanControlCard: View {
                 // Without a label column the grouped Form keeps the name by
                 // its icon instead of right-aligning it.
                 .labelsHidden()
-                .frame(width: 150)
+                // As wide as the name, up to 150 pt, so the pump badge sits
+                // right after it.
+                .frame(width: min(150, max(24, nameWidth + 6)))
+                .background(alignment: .leading) {
+                    Text(fan.effectiveDisplayName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .fixedSize()
+                        .hidden()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { nameWidth = $0 }
+                }
 
                 if fan.isPumpHeader {
                     Text(l10n.fanControl.pumpBadge)
