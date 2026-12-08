@@ -64,17 +64,18 @@ A few conventions to keep in mind.
 
 ## Strings and translations
 
-Every user facing string lives in `Core/Localization.swift` as a field of the
-`Strings` struct. Adding a field forces **every** supported language to provide
-it, and the compiler is the completeness check, so a translation can never
-silently fall out of sync.
+Every user facing string is a field of a strings struct: the shared ones in
+the `Strings` struct of `Core/Localization.swift`, and each feature's own in a
+`Core/*Strings.swift` file. Adding a field forces **every** supported language
+to provide it, and the compiler is the completeness check, so a translation can
+never silently fall out of sync.
 
-RyzenStatus ships thirteen languages today, namely English (US), Português (Brasil),
+RyzenStatus ships fifteen languages today, namely English (US), Português (Brasil),
 Türkçe, Русский, Español, Deutsch, Français, Italiano, 日本語, 한국어,
-简体中文, 繁體中文（香港）, and 繁體中文（台灣）. The non base
-translations live in `Core/Localizations/`. To add a language, add a case to
-`AppLanguage` and a `static let` extension of `Strings` with every field
-translated.
+简体中文, 繁體中文（香港）, 繁體中文（台灣）, Slovenčina and Українська. The non
+base translations of `Strings` live in `Core/Localizations/`. To add a language,
+add a case to `AppLanguage`, a `static let` extension of `Strings` with every
+field translated, and the new case in each feature's strings file.
 
 ## Sensors on new chips
 

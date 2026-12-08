@@ -728,6 +728,20 @@ final class AmdPowerControlsModel: ObservableObject {
                       pmTableValid ? "1" : "0", pmTableAgeMs)
     }
 
+    /// What the app decodes from the table, as one line for the hardware-
+    /// validation report: every mapped package field with its value, then
+    /// the unmapped ones by name. Nil before the first capture.
+    func pmTableDecodeLine() -> String? {
+        guard pmTableVersionPolled else { return nil }
+        if let decoded = pmTableDecoded {
+            return AMDSmuPMTable.reportLine(decoded)
+        }
+        if !AMDSmuPMTable.hasLayout(pmTableVersionRaw) {
+            return "no layout for this table version (raw export only)"
+        }
+        return "no fresh snapshot to decode"
+    }
+
     /// Bounded append for one per-core sparkline window. Skips slots
     /// whose row vanished (disabled slot) but keeps their history around
     /// cheaply — a re-appearing slot continues its graph seamlessly.
