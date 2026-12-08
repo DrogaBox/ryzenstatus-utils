@@ -647,7 +647,7 @@ extension AMDPowerFeatureStrings {
         pboPPTLabel: "PPT — límite de potencia del paquete",
         pboTDCLabel: "TDC — corriente de diseño térmico",
         pboEDCLabel: "EDC — corriente de diseño eléctrico",
-        pboScalarLabel: "Escalar PBO",
+        pboScalarLabel: "Escala de PBO",
         pboApplyLimits: "Aplicar límites",
         pboApplyScalar: "Aplicar escalar",
         pboUnitWatts: "W",
