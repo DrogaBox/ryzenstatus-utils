@@ -10918,25 +10918,29 @@ struct MetricsTests {
                    "\(count) cores must lay out \(perRow) per row at \(diameter) pt, got \(layout.perRow) at \(layout.diameter)")
         }
         if let d = pmDecoded {
-            func near(_ a: Float, _ b: Float, _ eps: Float) -> Bool { abs(a - b) < eps }
+            func near(_ a: Float?, _ b: Float, _ eps: Float) -> Bool { a.map { abs($0 - b) < eps } ?? false }
             let s = d.summary
-            expect(near(s.pptLimitW, 115, 0.5), "PPT limit must decode 115 W, got \(s.pptLimitW)")
-            expect(near(s.pptValueW, 49.28, 0.5), "PPT value must decode ~49.3 W idle, got \(s.pptValueW)")
-            expect(near(s.tdcLimitA, 75, 0.5), "TDC limit must decode 75 A, got \(s.tdcLimitA)")
-            expect(near(s.tdcValueA, 17.12, 0.5), "TDC value must decode ~17.1 A idle, got \(s.tdcValueA)")
-            expect(near(s.edcLimitA, 110, 0.5), "EDC limit must decode 110 A, got \(s.edcLimitA)")
-            expect(near(s.thmLimitC, 80, 0.5), "THM limit must decode 80 C, got \(s.thmLimitC)")
-            expect(near(s.coreVoltageLimitV, 1.5, 0.02), "VID limit must decode ~1.5 V, got \(s.coreVoltageLimitV)")
-            expect(near(s.coreVoltageV, 1.28, 0.02), "VID value must decode ~1.28 V idle, got \(s.coreVoltageV)")
-            expect(near(s.cpuTelemetryV, 1.28, 0.02), "CPU telemetry voltage must decode ~1.28 V, got \(s.cpuTelemetryV)")
-            expect(near(s.socketPowerW, 49.25, 0.5), "socket power must decode ~49.3 W (tracks PPT value), got \(s.socketPowerW)")
-            expect(near(s.fclkMHz, 1667, 2), "FCLK must decode ~1667 MHz, got \(s.fclkMHz)")
-            expect(near(s.uclkMHz, 1667, 2), "UCLK must decode ~1667 MHz, got \(s.uclkMHz)")
-            expect(near(s.memclkMHz, 1667, 2), "MEMCLK must decode ~1667 MHz, got \(s.memclkMHz)")
-            expect(near(s.thmValueC, 43.1, 0.2), "THM value must decode ~43.1 C idle, got \(s.thmValueC)")
-            expect(near(s.peakTempC, 65, 0.5), "peak temp must decode 65 C, got \(s.peakTempC)")
-            expect(s.thmValueC < s.peakTempC && d.cores.allSatisfy { $0.tempC < s.peakTempC },
-                   "PEAK_TEMP reads above every live sensor, so it must not be the package temperature")
+            expect(near(s.pptLimitW, 115, 0.5), "PPT limit must decode 115 W, got \(String(describing: s.pptLimitW))")
+            expect(near(s.pptValueW, 49.28, 0.5), "PPT value must decode ~49.3 W idle, got \(String(describing: s.pptValueW))")
+            expect(near(s.tdcLimitA, 75, 0.5), "TDC limit must decode 75 A, got \(String(describing: s.tdcLimitA))")
+            expect(near(s.tdcValueA, 17.12, 0.5), "TDC value must decode ~17.1 A idle, got \(String(describing: s.tdcValueA))")
+            expect(near(s.edcLimitA, 110, 0.5), "EDC limit must decode 110 A, got \(String(describing: s.edcLimitA))")
+            expect(near(s.thmLimitC, 80, 0.5), "THM limit must decode 80 C, got \(String(describing: s.thmLimitC))")
+            expect(near(s.coreVoltageLimitV, 1.5, 0.02), "VID limit must decode ~1.5 V, got \(String(describing: s.coreVoltageLimitV))")
+            expect(near(s.coreVoltageV, 1.28, 0.02), "VID value must decode ~1.28 V idle, got \(String(describing: s.coreVoltageV))")
+            expect(near(s.cpuTelemetryV, 1.28, 0.02), "CPU telemetry voltage must decode ~1.28 V, got \(String(describing: s.cpuTelemetryV))")
+            expect(near(s.socketPowerW, 49.25, 0.5), "socket power must decode ~49.3 W (tracks PPT value), got \(String(describing: s.socketPowerW))")
+            expect(near(s.fclkMHz, 1667, 2), "FCLK must decode ~1667 MHz, got \(String(describing: s.fclkMHz))")
+            expect(near(s.uclkMHz, 1667, 2), "UCLK must decode ~1667 MHz, got \(String(describing: s.uclkMHz))")
+            expect(near(s.memclkMHz, 1667, 2), "MEMCLK must decode ~1667 MHz, got \(String(describing: s.memclkMHz))")
+            expect(near(s.thmValueC, 43.1, 0.2), "THM value must decode ~43.1 C idle, got \(String(describing: s.thmValueC))")
+            expect(near(s.peakTempC, 65, 0.5), "peak temp must decode 65 C, got \(String(describing: s.peakTempC))")
+            if let thm = s.thmValueC, let peak = s.peakTempC {
+                expect(thm < peak && d.cores.allSatisfy { $0.tempC < peak },
+                       "PEAK_TEMP reads above every live sensor, so it must not be the package temperature")
+            } else {
+                expect(false, "0x380805 must map THM value and PEAK_TEMP")
+            }
             expect(s.pc6Percent == 0, "PC6 must be 0 while the kext keeps deep C6 disabled")
 
             expect(d.cores.count == 16, "0x380805 exposes 16 core slots, got \(d.cores.count)")
@@ -10961,13 +10965,13 @@ struct MetricsTests {
             expect(ldData != pmData, "the two captures must differ (distinct machine states)")
             if let d2 = AMDSmuPMTable.decode(version: 0x380805, data: ldData) {
                 let s2 = d2.summary
-                expect(abs(s2.pptLimitW - 115) < 0.5, "light-load PPT limit must decode 115 W, got \(s2.pptLimitW)")
-                expect(abs(s2.tdcLimitA - 75) < 0.5, "light-load TDC limit must decode 75 A, got \(s2.tdcLimitA)")
-                expect(abs(s2.edcLimitA - 110) < 0.5, "light-load EDC limit must decode 110 A, got \(s2.edcLimitA)")
-                expect(abs(s2.thmLimitC - 80) < 0.5, "light-load THM limit must decode 80 C, got \(s2.thmLimitC)")
-                expect(abs(s2.thmValueC - 50.1) < 0.2, "light-load THM value must decode ~50.1 C, got \(s2.thmValueC)")
-                expect(s2.pptValueW > 40 && s2.pptValueW < 115,
-                       "light-load PPT value must stay plausible, got \(s2.pptValueW)")
+                expect((s2.pptLimitW.map { abs($0 - 115) < 0.5 } ?? false), "light-load PPT limit must decode 115 W, got \(String(describing: s2.pptLimitW))")
+                expect((s2.tdcLimitA.map { abs($0 - 75) < 0.5 } ?? false), "light-load TDC limit must decode 75 A, got \(String(describing: s2.tdcLimitA))")
+                expect((s2.edcLimitA.map { abs($0 - 110) < 0.5 } ?? false), "light-load EDC limit must decode 110 A, got \(String(describing: s2.edcLimitA))")
+                expect((s2.thmLimitC.map { abs($0 - 80) < 0.5 } ?? false), "light-load THM limit must decode 80 C, got \(String(describing: s2.thmLimitC))")
+                expect((s2.thmValueC.map { abs($0 - 50.1) < 0.2 } ?? false), "light-load THM value must decode ~50.1 C, got \(String(describing: s2.thmValueC))")
+                expect(s2.pptValueW.map { $0 > 40 && $0 < 115 } ?? false,
+                       "light-load PPT value must stay plausible, got \(String(describing: s2.pptValueW))")
                 expect(d2.cores.count == 16, "light-load capture must expose 16 core slots, got \(d2.cores.count)")
                 for row in d2.cores {
                     expect(row.tempC > 0 && row.tempC < 120,
@@ -10992,7 +10996,7 @@ struct MetricsTests {
         // size and write known float values at the pm_tables.c elements the
         // decoder must read. Proves the head is shared (limits from the
         // same elements) and each version's core-block deltas are honored.
-        func near(_ a: Float, _ b: Float, _ eps: Float) -> Bool { abs(a - b) < eps }
+        func near(_ a: Float?, _ b: Float, _ eps: Float) -> Bool { a.map { abs($0 - b) < eps } ?? false }
         func syntheticTable(bytes: Int, elements: [Int: Float]) -> Data {
             var d = Data(repeating: 0, count: bytes)
             d.withUnsafeMutableBytes { raw in
@@ -11013,10 +11017,10 @@ struct MetricsTests {
                                           172: 4.25, 180: 123.0, 188: 44.5, 220: 3.9, 228: 12.5, 244: 55.0,
                                           173: 0.75, 189: 31.25, 221: 3.1, 229: 1.5], uniquingKeysWith: { a, _ in a })))
         {
-            expect(near(d905.summary.pptLimitW, 105, 0.01), "0x380905 head PPT limit must decode, got \(d905.summary.pptLimitW)")
-            expect(near(d905.summary.socketPowerW, 52.5, 0.01), "0x380905 socket power must decode, got \(d905.summary.socketPowerW)")
-            expect(near(d905.summary.cpuTelemetryV, 1.19, 0.001), "0x380905 telemetry V must decode from element 40, got \(d905.summary.cpuTelemetryV)")
-            expect(near(d905.summary.pc6Percent, 3.5, 0.001), "0x380905 PC6 must decode from element 155, got \(d905.summary.pc6Percent)")
+            expect(near(d905.summary.pptLimitW, 105, 0.01), "0x380905 head PPT limit must decode, got \(String(describing: d905.summary.pptLimitW))")
+            expect(near(d905.summary.socketPowerW, 52.5, 0.01), "0x380905 socket power must decode, got \(String(describing: d905.summary.socketPowerW))")
+            expect(near(d905.summary.cpuTelemetryV, 1.19, 0.001), "0x380905 telemetry V must decode from element 40, got \(String(describing: d905.summary.cpuTelemetryV))")
+            expect(near(d905.summary.pc6Percent, 3.5, 0.001), "0x380905 PC6 must decode from element 155, got \(String(describing: d905.summary.pc6Percent))")
             expect(d905.cores.count == 8, "0x380905 must expose 8 core slots, got \(d905.cores.count)")
             expect(near(d905.cores[0].powerW, 4.25, 0.01), "0x380905 core0 power from element 172, got \(d905.cores[0].powerW)")
             expect(near(d905.cores[0].tempC, 44.5, 0.01), "0x380905 core0 temp from element 188, got \(d905.cores[0].tempC)")
@@ -11039,9 +11043,9 @@ struct MetricsTests {
                                           169: 3.5, 177: 63.0, 185: 42.5, 217: 3.6, 225: 9.5, 241: 44.0,
                                           170: 0.5, 186: 29.75], uniquingKeysWith: { a, _ in a })))
         {
-            expect(near(d904.summary.pptLimitW, 105, 0.01), "0x380904 head PPT limit must decode, got \(d904.summary.pptLimitW)")
-            expect(near(d904.summary.cpuTelemetryV, 1.17, 0.001), "0x380904 telemetry V must decode from element 41 (older head), got \(d904.summary.cpuTelemetryV)")
-            expect(near(d904.summary.pc6Percent, 2.25, 0.001), "0x380904 PC6 must decode from element 152 (older head), got \(d904.summary.pc6Percent)")
+            expect(near(d904.summary.pptLimitW, 105, 0.01), "0x380904 head PPT limit must decode, got \(String(describing: d904.summary.pptLimitW))")
+            expect(near(d904.summary.cpuTelemetryV, 1.17, 0.001), "0x380904 telemetry V must decode from element 41 (older head), got \(String(describing: d904.summary.cpuTelemetryV))")
+            expect(near(d904.summary.pc6Percent, 2.25, 0.001), "0x380904 PC6 must decode from element 152 (older head), got \(String(describing: d904.summary.pc6Percent))")
             expect(d904.cores.count == 8, "0x380904 must expose 8 core slots, got \(d904.cores.count)")
             expect(near(d904.cores[0].powerW, 3.5, 0.01), "0x380904 core0 power from element 169, got \(d904.cores[0].powerW)")
             expect(near(d904.cores[0].tempC, 42.5, 0.01), "0x380904 core0 temp from element 185, got \(d904.cores[0].tempC)")
@@ -11063,10 +11067,10 @@ struct MetricsTests {
                                           169: 5.75, 185: 81.0, 201: 46.5, 249: 4.2, 265: 18.5, 297: 12.0,
                                           170: 1.25, 202: 33.5], uniquingKeysWith: { a, _ in a })))
         {
-            expect(near(d804.summary.pptLimitW, 105, 0.01), "0x380804 head PPT limit must decode, got \(d804.summary.pptLimitW)")
-            expect(near(d804.summary.socketPowerW, 52.5, 0.01), "0x380804 socket power must decode, got \(d804.summary.socketPowerW)")
-            expect(near(d804.summary.cpuTelemetryV, 1.15, 0.001), "0x380804 telemetry V must decode from element 41 (older head), got \(d804.summary.cpuTelemetryV)")
-            expect(near(d804.summary.pc6Percent, 1.5, 0.001), "0x380804 PC6 must decode from element 152 (older head), got \(d804.summary.pc6Percent)")
+            expect(near(d804.summary.pptLimitW, 105, 0.01), "0x380804 head PPT limit must decode, got \(String(describing: d804.summary.pptLimitW))")
+            expect(near(d804.summary.socketPowerW, 52.5, 0.01), "0x380804 socket power must decode, got \(String(describing: d804.summary.socketPowerW))")
+            expect(near(d804.summary.cpuTelemetryV, 1.15, 0.001), "0x380804 telemetry V must decode from element 41 (older head), got \(String(describing: d804.summary.cpuTelemetryV))")
+            expect(near(d804.summary.pc6Percent, 1.5, 0.001), "0x380804 PC6 must decode from element 152 (older head), got \(String(describing: d804.summary.pc6Percent))")
             expect(d804.cores.count == 16, "0x380804 must expose 16 core slots, got \(d804.cores.count)")
             expect(near(d804.cores[0].powerW, 5.75, 0.01), "0x380804 core0 power from element 169, got \(d804.cores[0].powerW)")
             expect(near(d804.cores[0].tempC, 46.5, 0.01), "0x380804 core0 temp from element 201, got \(d804.cores[0].tempC)")
@@ -11170,6 +11174,117 @@ struct MetricsTests {
         expect(!AMDSmuPMTable.isFresh(ageMs: 6_001), "past the default window must count as stale")
         expect(AMDSmuPMTable.isFresh(ageMs: 4_000, limitMs: 5_000), "custom limit must be honored")
         expect(!AMDSmuPMTable.isFresh(ageMs: 5_001, limitMs: 5_000), "custom limit boundary must go stale")
+
+        // MARK: Raphael (Zen 4) layouts — only the fields the public maps agree on
+
+        // A synthetic 0x540004 capture with a distinct value at every element
+        // any public map uses, agreed or not. The decoder must read the agreed
+        // ones and leave every disputed one nil — never a number from a
+        // candidate offset.
+        let raphaelValues: [Int: Float] = [
+            0: 162,      // PPT limit (agreed)
+            1: 61.5,     // 0x004 PPT value candidate (RyzenAdj generic) — disputed
+            3: 60.25,    // 0x00C PPT value candidate (LibreHardwareMonitor) — disputed
+            8: 160,      // TDC limit (agreed)
+            9: 40.5,     // 0x024 TDC value candidate — disputed
+            10: 95,      // Tctl limit (agreed)
+            11: 55.5,    // Tctl value (agreed)
+            18: 1.35,    // 0x048 core voltage candidate — disputed
+            47: 1.31,    // 0x0BC core voltage candidate — disputed
+            48: 44.5,    // 0x0C0 TDC value candidate — disputed
+            49: 120.5,   // EDC value (agreed)
+            52: 1.25,    // VDDCR_SOC (agreed)
+            54: 20.75,   // 0x0D8 SoC power candidate — disputed
+            55: 99.5,    // 0x0DC package power candidate — disputed
+            70: 2000, 74: 2000, 78: 3000,  // FCLK/UCLK/MCLK (agreed)
+            268: 1.1,    // CLDO_VDDP (agreed)
+            271: 1.29,   // 0x43C core voltage candidate — disputed
+            341: 5.5, 357: 5.6,  // per-core power/frequency candidates — disputed
+        ]
+        if let r = AMDSmuPMTable.decode(version: 0x540004, data: syntheticTable(bytes: 0x8BC, elements: raphaelValues)) {
+            let s = r.summary
+            expect(near(s.pptLimitW, 162, 0.01), "0x540004 PPT limit must decode from 0x000, got \(String(describing: s.pptLimitW))")
+            expect(near(s.tdcLimitA, 160, 0.01), "0x540004 TDC limit must decode from 0x020, got \(String(describing: s.tdcLimitA))")
+            expect(near(s.thmLimitC, 95, 0.01), "0x540004 Tctl limit must decode from 0x028, got \(String(describing: s.thmLimitC))")
+            expect(near(s.thmValueC, 55.5, 0.01), "0x540004 Tctl must decode from 0x02C, got \(String(describing: s.thmValueC))")
+            expect(near(s.edcValueA, 120.5, 0.01), "0x540004 EDC must decode from 0x0C4, got \(String(describing: s.edcValueA))")
+            expect(near(s.socVoltageV, 1.25, 0.001), "0x540004 VDDCR_SOC must decode from 0x0D0, got \(String(describing: s.socVoltageV))")
+            expect(near(s.fclkMHz, 2000, 0.01), "0x540004 FCLK must decode from 0x118, got \(String(describing: s.fclkMHz))")
+            expect(near(s.uclkMHz, 2000, 0.01), "0x540004 UCLK must decode from 0x128, got \(String(describing: s.uclkMHz))")
+            expect(near(s.memclkMHz, 3000, 0.01), "0x540004 MCLK must decode from 0x138, got \(String(describing: s.memclkMHz))")
+            expect(near(s.cldoVddpV, 1.1, 0.001), "0x540004 CLDO_VDDP must decode from 0x430, got \(String(describing: s.cldoVddpV))")
+            expect(s.pptValueW == nil, "0x540004 PPT value is disputed (0x004 vs 0x00C) and must stay unmapped")
+            expect(s.tdcValueA == nil, "0x540004 TDC value is disputed (0x024 vs 0x0C0) and must stay unmapped")
+            expect(s.edcLimitA == nil, "0x540004 EDC limit has no public map and must stay unmapped")
+            expect(s.coreVoltageV == nil && s.coreVoltageLimitV == nil,
+                   "0x540004 core voltage is disputed (0x048 / 0x0BC / 0x43C) and must stay unmapped")
+            expect(s.cpuTelemetryV == nil, "0x540004 has no SVI2 telemetry voltage")
+            expect(s.socketPowerW == nil, "0x540004 socket power is disputed (0x0DC is an SVI3 field in ZenStates) and must stay unmapped")
+            expect(s.peakTempC == nil && s.pc6Percent == nil, "0x540004 PEAK_TEMP/PC6 have no public map")
+            expect(r.cores.isEmpty, "0x540004 per-core arrays are disputed and must not decode, got \(r.cores.count) rows")
+            expect(r.l3.isEmpty, "0x540004 L3 block has a single-source map and must not decode")
+            expect(!r.coversPackageAndCores, "a decode without socket power or cores must not claim the package-and-cores views")
+
+            let line = AMDSmuPMTable.reportLine(r)
+            for piece in ["ppt-limit=162.0 W", "tdc-limit=160.0 A", "edc=120.5 A", "thm=55.5 C",
+                          "thm-limit=95.0 C", "fclk=2000 MHz", "uclk=2000 MHz", "memclk=3000 MHz",
+                          "soc-v=1.250 V", "vddp=1.100 V",
+                          "unmapped=ppt,tdc,edc-limit,core-v,telemetry-v,socket,cores"] {
+                expect(line.contains(piece), "0x540004 report line must contain '\(piece)', got: \(line)")
+            }
+            expect(!line.contains("socket=") && !line.contains("core-v="),
+                   "unmapped fields must be named, never printed with a value, got: \(line)")
+        } else {
+            expect(false, "a full-size 0x540004 capture must decode")
+        }
+        expect(AMDSmuPMTable.decode(version: 0x540004, data: syntheticTable(bytes: 0x8BC - 1, elements: raphaelValues)) == nil,
+               "0x540004 decode must refuse snapshots shorter than its 2236-byte table")
+
+        // The rest of the 0x5400xx/0x5401xx family: system block only.
+        if let r108 = AMDSmuPMTable.decode(version: 0x540108, data: syntheticTable(bytes: 0x6BC, elements: raphaelValues)) {
+            expect(near(r108.summary.fclkMHz, 2000, 0.01) && near(r108.summary.memclkMHz, 3000, 0.01),
+                   "0x540108 clocks must decode from the family's system block")
+            expect(near(r108.summary.socVoltageV, 1.25, 0.001) && near(r108.summary.cldoVddpV, 1.1, 0.001),
+                   "0x540108 SoC/VDDP voltages must decode from the family's system block")
+            expect(r108.summary.pptLimitW == nil && r108.summary.thmValueC == nil && r108.summary.edcValueA == nil,
+                   "0x540108 head fields have no version-specific source and must stay unmapped")
+        } else {
+            expect(false, "a full-size 0x540108 capture must decode its system block")
+        }
+        expect(AMDSmuPMTable.decode(version: 0x540108, data: syntheticTable(bytes: 0x6BC - 1, elements: [:])) == nil,
+               "0x540108 decode must refuse snapshots shorter than its table")
+
+        // 0x540208 (Dragon Range): the same system block one element later.
+        var dragonValues: [Int: Float] = [70: 1, 71: 2133, 75: 2133, 79: 3200, 53: 1.2, 269: 1.15]
+        dragonValues[11] = 61
+        if let r208 = AMDSmuPMTable.decode(version: 0x540208, data: syntheticTable(bytes: 0x8D0, elements: dragonValues)) {
+            expect(near(r208.summary.fclkMHz, 2133, 0.01), "0x540208 FCLK must decode from 0x11C, got \(String(describing: r208.summary.fclkMHz))")
+            expect(near(r208.summary.memclkMHz, 3200, 0.01), "0x540208 MCLK must decode from 0x13C")
+            expect(near(r208.summary.socVoltageV, 1.2, 0.001), "0x540208 VDDCR_SOC must decode from 0x0D4")
+            expect(near(r208.summary.cldoVddpV, 1.15, 0.001), "0x540208 CLDO_VDDP must decode from 0x434")
+            expect(r208.summary.thmValueC == nil, "0x540208 Tctl has a single source and must stay unmapped")
+        } else {
+            expect(false, "a full-size 0x540208 capture must decode its system block")
+        }
+
+        // Zen 3 decodes keep every package view; the SVI3 rails stay unmapped.
+        if let z3 = AMDSmuPMTable.decode(version: 0x380805, data: syntheticTable(bytes: 572 * 4, elements: headValues)) {
+            expect(z3.coversPackageAndCores, "0x380805 must keep the package-and-cores views")
+            expect(z3.summary.socVoltageV == nil && z3.summary.cldoVddpV == nil,
+                   "the Zen 3 layouts do not map the SVI3 SoC/VDDP fields")
+            expect(!AMDSmuPMTable.reportLine(z3).contains("unmapped=ppt,"),
+                   "a Zen 3 report line must not list its mapped PPT value as unmapped")
+        } else {
+            expect(false, "0x380805 synthetic capture must decode")
+        }
+
+        for v: UInt32 in [0x540000, 0x540004, 0x540005, 0x540100, 0x540108, 0x540208] {
+            expect(AMDSmuPMTable.isKnownVersion(v), String(format: "0x%06X must be a known Raphael table version", v))
+            expect(AMDSmuPMTable.hasLayout(v), String(format: "0x%06X must have a layout", v))
+        }
+        expect(!AMDSmuPMTable.isKnownVersion(0x540006) && !AMDSmuPMTable.hasLayout(0x540006),
+               "an unlisted Raphael version must fail closed")
+        expect(!AMDSmuPMTable.hasLayout(0x380705), "0x380705 must have no layout")
 
         // MARK: hardware-pin regression guards (kernel C++ source pins)
 
@@ -11827,6 +11942,7 @@ struct MetricsTests {
                                                             fanIds: [])]
         snapshot.smuLines = ["smu firmware: 38.49.00", "oc: mode=1 freqSupported=1 allCores=4200 MHz"]
         snapshot.pmTableLine = "0x380805 2288 B valid=1 age=480ms"
+        snapshot.pmTableDecodeLine = "ppt=49.3 W ppt-limit=115.0 W cores=12/16"
         let reportDate = Date(timeIntervalSince1970: 1_760_000_000)
         let report = HardwareValidation.report(snapshot,
                                                samples: ["P2 t0 temp=48.5C pkg=37.2W f0=41/16.1%/1285v"],
@@ -11842,6 +11958,12 @@ struct MetricsTests {
                && report.contains("smu:") && report.contains("pm-table:")
                && report.contains("samples (1):"),
                "every evidence section is present")
+        expect(report.contains("  decoded: ppt=49.3 W ppt-limit=115.0 W cores=12/16"),
+               "the pm-table section carries the decoded values a tester checks against BIOS")
+        var undecoded = snapshot
+        undecoded.pmTableDecodeLine = nil
+        expect(!HardwareValidation.report(undecoded, samples: [], now: reportDate).contains("decoded:"),
+               "no decoded line before the first capture")
         for result in HardwareValidation.gates(snapshot) {
             expect(report.contains(result.gate.rawValue),
                    "the report names the \(result.gate.rawValue) gate")

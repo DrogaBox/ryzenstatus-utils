@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.94.3] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+
+**Zen 4 desktop processors (Ryzen 7000) get their SMU power table read in the app: temperature, limits, fabric and memory clocks and SoC voltages.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Processor
+
+- **Zen 4 power table**: the kext already captured the power table of Ryzen 7000 desktop processors, but the app had no map for it and showed nothing. For table 0x540004 (Ryzen 9 7950X, 7900X and 7950X3D) the app now reads the package temperature and its limit, the PPT and TDC limits, the EDC current, the FCLK, UCLK and memory clocks, and the SoC and VDDP voltages. The other Ryzen 7000 tables get the clocks and the two voltages.
+- Only values that the public maps of this table agree on are shown. Package power, per-core clocks, temperatures and power, and the core voltage are left out for now because those maps disagree; they show as "—" in Settings > Power, and the menu bar panel and the Dashboard keep their usual readings for them.
+- **Hardware Validation**: the PM table section of the report now lists every decoded value and names the ones that are not mapped, so a report can be checked against the BIOS.
+
 ## [1.94.1] — 2026-12-08 — kexts 3.42.0 (No kext changes)
 
 **The mixer becomes a small desk with per-app pan, Audio Unit effects, level meters and the output in decibels, a new File Transcription tool turns audio and video files into text on your Mac, and fan curves you assigned stay assigned.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.

@@ -464,6 +464,7 @@ extension HardwareValidation {
 
         snapshot.smuLines = controls.smuStateLines()
         snapshot.pmTableLine = controls.pmTableSummaryLine()
+        snapshot.pmTableDecodeLine = controls.pmTableDecodeLine()
         snapshot.foreignSmuClients = AMDSmuCoexistence.foreignDriverNames()
         let gpuSensors = GPUSensorsService.shared
         let gpuControl = gpuSensors.currentControl()

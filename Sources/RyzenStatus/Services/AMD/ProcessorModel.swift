@@ -329,10 +329,11 @@ actor ProcessorModel {
             return AMDSmuPMTable.isFresh(ageMs: age)
         }
         /// Cached SMU-native socket power (SOCKET_POWER), valid only while
-        /// the snapshot is fresh (kext timer alive). 0 when absent/stale.
+        /// the snapshot is fresh (kext timer alive). 0 when absent/stale or
+        /// unmapped in the table's layout.
         var freshSocketPowerW: Double {
             guard let d = decoded, isFresh else { return 0 }
-            return max(0, Double(d.summary.socketPowerW))
+            return d.summary.socketPowerW.map { max(0, Double($0)) } ?? 0
         }
         /// Cached per-slot SMU effective clocks in MHz (index = table slot,
         /// value 0 for disabled slots). Empty when absent/stale.

@@ -43,7 +43,7 @@ enum HardwareValidation {
 
     /// The app release that introduced this harness. Informational — the app
     /// version coming from the bundle is what gets reported.
-    static let expectedAppVersion = "1.94.1"
+    static let expectedAppVersion = "1.94.3"
 
     /// The reference machine's Super I/O family. The probe expectations (the
     /// ~15.7 % rotor-start floor, the six ITE channels) are calibrated for it;
@@ -200,6 +200,9 @@ enum HardwareValidation {
         /// carries) — this type deliberately knows nothing about SMU decoding.
         var smuLines: [String] = []
         var pmTableLine: String? = nil
+        /// The decoded package fields (or why there are none), pre-formatted
+        /// like `pmTableLine`.
+        var pmTableDecodeLine: String? = nil
         var expectedKextVersion: String = HardwareValidation.expectedKextVersion
         /// Third-party drivers attached to the AMD host bridge, by bundle
         /// identifier. Empty when the SMU is ours alone.
@@ -575,6 +578,9 @@ enum HardwareValidation {
         lines.append("")
         lines.append("pm-table:")
         lines.append("  \(s.pmTableLine ?? "not available")")
+        if let decode = s.pmTableDecodeLine {
+            lines.append("  decoded: \(decode)")
+        }
         lines.append("")
         lines.append("samples (\(samples.count)):")
         if samples.isEmpty {
