@@ -70,6 +70,16 @@ final class FanCurveController: ObservableObject {
     /// The user's value for each fan a refused write took off its curve in
     /// the live state; saved in place of the live one (see `FanMappingRecord`).
     private var refusedMappings = FanMappingRecord()
+    /// The curves switch in Settings › Fans. The view writes it; the
+    /// controller only reads it.
+    private var curvesEnabled: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.fanCurvesEditorEnabled)
+    }
+    /// The mappings that run now: `fanMappings` keeps the user's
+    /// assignments while the curves are off, and none of them runs.
+    var runningMappings: [Int: Int] {
+        FanKextWritePlan.runningMappings(saved: fanMappings, curvesEnabled: curvesEnabled)
+    }
     /// Package temperature from the last poll, for the thermal-guard hints
     /// the views show. Nil while the poll is not running, so it never shows
     /// a reading from before a sleep or an unload.
@@ -141,10 +151,15 @@ final class FanCurveController: ObservableObject {
 
     // MARK: - State Loading & Defaults
 
+    /// Called from `init`, but through a method, so the property observers
+    /// run: what is loaded here is saved and uploaded right away. A saved
+    /// value that does not decode is therefore kept aside first
+    /// (`FanSettingsBlob`), before the defaults replace it.
     private func loadPersistedState() {
+        let defaults = UserDefaults.standard
         // Load custom curves (v2 key first, then fallback to defaults)
-        if let data = UserDefaults.standard.data(forKey: DefaultsKey.customCurvesV2),
-           let decoded = try? JSONDecoder().decode([FanCurveDefinition].self, from: data),
+        if let decoded = FanSettingsBlob.decode([FanCurveDefinition].self,
+                                                forKey: DefaultsKey.customCurvesV2, in: defaults),
            !decoded.isEmpty {
             self.customCurves = Array(decoded.prefix(4))
         } else {
@@ -179,8 +194,8 @@ final class FanCurveController: ObservableObject {
         }
 
         // Load fan mappings
-        if let data = UserDefaults.standard.data(forKey: DefaultsKey.fanMappingsV2),
-           let decoded = try? JSONDecoder().decode([Int: Int].self, from: data) {
+        if let decoded = FanSettingsBlob.decode([Int: Int].self,
+                                                forKey: DefaultsKey.fanMappingsV2, in: defaults) {
             self.fanMappings = decoded
         } else {
             self.fanMappings = [:]
@@ -473,7 +488,7 @@ final class FanCurveController: ObservableObject {
             if let pwm = fan.manualPWM { manualPWMs[fan.id] = pwm }
         }
         return FanKextWritePlan.writes(
-            mappings: fanMappings.filter { present.contains($0.key) },
+            mappings: runningMappings.filter { present.contains($0.key) },
             manualPWMs: manualPWMs,
             kextMappings: kextMappings.filter { present.contains($0.key) },
             curveCount: customCurves.count,
@@ -528,7 +543,7 @@ final class FanCurveController: ObservableObject {
         fanMappings = restored
         // The fan cards follow, as they did when the refusal moved them.
         for fan in changed {
-            if let idx = restored[fan], customCurves.indices.contains(idx) {
+            if curvesEnabled, let idx = restored[fan], customCurves.indices.contains(idx) {
                 updateFanLocalState(fanId: fan, mode: .curve, curveIdx: idx, manualPWM: nil)
             } else {
                 updateFanLocalState(fanId: fan, mode: .auto, curveIdx: nil, manualPWM: nil)
@@ -591,7 +606,7 @@ final class FanCurveController: ObservableObject {
     /// True while some fan follows a curve that reads the GPU temperature,
     /// which only the app can feed to the kext.
     private var hasActiveGPUCurve: Bool {
-        fanMappings.values.contains { idx in
+        runningMappings.values.contains { idx in
             idx >= 0 && idx < customCurves.count && customCurves[idx].sourceSensor == .gpu
         }
     }
@@ -758,6 +773,7 @@ final class FanCurveController: ObservableObject {
         case .curve:
             let targetIdx = curveIndex ?? 0
             guard targetIdx >= 0 && targetIdx < customCurves.count else { return }
+            let wasEnabled = curvesEnabled
             UserDefaults.standard.set(true, forKey: DefaultsKey.fanCurvesEditorEnabled)
             // The mapping's didSet queues the curve upload and then the
             // mapping write, so the fan only follows a slot already uploaded.
@@ -765,6 +781,9 @@ final class FanCurveController: ObservableObject {
             updated[fanId] = targetIdx
             fanMappings = updated
             updateFanLocalState(fanId: fanId, mode: .curve, curveIdx: targetIdx, manualPWM: nil)
+            // Picking a curve turns the curves on: the other fans' saved
+            // assignments come back with it.
+            if !wasEnabled { enableCurves() }
 
         case .manual:
             var updated = fanMappings
@@ -873,21 +892,34 @@ final class FanCurveController: ObservableObject {
         }
     }
 
-    /// Turning the curves off: every header back to the BIOS, the mappings
-    /// cleared and the fan list showing Auto right away. The reset joins the
+    /// Turning the curves off: every header back to the BIOS and the fan
+    /// list showing Auto right away. The saved assignments stay (no curve
+    /// runs while the switch is off, see `runningMappings`), so turning the
+    /// curves back on puts each fan on its curve again. The reset joins the
     /// write chain, so a manual write queued before it cannot land after it.
     func disableCurves() {
         for fan in fans {
             updateFanLocalState(fanId: fan.id, mode: .auto, curveIdx: nil, manualPWM: nil)
         }
-        refusedMappings.userClearedAll()
-        fanMappings = [:]
         enqueueKextWrite { controller in
             await Task.detached(priority: .userInitiated) {
                 FanCurveController.resetAllHeadersToAuto()
             }.value
             controller.kextMappings = [:]
         }
+    }
+
+    /// Turning the curves back on: the fans with a saved assignment show
+    /// their curve again, and the curves and mappings are uploaded. A fan
+    /// the user left in manual mode keeps its duty.
+    func enableCurves() {
+        let running = runningMappings
+        for fan in fans {
+            guard let idx = running[fan.id], customCurves.indices.contains(idx) else { continue }
+            updateFanLocalState(fanId: fan.id, mode: .curve, curveIdx: idx, manualPWM: nil)
+        }
+        syncCurvesToKext(force: true)
+        syncMappingsToKext()
     }
 
     // MARK: - Telemetry & Hardware Polling
@@ -936,8 +968,9 @@ final class FanCurveController: ObservableObject {
     private func rebuildFans(from snapshots: [FanSnapshot], keepingManual manualBefore: [Int: UInt8] = [:]) {
         let defaults = UserDefaults.standard
         let savedHidden = Set((defaults.array(forKey: "HiddenFanIDs") as? [Int]) ?? [])
+        let running = runningMappings
         fans = snapshots.map { snap in
-            let mappedIdx = fanMappings[snap.id]
+            let mappedIdx = running[snap.id]
             let mode: FanControlMode
             if let mappedIdx, mappedIdx >= 0 && mappedIdx < customCurves.count {
                 mode = .curve
