@@ -455,7 +455,7 @@ extension HardwareValidation {
         }
 
         let controller = FanCurveController.shared
-        let mappings = controller.fanMappings
+        let mappings = controller.runningMappings
         snapshot.curves = controller.customCurves.prefix(4).enumerated().map { slot, curve in
             CurveEvidence(name: curve.name,
                           sourceSensor: curve.sourceSensor == .gpu ? "gpu" : "cpu",

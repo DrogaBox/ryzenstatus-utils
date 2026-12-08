@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.94.2] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+
+**Settings are saved only when the hardware takes them, and turning fan curves off no longer forgets which fan follows which curve.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Fans
+
+- **Curves switch**: turning dynamic fan curves off hands every fan to the BIOS but keeps the curve you assigned to each one. Turning the switch back on, or picking a curve for any fan, puts every fan back on its curve. Before, turning the switch off erased all the assignments.
+- **Saved curves are never lost to a bad read**: if the saved curves or assignments cannot be read (for example after a format change), the app falls back to its default curves as before, but now keeps a copy of the unreadable data instead of writing over it.
+
+### Power
+
+- **Presets and custom profiles**: a preset or profile the kext does not fully apply (a timeout, an unsupported or out-of-range value, not only missing privileges) is no longer saved as the one in use. The previous preset, profile and EPP stay saved and are written to the processor again, so the settings that did land do not stay in force under the old name. The reason is shown, with a second one if writing the previous choice back fails too, and Auto EPP is switched back on if applying the preset had turned it off.
+- **Gaming Mode**: if the Extreme preset cannot be applied, Gaming Mode stays off, Auto EPP resumes and the menu bar icon and Keep Awake are restored, with the reason shown. Before, the mode stayed on and Auto EPP stayed paused at every launch after, while the processor ran your usual profile.
+- **Adaptive power limit**: the target temperature is kept inside its 60–95 °C range even when it comes from an imported or hand-edited setting.
+
 ## [1.94.1] — 2026-12-08 — kexts 3.42.0 (No kext changes)
 
 **The mixer becomes a small desk with per-app pan, Audio Unit effects, level meters and the output in decibels, a new File Transcription tool turns audio and video files into text on your Mac, and fan curves you assigned stay assigned.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.

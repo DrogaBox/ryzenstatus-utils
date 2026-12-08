@@ -28,8 +28,8 @@ final class AdaptivePowerService: ObservableObject {
     var isEnabled: Bool { UserDefaults.standard.bool(forKey: DefaultsKey.amdAdaptivePowerEnabled) }
 
     var targetCelsius: Int {
-        let stored = UserDefaults.standard.integer(forKey: DefaultsKey.amdAdaptiveTargetCelsius)
-        return stored == 0 ? AdaptivePowerPolicy.defaultTargetCelsius : stored
+        AdaptivePowerPolicy.target(
+            stored: UserDefaults.standard.integer(forKey: DefaultsKey.amdAdaptiveTargetCelsius))
     }
 
     func setEnabled(_ on: Bool) {
@@ -38,7 +38,8 @@ final class AdaptivePowerService: ObservableObject {
     }
 
     func setTarget(celsius: Int) {
-        UserDefaults.standard.set(celsius, forKey: DefaultsKey.amdAdaptiveTargetCelsius)
+        UserDefaults.standard.set(AdaptivePowerPolicy.target(stored: celsius),
+                                  forKey: DefaultsKey.amdAdaptiveTargetCelsius)
     }
 
     /// Starts the loop when enabled. Idempotent; called when the kext loads
@@ -116,6 +117,13 @@ enum AdaptivePowerPolicy {
     static let targetRange: ClosedRange<Int> = 60...95
     /// How far below the target the CPU must be before the limit climbs.
     static let recoveryMarginC: Float = 10
+
+    /// The target a stored value stands for: unset (0) is the default, and
+    /// anything else is kept inside `targetRange`. Above it the limit would
+    /// never come down; an imported or hand-edited value can be anything.
+    static func target(stored: Int) -> Int {
+        stored == 0 ? defaultTargetCelsius : min(max(stored, targetRange.lowerBound), targetRange.upperBound)
+    }
 
     static func next(currentW: Int, ceilingW: Int, tempC: Float, targetC: Int,
                      cpuLoad: Float, loadThreshold: Float) -> Int {
