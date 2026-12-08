@@ -7283,7 +7283,7 @@ struct MetricsTests {
 
         // MARK: Features hub catalog
 
-        expect(AppFeature.allCases.count == 86, "feature catalog has 86 features")
+        expect(AppFeature.allCases.count == 87, "feature catalog has 87 features")
         expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         expect(AppFeature.allCases.map(\.rawValue) == [
@@ -7302,7 +7302,7 @@ struct MetricsTests {
             "quickLauncher", "quickToggles", "quitApps", "colorPicker", "screenOCR", "cleaningMode", "mediaTools",
             "cleaner", "uninstaller", "homebrew", "appUpdates", "whatsAppDownloads", "screenshot", "screenRecorder", "cameraPreview", "radialMenu",
             "scratchpad", "killProcess", "commandBar",
-            "wallpaper", "portManager", "worldClock",
+            "wallpaper", "portManager", "worldClock", "fileTranscription",
             "notch", "notchCalendar", "notchNotifications", "notchGestures", "notchTimer", "notchAccessories", "notchLyrics",
             "notchLiveEqualizer", "notchQueue", "notchDownloads", "notchAgents", "notchWatch", "notchMascot",
             "monitorCPU", "monitorGPU", "monitorMemory", "monitorNetwork", "monitorDisk", "monitorPower",
@@ -14633,6 +14633,10 @@ struct MetricsTests {
                 ("MixerOutputProbeTests", MixerOutputProbeTests.run),
                 ("MixerMeterSettingTests", MixerMeterSettingTests.run),
                 ("MixerOutputReadoutTests", MixerOutputReadoutTests.run),
+                ("ParakeetTests", ParakeetTests.run),
+                ("ParakeetLongTests", ParakeetLongTests.run),
+                ("ParakeetStoreTests", ParakeetStoreTests.run),
+                ("FileTranscriptionTests", FileTranscriptionTests.run),
                 ("GPUControlTests", GPUControlTests.run),
                 ("GPUControlChannelTests", GPUControlChannelTests.run),
                 ("GPUControlKext080Tests", GPUControlKext080Tests.run),
