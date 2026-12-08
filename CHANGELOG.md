@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.94.4] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+## [1.94.5] — 2026-12-08 — kexts 3.42.0 (No kext changes)
 
 **Zen 4 desktop processors (Ryzen 7000) get their SMU power table read in the app, and every CCD shows its own clocks next to its temperature, with the 3D V-Cache CCD named on two-CCD X3D processors.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
 
