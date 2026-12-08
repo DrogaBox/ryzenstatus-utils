@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.94.8] — 2026-12-08 — kexts 3.43.0 (No kext changes)
+
+**Settings > Sensors uses less processor time while it is open.** Every reading and every section stays as it was.
+
+### Performance
+
+- **Sensors page**: the page used to rebuild all of its sections each time the system monitor, the SMC sweep or the GPU sensors refreshed, about three times a second. Now each part follows only its own source: the CPU, CCD, core power and GPU rows follow the system monitor, and the rest of the page follows the SMC sweep, which redraws nothing when no value changed.
+
 ## [1.94.6] — 2026-12-08 — kexts 3.43.0 (No kext changes)
 
 **Hardware Validation now checks the USB port map, the audio path and sleep, the three things most often behind a hackintosh that freezes on wake, stays silent or never sleeps.** Nothing is installed or changed: the checks only read what macOS is using. The AMD processor kexts stay at 3.43.0, so your EFI's CPU kexts need no change.
