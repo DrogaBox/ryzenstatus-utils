@@ -67,6 +67,9 @@ final class FanCurveController: ObservableObject {
     /// say; a fan absent here is not on a kext curve. Emptied whenever the
     /// connection is reopened: closing the old one unmapped every fan.
     private var kextMappings: [Int: Int] = [:]
+    /// The user's value for each fan a refused write took off its curve in
+    /// the live state; saved in place of the live one (see `FanMappingRecord`).
+    private var refusedMappings = FanMappingRecord()
     /// Package temperature from the last poll, for the thermal-guard hints
     /// the views show. Nil while the poll is not running, so it never shows
     /// a reading from before a sleep or an unload.
@@ -275,7 +278,8 @@ final class FanCurveController: ObservableObject {
     }
 
     private func persistMappings() {
-        let mappingsToSave = fanMappings
+        // A refusal only changes the live state: the user's value is saved.
+        let mappingsToSave = refusedMappings.saved(live: fanMappings)
         persistMappingsTask?.cancel()
         persistMappingsTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 150_000_000)
@@ -487,14 +491,17 @@ final class FanCurveController: ObservableObject {
             FanCurveController.send(writes, packageTemp: packageTemp, fallbackTemp: fallbackTemp)
         }.value
         var firstFailure = KERN_SUCCESS
+        var anySucceeded = false
         for (write, status) in zip(writes, statuses) {
             guard status == KERN_SUCCESS else {
                 if firstFailure == KERN_SUCCESS { firstFailure = status }
-                // Refused for good: drop the state the thermal guard would
-                // retry forever. A passing failure keeps the user's choice.
+                // Refused for privileges: drop the live state the thermal
+                // guard would retry forever. The saved choice stays (the
+                // privilege may only be late); other failures keep both.
                 if status == kIOReturnNotPrivileged { revertFailedWrite(write) }
                 continue
             }
+            anySucceeded = true
             if let held = FanKextWritePlan.heldCurve(after: write) {
                 kextMappings[held.fan] = held.curve
             }
@@ -504,6 +511,28 @@ final class FanCurveController: ObservableObject {
             lastWriteStatus = firstFailure
         } else {
             lastWriteStatus = nil
+        }
+        // The kext checks the privilege per connection, not per fan: a write
+        // that landed means the refused ones can be tried again.
+        if anySucceeded { restoreRefusedMappings() }
+    }
+
+    /// Puts the user's values back in the live mappings after a refusal;
+    /// the mapping's didSet queues the writes. A new refusal holds them back
+    /// again, so this costs one try per call.
+    private func restoreRefusedMappings() {
+        guard !refusedMappings.isEmpty else { return }
+        let restored = refusedMappings.restore(into: fanMappings)
+        guard restored != fanMappings else { return }
+        let changed = restored.keys.filter { restored[$0] != fanMappings[$0] }
+        fanMappings = restored
+        // The fan cards follow, as they did when the refusal moved them.
+        for fan in changed {
+            if let idx = restored[fan], customCurves.indices.contains(idx) {
+                updateFanLocalState(fanId: fan, mode: .curve, curveIdx: idx, manualPWM: nil)
+            } else {
+                updateFanLocalState(fanId: fan, mode: .auto, curveIdx: nil, manualPWM: nil)
+            }
         }
     }
 
@@ -515,10 +544,16 @@ final class FanCurveController: ObservableObject {
         }
         let held = kextMappings[fan]
         if let held, held >= 0 && held < customCurves.count {
-            if fanMappings[fan] != held { fanMappings[fan] = held }
+            if fanMappings[fan] != held {
+                refusedMappings.noteRefusal(fan: fan, userValue: fanMappings[fan] ?? -1)
+                fanMappings[fan] = held
+            }
             updateFanLocalState(fanId: fan, mode: .curve, curveIdx: held, manualPWM: nil)
         } else {
-            if fanMappings[fan] != -1 { fanMappings[fan] = -1 }
+            if fanMappings[fan] != -1 {
+                refusedMappings.noteRefusal(fan: fan, userValue: fanMappings[fan] ?? -1)
+                fanMappings[fan] = -1
+            }
             let isAuto = fans.first(where: { $0.id == fan })?.isKextAuto ?? true
             let currentPWM = fans.first(where: { $0.id == fan })?.throttlePWM
             updateFanLocalState(fanId: fan,
@@ -692,6 +727,7 @@ final class FanCurveController: ObservableObject {
 
     func deleteCurve(id: UUID) {
         guard let idx = customCurves.firstIndex(where: { $0.id == id }) else { return }
+        refusedMappings.compactOnDeletion(deletedIndex: idx)
         var updated = customCurves
         updated.remove(at: idx)
         for i in 0..<updated.count {
@@ -707,6 +743,10 @@ final class FanCurveController: ObservableObject {
     // kext writes follow through the ordered chain.
 
     func setFanMode(fanId: Int, mode: FanControlMode, curveIndex: Int? = nil, manualPWM: UInt8? = nil) {
+        // The user's pick is the one saved from now on (a curve that does
+        // not exist changes nothing, below).
+        let changesMapping = mode != .curve || customCurves.indices.contains(curveIndex ?? 0)
+        if changesMapping { refusedMappings.userChanged(fans: [fanId]) }
         switch mode {
         case .auto:
             var updated = fanMappings
@@ -761,6 +801,7 @@ final class FanCurveController: ObservableObject {
     }
 
     func setAllAuto() {
+        refusedMappings.userChanged(fans: fans.map(\.id))
         var updated = fanMappings
         var writes: [FanKextWrite] = []
         for f in fans {
@@ -773,6 +814,7 @@ final class FanCurveController: ObservableObject {
     }
 
     func setAllMaxSpeed() {
+        refusedMappings.userChanged(fans: fans.map(\.id))
         var updated = fanMappings
         for f in fans {
             updated[f.id] = -1
@@ -838,6 +880,7 @@ final class FanCurveController: ObservableObject {
         for fan in fans {
             updateFanLocalState(fanId: fan.id, mode: .auto, curveIdx: nil, manualPWM: nil)
         }
+        refusedMappings.userClearedAll()
         fanMappings = [:]
         enqueueKextWrite { controller in
             await Task.detached(priority: .userInitiated) {
@@ -879,6 +922,10 @@ final class FanCurveController: ObservableObject {
             for fan in self.fans where fan.controlMode == .manual {
                 if let pwm = fan.manualPWM { manualBefore[fan.id] = pwm }
             }
+            // A fresh full read is a new chance for writes a refusal held
+            // back (the privilege may be there now): the fans come back on
+            // the user's curves and the forced sync below writes them.
+            self.restoreRefusedMappings()
             self.rebuildFans(from: snapshots, keepingManual: manualBefore)
             let keptManual = Set(self.fans.filter { manualBefore[$0.id] != nil && $0.controlMode == .manual }.map(\.id))
             self.syncCurvesToKext(force: true)

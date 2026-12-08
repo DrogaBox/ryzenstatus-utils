@@ -1,8 +1,8 @@
 # Changelog
 
-## [1.94.0] — 2026-12-07 — kexts 3.42.0 (No kext changes)
+## [1.94.1] — 2026-12-08 — kexts 3.42.0 (No kext changes)
 
-**The mixer becomes a small desk with per-app pan, Audio Unit effects, level meters and the output in decibels, and a new File Transcription tool turns audio and video files into text on your Mac.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+**The mixer becomes a small desk with per-app pan, Audio Unit effects, level meters and the output in decibels, a new File Transcription tool turns audio and video files into text on your Mac, and fan curves you assigned stay assigned.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
 
 ### Mixer
 
@@ -21,6 +21,11 @@
 ### Sensors
 
 - **Intel processors** show the temperature of their hottest core, and Settings > Sensors lists each core by number. AMD readings are unchanged.
+
+### Fans
+
+- A fan write refused for missing privileges (for example at login, before the privilege is in place) no longer erases the curve you assigned to that fan. The fan shows as BIOS-controlled until the write can be made, and your choice is applied again on the next successful write, on the next kext connection or at the next launch. Only a change you make yourself replaces it.
+- If a fan you had put on a curve shows as BIOS-controlled after updating, assign the curve once more: the setting was lost before this fix.
 
 ### Fixes
 

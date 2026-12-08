@@ -418,6 +418,59 @@ enum FanKextWritePlan {
     }
 }
 
+// MARK: - Saved Fan Mappings
+
+/// The fan mappings the user chose, kept apart from the ones running now.
+///
+/// A write the kext refuses for privileges takes the fan off its curve in
+/// the live state, so the UI shows the BIOS in charge and the thermal guard
+/// stops retrying. The refusal can be passing (the privilege is not there
+/// yet at launch), so it must not reach what is saved: the user's value is
+/// held here and saved in place of the live one until the user changes that
+/// fan or a privileged write succeeds and the value is applied again.
+struct FanMappingRecord: Equatable {
+    /// Fans whose live mapping a refusal changed, with the user's value.
+    private(set) var heldBack: [Int: Int] = [:]
+
+    var isEmpty: Bool { heldBack.isEmpty }
+
+    /// A refused write is moving `fan` off `userValue` in the live state.
+    /// A fan refused twice keeps the first value: that one is the user's.
+    mutating func noteRefusal(fan: Int, userValue: Int) {
+        if heldBack[fan] == nil { heldBack[fan] = userValue }
+    }
+
+    /// The user set these fans themselves: their new value is the one saved.
+    mutating func userChanged<S: Sequence>(fans: S) where S.Element == Int {
+        for fan in fans { heldBack[fan] = nil }
+    }
+
+    /// The user turned the curves off: nothing is held any more.
+    mutating func userClearedAll() {
+        heldBack = [:]
+    }
+
+    /// A curve was deleted: the held values follow the same compaction as
+    /// the live ones.
+    mutating func compactOnDeletion(deletedIndex: Int) {
+        heldBack = FanCurveDefinition.compactMappingsOnDeletion(mappings: heldBack, deletedIndex: deletedIndex)
+    }
+
+    /// What goes to UserDefaults: the live mappings with the user's value in
+    /// place of every refused one.
+    func saved(live: [Int: Int]) -> [Int: Int] {
+        live.merging(heldBack) { _, user in user }
+    }
+
+    /// The live mappings with the user's values back, emptying the record,
+    /// for when the writes can be tried again.
+    mutating func restore(into live: [Int: Int]) -> [Int: Int] {
+        let restored = saved(live: live)
+        heldBack = [:]
+        return restored
+    }
+}
+
 // MARK: - Hardware Safety Bounds
 
 public enum AMDFanSafety {
