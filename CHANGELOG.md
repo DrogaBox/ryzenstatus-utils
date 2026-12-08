@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.94.4] — 2026-12-08 — kexts 3.43.0
+
+**On boards with a Nuvoton NCT6799D, fan channels the board does not wire are no longer listed as fans.** The AMD processor kexts move to 3.43.0: replace both kexts in your EFI together, as always.
+
+### Fans
+
+- **NCT6799D**: the kext reads the chip's pin configuration at startup, the way the Linux `nct6775` driver does, and a fan channel whose tachometer and PWM pins are both given to other functions is left out of the fan list. The other fans keep their numbers, so curves, names and hidden fans stay on the same headers. If a left-out channel ever reads a turning fan, it is listed again.
+- A fan header that exists on the board but has nothing plugged in still reads 0 rpm: the chip cannot tell it from a stopped fan. Hide it from the fan list if you do not want to see it.
+- A stopped fan, for example in a zero-RPM fan mode, keeps showing a trusted 0 rpm.
+- Other Super I/O chips are unchanged.
+
+### Sensors
+
+- The processor kext also publishes the CPU package temperature as `TCAD` and the package power as `PCPT`, two names that monitoring apps such as Stats look for.
+
 ## [1.94.3] — 2026-12-08 — kexts 3.42.0 (No kext changes)
 
 **RyzenStatus uses less processor time in the background after Settings has been opened.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.

@@ -1638,13 +1638,16 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             // Same shared cache as selector 93: tachometers and duty estimate
             // are refreshed together, at most once a second.
             provider->refreshFanTelemetryIfStale();
-            // One uint64_t per fan: bits 15:8 throttle, bit 1 tachometer
-            // reading trusted (the driver holds the last good RPM otherwise),
-            // bit 0 BIOS auto control. All other bits are zero.
+            // One uint64_t per fan: bits 15:8 throttle, bit 2 input not
+            // wired on this board (3.43.0; the app leaves the fan out, its
+            // index keeps its slot), bit 1 tachometer reading trusted (the
+            // driver holds the last good RPM otherwise), bit 0 BIOS auto
+            // control. All other bits are zero.
             uint32_t copyCount = (maxLen / sizeof(uint64_t) < numFans) ? (maxLen / sizeof(uint64_t)) : numFans;
             for (uint32_t i = 0; i < copyCount; i++) {
                 int fan = (int)i;
                 dataOut[i] = (uint64_t)provider->superIO->getFanThrottle(fan) << 8
+                           | (provider->superIO->isFanPresent(fan) ? 0u : 0x4u)
                            | (provider->superIO->getFanRPMValid(fan) ? 0x2u : 0u)
                            | (provider->superIO->getFanAutoControlMode(fan) ? 0x1u : 0u);
             }
