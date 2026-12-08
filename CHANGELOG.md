@@ -8,6 +8,7 @@
 
 - **English**: buttons, menu items, window and section titles use title-style capitalization, as macOS does ("Add an App…", "Custom Profiles", "Export Settings…"), while control labels such as "Idle threshold" or "Package power" use sentence case, like System Settings. The CPU Profile footer now says what a kext is, and the OC mode footer what the SMU is.
 - **Spanish**: titles and labels capitalize only their first word ("Control de ventiladores y refrigeración", "Umbral de inactividad"), as Apple does in Spanish. Every text now uses the same "tú" form; a few still used the Argentine "vos" form ("relanzá", "Agregá"). "Bypass" becomes "Omitir privilegios de root", "En batería" becomes "Con batería", the SMU diagnostics button no longer talks about a "buzón", and the Keep Awake mentions use its Spanish name, «Mantener activo».
+- **Other languages**: "Loading AMD power controls…" and a few CPPC, SPPT and clock labels that still showed in English are now translated.
 
 ## [1.94.3] — 2026-12-08 — kexts 3.42.0 (No kext changes)
 
