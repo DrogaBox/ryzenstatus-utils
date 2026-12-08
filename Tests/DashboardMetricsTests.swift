@@ -154,6 +154,23 @@ enum DashboardMetricsTests {
                      "Validation takes its snapshot on request and holds nothing open")
         suite.expect(!SettingsLivePage.amdOverclocking.holdsMonitorClient && SettingsLivePage.amdOverclocking.holdsLiveSync,
                      "Overclocking reads only the kext caches")
+
+        // A closed Settings window lets its pages go: kept, they re-evaluated
+        // on every system monitor tick with nobody looking.
+        let delegate = source("Sources/RyzenStatus/App/AppDelegate.swift", suite)
+        suite.expect(delegate.contains("NSHostingController(rootView: SettingsWindowRoot())")
+                     && !delegate.contains("NSHostingController(rootView: SettingsView())"),
+                     "the Settings window hosts the root that can drop its pages")
+        let open = delegate.range(of: "func openSettingsWindow()").map { String(delegate[$0.upperBound...].prefix(4_000)) } ?? ""
+        suite.expect(open.contains("SettingsWindowContent.shared.set(true)") && open.contains("layoutSubtreeIfNeeded()"),
+                     "opening Settings loads and lays out the pages before the window shows")
+        let close = delegate.range(of: "func windowWillClose(").map { String(delegate[$0.upperBound...].prefix(1_600)) } ?? ""
+        suite.expect(close.contains("SettingsWindowContent.shared.set(false)") && close.contains("!window.isVisible"),
+                     "closing Settings drops the pages once the window is off screen")
+        let content = SettingsWindowContent()
+        content.set(true)
+        content.set(false)
+        suite.expect(!content.isLoaded, "the pages are dropped when the window closes")
     }
 
     // MARK: - Process rows

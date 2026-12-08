@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.94.3] — 2026-12-08 — kexts 3.43.0
+## [1.94.4] — 2026-12-08 — kexts 3.43.0
 
 **On boards with a Nuvoton NCT6799D, fan channels the board does not wire are no longer listed as fans.** The AMD processor kexts move to 3.43.0: replace both kexts in your EFI together, as always.
 
@@ -14,6 +14,30 @@
 ### Sensors
 
 - The processor kext also publishes the CPU package temperature as `TCAD` and the package power as `PCPT`, two names that monitoring apps such as Stats look for.
+
+## [1.94.3] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+
+**RyzenStatus uses less processor time in the background after Settings has been opened.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Performance
+
+- **Closed Settings window**: closing Settings now lets its pages go, and opening it again loads them, on the page you left. Before, the last page stayed loaded in the closed window and redrew on every reading. With a metric pinned to the menu bar, and the Sensors page as the last one shown, that cost one to three percent of a core all the time; now a closed Settings window costs nothing.
+- **Now Playing**: where the system refuses the media session reader, it is tried less and less often (from once a minute up to once every half hour) instead of three times a minute for as long as the app runs. A successful reading brings it back to normal at once.
+
+## [1.94.2] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+
+**Settings are saved only when the hardware takes them, and turning fan curves off no longer forgets which fan follows which curve.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Fans
+
+- **Curves switch**: turning dynamic fan curves off hands every fan to the BIOS but keeps the curve you assigned to each one. Turning the switch back on, or picking a curve for any fan, puts every fan back on its curve. Before, turning the switch off erased all the assignments.
+- **Saved curves are never lost to a bad read**: if the saved curves or assignments cannot be read (for example after a format change), the app falls back to its default curves as before, but now keeps a copy of the unreadable data instead of writing over it.
+
+### Power
+
+- **Presets and custom profiles**: a preset or profile the kext does not fully apply (a timeout, an unsupported or out-of-range value, not only missing privileges) is no longer saved as the one in use. The previous preset, profile and EPP stay saved and are written to the processor again, so the settings that did land do not stay in force under the old name. The reason is shown, with a second one if writing the previous choice back fails too, and Auto EPP is switched back on if applying the preset had turned it off.
+- **Gaming Mode**: if the Extreme preset cannot be applied, Gaming Mode stays off, Auto EPP resumes and the menu bar icon and Keep Awake are restored, with the reason shown. Before, the mode stayed on and Auto EPP stayed paused at every launch after, while the processor ran your usual profile.
+- **Adaptive power limit**: the target temperature is kept inside its 60–95 °C range even when it comes from an imported or hand-edited setting.
 
 ## [1.94.1] — 2026-12-08 — kexts 3.42.0 (No kext changes)
 
