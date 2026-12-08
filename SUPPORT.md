@@ -22,7 +22,9 @@ Please keep security vulnerabilities out of public issues. The [security policy]
 - [Privacy](docs/PRIVACY.md), what does and does not leave your Mac
 - [Permissions](docs/PERMISSIONS.md), every macOS permission explained
 - [Troubleshooting](docs/TROUBLESHOOTING.md), the common fixes
-- [Updating the AMD kexts](docs/KEXTS.md), replacing the pair in your EFI safely
+- [Installing and updating the AMD kexts](docs/KEXTS.md), adding or replacing the pair in your EFI safely
+- [Glossary](docs/GLOSSARY.md), the AMD terms used in the app
+- [One CCD per app](docs/CCD_SCHEDULER.md), the optional scheduler kext
 - [GPU control](docs/GPU_CONTROL.md) and [AMD Radeon RX 6000](GPU/README.md), the GPU parts
 - [Contributing](CONTRIBUTING.md), building and contributing
 

@@ -61,7 +61,7 @@ Since macOS 15.4, Now Playing reads Music and Spotify by asking them directly, w
 
 - **A control says your processor does not accept it.** The driver reports what each family supports, and the app only offers those controls. The table of families and command sets is in the [driver README](../SMCAMDProcessor_Source/README.md#supported-amd-processors).
 - **Changes are refused.** Hardware writes need root, or the `-amdpnopchk` boot argument on a trusted personal machine. Reading telemetry needs neither.
-- **The app warns about the driver version.** Install the two kexts from the same release as the app, into `EFI/OC/Kexts`, and restart. [Updating the AMD kexts](KEXTS.md) has the steps, with a way back if the Mac does not boot.
+- **The app warns about the driver version.** Install the two kexts from the same release as the app, into `EFI/OC/Kexts`, and restart. [Installing and updating the AMD kexts](KEXTS.md) has the steps, with a way back if the Mac does not boot.
 - **The Mac restarts while booting after a kext update.** Add `-amdoff` to OpenCore's boot-args so the CPU kext does not start, or boot your backup EFI; then restore the old kexts. [Updating the AMD kexts](KEXTS.md#4-if-the-mac-does-not-boot) has both steps.
 - **You want to know whether the energy preference reaches the CPU.** Settings › AMD Ryzen › Hardware Validation shows the path it takes (CPPC MSRs or ACPI) and can read the values back from the firmware.
 - **Deep idle cannot be switched on.** The `amdcstate=1` or `-amdnoidle` boot arguments forbid it; remove them and restart.
@@ -83,6 +83,13 @@ NVIDIA cards and NullMoth are not supported or tested.
 - **The installer warns about NootRX.** NootRX replaces the card's firmware with its own, and the decoders were tested only with Apple's. The warning blocks nothing. On cards Apple's driver already supports (RX 6800, 6800 XT, 6900 XT, RX 6600, 6600 XT) the warning also says NootRX is not needed there and names WhateverGreen as the alternative if videos freeze the Mac. Which one you use is your choice.
 - **The installer asks for `--efi`.** Since 1.92.0 the installers that put a kext on the EFI pick the right copy on their own when OpenCore is on more than one disk: the one whose kexts match the running ones, or, for identical copies, the one on macOS's own disk. If an older installer stopped and asked, run the current one.
 - **Safari or apps do not load the video decoders.** The decoders are ad-hoc signed, so macOS must accept them: with AMFIPass active, with the VCNVTLoader kext, or with AMFI switched off (`amfi=0x80`). `-amfipassoff` or `-liluoff` switch AMFIPass off, and then the loader or `amfi=0x80` is needed. The GPU installer reads your setup and tells you which one applies.
+
+## Sleep, wake, USB and audio
+
+RyzenStatus does not map USB ports, patch ACPI or install an audio driver, so it does not change how the Mac sleeps or which built-in audio outputs work.
+
+- **The Mac does not sleep, wakes at once, or USB devices stop after a wake.** On a Hackintosh these usually come from the USB port map or ACPI in your EFI, not from this app. A Hardware Validation check for the USB map and for sleep and wake is coming in the next release.
+- **No built-in analog audio.** That depends on the audio driver you chose for your EFI (AppleALC with AppleHDA, HDAUniversal, VoodooHDA or others); RyzenStatus does not ship one and works with any of them. The mixer works on each app's audio and needs no driver: it also works with USB, HDMI, DisplayPort and Bluetooth outputs.
 
 ## Resetting permissions
 

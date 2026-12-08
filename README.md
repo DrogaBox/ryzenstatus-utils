@@ -45,6 +45,7 @@ You install only the parts you want. There is no account, no telemetry and no su
 
 - **macOS 14 Sonoma through macOS 26 Tahoe**, on an Intel or AMD Mac. The app is built for x86_64.
 - **For the AMD pages** (telemetry, fan curves, power presets): a Hackintosh with an **AMD Ryzen CPU** and the two kexts that ship with each release, `AMDRyzenCPUPowerManagement.kext` and `SMCAMDProcessor.kext` (they support macOS 13 Ventura through macOS 26 Tahoe). Supported: Ryzen 1000 through Ryzen 9000, Threadripper 1000 through 7000, and the Raven Ridge, Picasso, Renoir, Cezanne, Rembrandt and Phoenix APUs. The per-family table is in the [driver README](SMCAMDProcessor_Source/README.md#supported-amd-processors). Ryzen 7000 and 9000 (Zen 4 and Zen 5) have the fewest reports so far; the report in **Settings › AMD Ryzen › Hardware Validation** is how support for them gets better.
+- **On an AMD APU**, the AMD pages cover the CPU side (telemetry and power). The GPU parts below are for Radeon RX 6000 cards only, not for integrated graphics.
 - **Without an AMD CPU**, everything outside the AMD pages works the same. On Intel processors the monitor shows the hottest core's temperature, and Settings › Sensors lists each core.
 - **Optional, for AMD Radeon RX 6800, 6800 XT and 6900 XT:** an OpenCore EFI with Lilu 1.7.0 or newer for the GPU parts. Some of them need authenticated root or part of SIP turned off; [GPU/README.md](GPU/README.md#before-you-start) says which.
 - **Optional, for Ryzen CPUs with two or more CCDs:** `AMDCCDScheduler.kext`, see [One CCD per app](#one-ccd-per-app-optional).
@@ -65,7 +66,10 @@ The disk image's **Kexts** folder holds the pair for this release. Copy both int
 
 - Always install the two kexts together, from the same release as the app. Since 3.42.0 a mixed pair reads wrong values.
 - Each changelog entry names the kext version in its title, for example "kexts 3.42.0 (No kext changes)", so you can tell when your EFI needs an update.
-- Keep a copy of the EFI that boots today. [Updating the AMD kexts](docs/KEXTS.md) walks through the update and the way back.
+- They replace the original SMCAMDProcessor project's kexts (same bundle identifiers): take any older copy out of your EFI.
+- Keep a copy of the EFI that boots today. [Installing and updating the AMD kexts](docs/KEXTS.md) has the `config.plist` entries, the check after the restart, and the way back if the Mac does not boot.
+
+After the restart, the kext version row in **Settings › AMD Ryzen › Hardware Validation** should pass.
 
 Without the kexts the app still runs; only the AMD pages stay empty.
 
@@ -128,7 +132,7 @@ Settings is grouped by tool and searchable down to the exact setting. The menu b
 
 ### AMD Ryzen: power, fans and sensors
 
-All AMD pages live in the **AMD Ryzen** section of Settings: Dashboard, Fans & Cooling, AMD Ryzen Power, AMD Overclocking, Sensors and Hardware Validation. They need the two AMD kexts.
+All AMD pages live in the **AMD Ryzen** section of Settings: Dashboard, Fans & Cooling, AMD Ryzen Power, AMD Overclocking, Sensors and Hardware Validation. They need the two AMD kexts. The [glossary](docs/GLOSSARY.md) explains the terms below.
 
 - **Telemetry.** Package and per-core temperatures, CCD temperatures, power against the PPT limit, and per-core clocks. The SMU per-core telemetry is in the Monitor's Processor section.
 - **Fan curves.** Curves are evaluated inside `AMDRyzenCPUPowerManagement.kext` every 500 ms, with smoothing, hysteresis, ramp limits and an emergency guard (85 °C or more sends the fan to at least PWM 200). They keep running with the app closed and are put back at launch and after the kext reconnects. The editor has four curve slots, a live sensor marker and explicit Apply and Revert, and a curve can follow the GPU temperature. Turning curves off hands the fans to the BIOS but keeps which fan follows which curve.
@@ -154,7 +158,7 @@ For the Radeon RX 6800, 6800 XT and 6900 XT on an OpenCore Mac (an RX 6950 XT sh
 - **Hardware video decoding.** Safari, Chrome and Firefox play AV1 and VP9 on the GPU, YouTube in 4K60 included, with HDR colour information. Video keeps playing through a system sleep. Optional decoders handle MPEG-2, VC-1 and MPEG-4 (macOS 26.7.2 to 26.7.4) and JPEG / Motion JPEG (macOS 26.7.3). VP9 in WebM and Matroska can decode on the GPU in DaVinci Resolve with an optional library.
 - **Hardware encoding.** HEVC and H.264 encoding keep the video engine's clocks up, so OBS records 4K60 without repeated frames. The encoding fix also corrects 10-bit HEVC (Main10), decodes Continuity Camera and FaceTime video on the GPU, fixes outgoing FaceTime video on MacPro7,1 and iMacPro1,1 board IDs, and has an optional low-latency H.264 mode for call apps (off by default).
 - **GPU sensors.** With GPUSensors.kext: edge, memory and VR temperatures, voltages, throttling, video and fabric clocks and the PCIe link, which Apple's driver reads and keeps hidden.
-- **GPU control.** With GPUSensors.kext, on the RX 6800 XT and RX 6900 XT: power limit, a five-point fan curve with zero RPM, minimum and maximum GFX clock, GFX undervolt, an Overclock section (off by default), and named profiles. Every range comes from the card itself, and everything goes back to stock when RyzenStatus quits, stops answering or the Mac sleeps. Memory clock and fast timings are not offered because the macOS driver cannot apply them. Changes need your administrator password until restart; **Allow changes after restart too** brings remembered settings back after a reboot. Every control and limit: [docs/GPU_CONTROL.md](docs/GPU_CONTROL.md).
+- **GPU control.** With GPUSensors.kext, on the RX 6800 XT and RX 6900 XT: power limit, a five-point fan curve (zero RPM can be switched off, so the fan always spins, but not forced on), minimum and maximum GFX clock, GFX undervolt, an Overclock section (off by default), and named profiles. Every range comes from the card itself, and everything goes back to stock when RyzenStatus quits, stops answering or the Mac sleeps. Memory clock and fast timings are not offered because the macOS driver cannot apply them. Changes need your administrator password until restart; **Allow changes after restart too** brings remembered settings back after a reboot. Every control and limit: [docs/GPU_CONTROL.md](docs/GPU_CONTROL.md).
 
 Every part runs only on the macOS builds it was checked against and stays off on any other one. What each needs, what was run on which card, and how to build it: [GPU/README.md](GPU/README.md).
 
@@ -269,7 +273,7 @@ To remove RyzenStatus completely, including its settings, login item and permiss
 ./Tools/uninstall.sh
 ```
 
-The Radeon RX 6000 parts are removed with their own installer, from the **GPU RX 6000** folder of the disk image. The AMD kexts stay in your EFI until you take them out of `EFI/OC/Kexts` and `config.plist`.
+The script lives in this repository: run it from a clone, or download `Tools/uninstall.sh` on its own. The Radeon RX 6000 parts are removed with their own installer, from the **GPU RX 6000** folder of the disk image. The AMD kexts stay in your EFI until you take them out of `EFI/OC/Kexts` and `config.plist`.
 
 ## When something misbehaves
 
@@ -280,7 +284,8 @@ The [troubleshooting guide](docs/TROUBLESHOOTING.md) covers the common cases: th
 - [Privacy](docs/PRIVACY.md), what does and does not leave your Mac
 - [Permissions](docs/PERMISSIONS.md), every macOS permission in plain words
 - [Troubleshooting](docs/TROUBLESHOOTING.md), the common fixes
-- [Updating the AMD kexts](docs/KEXTS.md), replacing the pair in your EFI safely
+- [Installing and updating the AMD kexts](docs/KEXTS.md), adding or replacing the pair in your EFI safely
+- [Glossary](docs/GLOSSARY.md), the AMD terms used in the app (PPT, EPP, CC6, SMU and others)
 - [Super I/O fan chips](docs/SUPERIO.md), which chips are read and how
 - [GPU control](docs/GPU_CONTROL.md), every control, range and limit for RX 6000 cards
 - [AMD Radeon RX 6000](GPU/README.md), the video, sensor and GPU control parts
