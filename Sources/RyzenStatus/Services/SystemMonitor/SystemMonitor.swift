@@ -210,6 +210,10 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
 
     @Published private(set) var snapshot = SystemSnapshot()
 
+    /// Set only by the offscreen view cost harness (UIRefreshCostTests): no
+    /// timer and no hardware reads, snapshots come from `harnessPublish`.
+    static var harnessMode = false
+
     private let queue = DispatchQueue(label: "com.ryzenstatus.utils.system-monitor", qos: .utility)
     private var timer: Timer?
     private var intervalSeconds: Double = 1.0
@@ -775,7 +779,13 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
     private var shouldRun: Bool { fullMonitorVisible || menuPanelNeeds.any || notchDetailNeeds.any || dashboardNeeds.any || loggingNeeds.any || notchVisible || notchAccessoryMonitoring || menuBarActive || alertsActive }
 
     private func shouldSample(defaults: UserDefaults = .standard) -> Bool {
-        shouldRun && currentPlan(defaults: defaults).any
+        !Self.harnessMode && shouldRun && currentPlan(defaults: defaults).any
+    }
+
+    /// The harness's stand-in for a sampled tick; see `harnessMode`.
+    func harnessPublish(_ next: SystemSnapshot) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        snapshot = next
     }
 
     private struct SamplingPlan: Equatable {
@@ -1016,6 +1026,7 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
             DispatchQueue.main.async { [weak self] in self?.refresh(suppressImmediateGPU: suppressImmediateGPU, forcing: forcing) }
             return
         }
+        guard !Self.harnessMode else { return }
         let defaults = UserDefaults.standard
         let plan = currentPlan(defaults: defaults)
         guard plan.any else {
