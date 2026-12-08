@@ -3441,7 +3441,9 @@ bool AMDRyzenCPUPowerManagement::initSuperIO(uint16_t *chipIntel, bool allowUnlo
     // (if any) is read, they report 0 like the old locked read did.
     for (size_t i = 0; i < kMAX_FANS; i++) fanRPMCache[i] = 0;
     // Pass allowUnlock to NCT668X to prevent unprivileged firmware unlock
-    if(!superIO) superIO = ISSuperIONCT668X::getDevice(&savedSMCChipIntel, allowUnlock);
+    // The board name picks the NCT6687D fan map (MSI's NCT6687D-R boards).
+    if(!superIO) superIO = ISSuperIONCT668X::getDevice(&savedSMCChipIntel, allowUnlock,
+                                                       boardInfoValid ? boardName : nullptr);
     // Only privileged callers may clear the NCT67XX I/O-space lock.
     if(!superIO) superIO = ISSuperIONCT67XXFamily::getDevice(&savedSMCChipIntel, allowUnlock);
     // Only privileged callers may write the IT86XXE 16-bit tachometer enable register (0x0c).
@@ -3458,6 +3460,8 @@ bool AMDRyzenCPUPowerManagement::initSuperIO(uint16_t *chipIntel, bool allowUnlo
         lastPWMAssertMs[i] = 0;
     }
     fanTelemetryLastMs = 0;
+    voltageDemandMs = 0;
+    voltageLastMs = 0;
     firmwareTempLastMs = 0;
     firmwareTempTrustedMs = 0;
     // Reset per-curve hysteresis state on re-probe
@@ -3535,9 +3539,14 @@ void AMDRyzenCPUPowerManagement::refreshFanTelemetryIfStale() {
     fanTelemetryLastMs = now;
     // RPMs first: under firmware control the duty register reads 0 and
     // updateFanControl() estimates the duty from the tachometer just read.
+    const bool voltagesWanted = voltageDemandMs != 0 && now - voltageDemandMs < kVOLTAGE_DEMAND_WINDOW_MS;
     superIO->beginAccess();
     superIO->updateFanRPMS();
     superIO->updateFanControl();
+    if (voltagesWanted) {
+        superIO->updateVoltages();
+        voltageLastMs = now;
+    }
     superIO->endAccess();
 
     int fans = superIO->getNumberOfFans();

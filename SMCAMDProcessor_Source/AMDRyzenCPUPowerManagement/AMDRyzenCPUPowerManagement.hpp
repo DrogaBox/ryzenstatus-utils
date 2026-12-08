@@ -238,6 +238,14 @@ public:
     uint64_t fanTelemetryLastMs {0};
     void refreshFanTelemetryIfStale();
 
+    // Board voltages ride the same pass, but only while someone reads them:
+    // selector 105 stamps voltageDemandMs, and the pass reads the analog
+    // inputs for kVOLTAGE_DEMAND_WINDOW_MS after that. voltageLastMs is when
+    // they were last read. Caller holds superIOLock.
+    static constexpr uint64_t kVOLTAGE_DEMAND_WINDOW_MS = 5000;
+    uint64_t voltageDemandMs {0};
+    uint64_t voltageLastMs {0};
+
     // Cached fan readings for the SMC plugin, never touching the hardware.
     // fanCount() takes superIOLock briefly (the chip object can be replaced
     // by a re-probe) and runs once, when the plugin builds its keys; it is

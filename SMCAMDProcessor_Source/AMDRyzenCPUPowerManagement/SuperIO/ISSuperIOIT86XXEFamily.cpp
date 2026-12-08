@@ -17,7 +17,7 @@ struct ChipAccess {
 }
 
 ISSuperIOIT86XXEFamily::ISSuperIOIT86XXEFamily(int psel, uint16_t addr, uint16_t chipIntel, uint16_t gpioAddr, bool allowUnlock,
-                                               uint8_t ecConfig, uint8_t smbusBits)
+                                               uint8_t ecConfig, uint8_t smbusBits, bool avcc3)
 {
     lpcPortSel = psel;
     chipAddr = addr;
@@ -59,6 +59,27 @@ ISSuperIOIT86XXEFamily::ISSuperIOIT86XXEFamily(int psel, uint16_t addr, uint16_t
     {
         fanDefaultControlMode[i] = readByte(regPwmCtrl[i]);
         fanDefaultExtControlMode[i] = readByte(kFAN_PWM_CTRL_EXT_REGS[i]);
+    }
+
+    // Analog inputs. ADC step: 10.9 mV on the IT8665E, 12 mV on the others
+    // (Linux it87 FEAT_10_9MV_ADC / FEAT_12MV_ADC, adc_lsb()).
+    {
+        const bool is8665 = chipIntel == CHIP_IT8665E;
+        const uint8_t bank = enterBank0();
+        const uint8_t temp456 = is8665 ? 0 : readByte(kTEMP456_ENABLE_REG);
+        leaveBank0(bank);
+        voltageCount = kVOLTAGE_INPUTS;
+        voltageStep = is8665 ? 1090 : 1200;
+        for (int i = 0; i < voltageCount; i++) {
+            bool present = i < 9;
+            if (i == 9) present = is8665 || avcc3;
+            if (i >= 10) present = !is8665 && ((temp456 >> (2 * (i - 10))) & 0x03) == 0x01;
+            voltageNames[i] = kVOLTAGE_NAMES[i];
+            voltageFlags[i] = (uint8_t)((present ? kVOLTAGE_PRESENT : 0)
+                                        | ((kVOLTAGE_DOUBLED_MASK & (1u << i)) ? kVOLTAGE_DOUBLED : 0));
+        }
+        IOLog("IT%04XE voltages: AVCC3 %s, register 0x77 0x%02x\n", chipIntel,
+              (is8665 || avcc3) ? "on" : "off", temp456);
     }
 
     if (allowUnlock && chipIntel == CHIP_IT8665E) {
@@ -164,8 +185,13 @@ ISSuperIOIT86XXEFamily* ISSuperIOIT86XXEFamily::getDevice(uint16_t* chipIntel, b
             IOLog("IT%04XE EC config 0x%02x, SMBus access bits 0x%02x\n", chipID, ecConfig, smbusBits);
         }
 
+        // AVCC3 (voltage input 9): global configuration register 0x2C
+        // bit 0 on the IT8686E/IT8688E/IT8689E; always there on the IT8665E.
+        // A read, in configuration mode.
+        const bool avcc3 = (ISLPCPort::readByte(portSel, 0x2C) & 0x01) != 0;
+
         exitConfig(portSel);
-        return new ISSuperIOIT86XXEFamily(portSel, devAddr, chipID, gpioAddress, allowUnlock, ecConfig, smbusBits);
+        return new ISSuperIOIT86XXEFamily(portSel, devAddr, chipID, gpioAddress, allowUnlock, ecConfig, smbusBits, avcc3);
     }
 
     return nullptr;
@@ -415,4 +441,31 @@ void ISSuperIOIT86XXEFamily::setDefaultFanControl(int fan)
     }
     writeByte(regPwmCtrl[fan], fanDefaultControlMode[fan]);
     writeByte(kFAN_PWM_CTRL_EXT_REGS[fan], fanDefaultExtControlMode[fan]);
+}
+
+uint8_t ISSuperIOIT86XXEFamily::enterBank0()
+{
+    const uint8_t found = readByte(kBANK_REG);
+    if (found & 0x60)
+        writeByte(kBANK_REG, static_cast<uint8_t>(found & 0x9f));
+    return found;
+}
+
+void ISSuperIOIT86XXEFamily::leaveBank0(uint8_t found)
+{
+    if (found & 0x60)
+        writeByte(kBANK_REG, found);
+}
+
+// One byte per input, inside one hand-over of the chip (SMBus access off,
+// bank saved) and in bank 0. An input that is not present is not read.
+void ISSuperIOIT86XXEFamily::updateVoltages()
+{
+    ChipAccess access(*this);
+    const uint8_t bank = enterBank0();
+    for (int i = 0; i < voltageCount; i++) {
+        if (voltageFlags[i] & kVOLTAGE_PRESENT)
+            storeVoltage(i, readByte(kVOLTAGE_REGS[i]));
+    }
+    leaveBank0(bank);
 }
