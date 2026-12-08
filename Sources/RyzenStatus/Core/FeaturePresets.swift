@@ -128,6 +128,9 @@ extension AppFeature {
         // IOKit plug and unplug events while its panel row is on screen.
         case .portManager, .connectedDevices:
             return .idle
+        // Works only while a dropped file is transcribed; nothing at rest.
+        case .fileTranscription:
+            return .idle
         // The tap only watches Command-Q and Command-W.
         case .quitWindowProtection:
             return .keyboard

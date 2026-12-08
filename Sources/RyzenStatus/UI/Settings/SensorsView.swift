@@ -16,7 +16,14 @@ struct SensorsView: View {
     @ObservedObject private var gpuSensorsService = GPUSensorsService.shared
 
     private var strings: SensorStrings { FeatureStrings.sensors(l10n.language) }
-    
+    /// TCxC keys are one CCD each on AMD and one core each on Intel.
+    private static let cpuPlatform = TemperatureSensorSelector.currentPlatform()
+    /// An Intel integrated GPU publishes TCGC, which would read as core 17.
+    private var intelIntegratedGPUKey: String? {
+        guard Self.cpuPlatform == .intel else { return nil }
+        return TemperatureSensorSelector.intelIntegratedGPUKey(in: Set(smcDump.readings.map(\.key)))
+    }
+
     @State private var showingCPUDetails = false
     
     var body: some View {
@@ -167,7 +174,9 @@ struct SensorsView: View {
                         Divider()
                             .padding(.vertical, 4)
                         
-                        Text(String(format: strings.ccdTemperaturesFormat, cpuSensors.count))
+                        Text(String(format: Self.cpuPlatform == .intel
+                                        ? strings.coreTemperaturesFormat : strings.ccdTemperaturesFormat,
+                                    cpuSensors.count))
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .padding(.bottom, 2)
@@ -577,13 +586,11 @@ struct SensorsView: View {
     
     private func sensorDisplayName(for key: String) -> String {
         let s = strings
-        // TC<Hex>C and TC<Hex>c are one CCD each (TC0C = CCD 1), not one core.
-        if key.hasPrefix("TC") && key.count == 4 {
-            let idx = key.index(key.startIndex, offsetBy: 2)
-            let lastChar = key.last!
-            if lastChar == "C" || lastChar == "c", let ccd = Int(String(key[idx]), radix: 16) {
-                return String(format: s.ccdTempFormat, ccd + 1)
-            }
+        if key == intelIntegratedGPUKey { return s.gpuTemperature }
+        // TC<x>C and TC<x>c are one CCD each on AMD (TC0C = CCD 1) and one
+        // core each on Intel (TC0C = core 1).
+        if let unit = TemperatureSensorSelector.cpuUnitIndex(ofKey: key, platform: Self.cpuPlatform) {
+            return String(format: Self.cpuPlatform == .intel ? s.coreFormat : s.ccdTempFormat, unit + 1)
         }
 
         switch key {
@@ -657,15 +664,12 @@ struct SensorsView: View {
     /// never fills in rows for keys that do not exist.
     private func buildCPUSensors(from filteredReadings: [SMCSensorReading]) -> [SMCSensorReading] {
         var perCCD: [Int: SMCSensorReading] = [:]
-        for sensor in filteredReadings {
+        let igpu = intelIntegratedGPUKey
+        for sensor in filteredReadings where sensor.key != igpu {
             let key = sensor.key
-            if key.hasPrefix("TC") && key.count == 4 {
-                let idx = key.index(key.startIndex, offsetBy: 2)
-                let lastChar = key.last!
-                if (lastChar == "C" || lastChar == "c"), let ccd = Int(String(key[idx]), radix: 16),
-                   perCCD[ccd] == nil || lastChar == "C" {
-                    perCCD[ccd] = sensor
-                }
+            if let unit = TemperatureSensorSelector.cpuUnitIndex(ofKey: key, platform: Self.cpuPlatform),
+               perCCD[unit] == nil || key.last == "C" {
+                perCCD[unit] = sensor
             }
         }
         return perCCD.keys.sorted().compactMap { perCCD[$0] }

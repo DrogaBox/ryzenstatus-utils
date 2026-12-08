@@ -10,6 +10,9 @@ enum CPUTemperaturePlatform: Equatable {
     case appleM3Family
     case appleM4Family
     case appleM5Family
+    /// Intel CPUs: one `TCxC` key per core, from Apple's SMC on Intel Macs
+    /// and from VirtualSMC's SMCProcessor on Intel hackintoshes.
+    case intel
     case generic
 }
 
@@ -87,7 +90,7 @@ enum TemperatureSensorSelector {
         default: return .generic
         }
 #else
-        return .generic
+        return brand.range(of: "Intel", options: .caseInsensitive) != nil ? .intel : .generic
 #endif
     }
 
@@ -109,7 +112,8 @@ enum TemperatureSensorSelector {
 
     static func hasCPUCoreSet(platform: CPUTemperaturePlatform) -> Bool {
         switch platform {
-        case .appleM1Family, .appleM2Family, .appleM3Family, .appleM4Family, .appleM5Family, .generic:
+        case .appleM1Family, .appleM2Family, .appleM3Family, .appleM4Family, .appleM5Family,
+             .intel, .generic:
             return true
         }
     }
@@ -131,15 +135,54 @@ enum TemperatureSensorSelector {
         case .appleM1Family, .appleM2Family, .appleM3Family, .appleM4Family, .appleM5Family:
             return false
 #endif
+        case .intel:
+            // Every key the generic set already counted stays, so the shown
+            // value never drops below what it was; the other cores join it.
+            return genericCPUCoreKeys.contains(key) || isIntelCoreKey(key)
         case .generic:
-            return [
-                // Intel legacy
-                "TC0D", "TC0P", "TC0C", "TCXC", "TC0E", "TC0F",
-                // AMD Ryzen (SMCAMDProcessor.kext)
-                "Tdie", "Tctl", "Tccd1", "Tccd2", "Tccd3", "Tccd4",
-                "TSI0", "TSI1", "TC0R"
-            ].contains(key)
+            return genericCPUCoreKeys.contains(key)
         }
+    }
+
+    private static let genericCPUCoreKeys: Set<String> = [
+        // Intel legacy
+        "TC0D", "TC0P", "TC0C", "TCXC", "TC0E", "TC0F",
+        // AMD Ryzen (SMCAMDProcessor.kext)
+        "Tdie", "Tctl", "Tccd1", "Tccd2", "Tccd3", "Tccd4",
+        "TSI0", "TSI1", "TC0R"
+    ]
+
+    /// `TC` + one core digit or capital letter + `C`: TC0C...TC9C, then TCAC
+    /// onwards past ten cores. The lowercase `TCxc` twins repeat the same
+    /// readings and are left out.
+    static func isIntelCoreKey(_ key: String) -> Bool {
+        let chars = Array(key.utf8)
+        guard chars.count == 4, chars[0] == UInt8(ascii: "T"), chars[1] == UInt8(ascii: "C"),
+              chars[3] == UInt8(ascii: "C") else { return false }
+        let index = chars[2]
+        return (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(index)
+            || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(index)
+    }
+
+    /// Intel Macs with integrated graphics publish the GPU as `TCGC`, which
+    /// is also the name of core 16 on CPUs with more cores. It is the GPU
+    /// only when no core past it (`TCHC`) exists.
+    static func intelIntegratedGPUKey(in names: Set<String>) -> String? {
+        names.contains("TCGC") && !names.contains("TCHC") ? "TCGC" : nil
+    }
+
+    /// The CPU unit a `TCxC`/`TCxc` key reads, counted from 0: one CCD per
+    /// key from SMCAMDProcessor (hex index), one core per key on Intel (index
+    /// 0-9 then A-Z).
+    static func cpuUnitIndex(ofKey key: String, platform: CPUTemperaturePlatform) -> Int? {
+        let chars = Array(key)
+        guard chars.count == 4, chars[0] == "T", chars[1] == "C",
+              chars[3] == "C" || chars[3] == "c" else { return nil }
+        if platform == .intel {
+            guard !chars[2].isLowercase else { return nil }
+            return Int(String(chars[2]), radix: 36)
+        }
+        return Int(String(chars[2]), radix: 16)
     }
 
 #if arch(arm64)

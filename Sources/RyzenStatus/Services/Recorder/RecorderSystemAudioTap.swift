@@ -196,7 +196,11 @@ final class RecorderSystemAudioTap: @unchecked Sendable {
             tapped = objects
             description = CATapDescription(stereoMixdownOfProcesses: objects)
         } else {
-            description = CATapDescription(stereoGlobalTapButExcludeProcesses: [ownProcess])
+            // A system-wide equalizer's daemon plays every app's sound again
+            // after processing it: heard as well, the recording would carry
+            // it twice.
+            let processors = SystemWideAudioProcessors.processorObjects(in: AppVolumeMixer.allAudioProcessObjects())
+            description = CATapDescription(stereoGlobalTapButExcludeProcesses: [ownProcess] + processors)
         }
         description.name = "RyzenStatus Recorder"
         description.isPrivate = true

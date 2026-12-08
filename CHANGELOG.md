@@ -1,5 +1,37 @@
 # Changelog
 
+## [1.94.1] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+
+**The mixer becomes a small desk with per-app pan, Audio Unit effects, level meters and the output in decibels, a new File Transcription tool turns audio and video files into text on your Mac, and fan curves you assigned stay assigned.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Mixer
+
+- **Pan**: each app gets a small round pan control beside its volume slider. Twelve o'clock is centre, a double-click recentres it, and no position makes an app louder. Pans are saved per app and travel with settings backups.
+- **Effects**: an **fx** button on each app's row opens its effect chain right under the row. Add any installed Audio Unit effect, turn each one on or off, reorder them, and open a plugin's own window, or plain controls for a plugin that has none. Effects run before the app's fader and pan, as on a mixing desk, and adding or removing one does not click.
+- **Level meters**: a thin meter under each playing app and under the output shows the level after effects, fader and pan, green to yellow to red where the limiter starts. Metering only listens: it never changes what an app plays. A setting in the panel turns the meters off.
+- **Output in decibels**: the output row shows its volume in dB beside the percentage, from the device's own reading when it reports one.
+- **System-wide equalizers left alone**: the daemon of a system-wide equalizer no longer shows up under Other Audio, where adjusting it could mute every app, and recording system audio no longer hears it on top of the apps it carries.
+
+### File Transcription
+
+- **A new tool**: drop audio or video files, or a folder, and get a transcript as Markdown, plain text or SRT subtitles, saved next to each file or in a folder of your choice. Speech recognition runs entirely on this Mac with the Parakeet speech model, in 25 European languages, detected on its own or set by you.
+- The model is downloaded only when you ask, checked file by file, and can be removed from the same page.
+- Files wait in a queue with progress, cancel and retry. A reading view searches the transcript and copies it as text or Markdown.
+
+### Sensors
+
+- **Intel processors** show the temperature of their hottest core, and Settings > Sensors lists each core by number. AMD readings are unchanged.
+
+### Fans
+
+- A fan write refused for missing privileges (for example at login, before the privilege is in place) no longer erases the curve you assigned to that fan. The fan shows as BIOS-controlled until the write can be made, and your choice is applied again on the next successful write, on the next kext connection or at the next launch. Only a change you make yourself replaces it.
+- If a fan you had put on a curve shows as BIOS-controlled after updating, assign the curve once more: the setting was lost before this fix.
+
+### Fixes
+
+- **Hardware Validation**: the report now waits for the kext's answer before it is shown or copied. Before, copying it without opening Settings > Power first gave an empty processor section.
+- The app is 3.9 MB smaller: release builds leave out code that nothing uses.
+
 ## [1.93.0] — 2026-12-07 — kexts 3.42.0 (No kext changes)
 
 **The companions get a theater, the Dynamic Island swipes between pages and joins your calls, the clipboard's card layout becomes a shelf over the Dock, and the Command Bar gains an emoji grid.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.

@@ -12,6 +12,7 @@ enum HardwareLayerTests {
     static func run(_ suite: TestSuite) {
         manualFansKeepTheirDuty(suite)
         curveMappingsChangeOnlyWhenNeeded(suite)
+        refusedWritesKeepTheSavedMapping(suite)
         planInvariantOverEveryState(suite)
         suspectReturnCodes(suite)
         eppWrites(suite)
@@ -56,6 +57,46 @@ enum HardwareLayerTests {
                                                      assertDutyFor: [0])
         suite.expect(afterReconnect == [.manualDuty(fan: 0, pwm: 90), .mapToCurve(fan: 1, curve: 0)],
                      "after a reconnect the manual duty is re-applied and the curve fan mapped again")
+    }
+
+    /// Issue 184: a write refused for privileges (the privilege can be late
+    /// at launch) erased the user's saved curve for good.
+    private static func refusedWritesKeepTheSavedMapping(_ suite: TestSuite) {
+        var record = FanMappingRecord()
+        var live: [Int: Int] = [6: 0, 2: 1]
+        record.noteRefusal(fan: 6, userValue: live[6] ?? -1)
+        live[6] = -1
+        suite.expect(live[6] == -1 && record.saved(live: live) == [6: 0, 2: 1],
+                     "a refused write puts the fan on the BIOS live, and the saved mapping keeps its curve")
+
+        record.noteRefusal(fan: 6, userValue: live[6] ?? -1)
+        suite.expect(record.saved(live: live)[6] == 0,
+                     "a second refusal does not replace the user's value with the live -1")
+
+        live[2] = -1
+        suite.expect(record.saved(live: live) == [6: 0, 2: -1],
+                     "a change the user makes to another fan is saved without losing the refused one")
+
+        var restored = record
+        live = restored.restore(into: live)
+        suite.expect(live == [6: 0, 2: -1] && restored.isEmpty,
+                     "after a privileged write lands the refused fan goes back on its curve")
+
+        var userPick = record
+        userPick.userChanged(fans: [6])
+        suite.expect(userPick.saved(live: [6: -1, 2: -1]) == [6: -1, 2: -1],
+                     "the user moving the refused fan to Auto is the value saved")
+
+        var deleted = FanMappingRecord()
+        deleted.noteRefusal(fan: 6, userValue: 2)
+        deleted.noteRefusal(fan: 7, userValue: 0)
+        deleted.compactOnDeletion(deletedIndex: 0)
+        suite.expect(deleted.saved(live: [6: -1, 7: -1]) == [6: 1, 7: -1],
+                     "deleting a curve compacts the held values like the live ones")
+
+        var cleared = record
+        cleared.userClearedAll()
+        suite.expect(cleared.saved(live: [:]) == [:], "turning the curves off saves no held value")
     }
 
     private static func curveMappingsChangeOnlyWhenNeeded(_ suite: TestSuite) {
@@ -359,6 +400,8 @@ enum HardwareLayerTests {
                      "the curve and mapping uploads go through the write chain, not their own tasks")
         suite.expect(controller.contains("kextWriteTail") && !controller.contains("kextWriteTail?.cancel()"),
                      "nothing cancels the write chain")
+        suite.expect(body(of: "persistMappings", in: controller).contains("refusedMappings.saved(live: fanMappings)"),
+                     "a refused write never reaches the saved fan mappings")
 
         let editor = source("Sources/RyzenStatus/UI/Settings/FanCurveEditor.swift", suite)
         suite.expect(!editor.contains("getTelemetry()"), "the curve editor's body makes no kext call")
