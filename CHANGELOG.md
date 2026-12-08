@@ -14,6 +14,15 @@
 
 - New README screenshots in English and dark mode: the menu bar panel's System and AMD Ryzen Power tabs, the Features, Menu bar and Dynamic Island pages, and Fans & Cooling with the curve editor.
 
+## [1.95.1] — 2026-12-08 — kexts 3.44.0 (No kext changes)
+
+**Settings > Sensors uses less processor time while it is open.** Every reading and every section stays as it was.
+
+### Performance
+
+- **Sensors page**: the page used to rebuild all of its sections each time the system monitor, the SMC sweep or the GPU sensors refreshed, about three times a second. Now each part follows only its own source: the CPU, CCD, core power and GPU rows follow the system monitor, the Voltages group follows the Super I/O readings, and the rest of the page follows the SMC sweep, which redraws nothing when no value changed.
+- **GPU temperature source**: the source picker in the GPU section is laid out on its own, so the GPU readings updating around it no longer lay it out again each second.
+
 ## [1.95.0] — 2026-12-08 — kexts 3.44.0
 
 **Settings > Sensors gets a Voltages group with the motherboard's own voltages, read from its Super I/O chip: CPU core, SoC, +12 V, +5 V, +3.3 V, standby, the CMOS battery, memory and the rest your board wires.** The AMD processor kexts move to 3.44.0: replace both kexts in your EFI together, as always.
