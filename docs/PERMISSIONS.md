@@ -1,6 +1,6 @@
 # Permissions
 
-RyzenStatus asks for a macOS permission only when a feature actually needs it, and every one of them is optional. Skip a permission and the feature that leans on it simply stays off or runs in a lighter mode, while the rest of the app carries on as normal. The first run walks you through each grant, and you can come back to it anytime from Settings under About.
+RyzenStatus asks for a macOS permission only when a feature actually needs it, and every one of them is optional. Skip a permission and the feature that leans on it simply stays off or runs in a lighter mode, while the rest of the app carries on as normal. The first run walks you through each grant, and **Settings › Features › Permissions** lists every permission with the features that use it, any time later. It also tells you when a permission you granted is no longer needed by anything.
 
 You can review or change every grant in System Settings, under Privacy and Security, and reset them whenever you like. The [troubleshooting guide](TROUBLESHOOTING.md) shows how.
 
@@ -8,12 +8,14 @@ You can review or change every grant in System Settings, under Privacy and Secur
 |---|---|---|
 | Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions |
 | Screen Recording | Yes | Window titles and thumbnails in the switcher and Dock Preview, copy text from screen, screen recordings |
-| System Audio Recording | Yes | Per app volume and output routing in the mixer |
+| System Audio Recording | Yes | Per app volume, pan, effects, level meters and output routing in the mixer |
 | Microphone | Yes | Screen recordings with microphone audio |
 | Camera | Yes | The camera preview mirror |
 | Notifications | Yes | Keep awake, battery, Monitor and update alerts |
 | Calendars | Yes | Upcoming events in the Dynamic Island |
+| Location | Yes | "Time to leave" before a calendar event with a place |
 | Bluetooth | Yes | Accessory notices in the Dynamic Island and Bluetooth sleep |
+| Files and folders | Yes | The WhatsApp Downloads organizer and the cleaner's forgotten screenshots sweep, in Downloads, Documents, Desktop and other volumes |
 | Full Disk Access | Yes | A deeper uninstaller scan and Repair permissions |
 | Administrator (one time) | Yes | Password free closed lid toggling |
 | Administrator (until restart) | Yes | Allow GPU Changes: the power limit, fan curve and clock on the GPU control page |
@@ -56,7 +58,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 
 **Why it comes up.** macOS gates app audio taps behind the System Audio Recording permission.
 
-**What uses it.** The Volume Mixer, when you lower, boost or route an app to a specific output device.
+**What uses it.** The Volume Mixer, when you lower, boost, pan or route an app to a specific output device, run an app through Audio Unit effects, or show its level meter.
 
 **If you say no.** Apps keep using normal system audio. The mixer cannot apply per app volume or output routing until the permission is granted.
 
@@ -106,6 +108,26 @@ You can review or change every grant in System Settings, under Privacy and Secur
 **If you say no.** The island simply shows no events. Everything else carries on as normal.
 
 **Optional.** Yes. Events are read on your Mac and never leave it.
+
+## Location
+
+**Why it comes up.** macOS asks before any app can read where the Mac is.
+
+**What uses it.** The Dynamic Island's **Time to leave** option. Before a timed calendar event that has a place (not an online meeting), it asks Apple Maps for the travel time from where you are, by car, on foot or by public transport, and tells you when to set off. It asks only for events starting within the next three hours.
+
+**If you say no.** The island shows no travel time. Everything else carries on as normal.
+
+**Optional.** Yes, and the option is off until you turn it on. Your location is not stored. The travel time request goes to Apple, as with any app that uses Apple Maps directions; the [privacy notes](PRIVACY.md) list it.
+
+## Files and folders
+
+**Why it comes up.** macOS asks before an app reads the Downloads, Documents or Desktop folders, or removable and network volumes.
+
+**What uses it.** The **WhatsApp Downloads** organizer, which reviews, moves or trashes only the WhatsApp files you confirm, into a folder you choose; and the cleaner, which looks for forgotten screenshots in the folder where you save them.
+
+**If you say no.** Those folders are not scanned. The rest of the cleaner keeps working.
+
+**Optional.** Yes. Nothing leaves your Mac.
 
 ## Bluetooth
 

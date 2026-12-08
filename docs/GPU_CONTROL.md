@@ -31,7 +31,7 @@ Some things hold for all of it:
 | Card | What the page does |
 |---|---|
 | RX 6800 XT (Navi 21, 73BF rev C1) | everything below; the card the kext was built and tested on |
-| RX 6900 XT (Navi 21, 73BF rev C0) | readings only: the kext reads it the same way and never writes |
+| RX 6900 XT (Navi 21, 73BF rev C0) | everything below since GPUSensors 0.9.4 (RyzenStatus 1.91.1), with the same checks; a user ran the power limit and the fan curve on one (before 0.9.4 it was readings only) |
 | RX 6800, RX 6950 XT, Pro W6800 / W6900X, every Navi 23 (RX 6600, 6600 XT, 6650 XT, Pro W6600) | not read by the control yet; the sensors still work |
 
 NVIDIA cards and NullMoth are not supported or tested.
@@ -151,7 +151,7 @@ at the first white dots). On the test card memory overclocking was unstable on W
 
 ## Other RX 6000 cards (community reports)
 
-These are for when the control supports them; today only the RX 6800 XT writes.
+The RX 6800 XT and RX 6900 XT write today; the notes on other cards are for when the control supports them.
 
 - **RX 6900 XT**: always power-limited, so overclocking gains little (about 5 to 7 % in
   games); reference cards cap memory at 2150 MHz and fast timings vary from card to card

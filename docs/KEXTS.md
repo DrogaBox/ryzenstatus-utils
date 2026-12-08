@@ -2,6 +2,8 @@
 
 RyzenStatus ships the two kexts it needs in the `Kexts` folder of the disk image: `AMDRyzenCPUPowerManagement.kext` and `SMCAMDProcessor.kext`. Always replace them as a pair, from the same release as the app, and never mix versions: `SMCAMDProcessor.kext` reads data straight out of `AMDRyzenCPUPowerManagement.kext`, and 3.42.0 changed its layout, so a 3.42.0 kext next to an older one reads wrong values. The app also runs with an older pair, but then Hardware Validation reports the driver version, and features that need the newer kext stay off (the idle clock limit needs 3.41.0 or later).
 
+Most releases do not change the kexts. Each [changelog](../CHANGELOG.md) entry names the kext version in its title, for example "kexts 3.42.0 (No kext changes)": when it says no kext changes, your EFI needs nothing. `AMDCCDScheduler.kext` has its own version and is updated only when its changelog line says so.
+
 ## 1. Keep a copy of the EFI that boots today
 
 Find your EFI partition with `diskutil list` (on most Macs it is `disk0s1`), mount it, and copy the whole `EFI` folder outside it, for example to the Desktop or to a USB stick:
