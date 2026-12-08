@@ -117,7 +117,7 @@ extension NotchCapsuleCenterStrings {
         peakFrequency: "Clock de pico / boost",
         fanSpeed: "Velocidade da ventoinha da GPU",
         boostReading: "Boost %.2f GHz",
-        clockReading: "Clock %.2f GHz",
+        clockReading: "Frequência %.2f GHz",
         fanReading: "Ventoinha GPU %.0f RPM")
     static let tr = NotchCapsuleCenterStrings(
         title: "Kapsül ortası",
@@ -264,7 +264,7 @@ extension NotchCapsuleCenterStrings {
         peakFrequency: "Clock di picco / boost",
         fanSpeed: "Velocità ventola GPU",
         boostReading: "Boost %.2f GHz",
-        clockReading: "Clock %.2f GHz",
+        clockReading: "Frequenza %.2f GHz",
         fanReading: "Ventola GPU %.0f RPM")
     static let ja = NotchCapsuleCenterStrings(
         title: "カプセルの中央",

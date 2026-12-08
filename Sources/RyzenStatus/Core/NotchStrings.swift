@@ -225,7 +225,7 @@ extension NotchStrings {
         captures: "Captures",
         newTrack: "New track",
         customizeTools: "Customize tools",
-        switchSection: "Switch section",
+        switchSection: "Switch Section",
         sectionsTitle: "Explore",
         searchSections: "Find a section",
         sectionKeyboardHint: "Use the arrow keys, then press Return",

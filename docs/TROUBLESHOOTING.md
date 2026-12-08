@@ -68,7 +68,7 @@ Since macOS 15.4, Now Playing reads Music and Spotify by asking them directly, w
 - **Two programs fight over fan control.** With kext 3.42.0, programs talking to the CPU kext coordinate fan writes so they no longer undo each other.
 - **A fan you had put on a curve shows as BIOS-controlled after an update.** Before 1.94.1 a fan write refused at login could erase the assignment. Assign the curve once more; since 1.94.1 a refused write keeps your choice and applies it again on the next successful write. Turning dynamic fan curves off also hands every fan to the BIOS, and since 1.94.2 turning them back on restores each fan's curve.
 - **An app crashes or a feature fails only on this AMD Mac.** Some apps bundle Intel code that checks for an Intel processor. **Scan Apps** under Settings › AMD Ryzen › Hardware Validation finds them and links the fixes that apply. It only reads files.
-- **Asking for help with the AMD pages.** Attach the report from **Copy validation report** in Hardware Validation: it says which processor and macOS build it came from and what the driver decoded.
+- **Asking for help with the AMD pages.** Attach the report from **Copy Validation Report** in Hardware Validation: it says which processor and macOS build it came from and what the driver decoded.
 
 If another driver also attaches to the AMD host bridge at 00:00.0 to reach the SMU, the two drivers cannot share a lock, and their SMU mailbox commands could overlap. RyzenStatus checks for that before each of those writes and pauses its own power-limit, Curve Optimizer and preset writes while the other driver is there; sensors and readings keep working. Hardware Validation shows the same warning until the other driver is removed and the Mac restarts.
 

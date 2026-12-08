@@ -70,7 +70,7 @@ extension FeatureStrings {
 
 extension GPUControlClockStrings {
     static let enUS = GPUControlClockStrings(
-        section: "GFX maximum clock",
+        section: "GFX Maximum Clock",
         fieldLabel: "GFX maximum clock in MHz",
         stepperFormat: "GFX maximum clock, steps of %d MHz",
         toggle: "Lower the maximum clock",
@@ -81,7 +81,7 @@ extension GPUControlClockStrings {
         switching: "Returning the power limit to its start-up value first…",
         outOfRangeFormat: "Choose a value from %d to %d MHz.",
         sliderHelpFormat: "From %1$d MHz to the stock maximum, %2$d MHz. Only lowers the maximum; the value is sent when you stop moving it.",
-        minSection: "GFX minimum clock",
+        minSection: "GFX Minimum Clock",
         minFieldLabel: "GFX minimum clock in MHz",
         minStepperFormat: "GFX minimum clock, steps of %d MHz",
         minToggle: "Raise the minimum clock",

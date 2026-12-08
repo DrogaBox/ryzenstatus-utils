@@ -53,11 +53,11 @@ extension MonitorCSVFeatureStrings {
         stop: "Stop",
         rowsWritten: "Rows written: %@",
         exportTitle: "History",
-        exportButton: "Export history…",
+        exportButton: "Export History…",
         exportCaption: "Saves the long history as CSV, one column per reading. Up to an hour comes in 5-second steps, longer ranges in 1-minute steps.",
         rangeLabel: "Range",
-        logFailedTitle: "CSV logging stopped",
-        exportFailedTitle: "History export failed",
+        logFailedTitle: "CSV Logging Stopped",
+        exportFailedTitle: "History Export Failed",
         writeFailedBody: "RyzenStatus could not write to “%@”."
     )
 

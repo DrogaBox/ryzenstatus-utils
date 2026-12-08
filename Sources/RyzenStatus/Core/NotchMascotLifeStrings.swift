@@ -131,7 +131,7 @@ extension FeatureStrings {
     static func notchMascotLife(_ language: AppLanguage) -> NotchMascotLifeStrings {
         switch language {
         case .enUS: return NotchMascotLifeStrings(
-            bondTitle: "Your story",
+            bondTitle: "Your Story",
             bondHint: "It grows closer the more time you spend together: pats, days side by side and the moments it reacts to. Each level unlocks something new to wear.",
             name: "Name",
             namePlaceholder: "Give it a name",

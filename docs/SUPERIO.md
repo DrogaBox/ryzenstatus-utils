@@ -17,7 +17,7 @@ reached through legacy LPC I/O ports, not PCI. Two families are supported:
 
 | Family | Driver | Parts |
 |---|---|---|
-| Nuvoton | `ISSuperIONCT668X`, `ISSuperIONCT67XXFamily` | NCT6771F … NCT6799D, NCT668X |
+| Nuvoton | `ISSuperIONCT668X`, `ISSuperIONCT67XXFamily` | NCT6779D … NCT6799D, NCT6701D, NCT668X |
 | ITE | `ISSuperIOIT86XXEFamily` | IT8688E, IT8686E, IT8665E, IT8689E |
 
 `ISSuperIOSMCFamily` is the base class. Anything added there needs an inline

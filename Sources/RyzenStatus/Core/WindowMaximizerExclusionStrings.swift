@@ -34,8 +34,8 @@ extension FeatureStrings {
 
 extension WindowMaximizerExclusionStrings {
     static let enUS = WindowMaximizerExclusionStrings(
-        listTitle: "Keep full screen in these apps",
-        addButton: "Add an app…",
+        listTitle: "Keep Full Screen in These Apps",
+        addButton: "Add an App…",
         removeButton: "Remove",
         caption: "The green button keeps its macOS behavior in these apps, so games, emulators and video players can still enter full screen."
     )

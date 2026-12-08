@@ -178,7 +178,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 - **Now Playing**, which asks Music or Spotify for the current song, its position and artwork. Since macOS 15.4 this is the only way an app can read them.
 - **Finder cut and paste**, which reads the current Finder selection and the destination folder, then moves the files.
 - **Uninstaller**, which moves leftover files to the Trash.
-- **Empty the Trash** in Quick toggles, which asks Finder to empty it. The other quick toggles, dark mode included, need no permission.
+- **Empty the Trash** in Quick Toggles, which asks Finder to empty it. The other quick toggles, dark mode included, need no permission.
 - **Homebrew manager**, which can open Terminal with the exact Homebrew install or setup command when the app should not collect a password itself.
 
 **If you say no.** Now Playing shows nothing for that player, and those Finder or Terminal handoff steps will not go through. You can switch Automation back on in System Settings, under Privacy and Security, Automation.

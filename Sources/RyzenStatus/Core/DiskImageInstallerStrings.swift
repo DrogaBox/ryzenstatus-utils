@@ -50,19 +50,19 @@ extension FeatureStrings {
 
 extension DiskImageInstallerStrings {
     static let enUS = DiskImageInstallerStrings(
-        title: "Disk image installer",
+        title: "Disk Image Installer",
         hubDescription: "Install the single app inside a disk image and clean up the download",
         useUserApplications: "Install in the Applications folder inside your home folder",
         applicationsFolder: "the Applications folder",
         userApplicationsFolder: "the Applications folder inside your home folder",
-        promptTitle: "Install this app?",
+        promptTitle: "Install This App?",
         promptBodyFormat: "%@ will be copied to %@ and the disk image ejected.",
         installButton: "Install",
-        installedTitle: "App installed",
+        installedTitle: "App Installed",
         installedBodyFormat: "%@ is ready in %@. The disk image was ejected and its download moved to Trash.",
         installedKeepingMountBodyFormat: "%@ is installed in %@, but the disk image could not be ejected. Its download was kept.",
         installedKeepingDownloadBodyFormat: "%@ is installed in %@ and the disk image was ejected, but its download could not be moved to Trash.",
-        failedTitle: "Could not install",
+        failedTitle: "Could Not Install",
         failedBody: "Nothing was changed. You can still drag the app to Applications.",
         verificationFailedBody: "This Mac could not verify the app, so nothing was installed.",
         alreadyInstalledBodyFormat: "%@ is already in Applications.",

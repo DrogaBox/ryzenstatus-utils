@@ -136,13 +136,13 @@ All AMD pages live in the **AMD Ryzen** section of Settings: Dashboard, Fans & C
 
 - **Telemetry.** Package and per-core temperatures, CCD temperatures, power against the PPT limit, and per-core clocks. The SMU per-core telemetry is in the Monitor's Processor section.
 - **Fan curves.** Curves are evaluated inside `AMDRyzenCPUPowerManagement.kext` every 500 ms, with smoothing, hysteresis, ramp limits and an emergency guard (85 °C or more sends the fan to at least PWM 200). They keep running with the app closed and are put back at launch and after the kext reconnects. The editor has four curve slots, a live sensor marker and explicit Apply and Revert, and a curve can follow the GPU temperature. Turning curves off hands the fans to the BIOS but keeps which fan follows which curve.
-- **Fan read-back.** Fan speed and duty cycle come from the board's Super I/O chip (Nuvoton NCT610XD, NCT6771F, NCT6776F, NCT6779D, NCT6791D to NCT6799D, NCT6701D and the NCT668X series; ITE IT8665E, IT8686E, IT8688E and IT8689E). Fan headers can be named or hidden. Chip details: [docs/SUPERIO.md](docs/SUPERIO.md).
+- **Fan read-back.** Fan speed and duty cycle come from the board's Super I/O chip (Nuvoton NCT6779D, NCT6791D to NCT6799D, NCT6701D and the NCT668X series; ITE IT8665E, IT8686E, IT8688E and IT8689E). Fan headers can be named or hidden. Chip details: [docs/SUPERIO.md](docs/SUPERIO.md).
 - **Power presets.** Eco, Balance, Performance and Extreme carry the PPT/TDC/EDC and Tctl limits for your CPU's class, with deep idle, boost and EPP. Each card shows the values that apply on your CPU. A preset the kext does not fully apply is not saved as the one in use, and the reason is shown.
 - **Auto EPP.** Moves between Eco, Balance and Performance by your idle and load thresholds. Options: an adaptive power limit that trims PPT above a target temperature, an idle clock limit (kext 3.41.0 or later), and a battery mode on Macs with an internal battery.
 - **Custom profiles.** Your own combination of every lever, exported to JSON, imported back, or imported from a ZenTune backup. A profile can include **Limit clock speed at idle**, so an idle cap works without Auto EPP.
 - **Deep idle (CC6), EPP and SMU controls.** Deep idle switches live, no restart. EPP goes through the CPPC MSRs or, on CPUs that publish CPPC only through ACPI (such as Ryzen 5000 desktop), through PCC. PPT/TDC/EDC (or STAPM/fast/slow on APUs), cHTC, PBO scalar, OC mode, Curve Optimizer and a boost ceiling use the command set of your CPU's family. A control your CPU does not accept says so.
 - **Gaming Mode.** One click applies the Extreme preset and keeps the display awake. If the preset cannot be applied, Gaming Mode stays off and says why.
-- **Hardware Validation.** Lists every power control your CPU accepts, the deep idle state, which path EPP takes, what the driver found in ACPI, whether another driver attaches to the AMD SMU, and whether GPUSensors.kext found a supported card. **Copy validation report** gives a report to attach to bug reports: processor name and CPUID, macOS build, CCD temperatures, per-core clocks, CPPC and EPP, and the CCD scheduler's state. Building it sends nothing to the processor.
+- **Hardware Validation.** Lists every power control your CPU accepts, the deep idle state, which path EPP takes, what the driver found in ACPI, whether another driver attaches to the AMD SMU, and whether GPUSensors.kext found a supported card. **Copy Validation Report** gives a report to attach to bug reports: processor name and CPUID, macOS build, CCD temperatures, per-core clocks, CPPC and EPP, and the CCD scheduler's state. Building it sends nothing to the processor.
 - **Apps with Intel-only code.** Also in Hardware Validation: **Scan Apps** looks for apps whose bundled Intel code can fail or crash on AMD processors (the Intel MKL processor check, used by noise suppression in some call apps, and the Intel compiler's memory routines), and links the known fixes. It only reads files; it never patches or re-signs another app.
 
 #### One CCD per app (optional)
@@ -278,7 +278,7 @@ The script lives in this repository: run it from a clone, or download `Tools/uni
 
 ## When something misbehaves
 
-The [troubleshooting guide](docs/TROUBLESHOOTING.md) covers the common cases: the app blocked on first launch, a permission that will not stick, the AMD controls, and the GPU parts. For a bug report, attach the report from **Copy validation report** in Settings › AMD Ryzen › Hardware Validation if it is about the AMD pages.
+The [troubleshooting guide](docs/TROUBLESHOOTING.md) covers the common cases: the app blocked on first launch, a permission that will not stick, the AMD controls, and the GPU parts. For a bug report, attach the report from **Copy Validation Report** in Settings › AMD Ryzen › Hardware Validation if it is about the AMD pages.
 
 ## Documentation
 

@@ -38,8 +38,8 @@ extension FeatureStrings {
 
 extension SwitcherAppRulesStrings {
     static let enUS = SwitcherAppRulesStrings(
-        listTitle: "Rules by app",
-        addButton: "Add an app…",
+        listTitle: "Rules by App",
+        addButton: "Add an App…",
         removeButton: "Remove",
         behaviorLabel: "Switcher behavior",
         showWithoutWindows: "Show without windows",

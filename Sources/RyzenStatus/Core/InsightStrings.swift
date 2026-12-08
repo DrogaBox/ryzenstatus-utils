@@ -59,7 +59,7 @@ private extension InsightStrings {
         elevatedPressure: "Elevated memory pressure",
         pressureDetail: "macOS is compressing memory or swapping to disk. Close apps you are not using to get the speed back.",
         pressureHint: "Close heavy apps",
-        rosettaTitle: "Rosetta 2 translation running",
+        rosettaTitle: "Rosetta 2 Translation Running",
         rosettaDetailFormat: "Intel apps running through translation: %d (%@).",
         rosettaHint: "Install native or Universal versions if they exist",
         tempTitleFormat: "High CPU temperature (%@)",

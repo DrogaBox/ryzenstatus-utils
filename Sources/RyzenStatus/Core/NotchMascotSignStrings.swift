@@ -105,7 +105,7 @@ extension NotchMascotSignStrings {
         thinking: "PENSANDO",
         onTheWay: "EN CAMINO",
         done: "¡LISTO!",
-        takeALook: "REVISÁ")
+        takeALook: "REVISA")
     static let sk = NotchMascotSignStrings(
         hello: "AHOJ",
         going: "IDEM",
