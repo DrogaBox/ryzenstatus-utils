@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.93.1] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+
+**Fan curves you assigned stay assigned.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Fans
+
+- A fan write refused for missing privileges (for example at login, before the privilege is in place) no longer erases the curve you assigned to that fan. The fan shows as BIOS-controlled until the write can be made, and your choice is applied again on the next successful write, on the next kext connection or at the next launch. Only a change you make yourself replaces it.
+- If a fan you had put on a curve shows as BIOS-controlled after updating, assign the curve once more: the setting was lost before this fix.
+
 ## [1.93.0] — 2026-12-07 — kexts 3.42.0 (No kext changes)
 
 **The companions get a theater, the Dynamic Island swipes between pages and joins your calls, the clipboard's card layout becomes a shelf over the Dock, and the Command Bar gains an emoji grid.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
