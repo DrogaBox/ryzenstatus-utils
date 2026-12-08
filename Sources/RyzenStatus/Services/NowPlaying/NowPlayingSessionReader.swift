@@ -75,24 +75,40 @@ struct NowPlayingSessionReading: Equatable {
     }
 }
 
-/// When the session reader may try. Three failed readings in a row rest it
-/// for a minute, during which Now Playing falls back to the scripted players.
+/// When the session reader may try. Three failed readings in a row rest it,
+/// during which Now Playing falls back to the scripted players. The first
+/// rest is a minute and each one after it, with no success in between, is
+/// twice as long, up to half an hour: where the route is refused for good,
+/// each try launches a script, and three launches a minute for as long as
+/// the app runs is work for nothing.
 struct NowPlayingReaderHealth: Equatable {
     static let failuresBeforeRest = 3
     static let restInterval: TimeInterval = 60
+    static let longestRest: TimeInterval = 30 * 60
 
     private(set) var failures = 0
     private(set) var restingUntil: TimeInterval = 0
+    /// Rests in a row since the last success.
+    private(set) var rests = 0
 
     func allows(at uptime: TimeInterval) -> Bool { uptime >= restingUntil }
 
-    mutating func recordSuccess() { failures = 0 }
+    /// How long the rest after `rests` earlier ones lasts.
+    static func rest(after rests: Int) -> TimeInterval {
+        min(longestRest, restInterval * pow(2, Double(min(rests, 16))))
+    }
+
+    mutating func recordSuccess() {
+        failures = 0
+        rests = 0
+    }
 
     mutating func recordFailure(at uptime: TimeInterval) {
         failures += 1
         guard failures >= Self.failuresBeforeRest else { return }
         failures = 0
-        restingUntil = uptime + Self.restInterval
+        restingUntil = uptime + Self.rest(after: rests)
+        rests += 1
     }
 }
 

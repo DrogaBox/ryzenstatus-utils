@@ -763,7 +763,7 @@ struct GPUControlPageContent: View {
     /// until needed; the header row toggles the whole group.
     private var detailsSection: some View {
         Section {
-            DisclosureGroup(s.detailsSection) {
+            HeaderDisclosureGroup(s.detailsSection) {
                 if let changes = input.facts?.changes {
                     LabeledContent(s.changes) { Text("\(changes)").monospacedDigit() }
                 }

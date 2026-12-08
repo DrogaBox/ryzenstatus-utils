@@ -214,7 +214,9 @@ struct FansSettingsView: View {
                             .foregroundColor(.secondary)
                     }
                     .onChange(of: autoFanCurveEnabled) { _, enabled in
-                        if !enabled {
+                        if enabled {
+                            controller.enableCurves()
+                        } else {
                             controller.disableCurves()
                         }
                     }

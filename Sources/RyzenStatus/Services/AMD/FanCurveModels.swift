@@ -407,6 +407,14 @@ enum FanKextWritePlan {
         return writes
     }
 
+    /// The mappings that run: the saved ones while the curves are on, none
+    /// while they are off. Turning the curves off hands every fan to the
+    /// BIOS but keeps the user's assignments, so turning them back on puts
+    /// each fan on its curve again.
+    static func runningMappings(saved: [Int: Int], curvesEnabled: Bool) -> [Int: Int] {
+        curvesEnabled ? saved : [:]
+    }
+
     /// The curve slot the kext holds for `fan` after `write` succeeded, or
     /// nil when the write does not change it (selector 96 leaves the
     /// mapping alone).
@@ -415,6 +423,26 @@ enum FanKextWritePlan {
         case .mapToCurve(let fan, let curve): return (fan, curve >= 0 ? curve : nil)
         case .biosControl, .manualDuty: return nil
         }
+    }
+}
+
+// MARK: - Saved Fan Settings
+
+/// Reads the fan curves and mappings saved as JSON. A value that is there
+/// but does not decode (a schema change without a migration, a damaged
+/// write) is copied aside before the caller falls back to the defaults: the
+/// controller saves whatever it loaded, so the defaults would otherwise
+/// replace the user's data at once and for good.
+enum FanSettingsBlob {
+    /// Where an unreadable value under `key` is kept.
+    static func unreadableKey(for key: String) -> String { key + ".unreadable" }
+
+    static func decode<T: Decodable>(_ type: T.Type, forKey key: String,
+                                     in defaults: UserDefaults) -> T? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        if let value = try? JSONDecoder().decode(T.self, from: data) { return value }
+        defaults.set(data, forKey: unreadableKey(for: key))
+        return nil
     }
 }
 
@@ -443,11 +471,6 @@ struct FanMappingRecord: Equatable {
     /// The user set these fans themselves: their new value is the one saved.
     mutating func userChanged<S: Sequence>(fans: S) where S.Element == Int {
         for fan in fans { heldBack[fan] = nil }
-    }
-
-    /// The user turned the curves off: nothing is held any more.
-    mutating func userClearedAll() {
-        heldBack = [:]
     }
 
     /// A curve was deleted: the held values follow the same compaction as
