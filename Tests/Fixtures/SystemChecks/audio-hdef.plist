@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+	<dict>
+		<key>IOName</key>
+		<string>pci1022,1487</string>
+		<key>IOObjectClass</key>
+		<string>IOPCIDevice</string>
+		<key>IORegistryEntryName</key>
+		<string>HDEF</string>
+		<key>alc-layout-id</key>
+		<data>
+		BwAAAA==
+		</data>
+		<key>class-code</key>
+		<data>
+		AAMEAA==
+		</data>
+		<key>device-id</key>
+		<data>
+		hxQAAA==
+		</data>
+		<key>layout-id</key>
+		<data>
+		BwAAAA==
+		</data>
+		<key>model</key>
+		<string>ALC1220 Analog HDEF</string>
+		<key>vendor-id</key>
+		<data>
+		IhAAAA==
+		</data>
+	</dict>
+</array>
+</plist>
