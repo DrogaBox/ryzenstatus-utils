@@ -1665,11 +1665,17 @@ actor ProcessorModel {
     final class FavoriteThreadsCache: @unchecked Sendable {
         private let lock = NSLock()
         private var _threads: Set<Int> = []
+        private var _scores: [UInt8] = []
         var value: Set<Int> {
             lock.lock(); defer { lock.unlock() }; return _threads
         }
-        func set(_ threads: Set<Int>) {
-            lock.lock(); _threads = threads; lock.unlock()
+        /// CPPC HighestPerformance per logical thread, trimmed to the
+        /// threads that exist; empty when the ranking is unsupported.
+        var scores: [UInt8] {
+            lock.lock(); defer { lock.unlock() }; return _scores
+        }
+        func set(_ threads: Set<Int>, scores: [UInt8] = []) {
+            lock.lock(); _threads = threads; _scores = scores; lock.unlock()
         }
     }
     nonisolated let favoriteThreadsCache = FavoriteThreadsCache()
@@ -1683,7 +1689,7 @@ actor ProcessorModel {
             supported: supported,
             scores: scores,
             logicalThreadCount: logicalThreadCount
-        ))
+        ), scores: supported ? Array(scores.prefix(max(0, logicalThreadCount))) : [])
     }
 
     /// Per-core C6 residency percentage (kext 1.20.0+, selector 32).

@@ -393,6 +393,10 @@ extension HardwareValidation {
             snapshot.ccdTempsC = packet.ccdTemperatures.prefix(ccds).map(Double.init)
             snapshot.coreClocksMHz = packet.activeFrequenciesMHz.map(Double.init)
         }
+        let kextCores = Int(controls.kextPhysicalCores)
+        snapshot.coreHighestPerf = AMDCCDTopology.perPhysicalCore(
+            ProcessorModel.shared.favoriteThreadsCache.scores,
+            physicalCount: kextCores > 0 ? kextCores : SystemMonitor.shared.snapshot.numPhysicalCores)
 
         // CPU identity: sysctl reads plus values the sync already cached.
         // Nothing here sends an SMU command or touches an MSR.

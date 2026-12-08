@@ -236,6 +236,9 @@ enum HardwareValidation {
         /// selector 100 packet, as the kext delivers them.
         var ccdTempsC: [Double] = []
         var coreClocksMHz: [Double] = []
+        /// CPPC HighestPerformance per physical core (selector 21, cached
+        /// at launch); empty when the ranking is unsupported.
+        var coreHighestPerf: [UInt8] = []
         /// Selector 23 readback: CPPC autonomous mode and the EPP the kext holds.
         var cppcActive: Bool = false
         var cppcEPP: UInt8? = nil
@@ -487,6 +490,30 @@ enum HardwareValidation {
         return lines
     }
 
+    /// "ccd cppc highest: 1=166-181 2=150-158 v-cache=1": the CPPC
+    /// HighestPerformance range of each CCD's cores and the CCD the app marks
+    /// as 3D V-Cache ("none" when it marks none), so a report from an X3D
+    /// part shows what the detection saw. Nil without CPPC scores or CCDs,
+    /// or when the cores do not split evenly over the CCDs.
+    static func ccdHighestPerfLine(_ s: Snapshot) -> String? {
+        let ccdCount = s.ccdTempsC.count
+        let count = s.coreHighestPerf.count
+        guard ccdCount > 0, count > 0,
+              AMDCCDTopology.ccd(ofPhysicalCore: 0, physicalCount: count, ccdCount: ccdCount) != nil else { return nil }
+        var groups = Array(repeating: [UInt8](), count: ccdCount)
+        for (core, perf) in s.coreHighestPerf.enumerated() {
+            if let c = AMDCCDTopology.ccd(ofPhysicalCore: core, physicalCount: count, ccdCount: ccdCount) {
+                groups[c].append(perf)
+            }
+        }
+        let ranges = groups.enumerated().map { index, values in
+            "\(index + 1)=\(values.min() ?? 0)-\(values.max() ?? 0)"
+        }
+        let cache = AMDCCDTopology.cacheCCDs(brand: s.cpuBrand, highestPerf: s.coreHighestPerf, ccdCount: ccdCount)
+        let marked = cache.isEmpty ? "none" : cache.sorted().map { String($0 + 1) }.joined(separator: ",")
+        return "ccd cppc highest: " + ranges.joined(separator: " ") + " v-cache=" + marked
+    }
+
     /// The "sensors:" block: CCD temperatures, per-core clocks, CPPC/EPP and
     /// the CCD scheduler, all as already read; nothing here asks the kext.
     static func sensorLines(_ s: Snapshot) -> [String] {
@@ -497,6 +524,7 @@ enum HardwareValidation {
             lines.append("ccd temps (\(s.ccdTempsC.count)): "
                          + s.ccdTempsC.map(decimal).joined(separator: " ") + " C")
         }
+        if let line = ccdHighestPerfLine(s) { lines.append(line) }
         if s.coreClocksMHz.isEmpty {
             lines.append("core clocks: none reported")
         } else {
