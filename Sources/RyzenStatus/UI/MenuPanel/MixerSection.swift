@@ -898,6 +898,8 @@ struct SoundOutputSwitcherControls: View {
 private struct MixerRow: View {
     @ObservedObject private var mixer = AppVolumeMixer.shared
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var effects = MixerEffects.shared
+    @State private var showsEffects = false
     @Environment(\.colorScheme) private var colorScheme
     let app: MixerApp
     let normalTint: Color
@@ -958,6 +960,7 @@ private struct MixerRow: View {
                     }
                     Spacer(minLength: 4)
 
+                    if offersEffects { effectsButton }
                     if app.persistenceID != nil {
                         Menu { arrangementActions } label: {
                             Image(systemName: "ellipsis")
@@ -1046,6 +1049,9 @@ private struct MixerRow: View {
                         .buttonStyle(.plain)
                     }
 
+                    if showsEffects && offersEffects {
+                        MixerEffectsList(app: app)
+                    }
                     if app.supportsVolumeOverride {
                         Label(sharingStrings.sharingWarning, systemImage: "exclamationmark.triangle")
                             .font(.system(size: 9.5))
@@ -1074,6 +1080,36 @@ private struct MixerRow: View {
                 }
             }
         }
+    }
+
+    /// Effects run in the app's own engine, which an AirPlay stream does not
+    /// go through, and a bypassed app has no engine at all.
+    private var offersEffects: Bool { !app.isBypassed && !playsThroughAirPlay }
+
+    /// Shows or hides the app's effects under its row. Its symbol takes the
+    /// accent color and the count when the app has effects, so a chain is
+    /// visible while the list is closed.
+    private var effectsButton: some View {
+        let count = effects.count(for: app)
+        let label = MixerEffectsStrings.localized(l10n.language).effects
+        return Button {
+            showsEffects.toggle()
+        } label: {
+            HStack(spacing: 1) {
+                Image(systemName: "fx")
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(count > 0 ? Color.accentColor : Color.secondary)
+        }
+        .buttonStyle(.borderless)
+        .help(label)
+        .accessibilityLabel("\(label): \(app.name)")
+        .accessibilityValue("\(count)")
+        .accessibilityAddTraits(showsEffects ? .isSelected : [])
     }
 
     @ViewBuilder
