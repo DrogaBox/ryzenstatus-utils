@@ -21,6 +21,7 @@ struct AmdValidationSettingsView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var controls = AmdPowerControlsModel.shared
     @ObservedObject private var fans = FanCurveController.shared
+    @ObservedObject private var systemChecks = SystemChecksModel.shared
 
     @State private var snapshot: HardwareValidation.Snapshot?
     @State private var record = HardwareValidation.Record.decode(
@@ -36,6 +37,7 @@ struct AmdValidationSettingsView: View {
         Form {
             preconditionsSection
             AmdPowerControlsValidationSection(onSynced: { refreshSnapshot() })
+            SystemChecksSections(model: systemChecks)
             probesSection
             samplesSection
             reportSection
@@ -43,6 +45,11 @@ struct AmdValidationSettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear { refreshSnapshot() }
+        // The USB, audio and sleep checks read only while the page is on
+        // screen in a visible window; leaving stops the power-log read.
+        .settingsPageActivity(.amdValidation,
+                              activate: { systemChecks.pageAppeared() },
+                              deactivate: { systemChecks.pageDisappeared() })
         // Fan count is the one precondition a topology change (kext reload, a
         // different board) shows up in without any user action.
         .onChange(of: fans.fans.count) { _, _ in refreshSnapshot() }

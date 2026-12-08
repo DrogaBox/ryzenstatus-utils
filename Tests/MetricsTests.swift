@@ -14824,6 +14824,7 @@ struct MetricsTests {
                 ("MonitorCSVTests", MonitorCSVTests.run),
                 ("SystemWideAudioProcessorsTests", SystemWideAudioProcessorsTests.run),
                 ("IntelOnlyCodeTests", IntelOnlyCodeTests.run),
+                ("SystemChecksTests", SystemChecksTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks
