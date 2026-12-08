@@ -35,7 +35,7 @@ struct AmdValidationSettingsView: View {
     var body: some View {
         Form {
             preconditionsSection
-            AmdPowerControlsValidationSection()
+            AmdPowerControlsValidationSection(onSynced: { refreshSnapshot() })
             probesSection
             samplesSection
             reportSection
@@ -347,7 +347,10 @@ struct AmdValidationSettingsView: View {
         snapshot = current
     }
 
+    /// Copies what the kext holds now, not what the page showed when it
+    /// opened: on a first visit the snapshot predates the first kext read.
     private func copyReport() {
+        refreshSnapshot()
         GeneralPasteboardAccess.shared.copyString(currentReport, ownCopy: false)
         withAnimation { showCopiedToast = true }
         Task {
