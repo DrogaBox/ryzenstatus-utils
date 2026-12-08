@@ -83,7 +83,7 @@ extension FeatureStrings {
 
 extension MenuBarGraphThemeStrings {
     static let enUS = MenuBarGraphThemeStrings(
-        title: "Graph theme",
+        title: "Graph Theme",
         lightMode: "Light menu bar",
         darkMode: "Dark menu bar",
         system: "System accent",

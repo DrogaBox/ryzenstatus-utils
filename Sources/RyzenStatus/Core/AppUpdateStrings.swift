@@ -82,7 +82,7 @@ extension FeatureStrings {
 
 extension AppUpdateStrings {
     static let enUS = AppUpdateStrings(
-        pageTitle: "App updates",
+        pageTitle: "App Updates",
         hubDescription: "Find and install updates for the apps you have",
         caption: "Looks for newer versions of the apps on this Mac and helps you finish each update from its original source.",
         panelCaption: "See which apps have a newer version",
@@ -124,7 +124,7 @@ extension AppUpdateStrings {
         onlineUnavailable: "The online check could not be completed. Other results are still shown.",
         skipVersionFormat: "Skip version %@",
         excludeApp: "Don’t check this app",
-        rulesTitle: "Update exceptions",
+        rulesTitle: "Update Exceptions",
         addException: "Add an app that should not be checked",
         skippedVersionFormat: "Skipped version %@",
         excludedApp: "Not checked until this rule is removed",

@@ -35,9 +35,9 @@ extension FeatureStrings {
 
 extension WindowPreviewExclusionStrings {
     static let enUS = WindowPreviewExclusionStrings(
-        sectionTitle: "Window thumbnails",
-        listTitle: "Pause in these apps",
-        addButton: "Add an app…",
+        sectionTitle: "Window Thumbnails",
+        listTitle: "Pause in These Apps",
+        addButton: "Add an App…",
         removeButton: "Remove",
         caption: "Window thumbnails stop while one of these apps is in front."
     )

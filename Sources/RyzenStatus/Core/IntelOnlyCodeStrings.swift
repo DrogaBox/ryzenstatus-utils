@@ -58,7 +58,7 @@ extension L10n {
 
 extension IntelOnlyCodeStrings {
     static let enUS = IntelOnlyCodeStrings(
-        title: "Apps with Intel-only code",
+        title: "Apps with Intel-Only Code",
         explanation: "Some apps bundle Intel code that only works properly on Intel processors. Some features may not work, or the app may crash, on AMD processors. RyzenStatus only reads the apps; it never changes them.",
         scanButton: "Scan Apps",
         cancelButton: "Cancel",
@@ -68,7 +68,7 @@ extension IntelOnlyCodeStrings {
         revealInFinder: "Reveal in Finder",
         kindMKL: "Intel MKL processor check",
         kindFastMemory: "Intel compiler memory routines",
-        fixHeader: "How to fix it",
+        fixHeader: "How to Fix It",
         fixupLoaded: "IntelMKLFixup is loaded, so the Intel MKL check is already taken care of.",
         fixupDescription: "A Lilu kext that answers the Intel MKL check in memory. Apps stay untouched and keep working after they update. It is still a prerelease.",
         friendlyAMDDescription: "Patches the app’s files on disk. It has to be run again after every app update, the app has to be re-signed, and Krisp needs SIP turned off.",

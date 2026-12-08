@@ -72,7 +72,7 @@ extension FeatureStrings {
 
 extension GPUControlStrings {
     static let enUS = GPUControlStrings(
-        title: "GPU control",
+        title: "GPU Control",
         control: "Status",
         bootProfile: "Boot power profile",
         powerWatch: "Power limit",

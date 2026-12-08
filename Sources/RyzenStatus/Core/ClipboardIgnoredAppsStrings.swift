@@ -34,8 +34,8 @@ extension FeatureStrings {
 
 extension ClipboardIgnoredAppsStrings {
     static let enUS = ClipboardIgnoredAppsStrings(
-        listTitle: "Apps to skip",
-        addButton: "Add an app…",
+        listTitle: "Apps to Skip",
+        addButton: "Add an App…",
         removeButton: "Remove",
         caption: "Nothing you copy in these apps is saved to the history."
     )

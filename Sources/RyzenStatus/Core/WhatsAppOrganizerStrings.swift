@@ -58,7 +58,7 @@ struct WhatsAppOrganizerStrings {
 
 extension WhatsAppOrganizerStrings {
     static let enUS = WhatsAppOrganizerStrings(
-        title: "Automatic organization",
+        title: "Automatic Organization",
         experimental: "Experimental",
         description: "Moves stable WhatsApp downloads to a dedicated folder and detects exact repeat downloads.",
         enabled: "Organize automatically",
@@ -85,7 +85,7 @@ extension WhatsAppOrganizerStrings {
         resultFormat: "%1$d moved · %2$d duplicates · %3$d failed",
         lastRunFormat: "Last organization %@: %d moved · %d duplicates · %d failed",
         neverRun: "No organization has run yet.",
-        notificationTitle: "WhatsApp organization",
+        notificationTitle: "WhatsApp Organization",
         notificationFormat: "%1$d files organized. %2$d duplicate downloads handled. %3$d failed.",
         privacyNote: "To identify exact duplicates, file bytes are read locally only while calculating a cryptographic digest. Contents and chats are never stored or uploaded."
     )

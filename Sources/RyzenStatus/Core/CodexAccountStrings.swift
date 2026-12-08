@@ -31,7 +31,7 @@ extension FeatureStrings {
     static func codexAccounts(_ language: AppLanguage) -> CodexAccountStrings {
         switch language {
         case .enUS: return CodexAccountStrings(
-            title: "Codex accounts",
+            title: "Codex Accounts",
             explanation: "Each CODEX_HOME folder you add gets its own limits card. While the AI Agents page is open, Codex checks each one about every five minutes with that folder’s own sign-in. No prompt is sent.",
             accountName: "Account name",
             remove: "Remove this account’s card",

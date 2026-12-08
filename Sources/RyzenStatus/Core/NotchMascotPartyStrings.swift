@@ -47,7 +47,7 @@ extension FeatureStrings {
                                 "Jueguito: ¿cuántas hace sin que caiga?", "Sube y sube con su hilo.", "La mullís y a dormir.",
                                 "Dorado al fuego.", "¡Chorro! Nadie queda seco.", "¡Bum! Confeti por todos lados.",
                                 "Se lanza lejos y vuelve planeando.", "Habla fuerte. Muy fuerte.", "¡Priiit! Tarjeta amarilla.",
-                                "Vueltas y vueltas hasta marearse.", "Tres pelotas y ninguna al piso.", "Cambio. ¿Me copiás?",
+                                "Vueltas y vueltas hasta marearse.", "Tres pelotas y ninguna al piso.", "Cambio. ¿Me copias?",
                                 "Un mantel, algo rico y un rincón al sol."])
         case .ptBR:
             return .init(items: ["Tambor", "Microfone", "Maracas", "Bola de futebol", "Pipa", "Travesseiro",

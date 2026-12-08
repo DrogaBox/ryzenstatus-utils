@@ -40,10 +40,10 @@ extension FeatureStrings {
 
 extension CameraPreviewFeatureStrings {
     static let enUS = CameraPreviewFeatureStrings(
-        pageTitle: "Camera preview",
+        pageTitle: "Camera Preview",
         hubDescription: "Opens a floating mirror with your camera",
         panelCaption: "Check how you look before a call",
-        openButton: "Open preview",
+        openButton: "Open Preview",
         cameraMenuLabel: "Camera",
         deniedMessage: "Camera access for RyzenStatus is turned off in System Settings.",
         noCameraMessage: "No camera detected",

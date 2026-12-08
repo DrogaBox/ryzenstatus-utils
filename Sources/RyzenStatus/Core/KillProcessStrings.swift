@@ -195,8 +195,8 @@ extension KillProcessFeatureStrings {
     )
 
     static let es = KillProcessFeatureStrings(
-        pageTitle: "Finalizar Proceso",
-        browseSubtitle: "Ver y Finalizar",
+        pageTitle: "Finalizar proceso",
+        browseSubtitle: "Ver y finalizar",
         hubDescription: "Busca procesos en ejecución y fuerza su cierre, reinícialos o finaliza árboles de procesos",
         searchPlaceholder: "Filtrar por nombre",
         columnProcess: "Proceso",
@@ -205,7 +205,7 @@ extension KillProcessFeatureStrings {
         columnPID: "PID",
         groupToggle: "Agrupar procesos relacionados",
         groupCaption: "Agrupa los procesos auxiliares bajo la app responsable de ellos.",
-        commandBarToggle: "Mostrar en la Barra de Comandos",
+        commandBarToggle: "Mostrar en la barra de comandos",
         commandBarCaption: "Añade los procesos en ejecución a la Barra de Comandos, para encontrarlos y finalizarlos sin abrir los Ajustes.",
         refreshTooltip: "Actualizar",
         pidLabelFormat: "PID %d",
