@@ -417,7 +417,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         case 6: {
             arguments->scalarOutputCount = 0;
 
-            uint32_t requiredSize = (provider->totalNumberOfPhysicalCores) * sizeof(float);
+            // Capped at MaxCpus like cases 2 and 4.
+            uint32_t numPhyCores = provider->totalNumberOfPhysicalCores;
+            if (numPhyCores > CPUInfo::MaxCpus) numPhyCores = CPUInfo::MaxCpus;
+            uint32_t requiredSize = numPhyCores * sizeof(float);
             uint32_t maxLen = arguments->structureOutputSize;
             if (maxLen < requiredSize) return kIOReturnBadArgument;
             arguments->structureOutputSize = requiredSize;
@@ -436,7 +439,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 lcpu_percore = 1;
             }
 
-            uint32_t copyCount = (maxLen / sizeof(float) < provider->totalNumberOfPhysicalCores) ? (maxLen / sizeof(float)) : provider->totalNumberOfPhysicalCores;
+            uint32_t copyCount = (maxLen / sizeof(float) < numPhyCores) ? (maxLen / sizeof(float)) : numPhyCores;
 
             for(uint32_t i = 0; i < copyCount; i++){
                 float l = pmRyzen_avgload_pcpu(i * lcpu_percore);
@@ -1667,6 +1670,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (!provider->superIOLock)
                 return kIOReturnNoDevice;
 
+            // Range-check before narrowing: a truncating cast would turn
+            // fan 2^32 into fan 0 and duty 256 into 0 (a stopped fan).
+            if (arguments->scalarInput[0] >= AMDRyzenCPUPowerManagement::kMAX_FANS || arguments->scalarInput[1] > 0xFF)
+                return kIOReturnBadArgument;
             int fanSel = (int)arguments->scalarInput[0];
             uint8_t pwm = (uint8_t)arguments->scalarInput[1];
 
@@ -2105,8 +2112,17 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if(arguments->scalarInputCount != 2)
                 return kIOReturnBadArgument;
 
+            // Range-check before narrowing: core 256 would become core 0, and
+            // offset 200 would wrap to -56. The offset arrives sign-extended
+            // (the app sends Int64 bit patterns); setCurveOptimizer's own
+            // bounds are -30..+30.
+            const int64_t offsetIn = (int64_t)arguments->scalarInput[1];
+            if (arguments->scalarInput[0] >= provider->totalNumberOfPhysicalCores
+                || arguments->scalarInput[0] >= CPUInfo::MaxCpus
+                || offsetIn < -30 || offsetIn > 30)
+                return kIOReturnBadArgument;
             uint8_t core = (uint8_t)arguments->scalarInput[0];
-            int8_t offset = (int8_t)arguments->scalarInput[1];
+            int8_t offset = (int8_t)offsetIn;
 
             // controlLock serializes every SMU write path (selectors 10, 24,
             // 25, 41, 42, 46, 50); the thermal check and the cache update in

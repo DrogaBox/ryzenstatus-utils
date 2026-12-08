@@ -14769,6 +14769,7 @@ struct MetricsTests {
                 ("LeakHistoryTests", LeakHistoryTests.run),
                 ("GPUSensorsTests", GPUSensorsTests.run),
                 ("BoardVoltageTests", BoardVoltageTests.run),
+                ("KextSelectorBoundsTests", KextSelectorBoundsTests.run),
                 ("AwdlActivityTests", AwdlActivityTests.run),
                 ("MixerPanTests", MixerPanTests.run),
                 ("MixerEffectsTests", MixerEffectsTests.run),

@@ -13,6 +13,10 @@
 - **MSI boards with the Nuvoton NCT6687D** (MAG B550 TOMAHAWK, B550-A PRO, B450/X570/B650 TOMAHAWK and the other MSI boards built on it) are now detected: their fan speeds and duty show in RyzenStatus, and their voltages in the new group, with rail names for the MAG B550 TOMAHAWK and the B550-A PRO. Fan control stays with the BIOS on this chip for now: the speed menus refuse a manual duty or a curve and say so. MSI's B840, B850 and X870 boards wire their system fans to other inputs; the kext picks that layout from the board name OpenCore passes.
 - An input that reads 0 shows "—", never 0 V, and an input the chip has switched off is not listed. The VBAT input is listed only while the board's firmware has its monitor turned on.
 
+### Fixes
+
+- The processor kext now rejects an out-of-range manual fan duty, fan number, Curve Optimizer core or Curve Optimizer offset instead of wrapping it into a valid one. A duty of 256 used to become 0, and an offset of 200 used to become −56. RyzenStatus never sent such values; other tools talking to the kext could.
+
 ## [1.94.5] — 2026-12-08 — kexts 3.43.0 (No kext changes)
 
 **Zen 4 desktop processors (Ryzen 7000) get their SMU power table read in the app, and every CCD shows its own clocks next to its temperature, with the 3D V-Cache CCD named on two-CCD X3D processors.** The AMD processor kexts stay at 3.43.0, so your EFI's CPU kexts need no change.
