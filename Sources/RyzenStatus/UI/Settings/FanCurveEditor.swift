@@ -116,6 +116,9 @@ struct InteractiveFanCurveEditor: View {
                         }
                     ))
                     .textFieldStyle(.roundedBorder)
+                    // The grouped Form would repeat the title beside the
+                    // field; it stays the field's accessibility label.
+                    .labelsHidden()
                     .frame(width: 120)
 
                     Button("+") {

@@ -348,6 +348,9 @@ struct FanControlCard: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(.primary)
+                // Without a label column the grouped Form keeps the name by
+                // its icon instead of right-aligning it.
+                .labelsHidden()
                 .frame(width: 150)
 
                 if fan.isPumpHeader {
