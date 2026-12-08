@@ -9941,6 +9941,16 @@ struct MetricsTests {
             health.recordFailure(at: 105)
             expect(!health.allows(at: 106) && !health.allows(at: 164) && health.allows(at: 165),
                    "Reader health: the third failure in a row rests it for 60 s")
+            for at in [165.0, 166, 167] { health.recordFailure(at: at) }
+            expect(!health.allows(at: 286) && health.allows(at: 287),
+                   "Reader health: a second rest with no success between is twice as long")
+            expect(NowPlayingReaderHealth.rest(after: 2) == 240
+                   && NowPlayingReaderHealth.rest(after: 20) == NowPlayingReaderHealth.longestRest,
+                   "Reader health: rests keep doubling up to half an hour")
+            health.recordSuccess()
+            for at in [300.0, 301, 302] { health.recordFailure(at: at) }
+            expect(!health.allows(at: 361) && health.allows(at: 362),
+                   "Reader health: a success brings the rest back to a minute")
 
             // Cover backoff: a library that cannot load stops covers; other
             // failures rest them and they come back.

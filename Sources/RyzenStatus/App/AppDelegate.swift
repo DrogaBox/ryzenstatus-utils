@@ -1731,7 +1731,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if popover.isShown { closePopover(preservingNotch: true) }
         let createdWindow = settingsWindow == nil
         if settingsWindow == nil {
-            let host = NSHostingController(rootView: SettingsView())
+            SettingsWindowContent.shared.set(true)
+            let host = NSHostingController(rootView: SettingsWindowRoot())
             let window = SettingsWindow(contentViewController: host)
             window.isMouseButtonCaptureActive = { MouseButtonShortcutService.isCaptureActive }
             // .miniaturizable so the Window menu's Minimize (Cmd+M) actually works.
@@ -1761,13 +1762,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         settingsWindow?.title = L10n.shared.s.settingsTitle
         if let window = settingsWindow {
+            // A closed window let its pages go: load them again and lay them
+            // out before the window is shown, so it never shows empty.
+            if !SettingsWindowContent.shared.isLoaded {
+                SettingsWindowContent.shared.set(true)
+                window.contentView?.layoutSubtreeIfNeeded()
+            }
             positionSettingsWindow(window, force: createdWindow)
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
-        // Reopening on the very page that was showing at close never runs
-        // that page's own onAppear, since its view was never removed from
-        // the hierarchy; the window itself is the only reliable signal here.
+        // The window is the signal pages go by: one shown again on its last
+        // page does not always run that page's own onAppear.
         SecureInputMonitor.shared.setSettingsWindowOpen(true)
         SettingsWindowVisibility.shared.set(true)
         DispatchQueue.main.async { [weak self] in
@@ -2601,6 +2607,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             // moment the window reopens, on this page or any other.
             SecureInputMonitor.shared.setSettingsWindowOpen(false)
             SettingsWindowVisibility.shared.set(false)
+            // Let the pages go once the window is off screen: kept, they
+            // re-evaluated on every system monitor tick for nobody.
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window, window === self.settingsWindow, !window.isVisible else { return }
+                SettingsWindowContent.shared.set(false)
+            }
             return
         }
         if window === onboardingWindow {

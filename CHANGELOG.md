@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.94.3] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+
+**RyzenStatus uses less processor time in the background after Settings has been opened.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Performance
+
+- **Closed Settings window**: closing Settings now lets its pages go, and opening it again loads them, on the page you left. Before, the last page stayed loaded in the closed window and redrew on every reading. With a metric pinned to the menu bar, and the Sensors page as the last one shown, that cost one to three percent of a core all the time; now a closed Settings window costs nothing.
+- **Now Playing**: where the system refuses the media session reader, it is tried less and less often (from once a minute up to once every half hour) instead of three times a minute for as long as the app runs. A successful reading brings it back to normal at once.
+
 ## [1.94.2] — 2026-12-08 — kexts 3.42.0 (No kext changes)
 
 **Settings are saved only when the hardware takes them, and turning fan curves off no longer forgets which fan follows which curve.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
