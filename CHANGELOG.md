@@ -1,14 +1,29 @@
 # Changelog
 
-## [1.94.7] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+## [1.94.7] — 2026-12-08 — kexts 3.43.0 (No kext changes)
 
-**Interface text reads the same way everywhere, in English and in Spanish.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+**Interface text reads the same way everywhere, in English and in Spanish.** The AMD processor kexts stay at 3.43.0, so your EFI's CPU kexts need no change.
 
 ### Interface text
 
 - **English**: buttons, menu items, window and section titles use title-style capitalization, as macOS does ("Add an App…", "Custom Profiles", "Export Settings…"), while control labels such as "Idle threshold" or "Package power" use sentence case, like System Settings. The CPU Profile footer now says what a kext is, and the OC mode footer what the SMU is.
 - **Spanish**: titles and labels capitalize only their first word ("Control de ventiladores y refrigeración", "Umbral de inactividad"), as Apple does in Spanish. Every text now uses the same "tú" form; a few still used the Argentine "vos" form ("relanzá", "Agregá"). "Bypass" becomes "Omitir privilegios de root", "En batería" becomes "Con batería", the SMU diagnostics button no longer talks about a "buzón", and the Keep Awake mentions use its Spanish name, «Mantener activo».
 - **Other languages**: "Loading AMD power controls…" and a few CPPC, SPPT and clock labels that still showed in English are now translated.
+
+## [1.94.4] — 2026-12-08 — kexts 3.43.0
+
+**On boards with a Nuvoton NCT6799D, fan channels the board does not wire are no longer listed as fans.** The AMD processor kexts move to 3.43.0: replace both kexts in your EFI together, as always.
+
+### Fans
+
+- **NCT6799D**: the kext reads the chip's pin configuration at startup, the way the Linux `nct6775` driver does, and a fan channel whose tachometer and PWM pins are both given to other functions is left out of the fan list. The other fans keep their numbers, so curves, names and hidden fans stay on the same headers. If a left-out channel ever reads a turning fan, it is listed again.
+- A fan header that exists on the board but has nothing plugged in still reads 0 rpm: the chip cannot tell it from a stopped fan. Hide it from the fan list if you do not want to see it.
+- A stopped fan, for example in a zero-RPM fan mode, keeps showing a trusted 0 rpm.
+- Other Super I/O chips are unchanged.
+
+### Sensors
+
+- The processor kext also publishes the CPU package temperature as `TCAD` and the package power as `PCPT`, two names that monitoring apps such as Stats look for.
 
 ## [1.94.3] — 2026-12-08 — kexts 3.42.0 (No kext changes)
 
