@@ -132,11 +132,7 @@ struct MonitorPanelConfig: View {
                 Text(title)
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                toggle(id)
-            }
+            .disclosureHeader(isExpanded: expansionBinding(for: id))
         }
     }
 
@@ -151,14 +147,6 @@ struct MonitorPanelConfig: View {
                 }
             }
         )
-    }
-
-    private func toggle(_ id: PanelConfigBlock) {
-        if expandedBlocks.contains(id) {
-            expandedBlocks.remove(id)
-        } else {
-            expandedBlocks.insert(id)
-        }
     }
 }
 

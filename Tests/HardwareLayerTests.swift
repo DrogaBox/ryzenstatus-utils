@@ -22,6 +22,7 @@ enum HardwareLayerTests {
         cachesClear(suite)
         wiring(suite)
         ccdSchedulerStatus(suite)
+        disclosureHeadersToggleWholeRow(suite)
     }
 
     // MARK: - Fan write plan
@@ -370,6 +371,32 @@ enum HardwareLayerTests {
         let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
         suite.expect(!text.isEmpty, "\(path) is readable")
         return text
+    }
+
+    /// Every expandable group in the UI opens from its whole header, not
+    /// only the small chevron: a plain `DisclosureGroup(` must have a label
+    /// with `.disclosureHeader` before the next group starts.
+    private static func disclosureHeadersToggleWholeRow(_ suite: TestSuite) {
+        let root = "Sources/RyzenStatus/UI"
+        let files = (FileManager.default.enumerator(atPath: root)?.allObjects as? [String] ?? [])
+            .filter { $0.hasSuffix(".swift") && !$0.hasSuffix("DisclosureHeader.swift") }
+        suite.expect(!files.isEmpty, "the UI sources are readable")
+        for file in files {
+            let text = (try? String(contentsOfFile: "\(root)/\(file)", encoding: .utf8)) ?? ""
+            var pieces = text.components(separatedBy: "DisclosureGroup(")
+            guard pieces.count > 1 else { continue }
+            var plain: [String] = []
+            for index in 1..<pieces.count where !pieces[index - 1].hasSuffix("Header") {
+                plain.append(pieces[index])
+            }
+            pieces = plain
+            for piece in pieces {
+                // The piece runs to the next group of any kind, which is enough
+                // to hold this group's label.
+                suite.expect(piece.contains(".disclosureHeader("),
+                             "\(file): a DisclosureGroup opens from its whole header")
+            }
+        }
     }
 
     /// The text of `name`'s body: from its declaration to the next `func`.
