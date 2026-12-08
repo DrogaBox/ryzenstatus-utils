@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.95.1] — 2026-12-08 — kexts 3.44.0 (No kext changes)
+## [1.95.2] — 2026-12-08 — kexts 3.44.0 (No kext changes)
 
 **Interface text reads the same way everywhere, in English and in Spanish.** The AMD processor kexts stay at 3.44.0, so your EFI's CPU kexts need no change.
 
