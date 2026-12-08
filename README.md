@@ -142,7 +142,7 @@ All AMD pages live in the **AMD Ryzen** section of Settings: Dashboard, Fans & C
 - **Custom profiles.** Your own combination of every lever, exported to JSON, imported back, or imported from a ZenTune backup. A profile can include **Limit clock speed at idle**, so an idle cap works without Auto EPP.
 - **Deep idle (CC6), EPP and SMU controls.** Deep idle switches live, no restart. EPP goes through the CPPC MSRs or, on CPUs that publish CPPC only through ACPI (such as Ryzen 5000 desktop), through PCC. PPT/TDC/EDC (or STAPM/fast/slow on APUs), cHTC, PBO scalar, OC mode, Curve Optimizer and a boost ceiling use the command set of your CPU's family. A control your CPU does not accept says so.
 - **Gaming Mode.** One click applies the Extreme preset and keeps the display awake. If the preset cannot be applied, Gaming Mode stays off and says why.
-- **Hardware Validation.** Lists every power control your CPU accepts, the deep idle state, which path EPP takes, what the driver found in ACPI, whether another driver attaches to the AMD SMU, and whether GPUSensors.kext found a supported card. **Copy validation report** gives a report to attach to bug reports: processor name and CPUID, macOS build, CCD temperatures, per-core clocks, CPPC and EPP, and the CCD scheduler's state. Building it sends nothing to the processor.
+- **Hardware Validation.** Lists every power control your CPU accepts, the deep idle state, which path EPP takes, what the driver found in ACPI, whether another driver attaches to the AMD SMU, and whether GPUSensors.kext found a supported card. **Copy Validation Report** gives a report to attach to bug reports: processor name and CPUID, macOS build, CCD temperatures, per-core clocks, CPPC and EPP, and the CCD scheduler's state. Building it sends nothing to the processor.
 - **Apps with Intel-only code.** Also in Hardware Validation: **Scan Apps** looks for apps whose bundled Intel code can fail or crash on AMD processors (the Intel MKL processor check, used by noise suppression in some call apps, and the Intel compiler's memory routines), and links the known fixes. It only reads files; it never patches or re-signs another app.
 
 #### One CCD per app (optional)
@@ -277,7 +277,7 @@ The script lives in this repository: run it from a clone, or download `Tools/uni
 
 ## When something misbehaves
 
-The [troubleshooting guide](docs/TROUBLESHOOTING.md) covers the common cases: the app blocked on first launch, a permission that will not stick, the AMD controls, and the GPU parts. For a bug report, attach the report from **Copy validation report** in Settings › AMD Ryzen › Hardware Validation if it is about the AMD pages.
+The [troubleshooting guide](docs/TROUBLESHOOTING.md) covers the common cases: the app blocked on first launch, a permission that will not stick, the AMD controls, and the GPU parts. For a bug report, attach the report from **Copy Validation Report** in Settings › AMD Ryzen › Hardware Validation if it is about the AMD pages.
 
 ## Documentation
 
