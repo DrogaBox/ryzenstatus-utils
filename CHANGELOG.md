@@ -11,6 +11,10 @@
 - A stopped fan, for example in a zero-RPM fan mode, keeps showing a trusted 0 rpm.
 - Other Super I/O chips are unchanged.
 
+### Sensors
+
+- The processor kext also publishes the CPU package temperature as `TCAD` and the package power as `PCPT`, two names that monitoring apps such as Stats look for.
+
 ## [1.94.1] — 2026-12-08 — kexts 3.42.0 (No kext changes)
 
 **The mixer becomes a small desk with per-app pan, Audio Unit effects, level meters and the output in decibels, a new File Transcription tool turns audio and video files into text on your Mac, and fan curves you assigned stay assigned.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
