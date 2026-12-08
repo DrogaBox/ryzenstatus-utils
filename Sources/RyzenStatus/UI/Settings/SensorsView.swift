@@ -750,13 +750,12 @@ private struct SensorsGPUSection: View {
                 // The menu bar, the island and the panel card follow
                 // this choice; it only exists with GPUSensors.kext.
                 if gpuSensorsService.isPresent || gpuTemperatureSource != GPUTemperatureSource.hotspot.rawValue {
-                    Picker(strings.gpuTemperatureSource, selection: $gpuTemperatureSource) {
-                        Text(strings.gpuSourceHotspot).tag(GPUTemperatureSource.hotspot.rawValue)
-                        Text(strings.gpuSourceEdge).tag(GPUTemperatureSource.edge.rawValue)
-                        Text(strings.gpuSourceMemory).tag(GPUTemperatureSource.memory.rawValue)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.top, 4)
+                    SensorsGPUSourcePicker(title: strings.gpuTemperatureSource,
+                                           hotspot: strings.gpuSourceHotspot,
+                                           edge: strings.gpuSourceEdge,
+                                           memory: strings.gpuSourceMemory)
+                        .equatable()
+                        .padding(.top, 4)
                     Text(strings.gpuTemperatureSourceHelp)
                         .font(.caption)
                         .foregroundColor(.secondary)
@@ -803,6 +802,33 @@ private struct SensorsGPUSection: View {
 }
 
 /// What GPUSensors.kext's GPU control reports (0.3.0+), read only.
+/// The GPU temperature source choice, apart from the live rows around it.
+/// Its inputs are fixed text and the stored choice, so a tick that changes
+/// the GPU readings leaves it alone. The segmented control asks SwiftUI for
+/// its baseline on each layout; at its ideal size it is measured once
+/// instead of against every width the row proposes.
+private struct SensorsGPUSourcePicker: View, Equatable {
+    let title: String
+    let hotspot: String
+    let edge: String
+    let memory: String
+    @AppStorage(DefaultsKey.gpuTemperatureSource) private var source = GPUTemperatureSource.hotspot.rawValue
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.title == rhs.title && lhs.hotspot == rhs.hotspot && lhs.edge == rhs.edge && lhs.memory == rhs.memory
+    }
+
+    var body: some View {
+        Picker(title, selection: $source) {
+            Text(hotspot).tag(GPUTemperatureSource.hotspot.rawValue)
+            Text(edge).tag(GPUTemperatureSource.edge.rawValue)
+            Text(memory).tag(GPUTemperatureSource.memory.rawValue)
+        }
+        .pickerStyle(.segmented)
+        .fixedSize()
+    }
+}
+
 private struct SensorsGPUControlSection: View {
     @ObservedObject private var gpuSensorsService = GPUSensorsService.shared
     let language: AppLanguage
