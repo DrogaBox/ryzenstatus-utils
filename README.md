@@ -31,8 +31,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/readme/panel-system.png" width="316" alt="System tab of the menu bar panel with CPU and GPU cards, history graphs and memory">
-  <img src="docs/assets/readme/panel-amd-power.png" width="328" alt="AMD Ryzen Power tab with fan speed, Auto EPP, package power and temperature graphs and energy presets">
+  <img src="docs/assets/readme/panel-system.png" width="332" alt="System tab of the menu bar panel with CPU and GPU cards, usage history and memory pressure">
+  <img src="docs/assets/readme/panel-amd-power.png" width="332" alt="AMD Ryzen Power tab with fan speed, Auto EPP, package power and temperature graphs, power presets and advanced controls">
 </p>
 
 ## What it is
@@ -108,13 +108,13 @@ The shelf and almost every quick toggle need no permission at all. After an upda
 The Features page in Settings installs and uninstalls whole features. What you uninstall disappears from the entire app and stops loading, so it spends no CPU, memory or energy. Nothing is deleted, and installing again brings your old settings back. Features you installed but never switched on are offered for removal in one batch, with Undo. A search field finds a feature by name or description, and every feature has an energy badge saying what it keeps running while on.
 
 <p align="center">
-  <img src="docs/assets/readme/settings-features.png" width="720" alt="The Features page in Settings, with installed features, the never switched on batch and the Dynamic Island group">
+  <img src="docs/assets/readme/settings-features.png" width="720" alt="The Features page in Settings, with the number of installed features, the never turned on batch and the Dynamic Island group">
 </p>
 
 Settings is grouped by tool and searchable down to the exact setting. The menu bar panel has an editor with a live miniature to reorder and hide its sections. Settings export to a file and import on a new Mac. The app speaks fifteen languages: English (US), Português (Brasil), Español, Deutsch, Français, Italiano, 日本語, 한국어, Русский, Türkçe, Slovenčina, Українська, 简体中文, 繁體中文 (香港), and 繁體中文 (台灣).
 
 <p align="center">
-  <img src="docs/assets/readme/settings-menu-bar.png" width="720" alt="Menu bar settings with a live miniature of the panel, its sections in order and the menu bar icon gallery">
+  <img src="docs/assets/readme/settings-menu-bar.png" width="720" alt="Menu bar settings with a live miniature of the panel, its tabs in order and the menu bar icon gallery">
 </p>
 
 ## Everything it does
@@ -144,6 +144,10 @@ All AMD pages live in the **AMD Ryzen** section of Settings: Dashboard, Fans & C
 - **Gaming Mode.** One click applies the Extreme preset and keeps the display awake. If the preset cannot be applied, Gaming Mode stays off and says why.
 - **Hardware Validation.** Lists every power control your CPU accepts, the deep idle state, which path EPP takes, what the driver found in ACPI, whether another driver attaches to the AMD SMU, and whether GPUSensors.kext found a supported card. **Copy Validation Report** gives a report to attach to bug reports: processor name and CPUID, macOS build, CCD temperatures, per-core clocks, CPPC and EPP, and the CCD scheduler's state. Building it sends nothing to the processor.
 - **Apps with Intel-only code.** Also in Hardware Validation: **Scan Apps** looks for apps whose bundled Intel code can fail or crash on AMD processors (the Intel MKL processor check, used by noise suppression in some call apps, and the Intel compiler's memory routines), and links the known fixes. It only reads files; it never patches or re-signs another app.
+
+<p align="center">
+  <img src="docs/assets/readme/settings-fans.png" width="720" alt="Fans & Cooling settings with the curve editor, a live sensor marker and the fans assigned to each curve">
+</p>
 
 #### One CCD per app (optional)
 
@@ -181,8 +185,8 @@ Every part runs only on the macOS builds it was checked against and stays off on
 - **AI agents, opt in.** Tokens, plan limits and work in progress for Claude Code, Codex, OpenCode, GitHub Copilot and Cursor, read from their local history files. Off by default.
 
 <p align="center">
-  <img src="docs/assets/readme/settings-companion.png" width="410" alt="Dynamic Island companion settings with its reactions, name and level">
-  <img src="docs/assets/readme/settings-island-content.png" width="410" alt="Dynamic Island content settings with draggable sections and the calendar options">
+  <img src="docs/assets/readme/settings-companion.png" width="410" alt="Dynamic Island companion settings with its live preview and the style gallery">
+  <img src="docs/assets/readme/settings-island-content.png" width="410" alt="Dynamic Island content settings with the section list, the Timer options and a live preview">
 </p>
 
 ### Windows and the Dock

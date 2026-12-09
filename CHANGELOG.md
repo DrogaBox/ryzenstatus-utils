@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.95.3] — 2026-12-08 — kexts 3.44.0 (No kext changes)
+
+**Fans & Cooling lays out its fan names and curve editor cleanly, and the README shows the current app.** The AMD processor kexts stay at 3.44.0, so your EFI's CPU kexts need no change.
+
+### Fans
+
+- **Curve name**: the curve editor showed "Curve Name" twice, once as the label and again beside the name field. It now shows once.
+- **Fan names**: each fan's name sits next to its icon, and the pump badge right after the name, instead of both drifting toward the middle of the row.
+- **Curve plot**: a point at 0 or 100 %, or at either end of the temperature range, is drawn whole instead of cut by the plot's frame.
+
+### Documentation
+
+- New README screenshots in English and dark mode: the menu bar panel's System and AMD Ryzen Power tabs, the Features, Menu bar and Dynamic Island pages, and Fans & Cooling with the curve editor.
+
 ## [1.95.2] — 2026-12-08 — kexts 3.44.0 (No kext changes)
 
 **Interface text reads the same way everywhere, in English and in Spanish.** The AMD processor kexts stay at 3.44.0, so your EFI's CPU kexts need no change.
