@@ -352,7 +352,7 @@ final class AmdPowerControlsModel: ObservableObject {
             if res == kIOReturnUnsupported {
                 self.privilegeWarning = L10n.shared.amdPower.pstateNotApplied
             } else {
-                self.privilegeWarning = AmdWriteStatus.text(res, strings: L10n.shared.dashboard)
+                self.privilegeWarning = AmdWriteStatus.localized(res)
             }
         }
     }
@@ -383,7 +383,7 @@ final class AmdPowerControlsModel: ObservableObject {
     private func reportWriteFailure(_ status: kern_return_t) async {
         guard status != KERN_SUCCESS else { return }
         lastWriteStatus = status
-        privilegeWarning = AmdWriteStatus.text(status, strings: L10n.shared.dashboard)
+        privilegeWarning = AmdWriteStatus.localized(status)
         if isSyncingFromKext {
             resyncRequested = true
         } else {

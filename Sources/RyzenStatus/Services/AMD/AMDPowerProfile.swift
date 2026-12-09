@@ -99,6 +99,13 @@ struct AMDPowerProfileApplyResult: Sendable {
         statuses.contains { $0.status == ProcessorModel.kIOReturnNotPrivilegedCode }
     }
 
+    /// True when a lever got `kIOReturnNotReady`: the kext refuses SMU
+    /// writes while the package is above 75 °C, and answers the same while
+    /// it is starting or stopping. Both pass on their own.
+    var notReady: Bool {
+        statuses.contains { $0.status == kIOReturnNotReady }
+    }
+
     /// Reason for the first failed lever; a privilege denial wins, being the
     /// one the user can act on.
     var firstFailureMessage: String? {
@@ -106,6 +113,25 @@ struct AMDPowerProfileApplyResult: Sendable {
             return ProcessorModel.privilegeHint(for: ProcessorModel.kIOReturnNotPrivilegedCode)
         }
         return statuses.first { $0.status != KERN_SUCCESS }.flatMap { ProcessorModel.privilegeHint(for: $0.status) }
+    }
+}
+
+/// Quiet retries for writes the app makes on its own (the saved preset put
+/// back after the kext loads or after wake): a "not ready" answer is tried
+/// again a few times over about 2 s before anything is shown.
+enum AmdNotReadyRetry {
+    /// Waits between tries: four tries, 1.75 s of waiting in all.
+    static let delaysNanoseconds: [UInt64] = [250_000_000, 500_000_000, 1_000_000_000]
+
+    static func run<Result>(attempt: () async -> Result,
+                            notReady: (Result) -> Bool,
+                            sleep: (UInt64) async -> Void = { try? await Task.sleep(nanoseconds: $0) }) async -> Result {
+        var result = await attempt()
+        for delay in delaysNanoseconds where notReady(result) {
+            await sleep(delay)
+            result = await attempt()
+        }
+        return result
     }
 }
 

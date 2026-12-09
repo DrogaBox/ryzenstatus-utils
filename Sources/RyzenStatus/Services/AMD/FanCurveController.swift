@@ -539,6 +539,11 @@ final class FanCurveController: ObservableObject {
         if status == kIOReturnUnsupported {
             return FeatureStrings.superIOFanReadOnly(L10n.shared.language)
         }
+        // No 75 °C limit on fans: "not ready" is the driver itself, unless
+        // the kexts are older than this app (then the general text says so).
+        if status == kIOReturnNotReady, AmdKextVersionCheck.loadedMismatch() == nil {
+            return FeatureStrings.dashboard(L10n.shared.language).statusDriverNotReady
+        }
         return ProcessorModel.privilegeHint(for: status)
     }
 

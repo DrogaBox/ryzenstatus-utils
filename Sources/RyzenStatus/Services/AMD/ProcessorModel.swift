@@ -200,6 +200,7 @@ actor ProcessorModel {
 
         func set(version: String) {
             lock.lock(); _kextVersion = version; lock.unlock()
+            AmdKextVersionCheck.loadedVersion = version
         }
         func setBaseboard(valid: Bool, vendor: String, name: String) {
             lock.lock()
@@ -215,6 +216,7 @@ actor ProcessorModel {
             _boardName = "Unknown"
             _boardVendor = "Unknown"
             lock.unlock()
+            AmdKextVersionCheck.loadedVersion = ""
         }
     }
     nonisolated let identityCache = IdentityCache()
@@ -961,6 +963,8 @@ actor ProcessorModel {
     }
 
     /// Human-readable message for failed kernel write calls (localized).
+    /// Other failures go through `AmdWriteStatus`: never the raw IOKit text
+    /// ("(iokit/common) not ready"), which said nothing a user can act on.
     nonisolated static func privilegeHint(for status: kern_return_t) -> String? {
         if status == kIOReturnNotPrivilegedCode {
             return NSLocalizedString(
@@ -969,7 +973,7 @@ actor ProcessorModel {
             )
         }
         if status != KERN_SUCCESS {
-            return String(cString: mach_error_string(status))
+            return AmdWriteStatus.localized(status)
         }
         return nil
     }

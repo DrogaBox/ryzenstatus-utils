@@ -45,6 +45,12 @@ final class AmdPresetController: ObservableObject {
     /// Non-nil when the last `apply` was denied by the kext (no root / no -amdpnopchk).
     @Published private(set) var privilegeMessage: String?
 
+    /// Why the saved choice the app put back on its own (after the kext
+    /// loads, after wake) did not land. Shown inline on the AMD Ryzen Power
+    /// page, never as an alert: nobody clicked anything, and the alert used
+    /// to wait until the page opened to show the raw IOKit text.
+    @Published private(set) var automaticReapplyFailure: String?
+
     // MARK: - Private
 
     private var cancellables = Set<AnyCancellable>()
@@ -84,17 +90,26 @@ final class AmdPresetController: ObservableObject {
     /// Puts the user's saved custom profile or preset back: after the kext
     /// loads, which starts from firmware defaults, and after wake. Not while
     /// Auto EPP owns the power settings; Gaming Mode re-applies Extreme.
+    /// Nobody asked for these writes, so a "not ready" answer is retried
+    /// quietly and a failure that stays is shown inline, not as an alert.
     func reapplySaved() async {
         if AmdSettingsStore.shared.gamingModeActive || GamingModeService.shared.isActive {
-            await withPresetTransaction(.extreme)
+            await withPresetTransaction(.extreme, automatic: true)
             AdaptivePowerService.shared.limitsReapplied()
             return
         }
-        guard !AmdSettingsStore.shared.autoEppEnabled else { return }
+        guard !AmdSettingsStore.shared.autoEppEnabled else {
+            // Auto EPP applies its own preset: an old failure is moot.
+            automaticReapplyFailure = nil
+            return
+        }
         if let name = selectedCustomName, let profile = customProfiles.first(where: { $0.name == name }) {
-            _ = await ProcessorModel.shared.applyPowerProfile(profile)
+            let result = await AmdNotReadyRetry.run(
+                attempt: { await ProcessorModel.shared.applyPowerProfile(profile) },
+                notReady: { $0.notReady })
+            automaticReapplyFailure = result.succeeded ? nil : result.firstFailureMessage
         } else if let preset = AMDPowerPreset.saved() {
-            await withPresetTransaction(preset)
+            await withPresetTransaction(preset, automatic: true)
         }
         AdaptivePowerService.shared.limitsReapplied()
     }
@@ -177,6 +192,7 @@ final class AmdPresetController: ObservableObject {
             }
         } else {
             privilegeMessage = nil
+            automaticReapplyFailure = nil
             AmdSettingsStore.shared.amdPowerPreset = nil
             selectedPreset = nil
             setSelectedCustom(profile.name)
@@ -242,11 +258,16 @@ final class AmdPresetController: ObservableObject {
     /// write / kext write / rollback steps. The kext apply itself runs even if
     /// the controller has been released; only the published state needs `self`.
     ///
+    /// `automatic` marks a write the app makes on its own (`reapplySaved`):
+    /// a "not ready" answer is retried quietly (`AmdNotReadyRetry`), and a
+    /// failure goes to `automaticReapplyFailure`, shown inline, instead of
+    /// `privilegeMessage`, which the settings page shows as an alert.
+    ///
     /// - Warning: do NOT call this re-entrantly from inside `apply` — the
     ///   chain tasks await each other's values on the MainActor, so a nested
     ///   transaction would deadlock.
     @discardableResult
-    func withPresetTransaction(_ preset: AMDPowerPreset) async -> AMDPowerProfileApplyResult {
+    func withPresetTransaction(_ preset: AMDPowerPreset, automatic: Bool = false) async -> AMDPowerProfileApplyResult {
         let previous = presetQueueTail
         let sequence = presetQueueSequence
         presetQueueSequence += 1
@@ -259,7 +280,14 @@ final class AmdPresetController: ObservableObject {
             AmdSettingsStore.shared.amdPowerPreset = preset.rawValue
             self?.selectedPreset = preset
 
-            let result = await ProcessorModel.shared.applyPreset(preset)
+            let result: AMDPowerProfileApplyResult
+            if automatic {
+                result = await AmdNotReadyRetry.run(
+                    attempt: { await ProcessorModel.shared.applyPreset(preset) },
+                    notReady: { $0.notReady })
+            } else {
+                result = await ProcessorModel.shared.applyPreset(preset)
+            }
 
             if !result.succeeded {
                 // Roll back: the kext did not take the whole preset, so the
@@ -277,10 +305,16 @@ final class AmdPresetController: ObservableObject {
                     failed: .preset(preset)) {
                     restored = await self.restore(target)
                 }
-                self?.privilegeMessage = PowerChoiceRestore.message(applied: result, restored: restored)
+                let message = PowerChoiceRestore.message(applied: result, restored: restored)
                     ?? "Requires admin privileges (-amdpnopchk)."
+                if automatic {
+                    self?.automaticReapplyFailure = message
+                } else {
+                    self?.privilegeMessage = message
+                }
             } else {
                 self?.privilegeMessage = nil
+                self?.automaticReapplyFailure = nil
             }
             return result
         }

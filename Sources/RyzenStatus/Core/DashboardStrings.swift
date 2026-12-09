@@ -48,6 +48,15 @@ struct DashboardFeatureStrings {
     let statusEnableOcFirst: String
     /// One %08X: the kext's return code.
     let statusFailedCodeFormat: String
+    /// The driver answered "not ready" where no 75 °C limit applies (fans,
+    /// a background write that kept failing).
+    let statusDriverNotReady: String
+    /// Two %@: the loaded kext version, then the one this app expects.
+    let statusKextOutdatedFormat: String
+    /// Inline status: a saved preset or profile put back by the app itself
+    /// (after the kext loads or after wake) did not land.
+    let savedPowerNotApplied: String
+    let tryAgainButton: String
     /// One %d: core number from 1.
     let coreLabelFormat: String
     /// Two %d: core number, new offset.
@@ -114,20 +123,72 @@ extension L10n {
 /// code means different things per control, so the caller can name what a
 /// bad argument or a refused write means there.
 enum AmdWriteStatus {
+    /// - Parameter outdatedKext: set when the loaded kexts are older than
+    ///   this app expects. A "not ready" or unknown answer then says to
+    ///   restart or update the kexts instead of a generic error.
     static func text(_ status: kern_return_t, strings: DashboardFeatureStrings,
-                     badArgument: String? = nil, notPermitted: String? = nil) -> String {
+                     badArgument: String? = nil, notPermitted: String? = nil,
+                     outdatedKext: AmdKextVersionCheck.Mismatch? = nil) -> String {
+        let outdatedText = outdatedKext.map {
+            String(format: strings.statusKextOutdatedFormat, $0.loaded, $0.expected)
+        }
         switch status {
         case ProcessorModel.kIOReturnNotPrivilegedCode: return strings.statusRequiresRoot
         case kIOReturnUnsupported: return strings.statusNotSupported
         // Above 75 °C, but also while the driver is not ready or stopping.
-        case kIOReturnNotReady: return strings.statusNotReady
+        case kIOReturnNotReady: return outdatedText ?? strings.statusNotReady
         case kIOReturnNotPermitted: return notPermitted ?? strings.statusSmuRejected
         case kIOReturnBadArgument: return badArgument ?? strings.statusOutOfRange
         case kIOReturnTimeout: return strings.statusSmuTimeout
         case kIOReturnBusy: return strings.statusSmuBusy
-        default: return String(format: strings.statusFailedCodeFormat, UInt32(bitPattern: status))
+        default: return outdatedText ?? String(format: strings.statusFailedCodeFormat, UInt32(bitPattern: status))
         }
     }
+
+    /// `text` in the app's language, naming kexts older than this app
+    /// expects. Never the raw IOKit string ("(iokit/common) not ready").
+    static func localized(_ status: kern_return_t, badArgument: String? = nil,
+                          notPermitted: String? = nil) -> String {
+        text(status, strings: FeatureStrings.dashboard(L10n.shared.language),
+             badArgument: badArgument, notPermitted: notPermitted,
+             outdatedKext: AmdKextVersionCheck.loadedMismatch())
+    }
+}
+
+/// Whether the loaded AMD kexts are older than the ones this app ships
+/// with: the EFI was updated but the Mac has not restarted yet, or the EFI
+/// still holds old kexts.
+enum AmdKextVersionCheck {
+    struct Mismatch: Equatable {
+        let loaded: String
+        let expected: String
+    }
+
+    /// nil when either version is unknown or the loaded one is not older.
+    static func mismatch(loaded: String, expected: String) -> Mismatch? {
+        guard !loaded.isEmpty, !expected.isEmpty,
+              loaded.compare(expected, options: .numeric) == .orderedAscending else { return nil }
+        return Mismatch(loaded: loaded, expected: expected)
+    }
+
+    /// The loaded kext's version, set with `ProcessorModel.identityCache`.
+    /// Kept here so a message can be worded without touching
+    /// `ProcessorModel.shared`, whose first use opens the kext.
+    static var loadedVersion: String {
+        get { versionBox.lock.withLock { versionBox.value } }
+        set { versionBox.lock.withLock { versionBox.value = newValue } }
+    }
+
+    static func loadedMismatch() -> Mismatch? {
+        mismatch(loaded: loadedVersion, expected: HardwareValidation.expectedKextVersion)
+    }
+
+    private final class VersionBox: @unchecked Sendable {
+        let lock = NSLock()
+        var value = ""
+    }
+
+    private static let versionBox = VersionBox()
 }
 
 extension DashboardFeatureStrings {
@@ -159,6 +220,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "Invalid OC mode request",
         statusEnableOcFirst: "Enable OC mode first (this driver must open the gate itself)",
         statusFailedCodeFormat: "Failed (0x%08X)",
+        statusDriverNotReady: "The driver isn't ready yet. Try again in a moment.",
+        statusKextOutdatedFormat: "The loaded AMD kexts (%@) are older than this app expects (%@). Restart your Mac to load the ones in your EFI, or update them.",
+        savedPowerNotApplied: "Your saved power settings weren't applied.",
+        tryAgainButton: "Try Again",
         coreLabelFormat: "Core %d",
         coreOffsetAppliedFormat: "Core %d → %d",
         coresAppliedFormat: "Cores written: %d",
@@ -208,6 +273,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "Pedido de modo OC inválido",
         statusEnableOcFirst: "Ative o modo OC primeiro (este driver precisa abrir o acesso)",
         statusFailedCodeFormat: "Falhou (0x%08X)",
+        statusDriverNotReady: "O driver ainda não está pronto. Tente novamente em instantes.",
+        statusKextOutdatedFormat: "Os kexts AMD carregados (%@) são mais antigos do que este app espera (%@). Reinicie o Mac para carregar os da sua EFI, ou atualize-os.",
+        savedPowerNotApplied: "Seus ajustes de energia salvos não foram aplicados.",
+        tryAgainButton: "Tentar novamente",
         coreLabelFormat: "Núcleo %d",
         coreOffsetAppliedFormat: "Núcleo %d → %d",
         coresAppliedFormat: "Núcleos gravados: %d",
@@ -257,6 +326,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "Geçersiz OC modu isteği",
         statusEnableOcFirst: "Önce OC modunu açın (bu sürücü kapıyı kendisi açmalı)",
         statusFailedCodeFormat: "Başarısız (0x%08X)",
+        statusDriverNotReady: "Sürücü henüz hazır değil. Birazdan tekrar deneyin.",
+        statusKextOutdatedFormat: "Yüklü AMD kext'leri (%@) bu uygulamanın beklediğinden (%@) eski. EFI'nizdekileri yüklemek için Mac'i yeniden başlatın veya kext'leri güncelleyin.",
+        savedPowerNotApplied: "Kayıtlı güç ayarlarınız uygulanmadı.",
+        tryAgainButton: "Tekrar dene",
         coreLabelFormat: "Çekirdek %d",
         coreOffsetAppliedFormat: "Çekirdek %d → %d",
         coresAppliedFormat: "Yazılan çekirdek: %d",
@@ -306,6 +379,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "Неверный запрос режима OC",
         statusEnableOcFirst: "Сначала включите режим OC (драйвер должен сам открыть доступ)",
         statusFailedCodeFormat: "Ошибка (0x%08X)",
+        statusDriverNotReady: "Драйвер ещё не готов. Повторите попытку чуть позже.",
+        statusKextOutdatedFormat: "Загруженные kext AMD (%@) старше, чем ожидает приложение (%@). Перезагрузите Mac, чтобы загрузить kext из EFI, или обновите их.",
+        savedPowerNotApplied: "Сохранённые настройки питания не применены.",
+        tryAgainButton: "Повторить",
         coreLabelFormat: "Ядро %d",
         coreOffsetAppliedFormat: "Ядро %d → %d",
         coresAppliedFormat: "Записано ядер: %d",
@@ -355,6 +432,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "Petición de modo OC no válida",
         statusEnableOcFirst: "Activa primero el modo OC (este driver debe abrir el acceso)",
         statusFailedCodeFormat: "Error (0x%08X)",
+        statusDriverNotReady: "El driver aún no está listo. Vuelve a intentarlo en un momento.",
+        statusKextOutdatedFormat: "Los kexts AMD cargados (%@) son más antiguos de lo que espera esta app (%@). Reinicia el Mac para cargar los de tu EFI, o actualízalos.",
+        savedPowerNotApplied: "Tus ajustes de energía guardados no se aplicaron.",
+        tryAgainButton: "Reintentar",
         coreLabelFormat: "Núcleo %d",
         coreOffsetAppliedFormat: "Núcleo %d → %d",
         coresAppliedFormat: "Núcleos escritos: %d",
@@ -404,6 +485,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "Ungültige OC-Modus-Anforderung",
         statusEnableOcFirst: "Zuerst den OC-Modus aktivieren (dieser Treiber muss den Zugang selbst öffnen)",
         statusFailedCodeFormat: "Fehlgeschlagen (0x%08X)",
+        statusDriverNotReady: "Der Treiber ist noch nicht bereit. Versuche es gleich noch einmal.",
+        statusKextOutdatedFormat: "Die geladenen AMD-Kexts (%@) sind älter, als diese App erwartet (%@). Starte den Mac neu, um die Kexts aus deinem EFI zu laden, oder aktualisiere sie.",
+        savedPowerNotApplied: "Deine gespeicherten Energieeinstellungen wurden nicht angewendet.",
+        tryAgainButton: "Erneut versuchen",
         coreLabelFormat: "Kern %d",
         coreOffsetAppliedFormat: "Kern %d → %d",
         coresAppliedFormat: "Geschriebene Kerne: %d",
@@ -453,6 +538,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "Demande de mode OC non valide",
         statusEnableOcFirst: "Activez d'abord le mode OC (ce pilote doit ouvrir l'accès lui-même)",
         statusFailedCodeFormat: "Échec (0x%08X)",
+        statusDriverNotReady: "Le pilote n’est pas encore prêt. Réessayez dans un instant.",
+        statusKextOutdatedFormat: "Les kexts AMD chargés (%@) sont plus anciens que ceux attendus par cette app (%@). Redémarrez le Mac pour charger ceux de votre EFI, ou mettez-les à jour.",
+        savedPowerNotApplied: "Vos réglages d’énergie enregistrés n’ont pas été appliqués.",
+        tryAgainButton: "Réessayer",
         coreLabelFormat: "Cœur %d",
         coreOffsetAppliedFormat: "Cœur %d → %d",
         coresAppliedFormat: "Cœurs écrits : %d",
@@ -502,6 +591,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "Richiesta di modalità OC non valida",
         statusEnableOcFirst: "Attiva prima la modalità OC (questo driver deve aprire l'accesso da sé)",
         statusFailedCodeFormat: "Non riuscito (0x%08X)",
+        statusDriverNotReady: "Il driver non è ancora pronto. Riprova tra un momento.",
+        statusKextOutdatedFormat: "I kext AMD caricati (%@) sono più vecchi di quelli previsti da questa app (%@). Riavvia il Mac per caricare quelli della tua EFI, o aggiornali.",
+        savedPowerNotApplied: "Le impostazioni di alimentazione salvate non sono state applicate.",
+        tryAgainButton: "Riprova",
         coreLabelFormat: "Core %d",
         coreOffsetAppliedFormat: "Core %d → %d",
         coresAppliedFormat: "Core scritti: %d",
@@ -551,6 +644,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "無効なOCモード要求",
         statusEnableOcFirst: "先にOCモードを有効にしてください(このドライバ自身がゲートを開く必要があります)",
         statusFailedCodeFormat: "失敗 (0x%08X)",
+        statusDriverNotReady: "ドライバの準備がまだできていません。しばらくしてからもう一度お試しください。",
+        statusKextOutdatedFormat: "読み込まれている AMD kext (%@) は、このアプリが想定するバージョン (%@) より古いです。Mac を再起動して EFI の kext を読み込むか、kext をアップデートしてください。",
+        savedPowerNotApplied: "保存した電源設定は適用されませんでした。",
+        tryAgainButton: "再試行",
         coreLabelFormat: "コア %d",
         coreOffsetAppliedFormat: "コア %d → %d",
         coresAppliedFormat: "書き込んだコア: %d",
@@ -600,6 +697,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "잘못된 OC 모드 요청",
         statusEnableOcFirst: "먼저 OC 모드를 켜세요 (이 드라이버가 직접 게이트를 열어야 합니다)",
         statusFailedCodeFormat: "실패 (0x%08X)",
+        statusDriverNotReady: "드라이버가 아직 준비되지 않았습니다. 잠시 후 다시 시도하십시오.",
+        statusKextOutdatedFormat: "로드된 AMD kext(%@)가 이 앱이 예상하는 버전(%@)보다 오래되었습니다. Mac을 재시동하여 EFI의 kext를 로드하거나 kext를 업데이트하십시오.",
+        savedPowerNotApplied: "저장된 전원 설정이 적용되지 않았습니다.",
+        tryAgainButton: "다시 시도",
         coreLabelFormat: "코어 %d",
         coreOffsetAppliedFormat: "코어 %d → %d",
         coresAppliedFormat: "기록한 코어: %d",
@@ -649,6 +750,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "无效的 OC 模式请求",
         statusEnableOcFirst: "请先启用 OC 模式(必须由此驱动自行打开)",
         statusFailedCodeFormat: "失败 (0x%08X)",
+        statusDriverNotReady: "驱动尚未就绪。请稍后再试。",
+        statusKextOutdatedFormat: "已加载的 AMD kext（%@）比此 App 需要的版本（%@）旧。请重新启动 Mac 以加载 EFI 中的 kext，或更新它们。",
+        savedPowerNotApplied: "已保存的电源设置未能应用。",
+        tryAgainButton: "重试",
         coreLabelFormat: "核心 %d",
         coreOffsetAppliedFormat: "核心 %d → %d",
         coresAppliedFormat: "已写入核心:%d",
@@ -698,6 +803,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "無效的 OC 模式要求",
         statusEnableOcFirst: "請先啟用 OC 模式(必須由此驅動程式自行開啟)",
         statusFailedCodeFormat: "失敗 (0x%08X)",
+        statusDriverNotReady: "驅動程式尚未就緒。請稍後再試。",
+        statusKextOutdatedFormat: "已載入的 AMD kext（%@）比此 App 需要的版本（%@）舊。請重新啟動 Mac 以載入 EFI 中的 kext，或更新它們。",
+        savedPowerNotApplied: "已儲存的電源設定未能套用。",
+        tryAgainButton: "重試",
         coreLabelFormat: "核心 %d",
         coreOffsetAppliedFormat: "核心 %d → %d",
         coresAppliedFormat: "已寫入核心:%d",
@@ -747,6 +856,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "無效的 OC 模式要求",
         statusEnableOcFirst: "請先啟用 OC 模式(必須由此驅動程式自行開啟)",
         statusFailedCodeFormat: "失敗 (0x%08X)",
+        statusDriverNotReady: "驅動程式尚未就緒。請稍後再試。",
+        statusKextOutdatedFormat: "已載入的 AMD kext（%@）比此 App 需要的版本（%@）舊。請重新啟動 Mac 以載入 EFI 中的 kext，或更新它們。",
+        savedPowerNotApplied: "已儲存的電源設定未能套用。",
+        tryAgainButton: "重試",
         coreLabelFormat: "核心 %d",
         coreOffsetAppliedFormat: "核心 %d → %d",
         coresAppliedFormat: "已寫入核心:%d",
@@ -796,6 +909,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "Neplatná požiadavka na režim OC",
         statusEnableOcFirst: "Najprv zapnite režim OC (tento ovládač musí prístup otvoriť sám)",
         statusFailedCodeFormat: "Zlyhalo (0x%08X)",
+        statusDriverNotReady: "Ovládač ešte nie je pripravený. Skúste to o chvíľu znova.",
+        statusKextOutdatedFormat: "Načítané kexty AMD (%@) sú staršie, než táto aplikácia očakáva (%@). Reštartujte Mac, aby sa načítali kexty z vášho EFI, alebo ich aktualizujte.",
+        savedPowerNotApplied: "Uložené nastavenia napájania sa nepoužili.",
+        tryAgainButton: "Skúsiť znova",
         coreLabelFormat: "Jadro %d",
         coreOffsetAppliedFormat: "Jadro %d → %d",
         coresAppliedFormat: "Zapísané jadrá: %d",
@@ -845,6 +962,10 @@ extension DashboardFeatureStrings {
         statusInvalidOcMode: "Неправильний запит режиму OC",
         statusEnableOcFirst: "Спершу ввімкніть режим OC (драйвер має сам відкрити доступ)",
         statusFailedCodeFormat: "Помилка (0x%08X)",
+        statusDriverNotReady: "Драйвер ще не готовий. Спробуйте ще раз за мить.",
+        statusKextOutdatedFormat: "Завантажені kext AMD (%@) старіші, ніж очікує застосунок (%@). Перезавантажте Mac, щоб завантажити kext з EFI, або оновіть їх.",
+        savedPowerNotApplied: "Збережені налаштування живлення не застосовано.",
+        tryAgainButton: "Повторити",
         coreLabelFormat: "Ядро %d",
         coreOffsetAppliedFormat: "Ядро %d → %d",
         coresAppliedFormat: "Записано ядер: %d",

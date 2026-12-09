@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.95.4] — 2026-12-08 — kexts 3.44.0 (No kext changes)
+
+**Opening Settings > AMD Ryzen Power no longer pops up an alert with a cryptic system error.** The AMD processor kexts stay at 3.44.0, so your EFI's CPU kexts need no change.
+
+### AMD Ryzen Power
+
+- **Saved power settings**: RyzenStatus puts your saved preset or custom profile back when the processor kext starts and after sleep. The kext refuses power limit changes while the processor is above 75 °C, or while it is still starting, and that refusal used to wait as an alert reading "(iokit/common) not ready" until you opened AMD Ryzen Power. RyzenStatus now tries again a few times over about two seconds, and if the settings still do not apply, the page says so in place, with the reason and a Try Again button. Nothing pops up.
+- **Clear reasons**: when a preset, a custom profile, Gaming Mode or a fan write is refused, the message gives the reason in your language (too hot or not ready, not supported on this processor, an SMU timeout, and so on) instead of a system error string.
+- **Kexts older than the app**: when the AMD kexts that are running are older than the ones this version ships with, for example after you updated the EFI but before you restarted, a refused change now says to restart your Mac or update the kexts.
+
 ## [1.95.3] — 2026-12-08 — kexts 3.44.0 (No kext changes)
 
 **Fans & Cooling lays out its fan names and curve editor cleanly, and the README shows the current app.** The AMD processor kexts stay at 3.44.0, so your EFI's CPU kexts need no change.
