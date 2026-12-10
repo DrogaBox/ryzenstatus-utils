@@ -1,8 +1,22 @@
 # Changelog
 
+## [1.95.5] — 2026-12-10 — kexts 3.44.0
+
+**The disk image now really carries the 3.44.0 kexts.** The 1.95.x disk images shipped `AMDRyzenCPUPowerManagement.kext` and `SMCAMDProcessor.kext` 3.42.0 by mistake, although the notes for 1.94.4 and 1.95.0 announced 3.43.0 and 3.44.0. If you took your kexts from RyzenStatus 1.95.3, replace both kexts in your EFI with the ones in this image and restart.
+
+### Kexts
+
+- **What you were missing**: with 3.42.0 the NCT6799D fan channels the board does not wire still showed up, the CPU kext did not publish the `TCAD` and `PCPT` SMC keys, the Voltages group in Settings › Sensors did not appear, and MSI boards with the NCT6687D had no fan speeds. The app itself was current, so nothing broke, but those features stayed off.
+- **How to check**: after the restart, `kmutil showloaded | grep -E "AMDRyzenCPU|SMCAMDProcessor"` should show `(3.44.0)` on both lines, and Hardware Validation's kext version row should pass.
+- **The binaries**: both kexts are built from the 3.44.0 source, the same build that has run on the reference machine since 1.95.3.
+
+### Packaging
+
+- The disk image build now stops when the kexts it is about to ship are not the version the kext source declares. Before, it only checked that the zip held the reviewed binaries, so a version bump that never refreshed the zip went through.
+
 ## [1.95.4] — 2026-12-08 — kexts 3.44.0 (No kext changes)
 
-**Opening Settings > AMD Ryzen Power no longer pops up an alert with a cryptic system error.** The AMD processor kexts stay at 3.44.0, so your EFI's CPU kexts need no change.
+**Opening Settings > AMD Ryzen Power no longer pops up an alert with a cryptic system error.** This version does not change the AMD processor kexts.
 
 ### AMD Ryzen Power
 

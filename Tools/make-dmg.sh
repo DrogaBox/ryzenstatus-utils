@@ -91,10 +91,10 @@ fi
 # bytes the kernel loads and the identity it loads them under. They survive any
 # repackaging and they cover BOTH provenance paths, because the check now runs on
 # the staged bundles rather than on the archive.
-KEXT_PIN_DRIVER_MACHO="5244db7cc20b9b62c266d856aa5bf0b087106d6c07f87e90febbea0eec7c7f7f"
-KEXT_PIN_DRIVER_PLIST="689543539addf6e5f09ea3398ac3a9032d769e7779932db454da239c31f1827f"
-KEXT_PIN_PLUGIN_MACHO="a791c330dc8589de788afae3d74880e8d00c334ef467060a01a6c328948396a7"
-KEXT_PIN_PLUGIN_PLIST="9596b7e66a265e94816304e1e21987490d2c8faa4bfd8dd36f4c3666effe945d"
+KEXT_PIN_DRIVER_MACHO="95b3fbaf320148f59d905ce8cd8e7a5ea91f1093e0ad40806b14d1187fef2449"
+KEXT_PIN_DRIVER_PLIST="d99a06731dbbbaa865e989ad77fcf1e0425f8ee504ca5a93d918b1099d647d1c"
+KEXT_PIN_PLUGIN_MACHO="8702250a95e97265e1c763f64a1d88a5e972199484f93e62dce4bc48f69acf4c"
+KEXT_PIN_PLUGIN_PLIST="abf61f7114662fc126bf63d93e7cd41afd7dbb69a0db2f8a51397fc938e912cb"
 if [[ ! -d "$KEXT_DRIVER" || ! -d "$KEXT_PLUGIN" ]] && [[ -f "ReleaseAssets/AMDRyzenCPUPowerManagement-Kexts.zip" ]]; then
     # Structural pre-check: assert the archive's top level is exactly the two
     # kext bundles. Unlike a hash this never needs updating on a rebuild, and it
@@ -172,6 +172,46 @@ if [[ -d "$KEXT_DRIVER" && -d "$KEXT_PLUGIN" ]]; then
             echo "    $signed.kext: code signature does not verify" >&2
         fi
     done
+    # Strict on both paths: the staged pair must be the version the source says.
+    #
+    # The content pins above prove the zip holds the binaries that were reviewed,
+    # not that those binaries are current. Kexts 3.43.0 and 3.44.0 went into
+    # Version.xcconfig and the changelog while the zip still held 3.42.0 (and the
+    # pins still matched it), so 1.94.4 to 1.95.3 shipped 3.42.0 with notes
+    # promising 3.44.0. Comparing both version keys of both bundles to
+    # Version.xcconfig, and to the version Hardware Validation expects, catches a
+    # bump that forgot the zip, and a zip that forgot the bump.
+    XCCONFIG="SMCAMDProcessor_Source/Config/Version.xcconfig"
+    SOURCE_KEXT_VERSION="$(awk -F= '/^[[:space:]]*MARKETING_VERSION[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); print $2}' "$XCCONFIG")"
+    SOURCE_KEXT_BUILD="$(awk -F= '/^[[:space:]]*CURRENT_PROJECT_VERSION[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); print $2}' "$XCCONFIG")"
+    APP_EXPECTED_KEXT_VERSION="$(sed -nE 's/.*static let expectedKextVersion = "([^"]+)".*/\1/p' \
+        Sources/RyzenStatus/Services/AMD/HardwareValidation.swift)"
+    KEXT_VERSION_OK="1"
+    if [[ -z "$SOURCE_KEXT_VERSION" || -z "$SOURCE_KEXT_BUILD" ]]; then
+        echo "    could not read MARKETING_VERSION / CURRENT_PROJECT_VERSION from $XCCONFIG" >&2
+        KEXT_VERSION_OK=""
+    fi
+    if [[ "$APP_EXPECTED_KEXT_VERSION" != "$SOURCE_KEXT_VERSION" ]]; then
+        echo "    HardwareValidation.expectedKextVersion is '$APP_EXPECTED_KEXT_VERSION', $XCCONFIG says '$SOURCE_KEXT_VERSION'" >&2
+        KEXT_VERSION_OK=""
+    fi
+    for staged in AMDRyzenCPUPowerManagement SMCAMDProcessor; do
+        staged_plist="$STAGING/Kexts/$staged.kext/Contents/Info.plist"
+        staged_short="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$staged_plist" 2>/dev/null || true)"
+        staged_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$staged_plist" 2>/dev/null || true)"
+        if [[ "$staged_short" != "$SOURCE_KEXT_VERSION" || "$staged_build" != "$SOURCE_KEXT_BUILD" ]]; then
+            echo "    $staged.kext is $staged_short ($staged_build), $XCCONFIG says $SOURCE_KEXT_VERSION ($SOURCE_KEXT_BUILD)" >&2
+            KEXT_VERSION_OK=""
+        fi
+    done
+    if [[ -z "$KEXT_VERSION_OK" ]]; then
+        echo "✗ Error: the kexts about to ship are not the version the source declares." >&2
+        echo "  Rebuild both kexts from this tree, refresh" >&2
+        echo "  ReleaseAssets/AMDRyzenCPUPowerManagement-Kexts.zip and the four KEXT_PIN_*" >&2
+        echo "  values in the same commit, or put the version back." >&2
+        exit 1
+    fi
+    echo "  ✓ Both kexts are $SOURCE_KEXT_VERSION, as $XCCONFIG declares"
     # Strict on both paths: floating point in a rendezvous handler corrupts
     # the registers of whatever program that CPU interrupted, whoever built it.
     if ! python3 -B Tools/check-kext-fpu.py "$STAGING/Kexts/AMDRyzenCPUPowerManagement.kext/Contents/MacOS/AMDRyzenCPUPowerManagement" >&2; then
