@@ -2340,10 +2340,11 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if(!provider)
                 return kIOReturnNoDevice;
 
-            // [4] = 1 when the heat watchdog turned OC mode off this boot,
-            // [5] = the package temperature it read then (°C). Only filled for
-            // a caller that offers room for them, so a four-scalar client
-            // (the shipping app) keeps working unchanged.
+            // [4] = 1 while the OC heat throttle holds a lowered fixed
+            // frequency, [5] = the package temperature when it started (°C),
+            // [6] = the highest fixed MHz in force now (0 = not throttling).
+            // Only filled for a caller that offers room for them, so a
+            // four-scalar client (the shipping app) keeps working unchanged.
             uint32_t outRoom = arguments->scalarOutputCount;
             arguments->scalarOutput[0] = provider->smuOcSupported() ? 1 : 0;
             arguments->scalarOutput[1] = provider->smuProcessorParametersRaw;
@@ -2351,9 +2352,13 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             arguments->scalarOutput[3] = provider->smuOcSupported() ? 1 : 0;
             arguments->scalarOutputCount = 4;
             if (outRoom >= 6) {
-                arguments->scalarOutput[4] = provider->ocThermalTrip ? 1 : 0;
-                arguments->scalarOutput[5] = (uint64_t)(uint32_t)(provider->ocThermalTripC + 0.5f);
+                arguments->scalarOutput[4] = provider->ocThermalThrottling ? 1 : 0;
+                arguments->scalarOutput[5] = (uint64_t)(uint32_t)(provider->ocThermalStartC + 0.5f);
                 arguments->scalarOutputCount = 6;
+                if (outRoom >= 7) {
+                    arguments->scalarOutput[6] = provider->ocThermalMHz;
+                    arguments->scalarOutputCount = 7;
+                }
             }
 
             break;
@@ -2440,6 +2445,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 uint32_t mhz = (uint32_t)arguments->scalarInput[1];
                 if (provider->controlLock) IOLockLock(provider->controlLock);
                 rc = provider->setOverclockFreqAllCores(mhz);
+                // the user's own choice replaces anything the heat throttle did
+                if (rc == 0) provider->ocThermalEndOnUserFreqWrite();
                 if (provider->controlLock) IOLockUnlock(provider->controlLock);
                 maskUsed = mhz & 0xFFFFF;
             } else {
@@ -2458,6 +2465,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 }
                 if (provider->controlLock) IOLockLock(provider->controlLock);
                 rc = provider->setOverclockFreqPerCcd(mhzByCcd, (uint8_t)ccdCount, (uint8_t)startCcd);
+                // the user's own choice replaces anything the heat throttle did
+                if (rc == 0) provider->ocThermalEndOnUserFreqWrite();
                 if (provider->controlLock) IOLockUnlock(provider->controlLock);
                 ccdsDone = (rc == 0) ? ccdCount : 0;
             }

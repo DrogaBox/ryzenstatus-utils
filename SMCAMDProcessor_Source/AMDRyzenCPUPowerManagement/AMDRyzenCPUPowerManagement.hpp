@@ -567,6 +567,11 @@ public:
     int setOverclockFreqAllCores(uint32_t mhz);
     int setOverclockFreqPerCcd(const uint32_t *mhzByCcd, uint8_t windowLen, uint8_t startCcd);
 
+    /// Ends the OC-mode heat throttle because the user wrote a frequency of
+    /// their own: that value is the truth now (see updatePackageTemp). The
+    /// caller holds controlLock and checks that the write succeeded.
+    void ocThermalEndOnUserFreqWrite(void);
+
     //Cache size in KB
     uint32_t cpuCacheL1_perCore {0};
     uint32_t cpuCacheL2_perCore {0};
@@ -917,13 +922,6 @@ public:
     // flipped the mode before we loaded).
     uint32_t smuOcModeState {0};
 
-    // OC-mode heat watchdog (updatePackageTemp): samples in a row over the
-    // limit, and whether this driver turned OC mode off because of the heat.
-    // The trip stays set for the rest of the boot so selector 49 can tell the
-    // app why the mode went off. Guarded by controlLock while the trip runs.
-    uint8_t ocThermalHotSamples {0};
-    bool    ocThermalTrip {false};
-    float   ocThermalTripC {0.0f};
 
     // Frequency-override caches (0x5C all-core / 0x5D per-CCD). 0 =
     // never written by this driver this boot; on success each slot holds the
@@ -934,6 +932,29 @@ public:
                                                // CPUSensorPacket CCD cap.
     uint32_t ocFreqMHzAllCores {0};
     uint32_t ocFreqMHzPerCcd[kOC_MAX_CCDS] {0};
+
+    // OC-mode heat throttle state (updatePackageTemp), touched with controlLock
+    // held: hot samples in a row (a step every two), cool samples in a row (the
+    // restore every two), whether the fixed frequencies in force are the
+    // driver's lowered ones, the temperature that started the throttle, the
+    // highest fixed MHz now in force (0 = not throttling) for selector 49, the
+    // two "said once" notes, and the user's own values, kept from before the
+    // first step so they can be given back.
+    uint8_t  ocThermalHotSamples {0};
+    uint8_t  ocThermalCoolSamples {0};
+    bool     ocThermalThrottling {false};
+    bool     ocThermalFloorLogged {false};
+    bool     ocThermalNoFreqLogged {false};
+    float    ocThermalStartC {0.0f};
+    uint32_t ocThermalMHz {0};
+    uint32_t ocUserFreqMHzAllCores {0};
+    uint32_t ocUserFreqMHzPerCcd[kOC_MAX_CCDS] {0};
+
+    /// One throttle step down, give the user's values back, and drop the
+    /// bookkeeping; all three need controlLock held.
+    void ocThermalStepLocked(float tempC, float limit);
+    bool ocThermalRestoreLocked(void);
+    void ocThermalForgetLocked(void);
 
     /// Clears the caches above (and the CO/PBO/cHTC ones) when the system
     /// sleeps; see the definition for why.

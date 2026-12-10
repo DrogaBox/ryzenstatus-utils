@@ -23,13 +23,21 @@ static constexpr const struct tctl_offset tctl_offset_table[] = {
 
 static constexpr float  kTHERMAL_THROTTLE_TEMP_C     = 95.0f; // CPPC throttle
 static constexpr float  kTHERMAL_THROTTLE_CLEAR_C    = 85.0f;
-// Manual OC mode (SMU 0x5A) takes the clocks from AMD's boost algorithm, and
-// the CPPC throttle above only exists while cppcActiveMode is on, so OC mode
-// gets a thermal watchdog of its own in updatePackageTemp. Limit: the user's
-// cHTC limit when one was programmed this boot, else Tjmax for the 105 W
-// Ryzen 5000 parts (90 °C). Two samples (500 ms apart) in a row.
-static constexpr float   kOC_THERMAL_TRIP_DEFAULT_C = 90.0f;   // Tjmax, 105 W Ryzen 5000
-static constexpr uint8_t kOC_THERMAL_TRIP_SAMPLES   = 2;
+// Heat guard for manual OC mode (SMU 0x5A), which takes the clocks from AMD's
+// boost algorithm; the CPPC throttle above only exists while cppcActiveMode is
+// on. Manual OC mode is also how this driver undervolts and underclocks (a
+// fixed VID at 0x61 plus a fixed frequency at 0x5C or 0x5D), so the guard
+// lowers that fixed frequency at the same VID instead of turning the mode off:
+// a lower frequency cools an overclock and an undervolt alike, while dropping
+// OC mode would give the user stock boost at stock voltage, which is hotter.
+// Limit: the user's cHTC when one was programmed this boot, else Tjmax for the
+// 105 W Ryzen 5000 parts (90 °C); the user's values come back 10 °C below it;
+// two samples (500 ms apart) in a row for each move.
+static constexpr float    kOC_THERMAL_LIMIT_DEFAULT_C = 90.0f;  // Tjmax, 105 W Ryzen 5000
+static constexpr float    kOC_THERMAL_RESTORE_HYST_C  = 10.0f;
+static constexpr uint8_t  kOC_THERMAL_SAMPLES         = 2;
+static constexpr uint32_t kOC_THERMAL_STEP_MHZ        = 200;
+static constexpr uint32_t kOC_THERMAL_FLOOR_MHZ       = 2000;
 
 bool ADDPR(debugEnabled) = false;
 uint32_t ADDPR(debugPrintDelay) = 0;
@@ -2767,13 +2775,13 @@ int AMDRyzenCPUPowerManagement::setOcMode(bool enable, bool resetScalar) {
 
     if (response == SMU_RSP_OK) {
         smuOcModeState = enable ? 1 : 2;
-        // A fresh enable starts a clean watchdog: the trip flag and its
-        // temperature describe the last time the heat guard fired, and the
-        // app asked for OC mode again after that.
-        if (enable) {
-            ocThermalTrip = false;
-            ocThermalTripC = 0.0f;
+        // Any OC-mode switch ends a heat throttle: 0x5C/0x5D are not in force
+        // while 0x5A is off, and after a fresh enable the user starts again.
+        if (ocThermalThrottling) {
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle ended: OC mode was switched %s.\n",
+                  enable ? "on" : "off");
         }
+        ocThermalForgetLocked();
         IOLog("AMDRyzenCPUPowerManagement: OC mode %s (0x%X).\n", enable ? "ENABLED" : "DISABLED", cmd);
 
         if (!enable && resetScalar && smuCmd.setScalar) {
@@ -3101,42 +3109,187 @@ void AMDRyzenCPUPowerManagement::updatePackageTemp(){
         }
     }
 
-    // OC mode heat watchdog. With 0x5A on, AMD's boost algorithm no longer
-    // drives the clocks and a fixed all-core / per-CCD frequency may be in
-    // place (0x5C/0x5D), so nothing in the kext lowers them when the package
-    // gets hot: the CPPC throttle above needs cppcActiveMode, and the old
-    // 75 °C write gate only looked at the moment of a write. Turn OC mode off
-    // when the package stays over the limit (the user's cHTC, else Tjmax),
-    // and never turn it back on: the user asked for the overclock, the
-    // machine is not allowed to re-arm it by itself.
-    if (smuOcModeState == 1) {
-        float limit = smuCHTCLimitCelsius ? (float)smuCHTCLimitCelsius : kOC_THERMAL_TRIP_DEFAULT_C;
-        if (currentTemp > limit) {
-            if (ocThermalHotSamples < kOC_THERMAL_TRIP_SAMPLES) ocThermalHotSamples++;
-            if (ocThermalHotSamples >= kOC_THERMAL_TRIP_SAMPLES) {
-                // Same lock the app's OC-mode writes take: one 0x5A/0x5B at a
-                // time, and the state below cannot change under us.
-                if (controlLock) IOLockLock(controlLock);
-                if (smuOcModeState == 1) {
-                    IOLog("AMDRyzenCPUPowerManagement: package at %.1f C, above the %.0f C OC limit for %u samples. Turning OC mode off.\n",
-                          currentTemp, limit, (unsigned)kOC_THERMAL_TRIP_SAMPLES);
-                    int rc = setOcMode(false, true);
-                    if (rc == 0) {
-                        ocThermalTrip = true;
-                        ocThermalTripC = currentTemp;
-                        IOLog("AMDRyzenCPUPowerManagement: OC mode off after the heat trip (PBO scalar back to 1.0). It stays off.\n");
-                    } else {
-                        IOLog("AMDRyzenCPUPowerManagement: OC mode off after the heat trip failed (rc %d); tried again on the next sample.\n", rc);
-                    }
-                }
-                if (controlLock) IOLockUnlock(controlLock);
+    // OC mode heat throttle (why: the kOC_THERMAL_* comment at the top of
+    // this file). Runs on the workloop thread that owns this timer and holds
+    // no lock, so it takes controlLock for the writes, as the app's frequency
+    // selectors do; setOverclockFreq* take no lock themselves.
+    if (controlLock) IOLockLock(controlLock);
+    if (smuOcModeState != 1) {
+        if (ocThermalThrottling)
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle ended: OC mode is off, so the fixed frequencies are not in force.\n");
+        ocThermalForgetLocked();
+    } else {
+        float limit = smuCHTCLimitCelsius ? (float)smuCHTCLimitCelsius : kOC_THERMAL_LIMIT_DEFAULT_C;
+        bool haveFreq = ocFreqMHzAllCores != 0;
+        for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i]) haveFreq = true;
+
+        if (!haveFreq) {
+            /* OC mode on, but this driver set no fixed frequency: a stock boost
+               part has no value the kext may pick safely. Say so once. */
+            if (!ocThermalNoFreqLogged) {
+                IOLog("AMDRyzenCPUPowerManagement: package at %.1f C with OC mode on and no fixed frequency set by this driver: nothing to lower (%.0f C limit).\n",
+                      currentTemp, limit);
+                ocThermalNoFreqLogged = true;
             }
-        } else if (ocThermalHotSamples) {
             ocThermalHotSamples = 0;
+            ocThermalCoolSamples = 0;
+        } else if (currentTemp > limit) {
+            ocThermalCoolSamples = 0;
+            if (ocThermalHotSamples < kOC_THERMAL_SAMPLES) ocThermalHotSamples++;
+            if (ocThermalHotSamples >= kOC_THERMAL_SAMPLES) {
+                ocThermalStepLocked(currentTemp, limit);
+                ocThermalHotSamples = 0;   /* the next step waits for two more hot samples */
+            }
+        } else if (ocThermalThrottling && currentTemp < limit - kOC_THERMAL_RESTORE_HYST_C) {
+            ocThermalHotSamples = 0;
+            if (ocThermalCoolSamples < kOC_THERMAL_SAMPLES) ocThermalCoolSamples++;
+            if (ocThermalCoolSamples >= kOC_THERMAL_SAMPLES) {
+                if (ocThermalRestoreLocked()) ocThermalForgetLocked();
+                else ocThermalCoolSamples = 0;
+            }
+        } else {
+            ocThermalHotSamples = 0;
+            ocThermalCoolSamples = 0;
         }
-    } else if (ocThermalHotSamples) {
-        ocThermalHotSamples = 0;
     }
+    if (controlLock) IOLockUnlock(controlLock);
+}
+
+// One heat-throttle step (controlLock held): 200 MHz off every fixed frequency
+// this driver holds, never below 2000 MHz, VID untouched. Per-CCD values win,
+// because 0x5D overrides 0x5C for the cores it writes. The user's values are
+// copied out before the first step so they can be given back.
+void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
+    bool perCcd = false;
+    for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i]) perCcd = true;
+
+    /* what the step can do, before any command: at the floor it costs nothing */
+    bool lower = false;
+    if (perCcd) {
+        for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i] > kOC_THERMAL_FLOOR_MHZ) lower = true;
+    } else {
+        lower = ocFreqMHzAllCores > kOC_THERMAL_FLOOR_MHZ;
+    }
+    if (!lower) {
+        if (!ocThermalFloorLogged) {
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: the fixed frequency is already at the %u MHz floor and the package is at %.1f C. Nothing more to lower at this VID.\n",
+                  (unsigned)kOC_THERMAL_FLOOR_MHZ, tempC);
+            ocThermalFloorLogged = true;
+        }
+        return;
+    }
+
+    /* the values the user set, before this step changes them */
+    uint32_t copyAll = ocFreqMHzAllCores;
+    uint32_t copyCcd[kOC_MAX_CCDS];
+    memcpy(copyCcd, ocFreqMHzPerCcd, sizeof copyCcd);
+    bool first = !ocThermalThrottling;
+
+    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: package at %.1f C, above the %.0f C limit for %u samples.\n",
+          tempC, limit, (unsigned)kOC_THERMAL_SAMPLES);
+
+    bool anyOk = false;
+    if (perCcd) {
+        for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) {
+            uint32_t cur = ocFreqMHzPerCcd[i];
+            if (!cur || cur <= kOC_THERMAL_FLOOR_MHZ) continue;
+            uint32_t next = cur - kOC_THERMAL_STEP_MHZ;
+            if (next < kOC_THERMAL_FLOOR_MHZ) next = kOC_THERMAL_FLOOR_MHZ;
+            int rc = setOverclockFreqPerCcd(&next, 1, i);
+            if (rc != 0) {
+                IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: CCD%u step to %u MHz failed (rc %d), it keeps %u MHz.\n", i, next, rc, cur);
+                continue;
+            }
+            anyOk = true;
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: CCD%u %u -> %u MHz (VID unchanged).\n", i, cur, next);
+        }
+    } else {
+        uint32_t cur = ocFreqMHzAllCores;
+        uint32_t next = cur - kOC_THERMAL_STEP_MHZ;
+        if (next < kOC_THERMAL_FLOOR_MHZ) next = kOC_THERMAL_FLOOR_MHZ;
+        int rc = setOverclockFreqAllCores(next);
+        if (rc != 0) {
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: all-core step to %u MHz failed (rc %d), it keeps %u MHz.\n", next, rc, cur);
+        } else {
+            anyOk = true;
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: all cores %u -> %u MHz (VID unchanged).\n", cur, next);
+        }
+    }
+
+    if (!anyOk) {
+        /* no command took effect: leave the throttle as it was and keep the
+           counters, so the next try waits two more hot samples */
+        if (first) {
+            ocThermalThrottling = false;
+            ocThermalStartC = 0.0f;
+            ocThermalMHz = 0;
+        }
+        return;
+    }
+
+    if (first) {
+        ocThermalThrottling = true;
+        ocThermalStartC = tempC;
+        ocUserFreqMHzAllCores = copyAll;
+        memcpy(ocUserFreqMHzPerCcd, copyCcd, sizeof ocUserFreqMHzPerCcd);
+        IOLog("AMDRyzenCPUPowerManagement: OC heat throttle on: the user's fixed frequencies are kept and come back when the package has cooled %.0f C below the limit. OC mode and the VID stay as they are.\n",
+              kOC_THERMAL_RESTORE_HYST_C);
+    }
+
+    /* highest fixed MHz in force now, for selector 49 */
+    uint32_t highest = ocFreqMHzAllCores;
+    for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i] > highest) highest = ocFreqMHzPerCcd[i];
+    ocThermalMHz = highest;
+}
+
+// Give the user's own fixed frequencies back (controlLock held). Returns false
+// when an SMU command failed; the caller then tries again on cool samples.
+bool AMDRyzenCPUPowerManagement::ocThermalRestoreLocked(void) {
+    bool ok = true;
+    if (ocUserFreqMHzAllCores) {
+        if (setOverclockFreqAllCores(ocUserFreqMHzAllCores) != 0) {
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: restoring the all-core %u MHz failed.\n", ocUserFreqMHzAllCores);
+            ok = false;
+        }
+    }
+    for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) {
+        uint32_t mhz = ocUserFreqMHzPerCcd[i];
+        if (!mhz) continue;
+        if (setOverclockFreqPerCcd(&mhz, 1, i) != 0) {
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: restoring CCD%u %u MHz failed.\n", i, mhz);
+            ok = false;
+        }
+    }
+    if (!ok) {
+        IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: the restore is not complete; it is tried again on the next cool samples.\n");
+        return false;
+    }
+    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle off: the package cooled %.0f C below the limit, the fixed frequencies are the user's own again (VID unchanged).\n",
+          kOC_THERMAL_RESTORE_HYST_C);
+    return true;
+}
+
+// Drop the throttle bookkeeping without sending anything. controlLock held (or
+// no IO to race with, as in setOcMode under the same lock).
+void AMDRyzenCPUPowerManagement::ocThermalForgetLocked(void) {
+    ocThermalHotSamples = 0;
+    ocThermalCoolSamples = 0;
+    ocThermalThrottling = false;
+    ocThermalFloorLogged = false;
+    ocThermalStartC = 0.0f;
+    ocThermalMHz = 0;
+    ocUserFreqMHzAllCores = 0;
+    memset(ocUserFreqMHzPerCcd, 0, sizeof ocUserFreqMHzPerCcd);
+}
+
+// The user wrote a fixed frequency: that value is the truth now, and the
+// throttle's copy of their old one is meaningless (controlLock held by the
+// selector that checked the write succeeded).
+void AMDRyzenCPUPowerManagement::ocThermalEndOnUserFreqWrite(void) {
+    if (!ocThermalThrottling) return;
+    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle ended: the user set a fixed frequency while it ran (it was at %u MHz).\n",
+          ocThermalMHz);
+    ocThermalForgetLocked();
 }
 
 void AMDRyzenCPUPowerManagement::updatePackageEnergy(){
