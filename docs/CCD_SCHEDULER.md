@@ -282,7 +282,7 @@ Tested (Ryzen 9 5900XT, macOS 26.7.3, 25G342):
 
 - The cause, from source and Hex-Rays of the running kernel, including the `pset_hint` rewrite and the maps
   `choose_processor_smt` uses.
-- Boots with 0.2.0, 0.2.1, 0.2.2 and 0.3.0: the hook installs (`state 1`; 0.3.0 logs the 26.7.2-26.7.3
+- Boots with 0.2.0, 0.2.1, 0.2.2, 0.3.0 and 0.3.1: the hook installs (`state 1`; 0.3.0 logs the 26.7.2-26.7.3
   table), no panic; the counters move.
 - The results above, measured with the kext itself (not the shim).
 - The signatures match the running kernel and the installer kernels of 14.8.9, 15.8.2, 15.8.3, 26.7.2 and

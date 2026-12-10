@@ -14,7 +14,7 @@
 
 - **Hook install**: 0.3.0 stored the address of the original scheduler function only after its hook was already live, so a CPU that entered the hook in that moment would call a null pointer and panic the Mac at boot. It never happened on our boots, but nothing ruled it out. 0.3.1 stores it first, the way Lilu intends, and treats a route that Lilu reports as done but with its error code set as failed, staying off instead.
 - **Processor hint**: when the scheduler keeps a thread on its home CCD, it clears the processor hint the kernel picked inside the other CCD, which does not apply there.
-- The tests now cover the install path (156 checks, AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer), and `check_layout.py` still matches the macOS 26.7.2-26.7.3 kernel. 0.3.1 has not been booted yet.
+- The tests now cover the install path (156 checks, AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer), and `check_layout.py` still matches the macOS 26.7.2-26.7.3 kernel. 0.3.1 booted on macOS 26.7.3 with a Ryzen 9 5900XT: the hook installs with the 26.7.2-26.7.3 table and its counters move, no panic. It has not been booted on Sonoma or Sequoia.
 
 ### Packaging
 
