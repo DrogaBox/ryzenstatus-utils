@@ -23,6 +23,13 @@ static constexpr const struct tctl_offset tctl_offset_table[] = {
 
 static constexpr float  kTHERMAL_THROTTLE_TEMP_C     = 95.0f; // CPPC throttle
 static constexpr float  kTHERMAL_THROTTLE_CLEAR_C    = 85.0f;
+// Manual OC mode (SMU 0x5A) takes the clocks from AMD's boost algorithm, and
+// the CPPC throttle above only exists while cppcActiveMode is on, so OC mode
+// gets a thermal watchdog of its own in updatePackageTemp. Limit: the user's
+// cHTC limit when one was programmed this boot, else Tjmax for the 105 W
+// Ryzen 5000 parts (90 °C). Two samples (500 ms apart) in a row.
+static constexpr float   kOC_THERMAL_TRIP_DEFAULT_C = 90.0f;   // Tjmax, 105 W Ryzen 5000
+static constexpr uint8_t kOC_THERMAL_TRIP_SAMPLES   = 2;
 
 bool ADDPR(debugEnabled) = false;
 uint32_t ADDPR(debugPrintDelay) = 0;
@@ -2760,6 +2767,13 @@ int AMDRyzenCPUPowerManagement::setOcMode(bool enable, bool resetScalar) {
 
     if (response == SMU_RSP_OK) {
         smuOcModeState = enable ? 1 : 2;
+        // A fresh enable starts a clean watchdog: the trip flag and its
+        // temperature describe the last time the heat guard fired, and the
+        // app asked for OC mode again after that.
+        if (enable) {
+            ocThermalTrip = false;
+            ocThermalTripC = 0.0f;
+        }
         IOLog("AMDRyzenCPUPowerManagement: OC mode %s (0x%X).\n", enable ? "ENABLED" : "DISABLED", cmd);
 
         if (!enable && resetScalar && smuCmd.setScalar) {
@@ -3085,6 +3099,43 @@ void AMDRyzenCPUPowerManagement::updatePackageTemp(){
             IOLog("AMDRyzenCPUPowerManagement: Thermal condition cleared (%.1f°C). Restoring CPPC EPP.\n", currentTemp);
             applyEPPControl();
         }
+    }
+
+    // OC mode heat watchdog. With 0x5A on, AMD's boost algorithm no longer
+    // drives the clocks and a fixed all-core / per-CCD frequency may be in
+    // place (0x5C/0x5D), so nothing in the kext lowers them when the package
+    // gets hot: the CPPC throttle above needs cppcActiveMode, and the old
+    // 75 °C write gate only looked at the moment of a write. Turn OC mode off
+    // when the package stays over the limit (the user's cHTC, else Tjmax),
+    // and never turn it back on: the user asked for the overclock, the
+    // machine is not allowed to re-arm it by itself.
+    if (smuOcModeState == 1) {
+        float limit = smuCHTCLimitCelsius ? (float)smuCHTCLimitCelsius : kOC_THERMAL_TRIP_DEFAULT_C;
+        if (currentTemp > limit) {
+            if (ocThermalHotSamples < kOC_THERMAL_TRIP_SAMPLES) ocThermalHotSamples++;
+            if (ocThermalHotSamples >= kOC_THERMAL_TRIP_SAMPLES) {
+                // Same lock the app's OC-mode writes take: one 0x5A/0x5B at a
+                // time, and the state below cannot change under us.
+                if (controlLock) IOLockLock(controlLock);
+                if (smuOcModeState == 1) {
+                    IOLog("AMDRyzenCPUPowerManagement: package at %.1f C, above the %.0f C OC limit for %u samples. Turning OC mode off.\n",
+                          currentTemp, limit, (unsigned)kOC_THERMAL_TRIP_SAMPLES);
+                    int rc = setOcMode(false, true);
+                    if (rc == 0) {
+                        ocThermalTrip = true;
+                        ocThermalTripC = currentTemp;
+                        IOLog("AMDRyzenCPUPowerManagement: OC mode off after the heat trip (PBO scalar back to 1.0). It stays off.\n");
+                    } else {
+                        IOLog("AMDRyzenCPUPowerManagement: OC mode off after the heat trip failed (rc %d); tried again on the next sample.\n", rc);
+                    }
+                }
+                if (controlLock) IOLockUnlock(controlLock);
+            }
+        } else if (ocThermalHotSamples) {
+            ocThermalHotSamples = 0;
+        }
+    } else if (ocThermalHotSamples) {
+        ocThermalHotSamples = 0;
     }
 }
 

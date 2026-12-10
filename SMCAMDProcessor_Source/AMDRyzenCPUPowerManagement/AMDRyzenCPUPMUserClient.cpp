@@ -2340,11 +2340,21 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if(!provider)
                 return kIOReturnNoDevice;
 
-            arguments->scalarOutputCount = 4;
+            // [4] = 1 when the heat watchdog turned OC mode off this boot,
+            // [5] = the package temperature it read then (°C). Only filled for
+            // a caller that offers room for them, so a four-scalar client
+            // (the shipping app) keeps working unchanged.
+            uint32_t outRoom = arguments->scalarOutputCount;
             arguments->scalarOutput[0] = provider->smuOcSupported() ? 1 : 0;
             arguments->scalarOutput[1] = provider->smuProcessorParametersRaw;
             arguments->scalarOutput[2] = provider->smuOcModeState;
             arguments->scalarOutput[3] = provider->smuOcSupported() ? 1 : 0;
+            arguments->scalarOutputCount = 4;
+            if (outRoom >= 6) {
+                arguments->scalarOutput[4] = provider->ocThermalTrip ? 1 : 0;
+                arguments->scalarOutput[5] = (uint64_t)(uint32_t)(provider->ocThermalTripC + 0.5f);
+                arguments->scalarOutputCount = 6;
+            }
 
             break;
         }

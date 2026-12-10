@@ -917,6 +917,14 @@ public:
     // flipped the mode before we loaded).
     uint32_t smuOcModeState {0};
 
+    // OC-mode heat watchdog (updatePackageTemp): samples in a row over the
+    // limit, and whether this driver turned OC mode off because of the heat.
+    // The trip stays set for the rest of the boot so selector 49 can tell the
+    // app why the mode went off. Guarded by controlLock while the trip runs.
+    uint8_t ocThermalHotSamples {0};
+    bool    ocThermalTrip {false};
+    float   ocThermalTripC {0.0f};
+
     // Frequency-override caches (0x5C all-core / 0x5D per-CCD). 0 =
     // never written by this driver this boot; on success each slot holds the
     // absolute MHz last acknowledged by the SMU. Driver-local truth only:
