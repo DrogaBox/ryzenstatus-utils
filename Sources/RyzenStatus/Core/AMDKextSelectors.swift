@@ -109,7 +109,7 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// set — the SMU has no cHTC read command). Unsupported on pre-1.26 kexts.
     case chtcLimitRead = 45
     /// Write cHTC thermal limit (S6, privileged): [0] = target in °C
-    /// (40…95). Same Vermeer gate + thermal interlock as the PBO limits.
+    /// (40…95). Same Vermeer gate as the PBO limits.
     case chtcLimitWrite = 46
     /// Read-only SMU firmware version (S7): [0] = raw byte-packed version
     /// word (24-bit A.B.C, or 32-bit A.B.C.D when byte 3 ≠ 0 — decoded
@@ -147,7 +147,7 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// kernel writes 0x5D to every core of each CCD with masks it builds
     /// itself — user space sends plain MHz. Refuses with
     /// `kIOReturnNotPermitted` unless THIS driver enabled OC mode earlier
-    /// this boot, `kIOReturnNotReady` under the thermal interlock. Output:
+    /// this boot. Output:
     /// [0] = 0, [1] = programmed MHz (all-core), [2] = 0x5C argument
     /// (all-core) or 0, [3] = CCDs processed, [4..7] reserved.
     /// Unsupported on pre-1.29 kexts.

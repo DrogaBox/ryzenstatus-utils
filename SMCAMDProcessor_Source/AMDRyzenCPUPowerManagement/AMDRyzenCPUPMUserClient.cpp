@@ -2255,8 +2255,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
 
         // Set cHTC thermal limit (privileged): [0] = target in °C, valid
         // window 40..95 (0x56 Arg0 = degrees Celsius). Privilege required,
-        // same as the PBO limits; the provider enforces the command-set gate and
-        // the package-temperature interlock.
+        // same as the PBO limits; the provider enforces the command-set gate.
         case 46: {
             if(!provider)
                 return kIOReturnNoDevice;
@@ -2355,7 +2354,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         // writes the PBO scalar back to 1.0 via 0x58 after a disable, since
         // some SMU firmware does not reset it. Frequency overrides are
         // selector 51, the VID selector 65. The provider enforces the
-        // command-set gate and the package-temperature interlock.
+        // command-set gate.
         case 50: {
             if(!provider)
                 return kIOReturnNoDevice;
@@ -2397,8 +2396,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         // the kernel: 400..8000 MHz, startCcd + count <= 8. CCDs are counted
         // in order of the enabled ones; the kernel builds every core mask
         // itself, user space only sends MHz. OC mode must have been enabled
-        // by this driver earlier this boot (kIOReturnNotPermitted otherwise);
-        // the thermal interlock maps to kIOReturnNotReady.
+        // by this driver earlier this boot (kIOReturnNotPermitted otherwise).
         // Output scalars: [0] = 0 on success, [1] = programmed MHz (all-core
         // mode) or 0, [2] = 0x5C argument (all-core mode) or 0, [3] = CCD
         // count processed, [4..7] reserved 0.

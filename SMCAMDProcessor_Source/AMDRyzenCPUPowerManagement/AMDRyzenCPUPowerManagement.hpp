@@ -492,8 +492,8 @@ public:
     bool smuCoAllSupported() const     { return mp1.supported && smuCmd.mp1CoAll; }
     bool smuBoostLimitSupported() const { return mp1.supported && smuCmd.mp1BoostLimit; }
     bool smuPmTableSupported() const   { return rsmu.supported && smuCmd.pmVersion && smuCmd.pmBase && smuCmd.pmTransfer; }
-    // Shared RSMU write path for the power limits and the scalar: thermal
-    // interlock, one command, cache on success. cmd 0 (not on this family)
+    // Shared RSMU write path for the power limits and the scalar: one
+    // command, cache on success. cmd 0 (not on this family)
     // returns -1; other negatives map like setCurveOptimizer.
     int setPBOLimit(uint32_t cmd, uint32_t arg, uint32_t &cacheSlot);
     // Power limits for selector 41: PPT/TDC/EDC on desktop parts, or PPT as
@@ -501,7 +501,7 @@ public:
     int setPowerLimits(uint32_t pptMilliwatts, uint32_t tdcMilliamps, uint32_t edcMilliamps);
     int setPboScalar(uint32_t percentX100);
     // OC VID (SVI2), all-core Curve Optimizer and boost ceiling (selectors
-    // 65-67). Same thermal interlock and error mapping as setPBOLimit.
+    // 65-67). Same error mapping as setPBOLimit.
     int setOcVid(uint32_t vid);
     int setCurveOptimizerAll(int8_t offset);
     int setBoostLimit(uint32_t mhz);
@@ -515,10 +515,10 @@ public:
     void pollBoostTelemetry();
 
     // Shared write path for the cHTC thermal limit (smuCmd.setTctl,
-    // Arg0 = degrees Celsius). Same capability gate + thermal interlock policy
-    // as setPBOLimit; on success the new limit is cached for read-back.
-    // Negative return maps like setPBOLimit (-1 unsupported, -4 hot, -5 SMU
-    // error, -10 timeout, -11 unknown command, -12 rejected, -13 busy).
+    // Arg0 = degrees Celsius). Same capability gate as setPBOLimit; on
+    // success the new limit is cached for read-back.
+    // Negative return maps like setPBOLimit (-1 unsupported, -5 SMU error,
+    // -10 timeout, -11 unknown command, -12 rejected, -13 busy).
     int setCHTCLimit(uint32_t arg);
 
     // One-shot read of the ProcessorParameters bitfield (smuCmd.getProcessorParams, 0x6F:
@@ -531,8 +531,7 @@ public:
     // version word on OK, else 0. Timer command gate only.
     uint32_t pollSmuVersion();
 
-    // Enable/disable OC mode (smuCmd.ocEnable/ocDisable, Arg0 0). Writes are
-    // blocked under the same thermal interlock as the PBO/CO/cHTC paths. On
+    // Enable/disable OC mode (smuCmd.ocEnable/ocDisable, Arg0 0). On
     // disable, `resetScalar` also writes the PBO scalar back to 1.0
     // for SMU firmware that does not reset it. Returns 0 on success;
     // negative maps like setPBOLimit.
@@ -555,16 +554,16 @@ public:
     // Program a frequency override via the family's RSMU OC commands:
     // all-core (one call) or per-CCD (the per-core command to every core of
     // the CCD). Refuses with -3 unless this driver enabled OC mode earlier
-    // this boot (another tool's enable does not count). Same command-set gate,
-    // thermal interlock and error mapping as setOcMode/setPBOLimit. A
+    // this boot (another tool's enable does not count). Same command-set gate
+    // and error mapping as setOcMode/setPBOLimit. A
     // failure stops a per-CCD sequence; the cache keeps only the CCDs that
     // were fully written.
     //   allCores: mhz in 400..8000.
     //   perCcd:   windowLen entries starting at enabled-CCD index
     //             `startCcd`, each an absolute MHz in 400..8000.
     // Returns 0 on success; negative maps: -1 unsupported, -2 bad args,
-    // -3 OC mode not enabled by this driver, -4 hot, -5 SMU error,
-    // -10 timeout, -11 unknown command, -12 rejected, -13 busy.
+    // -3 OC mode not enabled by this driver, -5 SMU error, -10 timeout,
+    // -11 unknown command, -12 rejected, -13 busy.
     int setOverclockFreqAllCores(uint32_t mhz);
     int setOverclockFreqPerCcd(const uint32_t *mhzByCcd, uint8_t windowLen, uint8_t startCcd);
 
@@ -1008,7 +1007,7 @@ private:
     // Demand-driven main sampler. With no selector call and no PC0C/PCPC
     // read for kCLIENT_IDLE_MS, the main timer stops re-arming: no more
     // rendezvous interrupting every CPU. The package temperature and energy
-    // behind the SMC keys and the thermal interlocks come from the sensor
+    // behind the SMC keys and the fan guard come from the sensor
     // timer either way, and that timer restarts the main one once demand is
     // back (both run on the work loop, so nothing else touches the timer).
     // The first rendezvous after a pause only seeds the counter windows

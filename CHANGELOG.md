@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Kexts
+
+- **No temperature gate on SMU writes**: the CPU kext used to refuse every SMU write while the package read above 75 °C — power limits, the PBO scalar, Curve Optimizer, the cHTC limit, OC mode and the frequency overrides — and came back with "not ready". That gate is gone. A Ryzen 9 5900XT under load sits at 76 °C, and the write that would have cut the heat was the one refused. The CPU keeps its own protection (AMD Tjmax at 90 °C, the package cHTC limit the app sets up to 95 °C, and the kext's own CPPC throttle at 95 °C), and a power limit is itself a way to cut heat. Every other check stays: the family/command-set gates, the value envelopes, root or `-amdpnopchk`, OC mode enabled by this driver, and the mailbox guard that never overwrites an unanswered command.
+- **Messages**: the "not ready" line no longer names the 75 °C reason, in every language: `statusNotReady` and the Curve Optimizer, PBO and cHTC footers say only what still applies (root or `-amdpnopchk`). "The driver is not ready" stays for the kext still starting or stopping.
+
 ## [1.95.5] — 2026-12-10 — kexts 3.44.0 + AMDCCDScheduler 0.3.1
 
 **The disk image now really carries the 3.44.0 kexts, and an AMDCCDScheduler built from its current source.** The 1.95.x disk images shipped `AMDRyzenCPUPowerManagement.kext` and `SMCAMDProcessor.kext` 3.42.0 by mistake, although the notes for 1.94.4 and 1.95.0 announced 3.43.0 and 3.44.0. If you took your kexts from RyzenStatus 1.95.3, replace both kexts in your EFI with the ones in this image and restart. If you use AMDCCDScheduler, replace it too: every disk image since 1.83.1 carried the 0.3.0 build of 2026-11-15, without the fixes made to its source on 2026-11-27.

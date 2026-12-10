@@ -23,7 +23,6 @@ static constexpr const struct tctl_offset tctl_offset_table[] = {
 
 static constexpr float  kTHERMAL_THROTTLE_TEMP_C     = 95.0f; // CPPC throttle
 static constexpr float  kTHERMAL_THROTTLE_CLEAR_C    = 85.0f;
-static constexpr float  kCURVE_OPTIMIZER_BLOCK_TEMP_C = 75.0f;
 
 bool ADDPR(debugEnabled) = false;
 uint32_t ADDPR(debugPrintDelay) = 0;
@@ -396,7 +395,7 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
         provider->tempNextSample = (next_samp + 1) % HF_TEMP_SAMPLE_LEN;
 
         // Package temperature (the average of the ring above) and package
-        // power feed the SMC keys and the thermal interlocks, so they are
+        // power feed the SMC keys and the fan guard, so they are
         // refreshed here whether or not the main sampler runs.
         provider->updatePackageTemp();
         provider->updatePackageEnergy();
@@ -2749,22 +2748,13 @@ bool AMDRyzenCPUPowerManagement::runMailboxDiagnostics(SMUDiagnosticReport &out)
 // DisableOcMode, both with Arg0 = 0 (ZenStates-Core Zen2Settings and
 // SetOcMode.ExecuteOcMode; ryzen_smu rsmu_commands.md lists 0 as "enabled"
 // for 0x5A, while 0x1000000 in that argument is the PROCHOT switch).
-// Same capability gate and thermal interlock as every other SMU write path.
+// Same capability gate as every other SMU write path.
 // Some SMU firmware does not reset the PBO scalar when OC mode is left
 // (ZenStates-Core SetOcMode), so `resetScalar` writes 1.0 (100) via 0x58
 // after a successful disable.
 int AMDRyzenCPUPowerManagement::setOcMode(bool enable, bool resetScalar) {
     if (!smuOcSupported()) return -1;
     const uint32_t cmd = enable ? smuCmd.ocEnable : smuCmd.ocDisable;
-
-    // Thermal safety interlock, same policy as CO/PBO/cHTC: no new OC-mode
-    // transitions while the package is already hot.
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked OC mode %s (0x%X) due to high package temperature (%.1f C).\n",
-              enable ? "enable" : "disable", cmd, currentTemp);
-        return -4;
-    }
 
     int response = smuSendCmd(cmd, 0);
 
@@ -2795,9 +2785,8 @@ int AMDRyzenCPUPowerManagement::setOcMode(bool enable, bool resetScalar) {
 // a Vermeer CCD is one CCX, so a CCD is set by writing 0x5D to each of its
 // cores, as ZenStates-Core SetFrequencyCCD does.
 // The SMU cannot read these back: the caches hold this driver's last
-// successful writes. Writes need the family's OC commands, OC mode enabled by this driver
-// this boot (another tool's enable does not count) and a package below the
-// thermal interlock.
+// successful writes. Writes need the family's OC commands and OC mode enabled by this
+// driver this boot (another tool's enable does not count).
 // ------------------------------------------------------------------
 
 int AMDRyzenCPUPowerManagement::setOverclockFreqAllCores(uint32_t mhz) {
@@ -2813,13 +2802,6 @@ int AMDRyzenCPUPowerManagement::setOverclockFreqAllCores(uint32_t mhz) {
     if (smuOcModeState != 1) {
         IOLog("AMDRyzenCPUPowerManagement: Blocked freq override (0x5C): OC mode not enabled by this driver this boot.\n");
         return -3;
-    }
-
-    // Thermal safety interlock, same policy as CO/PBO/cHTC/OC-mode.
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked freq override (0x5C) due to high package temperature (%.1f C).\n", currentTemp);
-        return -4;
     }
 
     uint32_t arg = mhz & 0xFFFFF;   // 0x5C: absolute MHz in the low 20 bits
@@ -2854,14 +2836,6 @@ int AMDRyzenCPUPowerManagement::setOverclockFreqPerCcd(const uint32_t *mhzByCcd,
     if (smuOcModeState != 1) {
         IOLog("AMDRyzenCPUPowerManagement: Blocked per-CCD freq override (0x5D): OC mode not enabled by this driver this boot.\n");
         return -3;
-    }
-
-    // Thermal safety interlock (one check up front — the whole sequence
-    // runs within a single controlLock hold, milliseconds apart).
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked per-CCD freq override (0x5D) due to high package temperature (%.1f C).\n", currentTemp);
-        return -4;
     }
 
     // ccd counts the enabled CCDs in order; the core map gives each core's
@@ -2905,19 +2879,10 @@ bool AMDRyzenCPUPowerManagement::physicalCcdForIndex(uint8_t index, uint32_t &ph
 }
 
 // Program the cHTC thermal limit (smuCmd.setTctl; Vermeer: SMU 0x56, Arg0 = °C, per
-// ryzen_smu rsmu_commands.md). Same capability gate and thermal interlock
-// policy as the PBO limits: the family must have the command, writes blocked while
-// the package is already hot. Cache updated for read-back on success.
+// ryzen_smu rsmu_commands.md). Same capability gate as the PBO limits: the
+// family must have the command. Cache updated for read-back on success.
 int AMDRyzenCPUPowerManagement::setCHTCLimit(uint32_t arg) {
     if (!smuTctlSupported()) return -1;
-
-    // Thermal safety interlock, same policy as Curve Optimizer / PBO: don't
-    // push a new thermal limit while the package is already hot.
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked cHTC limit write (0x56) due to high package temperature (%.1f C).\n", currentTemp);
-        return -4;
-    }
 
     int response = smuSendCmd(smuCmd.setTctl, arg);
 
@@ -2995,12 +2960,6 @@ int AMDRyzenCPUPowerManagement::setCurveOptimizer(uint8_t core, int8_t offset) {
         return -3;
     }
 
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked Curve Optimizer write due to high package temperature (%.1f C).\n", currentTemp);
-        return -4;
-    }
-
     uint32_t args[kSMU_ARG_COUNT] = { coreSmuMask[core] | ((uint32_t)(int32_t)offset & 0xFFFF) };
     int response = smuExecute(mp1, smuCmd.mp1CoPerCore, args, 25000);
 
@@ -3025,18 +2984,11 @@ int AMDRyzenCPUPowerManagement::setCurveOptimizer(uint8_t core, int8_t offset) {
 //   Boost ceiling       MP1, MHz
 // These are write-only SMU commands: there is no read-back, so the
 // successfully-programmed values are cached for the UI in the same way as
-// Curve Optimizer offsets. Every write is blocked while the package is
-// above the thermal interlock.
+// Curve Optimizer offsets.
 // ------------------------------------------------------------------
 
 int AMDRyzenCPUPowerManagement::setPBOLimit(uint32_t cmd, uint32_t arg, uint32_t &cacheSlot) {
     if (!rsmu.supported || cmd == 0) return -1;
-
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked SMU write 0x%X due to high package temperature (%.1f C).\n", cmd, currentTemp);
-        return -4;
-    }
 
     int response = smuSendCmd(cmd, arg);
 
@@ -3086,12 +3038,6 @@ int AMDRyzenCPUPowerManagement::setCurveOptimizerAll(int8_t offset) {
     if (!smuCoAllSupported()) return -1;
     if (offset < -30 || offset > 30) return -2;
 
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked all-core Curve Optimizer due to high package temperature (%.1f C).\n", currentTemp);
-        return -4;
-    }
-
     uint32_t args[kSMU_ARG_COUNT] = { (uint32_t)(int32_t)offset & 0xFFFF };
     int response = smuExecute(mp1, smuCmd.mp1CoAll, args, 25000);
     if (response == SMU_RSP_OK) {
@@ -3109,12 +3055,6 @@ int AMDRyzenCPUPowerManagement::setCurveOptimizerAll(int8_t offset) {
 int AMDRyzenCPUPowerManagement::setBoostLimit(uint32_t mhz) {
     if (!smuBoostLimitSupported()) return -1;
     if (mhz < 400 || mhz > 8000) return -2;
-
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked boost ceiling due to high package temperature (%.1f C).\n", currentTemp);
-        return -4;
-    }
 
     uint32_t args[kSMU_ARG_COUNT] = { mhz };
     int response = smuExecute(mp1, smuCmd.mp1BoostLimit, args, 10000);
