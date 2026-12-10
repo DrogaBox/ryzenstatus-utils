@@ -14,7 +14,7 @@ nothing, and no user-space setting reaches the threads macOS creates for apps.
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.3.1 |
 | Status | booted and measured on a Ryzen 9 5900XT, macOS 26.7.3 (25G342); Sonoma and Sequoia checked against Apple's installer kernels, not booted yet |
 | CPUs | Ryzen with two or more CCDs: 5900X, 5950X, 5900XT, 7900X, 7950X, 9900X, 9950X and similar (only the 5900XT was tested) |
 | macOS | 14.8.9 (23J631), 15.8.2 / 15.8.3 (24H232 / 24H241), 26.7.2 / 26.7.3 (25G332 / 25G342); on any other kernel it stays off by itself and says why |
@@ -55,6 +55,7 @@ medians of 7 runs (Node) and 5 runs (zstd), [`Tools/ccd/modes.zsh`](../Tools/ccd
 | 0.2.1 | same, only while the kernel's idle map shows a free CPU on the home CCD | −14.0% | **+2.8% (slower)** |
 | 0.2.2 | same, only while the home CCD has a free **physical** core | −11.8% | +0.1% (no change) |
 | 0.3.0 | 0.2.2 with one table per kernel: Sonoma, Sequoia and Tahoe | −17.6% | +0.4% (no change) |
+| 0.3.1 | 0.3.0 with the original function stored before the hook goes live, and no stale processor hint | not measured (same placement rule) | not measured |
 
 Each line is a separate boot with its own stock baseline. 0.2.1 failed because the kernel's idle map counts an
 idle SMT sibling as free: the home CCD almost always looked free, so an all-core job kept queueing on it. The

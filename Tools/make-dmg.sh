@@ -24,7 +24,7 @@ GPU_ZIP="ReleaseAssets/GPU-Package.zip"
 # Tools/build-gpu-assets.sh prints it; refresh it in the same commit as the zip.
 # The zip's own hash is not pinned: ditto stores modification times, so the same
 # files give another zip (the same lesson as the kext zip below).
-GPU_PAYLOAD_SUMS_SHA256="173fd13fe4b70f135b1a2a41b7313d9c3dc24538161c9312958caad2f89ff4c3"
+GPU_PAYLOAD_SUMS_SHA256="2c4dee0735db9ccb63345cd5abde5821f2941398a5246007ded5f1d860e556aa"
 STAGING=""
 WORK=""
 MOUNT=""
@@ -91,6 +91,19 @@ fi
 # bytes the kernel loads and the identity it loads them under. They survive any
 # repackaging and they cover BOTH provenance paths, because the check now runs on
 # the staged bundles rather than on the archive.
+# The source each pinned zip was built from, as one hash over every file's path
+# and content. The pins prove the zip holds the reviewed binaries; this proves
+# those binaries are the current source. AMDCCDScheduler's fixes of 2026-11-27
+# never reached a DMG because the zip and its pins kept matching each other
+# after the source moved on. Refresh with the zip, in the same commit.
+kext_source_fingerprint() {
+    find "$@" -type f ! -name .DS_Store -print0 | LC_ALL=C sort -z \
+        | xargs -0 shasum -a 256 | shasum -a 256 | awk '{print $1}'
+}
+KEXT_PAIR_SOURCES=(SMCAMDProcessor_Source/AMDRyzenCPUPowerManagement SMCAMDProcessor_Source/SMCAMDProcessor SMCAMDProcessor_Source/Config)
+KEXT_PAIR_SOURCE_SHA="e7ec6fe0e15ee814ebd13b812dd1e3f6d0c62f2d3a32dc5d484d7af4af2a4910"
+KEXT_CCD_SOURCES=(SMCAMDProcessor_Source/AMDCCDScheduler/AMDCCDScheduler.cpp SMCAMDProcessor_Source/AMDCCDScheduler/Info.plist SMCAMDProcessor_Source/AMDCCDScheduler/build.sh)
+KEXT_CCD_SOURCE_SHA="4e70bbd76bc79329bdfa5505923d5fec5a3f65b33a5b9a8eefe4ebde5fa3d07d"
 KEXT_PIN_DRIVER_MACHO="95b3fbaf320148f59d905ce8cd8e7a5ea91f1093e0ad40806b14d1187fef2449"
 KEXT_PIN_DRIVER_PLIST="d99a06731dbbbaa865e989ad77fcf1e0425f8ee504ca5a93d918b1099d647d1c"
 KEXT_PIN_PLUGIN_MACHO="8702250a95e97265e1c763f64a1d88a5e972199484f93e62dce4bc48f69acf4c"
@@ -204,14 +217,21 @@ if [[ -d "$KEXT_DRIVER" && -d "$KEXT_PLUGIN" ]]; then
             KEXT_VERSION_OK=""
         fi
     done
+    if [[ -z "$KEXT_SOURCE_LOCAL" ]]; then
+        PAIR_SOURCE_NOW="$(kext_source_fingerprint "${KEXT_PAIR_SOURCES[@]}")"
+        if [[ "$PAIR_SOURCE_NOW" != "$KEXT_PAIR_SOURCE_SHA" ]]; then
+            echo "    the kext source changed since the zip was built (source $PAIR_SOURCE_NOW, zip built from $KEXT_PAIR_SOURCE_SHA)" >&2
+            KEXT_VERSION_OK=""
+        fi
+    fi
     if [[ -z "$KEXT_VERSION_OK" ]]; then
-        echo "✗ Error: the kexts about to ship are not the version the source declares." >&2
-        echo "  Rebuild both kexts from this tree, refresh" >&2
-        echo "  ReleaseAssets/AMDRyzenCPUPowerManagement-Kexts.zip and the four KEXT_PIN_*" >&2
-        echo "  values in the same commit, or put the version back." >&2
+        echo "✗ Error: the kexts about to ship are not the version, or not the build, of the current source." >&2
+        echo "  Rebuild both kexts from this tree, bump Version.xcconfig if the code" >&2
+        echo "  changed, and refresh ReleaseAssets/AMDRyzenCPUPowerManagement-Kexts.zip," >&2
+        echo "  the four KEXT_PIN_* values and KEXT_PAIR_SOURCE_SHA in the same commit." >&2
         exit 1
     fi
-    echo "  ✓ Both kexts are $SOURCE_KEXT_VERSION, as $XCCONFIG declares"
+    echo "  ✓ Both kexts are $SOURCE_KEXT_VERSION, as $XCCONFIG declares, built from the current source"
     # Strict on both paths: floating point in a rendezvous handler corrupts
     # the registers of whatever program that CPU interrupted, whoever built it.
     if ! python3 -B Tools/check-kext-fpu.py "$STAGING/Kexts/AMDRyzenCPUPowerManagement.kext/Contents/MacOS/AMDRyzenCPUPowerManagement" >&2; then
@@ -284,8 +304,8 @@ fi
 # that has the pair but lost this kext is refused, unless ALLOW_NO_CCD_KEXT=1.
 KEXT_CCD_LOCAL="SMCAMDProcessor_Source/build/AMDCCDScheduler/AMDCCDScheduler.kext"
 KEXT_CCD_ZIP="ReleaseAssets/AMDCCDScheduler-Kext.zip"
-KEXT_PIN_CCD_MACHO="71fe52cd2b62fd0abed4b624f830aa509126b7f7c612277442c41858a9610ae4"
-KEXT_PIN_CCD_PLIST="01989ec1c26638c7a5af48b5c42a137b204502a7a5755e69a6d0a89c8fc42af8"
+KEXT_PIN_CCD_MACHO="bb4c377ae0e99679bc0086e810575a1d7ca42677c77e448242fd888c320fc251"
+KEXT_PIN_CCD_PLIST="e0c8da72ed6ff8cac45188e44b9267dcb1c4bd928d7537aea2314126401257e8"
 if [[ -d "$STAGING/Kexts" ]]; then
     CCD_SOURCE=""
     if [[ "${ALLOW_LOCAL_KEXTS:-0}" == "1" && -d "$KEXT_CCD_LOCAL" ]]; then
@@ -316,6 +336,25 @@ if [[ -d "$STAGING/Kexts" ]]; then
             echo "    AMDCCDScheduler.kext: code signature does not verify" >&2
         fi
         CCD_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$CCD_K/Contents/Info.plist" 2>/dev/null || echo unknown)"
+        CCD_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$CCD_K/Contents/Info.plist" 2>/dev/null || echo unknown)"
+        CCD_SRC_PLIST="SMCAMDProcessor_Source/AMDCCDScheduler/Info.plist"
+        CCD_SRC_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$CCD_SRC_PLIST" 2>/dev/null || true)"
+        CCD_SRC_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$CCD_SRC_PLIST" 2>/dev/null || true)"
+        if [[ "$CCD_VERSION" != "$CCD_SRC_VERSION" || "$CCD_BUILD" != "$CCD_SRC_BUILD" ]]; then
+            echo "✗ Error: AMDCCDScheduler.kext is $CCD_VERSION ($CCD_BUILD), $CCD_SRC_PLIST says $CCD_SRC_VERSION ($CCD_SRC_BUILD)." >&2
+            exit 1
+        fi
+        if [[ "$CCD_SOURCE" == "zip" ]]; then
+            CCD_SOURCE_NOW="$(kext_source_fingerprint "${KEXT_CCD_SOURCES[@]}")"
+            if [[ "$CCD_SOURCE_NOW" != "$KEXT_CCD_SOURCE_SHA" ]]; then
+                echo "✗ Error: AMDCCDScheduler's source changed since $KEXT_CCD_ZIP was built." >&2
+                echo "    source $CCD_SOURCE_NOW, zip built from $KEXT_CCD_SOURCE_SHA" >&2
+                echo "  Rebuild it with SMCAMDProcessor_Source/AMDCCDScheduler/build.sh, bump its" >&2
+                echo "  Info.plist version, and refresh the zip, KEXT_PIN_CCD_* and" >&2
+                echo "  KEXT_CCD_SOURCE_SHA in the same commit." >&2
+                exit 1
+            fi
+        fi
         if [[ "$CCD_SOURCE" == "local" ]]; then
             echo "  ⚠ AMDCCDScheduler.kext $CCD_VERSION from a LOCAL BUILD — content pins NOT enforced."
         elif [[ -z "$CCD_OK" ]]; then
@@ -374,6 +413,29 @@ GPU_LISTED="$(cd "$GPU_PARTS" && awk '{ sub(/^[0-9a-f]+  /, ""); print }' SHA256
 GPU_PRESENT="$(cd "$GPU_PARTS" && find . -type f ! -path ./SHA256SUMS | LC_ALL=C sort)"
 if [[ "$GPU_LISTED" != "$GPU_PRESENT" || -n "$(find "$GPU_PARTS" -type l)" ]]; then
     echo "✗ Error: the GPU parts hold files or links that SHA256SUMS does not list." >&2
+    exit 1
+fi
+# The scripts and documents in the parts are copies of files in GPU/. Each one must
+# still be the file in this tree: the pin above proves the zip is the reviewed one,
+# not that it was rebuilt after GPU/ changed (1.95.3 carried GPU/README.md and
+# GPU/docs/status.md from before the last GPU/ commit). Built files (build/,
+# dist/) have no copy here and are covered by the pin and SHA256SUMS.
+GPU_STALE=""
+while IFS= read -r line; do
+    gpu_sha="${line%%  *}"
+    gpu_rel="${line#*  ./}"
+    [[ "$gpu_rel" == */build/* || "$gpu_rel" == */dist/* ]] && continue
+    [[ -f "GPU/$gpu_rel" ]] || continue
+    if [[ "$(shasum -a 256 "GPU/$gpu_rel" | awk '{print $1}')" != "$gpu_sha" ]]; then
+        echo "    GPU/$gpu_rel differs from its copy in $GPU_ZIP" >&2
+        GPU_STALE="1"
+    fi
+done < "$GPU_PARTS/SHA256SUMS"
+if [[ -n "$GPU_STALE" ]]; then
+    echo "✗ Error: $GPU_ZIP was built before the GPU/ files above changed." >&2
+    echo "  Rebuild it with Tools/build-gpu-assets.sh (VCNVT_JPEG_DECODER=1 VCNVT_LEGACY_DECODERS=1," >&2
+    echo "  SOURCE_DATE_EPOCH of the shipped build when only documents changed) and commit the" >&2
+    echo "  zip with the GPU_PAYLOAD_SUMS_SHA256 it prints." >&2
     exit 1
 fi
 mkdir "$STAGING/$GPU_FOLDER"
