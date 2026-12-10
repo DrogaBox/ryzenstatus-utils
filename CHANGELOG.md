@@ -1,5 +1,36 @@
 # Changelog
 
+## [1.95.5] — 2026-12-10 — kexts 3.44.0 + AMDCCDScheduler 0.3.1
+
+**The disk image now really carries the 3.44.0 kexts, and an AMDCCDScheduler built from its current source.** The 1.95.x disk images shipped `AMDRyzenCPUPowerManagement.kext` and `SMCAMDProcessor.kext` 3.42.0 by mistake, although the notes for 1.94.4 and 1.95.0 announced 3.43.0 and 3.44.0. If you took your kexts from RyzenStatus 1.95.3, replace both kexts in your EFI with the ones in this image and restart. If you use AMDCCDScheduler, replace it too: every disk image since 1.83.1 carried the 0.3.0 build of 2026-11-15, without the fixes made to its source on 2026-11-27.
+
+### Kexts
+
+- **What you were missing**: with 3.42.0 the NCT6799D fan channels the board does not wire still showed up, the CPU kext did not publish the `TCAD` and `PCPT` SMC keys, the Voltages group in Settings › Sensors did not appear, and MSI boards with the NCT6687D had no fan speeds. The app itself was current, so nothing broke, but those features stayed off.
+- **How to check**: after the restart, `kmutil showloaded | grep -E "AMDRyzenCPU|SMCAMDProcessor"` should show `(3.44.0)` on both lines, and Hardware Validation's kext version row should pass.
+- **The binaries**: both kexts are built from the 3.44.0 source. They are the same build that has run on the reference machine since 2026-12-09.
+
+### AMDCCDScheduler 0.3.1
+
+- **Hook install**: 0.3.0 stored the address of the original scheduler function only after its hook was already live, so a CPU that entered the hook in that moment would call a null pointer and panic the Mac at boot. It never happened on our boots, but nothing ruled it out. 0.3.1 stores it first, the way Lilu intends, and treats a route that Lilu reports as done but with its error code set as failed, staying off instead.
+- **Processor hint**: when the scheduler keeps a thread on its home CCD, it clears the processor hint the kernel picked inside the other CCD, which does not apply there.
+- The tests now cover the install path (156 checks, AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer), and `check_layout.py` still matches the macOS 26.7.2-26.7.3 kernel. 0.3.1 booted on macOS 26.7.3 with a Ryzen 9 5900XT: the hook installs with the 26.7.2-26.7.3 table and its counters move, no panic. It has not been booted on Sonoma or Sequoia.
+
+### Packaging
+
+- The disk image build now stops when a kext it is about to ship is not the version its source declares, or was not built from the current source. Before, it only checked that each zip held the reviewed binaries, so a version bump, or a fix, that never reached the zip went through.
+- The RyzenStatus GPU installer carried `GPU/README.md` and `GPU/docs/status.md` from before the last GPU change. Its package is rebuilt with the same build date, so every decoder, kext and tool in it is byte for byte the one 1.95.3 shipped; only those two documents change. The disk image build now also stops when a script or document in that package differs from the repository.
+
+## [1.95.4] — 2026-12-08 — kexts 3.44.0 (No kext changes)
+
+**Opening Settings > AMD Ryzen Power no longer pops up an alert with a cryptic system error.** This version does not change the AMD processor kexts.
+
+### AMD Ryzen Power
+
+- **Saved power settings**: RyzenStatus puts your saved preset or custom profile back when the processor kext starts and after sleep. The kext refuses power limit changes while the processor is above 75 °C, or while it is still starting, and that refusal used to wait as an alert reading "(iokit/common) not ready" until you opened AMD Ryzen Power. RyzenStatus now tries again a few times over about two seconds, and if the settings still do not apply, the page says so in place, with the reason and a Try Again button. Nothing pops up.
+- **Clear reasons**: when a preset, a custom profile, Gaming Mode or a fan write is refused, the message gives the reason in your language (too hot or not ready, not supported on this processor, an SMU timeout, and so on) instead of a system error string.
+- **Kexts older than the app**: when the AMD kexts that are running are older than the ones this version ships with, for example after you updated the EFI but before you restarted, a refused change now says to restart your Mac or update the kexts.
+
 ## [1.95.3] — 2026-12-08 — kexts 3.44.0 (No kext changes)
 
 **Fans & Cooling lays out its fan names and curve editor cleanly, and the README shows the current app.** The AMD processor kexts stay at 3.44.0, so your EFI's CPU kexts need no change.

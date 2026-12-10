@@ -45,6 +45,24 @@ struct AmdPowerSettingsView: View {
         Form {
             AmdLiveTelemetrySection()
 
+            // The saved preset the app put back on its own (kext load, wake)
+            // did not land: said here, in the page, never as an alert.
+            if let failure = presetCtrl.automaticReapplyFailure {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(l10n.dashboard.savedPowerNotApplied, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                        Text(failure)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button(l10n.dashboard.tryAgainButton) {
+                        Task { await presetCtrl.reapplySaved() }
+                    }
+                }
+            }
+
             if isLoading {
                 Section {
                     HStack(spacing: 8) {

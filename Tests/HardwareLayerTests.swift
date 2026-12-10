@@ -20,6 +20,7 @@ enum HardwareLayerTests {
         eppWrites(suite)
         pStateRoutes(suite)
         presetFailureMessage(suite)
+        notReadyIsRetriedAndExplained(suite)
         failedPowerWritesSaveNothing(suite)
         failedPresetWritesBackTheSavedChoice(suite)
         gamingModeSavedOnlyOnceApplied(suite)
@@ -420,6 +421,116 @@ enum HardwareLayerTests {
         suite.expect(rollBack.contains("gamingModeActive = false") && rollBack.contains("AutoEppService.shared.resume()")
                      && rollBack.contains("isActive = false"),
                      "a refused activation turns the mode off and resumes Auto EPP")
+    }
+
+    /// Opening AMD Ryzen Power showed an alert reading "(iokit/common) not
+    /// ready": the saved preset put back when the kext loaded met the
+    /// kext's 75 °C / not-ready refusal, and the raw IOKit text waited as an
+    /// alert until the page opened.
+    private static func notReadyIsRetriedAndExplained(_ suite: TestSuite) {
+        let english = DashboardFeatureStrings.enUS
+        for status in [kIOReturnNotReady, kIOReturnTimeout, kIOReturnError, kern_return_t(bitPattern: 0xE000_0FFF)] {
+            let hint = ProcessorModel.privilegeHint(for: status) ?? ""
+            let raw = String(cString: mach_error_string(status))
+            suite.expect(!hint.isEmpty && hint != raw && !hint.contains("(iokit/"),
+                         "a failed write is explained, never the raw IOKit text (0x\(String(UInt32(bitPattern: status), radix: 16)))")
+        }
+        var notReady = AMDPowerProfileApplyResult()
+        notReady.statuses = [(.c6Idle, KERN_SUCCESS), (.powerLimits, kIOReturnNotReady)]
+        suite.expect(notReady.notReady && !notReady.succeeded && !notReady.privilegeDenied
+                     && !(notReady.firstFailureMessage ?? "(iokit/").contains("(iokit/"),
+                     "a not-ready lever is a failure with a readable reason")
+        var timedOut = AMDPowerProfileApplyResult()
+        timedOut.statuses = [(.powerLimits, kIOReturnTimeout)]
+        suite.expect(!timedOut.notReady, "only kIOReturnNotReady counts as not ready")
+
+        // Kexts older than the app: the EFI was updated, the Mac not restarted.
+        let old = AmdKextVersionCheck.mismatch(loaded: "3.42.0", expected: "3.44.0")
+        suite.expect(old == AmdKextVersionCheck.Mismatch(loaded: "3.42.0", expected: "3.44.0"),
+                     "3.42.0 loaded under an app built for 3.44.0 is older")
+        suite.expect(AmdKextVersionCheck.mismatch(loaded: "3.9.0", expected: "3.10.0") != nil
+                     && AmdKextVersionCheck.mismatch(loaded: "3.44.0", expected: "3.44.0") == nil
+                     && AmdKextVersionCheck.mismatch(loaded: "3.45.0", expected: "3.44.0") == nil
+                     && AmdKextVersionCheck.mismatch(loaded: "", expected: "3.44.0") == nil,
+                     "versions compare numerically; equal, newer or unknown is no mismatch")
+        let outdated = AmdWriteStatus.text(kIOReturnNotReady, strings: english, outdatedKext: old)
+        suite.expect(outdated.contains("3.42.0") && outdated.contains("3.44.0") && outdated.contains("Restart"),
+                     "not ready under older kexts says to restart or update them")
+        suite.expect(AmdWriteStatus.text(kern_return_t(bitPattern: 0xE000_0FFF), strings: english, outdatedKext: old) == outdated
+                     && AmdWriteStatus.text(ProcessorModel.kIOReturnNotPrivilegedCode, strings: english, outdatedKext: old)
+                        == english.statusRequiresRoot
+                     && AmdWriteStatus.text(kIOReturnNotReady, strings: english) == english.statusNotReady,
+                     "an unknown code names the old kexts too; a specific refusal keeps its own reason")
+        suite.expect(DashboardFeatureStrings.es.statusKextOutdatedFormat.contains("Reinicia")
+                     && DashboardFeatureStrings.es.statusDriverNotReady.contains("Vuelve"),
+                     "Spanish speaks to the user as tú")
+        let savedVersion = AmdKextVersionCheck.loadedVersion
+        let (olderKextHint, readyHint): (String?, String?) = MainActor.assumeIsolated {
+            AmdKextVersionCheck.loadedVersion = "3.42.0"
+            let older = FanCurveController.writeHint(for: kIOReturnNotReady)
+            AmdKextVersionCheck.loadedVersion = ""
+            return (older, FanCurveController.writeHint(for: kIOReturnNotReady))
+        }
+        AmdKextVersionCheck.loadedVersion = savedVersion
+        suite.expect(olderKextHint?.contains("3.42.0") == true, "a fan write under older kexts names them")
+        suite.expect(readyHint == FeatureStrings.dashboard(L10n.shared.language).statusDriverNotReady,
+                     "a fan write that is not ready does not blame 75 °C")
+
+        // Quiet retries: a few tries over about 2 s, only for "not ready".
+        let delays = AmdNotReadyRetry.delaysNanoseconds
+        suite.expect(delays.count == 3 && delays.reduce(0, +) <= 2_000_000_000,
+                     "four tries, under 2 s of waiting in all")
+        final class Probe: @unchecked Sendable {
+            var answers: [kern_return_t] = []
+            var attempts = 0
+            var slept: [UInt64] = []
+            var result: kern_return_t = KERN_SUCCESS
+        }
+        func runRetry(_ answers: [kern_return_t]) -> Probe {
+            let probe = Probe()
+            probe.answers = answers
+            let done = DispatchSemaphore(value: 0)
+            Task.detached {
+                probe.result = await AmdNotReadyRetry.run(
+                    attempt: { () async -> kern_return_t in
+                        let answer = probe.answers[min(probe.attempts, probe.answers.count - 1)]
+                        probe.attempts += 1
+                        return answer
+                    },
+                    notReady: { $0 == kIOReturnNotReady },
+                    sleep: { probe.slept.append($0) })
+                done.signal()
+            }
+            _ = done.wait(timeout: .now() + 5)
+            return probe
+        }
+        let recovers = runRetry([kIOReturnNotReady, kIOReturnNotReady, KERN_SUCCESS])
+        suite.expect(recovers.result == KERN_SUCCESS && recovers.attempts == 3
+                     && recovers.slept == Array(delays.prefix(2)),
+                     "a driver that becomes ready lands on a later try")
+        let stuck = runRetry([kIOReturnNotReady])
+        suite.expect(stuck.result == kIOReturnNotReady && stuck.attempts == 4 && stuck.slept == delays,
+                     "a driver that stays not ready is tried four times, then reported")
+        let refused = runRetry([kIOReturnTimeout])
+        suite.expect(refused.result == kIOReturnTimeout && refused.attempts == 1 && refused.slept.isEmpty,
+                     "any other answer is not retried")
+
+        // Wiring: the app's own re-apply retries and reports inline.
+        let presets = source("Sources/RyzenStatus/Services/AMD/AmdPresetController.swift", suite)
+        let reapply = body(of: "reapplySaved", in: presets)
+        suite.expect(reapply.contains("withPresetTransaction(preset, automatic: true)")
+                     && reapply.contains("withPresetTransaction(.extreme, automatic: true)")
+                     && reapply.contains("AmdNotReadyRetry.run")
+                     && reapply.contains("automaticReapplyFailure"),
+                     "the saved preset or profile put back after load or wake retries and reports inline")
+        let transaction = body(of: "withPresetTransaction", in: presets)
+        suite.expect(transaction.contains("AmdNotReadyRetry.run")
+                     && transaction.contains("self?.automaticReapplyFailure = message"),
+                     "an automatic transaction keeps its failure out of the alert")
+        let page = source("Sources/RyzenStatus/UI/Settings/AmdPowerSettingsView.swift", suite)
+        suite.expect(page.contains("presetCtrl.automaticReapplyFailure")
+                     && page.contains("l10n.dashboard.savedPowerNotApplied"),
+                     "the AMD Ryzen Power page shows that failure in place")
     }
 
     private static func presetFailureMessage(_ suite: TestSuite) {
