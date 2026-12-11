@@ -4,7 +4,7 @@
 
 This release carries the 3.46.0 AMD kexts, and the app now reads 1.95.7.
 
-The Voltages group now reads the ROG Crosshair X670E Hero's rails right: the 2/2 divider LibreHardwareMonitor puts on Vcore belongs on CPU Termination (VTT), so Vcore read about twice its real value and VTT half of it. The Sensors page lists the wired fan once: SMCSuperIO and SMCAMDProcessor publish the same fan keys, and the duplicate is dropped. The seventh fan channel is labelled AUXFAN4, not PECI: PECI is a temperature input, not a fan. The SMC Fan Control page still lists every wired channel, including the ones at 0 RPM, because that page is for control and a fan parked at 0 % would have nothing to turn it back on with.
+The Voltages group now reads the ROG Crosshair X670E Hero's rails right, and the Gene's and the ROG Strix X670E-A, E and F's too: the 2/2 divider LibreHardwareMonitor puts on Vcore belongs on CPU Termination (VTT), so Vcore read about twice its real value and VTT half of it. The Sensors page lists the wired fan once: SMCSuperIO and SMCAMDProcessor publish the same fan keys, and the duplicate is dropped. The seventh fan channel is labelled AUXFAN4, not PECI: PECI is a temperature input, not a fan. The SMC Fan Control page still lists every wired channel, including the ones at 0 RPM, because that page is for control and a fan parked at 0 % would have nothing to turn it back on with.
 
 ## [1.95.6] — 2026-12-10 — kexts 3.45.0
 
