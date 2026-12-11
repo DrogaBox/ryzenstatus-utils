@@ -486,6 +486,8 @@ extension BoardVoltageProfile {
                 .lhm("AVCC", input: 2, ri: 34, rf: 34),
                 .lhm("+3.3V", input: 3, ri: 34, rf: 34),
                 .lhm("+12V", input: 4, ri: 11, rf: 1),
+                .lhm("VMISC", input: 5),
+                .lhm("CPU SOC", input: 6),
                 .lhm("+3V Standby", input: 7, ri: 34, rf: 34),
                 .lhm("CMOS Battery", input: 8, ri: 34, rf: 34),
                 .lhm("CPU Termination", input: 9, ri: 2, rf: 2),

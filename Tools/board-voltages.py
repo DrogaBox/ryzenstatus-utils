@@ -15,8 +15,8 @@ sources; only facts are taken (input numbers, names, divider values), no code:
   driver's value, which includes the chip's internal /2 dividers.
 
 Only AMD boards are kept (the app runs on AMD only), only rails
-LibreHardwareMonitor shows (not hidden), and not boards whose comment names a
-chip the kext does not read.
+LibreHardwareMonitor shows (not hidden, unless a NAMES entry names one; see
+below), and not boards whose comment names a chip the kext does not read.
 
 Usage:
     Tools/board-voltages.py <dir with SuperIOHardware.cs and Identification.cs> <LHM commit>
@@ -46,6 +46,19 @@ FIXES = {
     ("ASUS", "ROG_STRIX_X670E_A_GAMING_WIFI"): {0: (0.0, 1.0), 9: (2.0, 2.0)},
     ("ASUS", "ROG_STRIX_X670E_E_GAMING_WIFI"): {0: (0.0, 1.0), 9: (2.0, 2.0)},
     ("ASUS", "ROG_STRIX_X670E_F_GAMING_WIFI"): {0: (0.0, 1.0), 9: (2.0, 2.0)},
+}
+
+# Hidden rails a board names by new evidence, by (manufacturer, LHM model
+# name): the input index and the (name, ri, rf) to show for it. They stay
+# here, not in the Swift text, like FIXES. LibreHardwareMonitor hides
+# "Voltage #6" (input 5) and "Voltage #7" (input 6) on the X670E HERO/GENE
+# case and the script drops hidden rails, but a 50-sample HWiNFO comparison
+# on the HERO (issue #212) shows IN5 = VMISC 1.101 V and IN6 = CPU SOC
+# 1.279 V, both under 2.048 V, so they read as raw (0/1) on the Hero only.
+# The GENEs share the HERO's LHM case and volts dicts, and there is no
+# evidence for the Gene, so it stays as it is.
+NAMES = {
+    ("ASUS", "ROG_CROSSHAIR_X670E_HERO"): {5: ("VMISC", 0.0, 1.0), 6: ("CPU SOC", 0.0, 1.0)},
 }
 
 # "This is wrong" markers left exactly as LibreHardwareMonitor has them, by
@@ -176,16 +189,30 @@ def boards(hw, func):
             continue
         if re.match(r"\s*break;", line) and open_block:
             for model, comment, line_no in labels:
+                # Models can share one case block and its volts dicts (the
+                # X670E HERO and GENE do): fix and name each model's copy,
+                # so one model's change never leaks into the other's.
+                vols = [dict(v) for v in volts]
                 fix = FIXES.get((manuf, model))
                 if fix:
-                    missing = [i for i in fix if not any(v["index"] == i for v in volts)]
+                    missing = [i for i in fix if not any(v["index"] == i for v in vols)]
                     if missing:
                         raise ValueError(f"line {line_no}: FIXES for {manuf}/{model} do not apply: inputs {missing}")
-                    for v in volts:
+                    for v in vols:
                         if v["index"] in fix:
                             v["ri"], v["rf"] = fix[v["index"]]
+                named = NAMES.get((manuf, model))
+                if named:
+                    missing = [i for i in named if not any(v["index"] == i for v in vols)]
+                    if missing:
+                        raise ValueError(f"line {line_no}: NAMES for {manuf}/{model} do not apply: inputs {missing}")
+                    for v in vols:
+                        if v["index"] in named:
+                            name, ri, rf = named[v["index"]]
+                            v["name"], v["ri"], v["rf"] = name, ri, rf
+                            v["hidden"] = False
                 out.append(dict(manufacturer=manuf, model=model, comment=comment,
-                                volts=[v for v in volts if not v["hidden"]], wrong=wrong,
+                                volts=[v for v in vols if not v["hidden"]], wrong=wrong,
                                 line=line_no))
             labels, volts, wrong, open_block = [], [], [], False
     return out
