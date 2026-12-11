@@ -149,6 +149,14 @@ All AMD pages live in the **AMD Ryzen** section of Settings: Dashboard, Fans & C
   <img src="docs/assets/readme/settings-fans.png" width="720" alt="Fans & Cooling settings with the curve editor, a live sensor marker and the fans assigned to each curve">
 </p>
 
+#### What protects the processor from heat
+
+The chip's own limit comes first: AMD rates these processors for 90 °C at the package, and the firmware pulls the clocks back on its own as it gets close. On top of that sits your cHTC limit in AMD Overclocking, which tells the SMU the temperature it should hold, 95 °C at most.
+
+The kext adds two guards the chip does not cover. In CPPC mode it moves EPP to Power Save when the package reaches 95 °C and back when it has dropped to 85 °C, so the cores stop boosting as hard. In OC mode — used for an overclock, but just as often for an undervolt with fixed clocks — it lowers the fixed clock 200 MHz at a time while the package stays over your cHTC limit, or 90 °C when you set none, and never below 2000 MHz. The voltage is not touched, so an undervolt keeps working, and your own clocks come back once the package has stayed 10 °C under the limit for a second. Setting a clock yourself in the app ends the throttle, and your value is the one that runs.
+
+The kext used to refuse power changes while the package was above 75 °C. That was backwards: a lower PPT, a lower cHTC or a Curve Optimizer offset is exactly how you take heat out of the chip, so those writes now go through at any temperature.
+
 #### One CCD per app (optional)
 
 `AMDCCDScheduler.kext` keeps the threads of each app on one CCD while that CCD has a free physical core, so they share its L3 cache instead of crossing the Infinity Fabric. When the CCD is full, the app spreads to the other one as before. On a Ryzen 9 5900XT a Node worker pool ran 12 to 18% faster depending on the boot, and an all-core zstd job ran at the same speed. It does not choose which CCD an app gets.
