@@ -306,15 +306,15 @@ enum BoardVoltageTests {
                          && table.contains { $0.id == "MSI/B550-A PRO" && $0.isFromLmSensors },
                      "the lm-sensors boards are in the table")
         // The X670E Hero's VMISC (input 5) and CPU SOC (input 6) come from a 50-sample HWiNFO
-        // comparison (issue #212): LibreHardwareMonitor hides both, and the generator names
+        // comparison (issue #212), with the 9/82 divider LHM gives them on the X870E Apex: LibreHardwareMonitor hides both, and the generator names
         // them for the Hero only (NAMES). The Gene shares the Hero's LHM case and volts, and
         // has no evidence, so it must still not carry them.
         func rail(_ board: String, _ input: Int) -> BoardVoltageRail? {
             table.first { $0.id == board }?.rails.first { $0.input == input }
         }
         let hero = "ASUS/ROG_CROSSHAIR_X670E_HERO", gene = "ASUS/ROG_CROSSHAIR_X670E_GENE"
-        suite.expect(rail(hero, 5) == .lhm("VMISC", input: 5), "\(hero): VMISC on input 5, raw")
-        suite.expect(rail(hero, 6) == .lhm("CPU SOC", input: 6), "\(hero): CPU SOC on input 6, raw")
+        suite.expect(rail(hero, 5) == .lhm("VMISC", input: 5, ri: 9, rf: 82), "\(hero): VMISC on input 5, 9/82 as on the X870E Apex")
+        suite.expect(rail(hero, 6) == .lhm("CPU SOC", input: 6, ri: 9, rf: 82), "\(hero): CPU SOC on input 6, 9/82 as on the X870E Apex")
         suite.expect(rail(gene, 5) == nil && rail(gene, 6) == nil, "\(gene): VMISC and CPU SOC stay hidden")
         // LibreHardwareMonitor marks its own doubtful rails with "// This is wrong"; the generator
         // records how each one is accounted for (a FIXES entry, or KNOWN: left as LHM has it).

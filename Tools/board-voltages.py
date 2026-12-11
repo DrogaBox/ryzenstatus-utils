@@ -54,11 +54,15 @@ FIXES = {
 # "Voltage #6" (input 5) and "Voltage #7" (input 6) on the X670E HERO/GENE
 # case and the script drops hidden rails, but a 50-sample HWiNFO comparison
 # on the HERO (issue #212) shows IN5 = VMISC 1.101 V and IN6 = CPU SOC
-# 1.279 V, both under 2.048 V, so they read as raw (0/1) on the Hero only.
+# 1.279 V. Read raw they came out at 0.90x of that on 3.46.0 (0.992 and
+# 1.152 V), the 1 + 9/82 = 1.110 divider LibreHardwareMonitor gives VMISC
+# and CPU SOC on inputs 5 and 6 of the ROG CROSSHAIR X870E APEX (same ASUS
+# NCT6799D layout): 0.992 x 1.110 = 1.101 V, 1.152 x 1.110 = 1.278 V. So
+# they get 9/82 on the Hero only.
 # The GENEs share the HERO's LHM case and volts dicts, and there is no
 # evidence for the Gene, so it stays as it is.
 NAMES = {
-    ("ASUS", "ROG_CROSSHAIR_X670E_HERO"): {5: ("VMISC", 0.0, 1.0), 6: ("CPU SOC", 0.0, 1.0)},
+    ("ASUS", "ROG_CROSSHAIR_X670E_HERO"): {5: ("VMISC", 9.0, 82.0), 6: ("CPU SOC", 9.0, 82.0)},
 }
 
 # "This is wrong" markers left exactly as LibreHardwareMonitor has them, by
