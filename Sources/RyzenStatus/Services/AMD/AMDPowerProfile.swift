@@ -99,9 +99,8 @@ struct AMDPowerProfileApplyResult: Sendable {
         statuses.contains { $0.status == ProcessorModel.kIOReturnNotPrivilegedCode }
     }
 
-    /// True when a lever got `kIOReturnNotReady`: the kext refuses SMU
-    /// writes while the package is above 75 °C, and answers the same while
-    /// it is starting or stopping. Both pass on their own.
+    /// True when a lever got `kIOReturnNotReady`: the kext answers that while
+    /// it is starting or stopping. Passes on its own.
     var notReady: Bool {
         statuses.contains { $0.status == kIOReturnNotReady }
     }

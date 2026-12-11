@@ -1,6 +1,6 @@
 # AMDRyzenCPUPowerManagement & SMCAMDProcessor
 
-The two kernel extensions behind RyzenStatus's AMD features, for AMD Zen processors (Zen 1 through Zen 5) on macOS 13 Ventura through macOS 26 Tahoe. Current version: **3.44.0**, shipped with RyzenStatus 1.95.5.
+The two kernel extensions behind RyzenStatus's AMD features, for AMD Zen processors (Zen 1 through Zen 5) on macOS 13 Ventura through macOS 26 Tahoe. Current version: **3.45.0**, shipped with RyzenStatus 1.95.6.
 
 - **`AMDRyzenCPUPowerManagement.kext`** is the core driver: it reads the CPU's sensors, owns the idle loop, talks to the SMU, writes energy preference through CPPC, drives the Super I/O fan controllers and serves all of it to user space through an IOKit UserClient.
 - **`SMCAMDProcessor.kext`** is a VirtualSMC plugin that publishes those readings as SMC keys, so any app that reads the SMC (iStat Menus, TG Pro, HWMonitor) sees CPU temperature, power, clocks and fans.
@@ -18,7 +18,7 @@ A third, optional kext lives here too: **`AMDCCDScheduler.kext`** (0.3.1, in `AM
 - **Energy preference (EPP) through MSRs or ACPI.** Where the CPPC MSRs exist (probed, not trusted from CPUID), EPP is written there. Where the firmware publishes CPPC only through ACPI, as on Ryzen 5000 desktop parts, the driver reads each processor's `_CPC`, finds the PCC channel in the PCCT (or the system memory registers) and writes EPP, the request range and autonomous selection through it, the way Linux `amd-pstate` does in shared memory mode. A diagnostic report and a firmware read-back show what it found. The request range can be narrowed with a minimum and a maximum performance level (selectors 68/69, like `scaling_min_freq`/`scaling_max_freq`); each core clamps them to its own range, and they hold only in autonomous mode.
 - **Deep idle (CC6).** The driver owns the idle loop on every family and sends idle cores to CC6 through the firmware's C-state I/O address (read from MSR `0xC0010073`, never overwritten). It is switched live from the app; `amdcstate=1` forbids it and `-amdnoidle` leaves idle to macOS.
 - **Core Performance Boost and P-states.** Boost on and off for every family; the legacy P-state controls only where the family allows them (Zen 1 and Zen 2).
-- **Thermal interlock.** Every SMU write is refused while the package is already hot, and a mailbox that does not answer is never overwritten mid-command.
+- **No temperature gate on SMU writes.** A power limit, a Curve Optimizer offset or a frequency override is sent when the app asks for it, hot or not: the CPU keeps its own limits (Tjmax, the cHTC limit and the CPPC throttle), and power limits are what cuts the heat. A mailbox that does not answer is never overwritten mid-command.
 
 ### Telemetry
 - Package and per-core power (RAPL, MSR `0xC001029A` per core), per-core effective clocks and C0 share, package and per-CCD temperatures, SVI2 voltages where available, and the SMU PM table (socket power, peak temperature, fabric and memory clocks, per-core CC6 residency) on the table versions with a known layout.

@@ -2141,15 +2141,17 @@ actor ProcessorModel {
     /// cached ProcessorParameters (0x6F) bitfield for context, the OC-mode
     /// cache state (`AMDOcMode` codes), and — S8.2 — whether frequency
     /// overrides are accepted (slot [3]; 0 on pre-1.29 kexts, which shipped
-    /// it reserved). Returns nil on pre-1.28 kexts or when the connection is
-    /// down.
-    nonisolated func getOcCapability() -> (supported: Bool, procParamsRaw: UInt32, modeCode: UInt64, freqSupported: Bool)? {
-        var output: [UInt64] = [0, 0, 0, 0]
-        var outputCount: UInt32 = 4
+    /// it reserved), and — kext 3.45.0+ — the OC heat throttle's slots
+    /// [4..6] (`AMDOcThermal`; nil while nothing is held and on older kexts).
+    /// Returns nil on pre-1.28 kexts or when the connection is down.
+    nonisolated func getOcCapability() -> (supported: Bool, procParamsRaw: UInt32, modeCode: UInt64, freqSupported: Bool, thermal: AMDOcThermal?)? {
+        var output = [UInt64](repeating: 0, count: 7)
+        var outputCount: UInt32 = 7
         let res = safeIOConnectCallMethod(AMDKextSelector.ocCapability.id, nil, 0, nil, 0,
                                           &output, &outputCount, nil, nil)
         guard res == KERN_SUCCESS, outputCount >= 4 else { return nil }
-        return (output[0] == 1, UInt32(truncatingIfNeeded: output[1]), output[2], output[3] == 1)
+        return (output[0] == 1, UInt32(truncatingIfNeeded: output[1]), output[2], output[3] == 1,
+                AMDOcThermal.parse(Array(output.prefix(Int(outputCount)))))
     }
 
     /// Enable or disable Vermeer OC mode (RSMU 0x5A/0x5B — semantics pinned

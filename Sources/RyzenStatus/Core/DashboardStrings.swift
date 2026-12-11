@@ -36,7 +36,7 @@ struct DashboardFeatureStrings {
     let chartSummaryFormat: String
     let statusRequiresRoot: String
     let statusNotSupported: String
-    /// The kext refuses above 75 °C and while it is not ready.
+    /// The kext refuses while it is not ready.
     let statusNotReady: String
     let statusSmuRejected: String
     let statusSmuTimeout: String
@@ -48,8 +48,8 @@ struct DashboardFeatureStrings {
     let statusEnableOcFirst: String
     /// One %08X: the kext's return code.
     let statusFailedCodeFormat: String
-    /// The driver answered "not ready" where no 75 °C limit applies (fans,
-    /// a background write that kept failing).
+    /// The driver answered "not ready" for something other than an SMU write
+    /// (fans, a background write that kept failing).
     let statusDriverNotReady: String
     /// Two %@: the loaded kext version, then the one this app expects.
     let statusKextOutdatedFormat: String
@@ -135,7 +135,7 @@ enum AmdWriteStatus {
         switch status {
         case ProcessorModel.kIOReturnNotPrivilegedCode: return strings.statusRequiresRoot
         case kIOReturnUnsupported: return strings.statusNotSupported
-        // Above 75 °C, but also while the driver is not ready or stopping.
+        // While the driver is not ready or stopping.
         case kIOReturnNotReady: return outdatedText ?? strings.statusNotReady
         case kIOReturnNotPermitted: return notPermitted ?? strings.statusSmuRejected
         case kIOReturnBadArgument: return badArgument ?? strings.statusOutOfRange
@@ -210,7 +210,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "Average %@, peak %@, latest %@",
         statusRequiresRoot: "Requires root or -amdpnopchk",
         statusNotSupported: "Not supported by the kext on this CPU",
-        statusNotReady: "Refused: package above 75 °C, or the driver is not ready",
+        statusNotReady: "Refused: the driver is not ready",
         statusSmuRejected: "The SMU refused the change",
         statusSmuTimeout: "SMU timeout — try again",
         statusSmuBusy: "SMU busy — try again",
@@ -263,7 +263,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "Média %@, pico %@, último %@",
         statusRequiresRoot: "Requer root ou -amdpnopchk",
         statusNotSupported: "Não suportado pelo kext nesta CPU",
-        statusNotReady: "Recusado: pacote acima de 75 °C ou driver não pronto",
+        statusNotReady: "Recusado: o driver não está pronto",
         statusSmuRejected: "A SMU recusou a alteração",
         statusSmuTimeout: "Tempo esgotado na SMU — tente de novo",
         statusSmuBusy: "SMU ocupada — tente de novo",
@@ -316,7 +316,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "Ortalama %@, tepe %@, son %@",
         statusRequiresRoot: "Root veya -amdpnopchk gerekir",
         statusNotSupported: "Bu CPU'da kext tarafından desteklenmiyor",
-        statusNotReady: "Reddedildi: paket 75 °C üzerinde veya sürücü hazır değil",
+        statusNotReady: "Reddedildi: sürücü hazır değil",
         statusSmuRejected: "SMU değişikliği reddetti",
         statusSmuTimeout: "SMU zaman aşımı — yeniden deneyin",
         statusSmuBusy: "SMU meşgul — yeniden deneyin",
@@ -369,7 +369,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "Среднее %@, пик %@, последнее %@",
         statusRequiresRoot: "Нужны права root или -amdpnopchk",
         statusNotSupported: "Kext не поддерживает это на данном CPU",
-        statusNotReady: "Отказано: корпус выше 75 °C или драйвер не готов",
+        statusNotReady: "Отказано: драйвер не готов",
         statusSmuRejected: "SMU отклонил изменение",
         statusSmuTimeout: "Тайм-аут SMU — попробуйте снова",
         statusSmuBusy: "SMU занят — попробуйте снова",
@@ -422,7 +422,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "Media %@, pico %@, último %@",
         statusRequiresRoot: "Requiere root o -amdpnopchk",
         statusNotSupported: "El kext no lo admite en esta CPU",
-        statusNotReady: "Rechazado: paquete por encima de 75 °C o el driver no está listo",
+        statusNotReady: "Rechazado: el driver no está listo",
         statusSmuRejected: "La SMU rechazó el cambio",
         statusSmuTimeout: "Tiempo agotado en la SMU — inténtalo de nuevo",
         statusSmuBusy: "SMU ocupada — inténtalo de nuevo",
@@ -475,7 +475,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "Durchschnitt %@, Spitze %@, zuletzt %@",
         statusRequiresRoot: "Erfordert root oder -amdpnopchk",
         statusNotSupported: "Auf dieser CPU vom Kext nicht unterstützt",
-        statusNotReady: "Abgelehnt: Package über 75 °C oder Treiber nicht bereit",
+        statusNotReady: "Abgelehnt: Treiber nicht bereit",
         statusSmuRejected: "Die SMU hat die Änderung abgelehnt",
         statusSmuTimeout: "SMU-Zeitüberschreitung — erneut versuchen",
         statusSmuBusy: "SMU beschäftigt — erneut versuchen",
@@ -528,7 +528,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "Moyenne %@, pic %@, dernier %@",
         statusRequiresRoot: "Nécessite root ou -amdpnopchk",
         statusNotSupported: "Non pris en charge par le kext sur ce CPU",
-        statusNotReady: "Refusé : boîtier au-dessus de 75 °C ou pilote pas prêt",
+        statusNotReady: "Refusé : pilote pas prêt",
         statusSmuRejected: "Le SMU a refusé la modification",
         statusSmuTimeout: "Délai SMU dépassé — réessayez",
         statusSmuBusy: "SMU occupé — réessayez",
@@ -581,7 +581,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "Media %@, picco %@, ultimo %@",
         statusRequiresRoot: "Richiede root o -amdpnopchk",
         statusNotSupported: "Non supportato dal kext su questa CPU",
-        statusNotReady: "Rifiutato: package oltre 75 °C o driver non pronto",
+        statusNotReady: "Rifiutato: driver non pronto",
         statusSmuRejected: "La SMU ha rifiutato la modifica",
         statusSmuTimeout: "Timeout della SMU — riprova",
         statusSmuBusy: "SMU occupata — riprova",
@@ -634,7 +634,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "平均 %@、最大 %@、最新 %@",
         statusRequiresRoot: "root または -amdpnopchk が必要です",
         statusNotSupported: "このCPUではkextが対応していません",
-        statusNotReady: "拒否: パッケージが75 °C超、またはドライバの準備ができていません",
+        statusNotReady: "拒否: ドライバの準備ができていません",
         statusSmuRejected: "SMUが変更を拒否しました",
         statusSmuTimeout: "SMUがタイムアウト — もう一度お試しください",
         statusSmuBusy: "SMUがビジー — もう一度お試しください",
@@ -687,7 +687,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "평균 %@, 최고 %@, 최근 %@",
         statusRequiresRoot: "root 또는 -amdpnopchk가 필요합니다",
         statusNotSupported: "이 CPU에서는 kext가 지원하지 않습니다",
-        statusNotReady: "거부됨: 패키지가 75 °C 이상이거나 드라이버가 준비되지 않음",
+        statusNotReady: "거부됨: 드라이버가 준비되지 않음",
         statusSmuRejected: "SMU가 변경을 거부했습니다",
         statusSmuTimeout: "SMU 시간 초과 — 다시 시도하세요",
         statusSmuBusy: "SMU 사용 중 — 다시 시도하세요",
@@ -740,7 +740,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "平均 %@,峰值 %@,最新 %@",
         statusRequiresRoot: "需要 root 或 -amdpnopchk",
         statusNotSupported: "此 CPU 上 kext 不支持",
-        statusNotReady: "已拒绝:封装温度高于 75 °C,或驱动尚未就绪",
+        statusNotReady: "已拒绝:驱动尚未就绪",
         statusSmuRejected: "SMU 拒绝了此更改",
         statusSmuTimeout: "SMU 超时 — 请重试",
         statusSmuBusy: "SMU 繁忙 — 请重试",
@@ -793,7 +793,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "平均 %@,峰值 %@,最新 %@",
         statusRequiresRoot: "需要 root 或 -amdpnopchk",
         statusNotSupported: "此 CPU 上 kext 不支援",
-        statusNotReady: "已拒絕:封裝溫度高於 75 °C,或驅動程式尚未就緒",
+        statusNotReady: "已拒絕:驅動程式尚未就緒",
         statusSmuRejected: "SMU 拒絕了此變更",
         statusSmuTimeout: "SMU 逾時 — 請再試一次",
         statusSmuBusy: "SMU 忙碌 — 請再試一次",
@@ -846,7 +846,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "平均 %@,峰值 %@,最新 %@",
         statusRequiresRoot: "需要 root 或 -amdpnopchk",
         statusNotSupported: "此 CPU 上 kext 不支援",
-        statusNotReady: "已拒絕:封裝溫度高於 75 °C,或驅動程式尚未就緒",
+        statusNotReady: "已拒絕:驅動程式尚未就緒",
         statusSmuRejected: "SMU 拒絕了此變更",
         statusSmuTimeout: "SMU 逾時 — 請再試",
         statusSmuBusy: "SMU 忙碌 — 請再試",
@@ -899,7 +899,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "Priemer %@, maximum %@, posledné %@",
         statusRequiresRoot: "Vyžaduje root alebo -amdpnopchk",
         statusNotSupported: "Kext to na tomto CPU nepodporuje",
-        statusNotReady: "Odmietnuté: puzdro nad 75 °C alebo ovládač nie je pripravený",
+        statusNotReady: "Odmietnuté: ovládač nie je pripravený",
         statusSmuRejected: "SMU zmenu odmietla",
         statusSmuTimeout: "Časový limit SMU — skúste znova",
         statusSmuBusy: "SMU je zaneprázdnená — skúste znova",
@@ -952,7 +952,7 @@ extension DashboardFeatureStrings {
         chartSummaryFormat: "Середнє %@, пік %@, останнє %@",
         statusRequiresRoot: "Потрібні права root або -amdpnopchk",
         statusNotSupported: "Kext не підтримує це на цьому CPU",
-        statusNotReady: "Відмовлено: корпус вище 75 °C або драйвер не готовий",
+        statusNotReady: "Відмовлено: драйвер не готовий",
         statusSmuRejected: "SMU відхилив зміну",
         statusSmuTimeout: "Тайм-аут SMU — спробуйте ще раз",
         statusSmuBusy: "SMU зайнятий — спробуйте ще раз",

@@ -529,7 +529,7 @@ enum DashboardMetricsTests {
         let s = DashboardFeatureStrings.enUS
         suite.expect(AmdWriteStatus.text(kIOReturnNotReady, strings: s) == s.statusNotReady
                      && s.statusNotReady.contains("not ready"),
-                     "NotReady says the driver may not be ready, not only above 75 °C")
+                     "NotReady says the driver may not be ready")
         suite.expect(AmdWriteStatus.text(kIOReturnNotPermitted, strings: s) == s.statusSmuRejected,
                      "a refused write has its own line")
         suite.expect(AmdWriteStatus.text(kIOReturnNotPermitted, strings: s, notPermitted: s.statusEnableOcFirst)

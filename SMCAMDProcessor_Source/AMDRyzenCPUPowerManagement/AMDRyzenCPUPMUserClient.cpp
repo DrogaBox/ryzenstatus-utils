@@ -2255,8 +2255,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
 
         // Set cHTC thermal limit (privileged): [0] = target in °C, valid
         // window 40..95 (0x56 Arg0 = degrees Celsius). Privilege required,
-        // same as the PBO limits; the provider enforces the command-set gate and
-        // the package-temperature interlock.
+        // same as the PBO limits; the provider enforces the command-set gate.
         case 46: {
             if(!provider)
                 return kIOReturnNoDevice;
@@ -2341,11 +2340,26 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if(!provider)
                 return kIOReturnNoDevice;
 
-            arguments->scalarOutputCount = 4;
+            // [4] = 1 while the OC heat throttle holds a lowered fixed
+            // frequency, [5] = the package temperature when it started (°C),
+            // [6] = the highest fixed MHz in force now (0 = not throttling).
+            // Only filled for a caller that offers room for them, so a
+            // four-scalar client (the shipping app) keeps working unchanged.
+            uint32_t outRoom = arguments->scalarOutputCount;
             arguments->scalarOutput[0] = provider->smuOcSupported() ? 1 : 0;
             arguments->scalarOutput[1] = provider->smuProcessorParametersRaw;
             arguments->scalarOutput[2] = provider->smuOcModeState;
             arguments->scalarOutput[3] = provider->smuOcSupported() ? 1 : 0;
+            arguments->scalarOutputCount = 4;
+            if (outRoom >= 6) {
+                arguments->scalarOutput[4] = provider->ocThermalThrottling ? 1 : 0;
+                arguments->scalarOutput[5] = (uint64_t)(uint32_t)(provider->ocThermalStartC + 0.5f);
+                arguments->scalarOutputCount = 6;
+                if (outRoom >= 7) {
+                    arguments->scalarOutput[6] = provider->ocThermalMHz;
+                    arguments->scalarOutputCount = 7;
+                }
+            }
 
             break;
         }
@@ -2355,7 +2369,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         // writes the PBO scalar back to 1.0 via 0x58 after a disable, since
         // some SMU firmware does not reset it. Frequency overrides are
         // selector 51, the VID selector 65. The provider enforces the
-        // command-set gate and the package-temperature interlock.
+        // command-set gate.
         case 50: {
             if(!provider)
                 return kIOReturnNoDevice;
@@ -2397,8 +2411,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         // the kernel: 400..8000 MHz, startCcd + count <= 8. CCDs are counted
         // in order of the enabled ones; the kernel builds every core mask
         // itself, user space only sends MHz. OC mode must have been enabled
-        // by this driver earlier this boot (kIOReturnNotPermitted otherwise);
-        // the thermal interlock maps to kIOReturnNotReady.
+        // by this driver earlier this boot (kIOReturnNotPermitted otherwise).
         // Output scalars: [0] = 0 on success, [1] = programmed MHz (all-core
         // mode) or 0, [2] = 0x5C argument (all-core mode) or 0, [3] = CCD
         // count processed, [4..7] reserved 0.
@@ -2432,6 +2445,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 uint32_t mhz = (uint32_t)arguments->scalarInput[1];
                 if (provider->controlLock) IOLockLock(provider->controlLock);
                 rc = provider->setOverclockFreqAllCores(mhz);
+                // the user's own choice replaces anything the heat throttle did
+                if (rc == 0) provider->ocThermalEndOnUserFreqWrite();
                 if (provider->controlLock) IOLockUnlock(provider->controlLock);
                 maskUsed = mhz & 0xFFFFF;
             } else {
@@ -2450,6 +2465,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 }
                 if (provider->controlLock) IOLockLock(provider->controlLock);
                 rc = provider->setOverclockFreqPerCcd(mhzByCcd, (uint8_t)ccdCount, (uint8_t)startCcd);
+                // the user's own choice replaces anything the heat throttle did
+                if (rc == 0) provider->ocThermalEndOnUserFreqWrite();
                 if (provider->controlLock) IOLockUnlock(provider->controlLock);
                 ccdsDone = (rc == 0) ? ccdCount : 0;
             }
