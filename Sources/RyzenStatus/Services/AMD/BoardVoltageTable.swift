@@ -466,14 +466,14 @@ extension BoardVoltageProfile {
             family: .nuvoton, chip: "NCT6799D",
             source: "LibreHardwareMonitor SuperIOHardware.cs GetNuvotonConfigurationD, case Model.ROG_CROSSHAIR_X670E_GENE (line 5165)",
             rails: [
-                .lhm("Vcore", input: 0, ri: 2, rf: 2),
+                .lhm("Vcore", input: 0),
                 .lhm("+5V", input: 1, ri: 4, rf: 1),
                 .lhm("AVCC", input: 2, ri: 34, rf: 34),
                 .lhm("+3.3V", input: 3, ri: 34, rf: 34),
                 .lhm("+12V", input: 4, ri: 11, rf: 1),
                 .lhm("+3V Standby", input: 7, ri: 34, rf: 34),
                 .lhm("CMOS Battery", input: 8, ri: 34, rf: 34),
-                .lhm("CPU Termination", input: 9),
+                .lhm("CPU Termination", input: 9, ri: 2, rf: 2),
             ]),
         BoardVoltageProfile(
             id: "ASUS/ROG_CROSSHAIR_X670E_HERO", vendor: "ASUS", model: "ROG CROSSHAIR X670E HERO",
@@ -481,14 +481,16 @@ extension BoardVoltageProfile {
             family: .nuvoton, chip: "",
             source: "LibreHardwareMonitor SuperIOHardware.cs GetNuvotonConfigurationD, case Model.ROG_CROSSHAIR_X670E_HERO (line 5166)",
             rails: [
-                .lhm("Vcore", input: 0, ri: 2, rf: 2),
+                .lhm("Vcore", input: 0),
                 .lhm("+5V", input: 1, ri: 4, rf: 1),
                 .lhm("AVCC", input: 2, ri: 34, rf: 34),
                 .lhm("+3.3V", input: 3, ri: 34, rf: 34),
                 .lhm("+12V", input: 4, ri: 11, rf: 1),
+                .lhm("VMISC", input: 5),
+                .lhm("CPU SOC", input: 6),
                 .lhm("+3V Standby", input: 7, ri: 34, rf: 34),
                 .lhm("CMOS Battery", input: 8, ri: 34, rf: 34),
-                .lhm("CPU Termination", input: 9),
+                .lhm("CPU Termination", input: 9, ri: 2, rf: 2),
             ]),
         BoardVoltageProfile(
             id: "ASUS/ROG_CROSSHAIR_X870E_APEX", vendor: "ASUS", model: "ROG CROSSHAIR X870E APEX",
@@ -657,14 +659,14 @@ extension BoardVoltageProfile {
             family: .nuvoton, chip: "NCT6799D",
             source: "LibreHardwareMonitor SuperIOHardware.cs GetNuvotonConfigurationD, case Model.ROG_STRIX_X670E_A_GAMING_WIFI (line 5201)",
             rails: [
-                .lhm("Vcore", input: 0, ri: 2, rf: 2),
+                .lhm("Vcore", input: 0),
                 .lhm("+5V", input: 1, ri: 4, rf: 1),
                 .lhm("AVCC", input: 2, ri: 34, rf: 34),
                 .lhm("+3.3V", input: 3, ri: 34, rf: 34),
                 .lhm("+12V", input: 4, ri: 11, rf: 1),
                 .lhm("+3V Standby", input: 7, ri: 34, rf: 34),
                 .lhm("CMOS Battery", input: 8, ri: 34, rf: 34),
-                .lhm("CPU Termination", input: 9),
+                .lhm("CPU Termination", input: 9, ri: 2, rf: 2),
             ]),
         BoardVoltageProfile(
             id: "ASUS/ROG_STRIX_X670E_E_GAMING_WIFI", vendor: "ASUS", model: "ROG STRIX X670E-E GAMING WIFI",
@@ -672,14 +674,14 @@ extension BoardVoltageProfile {
             family: .nuvoton, chip: "NCT6799D",
             source: "LibreHardwareMonitor SuperIOHardware.cs GetNuvotonConfigurationD, case Model.ROG_STRIX_X670E_E_GAMING_WIFI (line 5202)",
             rails: [
-                .lhm("Vcore", input: 0, ri: 2, rf: 2),
+                .lhm("Vcore", input: 0),
                 .lhm("+5V", input: 1, ri: 4, rf: 1),
                 .lhm("AVCC", input: 2, ri: 34, rf: 34),
                 .lhm("+3.3V", input: 3, ri: 34, rf: 34),
                 .lhm("+12V", input: 4, ri: 11, rf: 1),
                 .lhm("+3V Standby", input: 7, ri: 34, rf: 34),
                 .lhm("CMOS Battery", input: 8, ri: 34, rf: 34),
-                .lhm("CPU Termination", input: 9),
+                .lhm("CPU Termination", input: 9, ri: 2, rf: 2),
             ]),
         BoardVoltageProfile(
             id: "ASUS/ROG_STRIX_X670E_F_GAMING_WIFI", vendor: "ASUS", model: "ROG STRIX X670E-F GAMING WIFI",
@@ -687,14 +689,14 @@ extension BoardVoltageProfile {
             family: .nuvoton, chip: "NCT6799D",
             source: "LibreHardwareMonitor SuperIOHardware.cs GetNuvotonConfigurationD, case Model.ROG_STRIX_X670E_F_GAMING_WIFI (line 5203)",
             rails: [
-                .lhm("Vcore", input: 0, ri: 2, rf: 2),
+                .lhm("Vcore", input: 0),
                 .lhm("+5V", input: 1, ri: 4, rf: 1),
                 .lhm("AVCC", input: 2, ri: 34, rf: 34),
                 .lhm("+3.3V", input: 3, ri: 34, rf: 34),
                 .lhm("+12V", input: 4, ri: 11, rf: 1),
                 .lhm("+3V Standby", input: 7, ri: 34, rf: 34),
                 .lhm("CMOS Battery", input: 8, ri: 34, rf: 34),
-                .lhm("CPU Termination", input: 9),
+                .lhm("CPU Termination", input: 9, ri: 2, rf: 2),
             ]),
         BoardVoltageProfile(
             id: "ASUS/ROG_STRIX_X870_I_GAMING_WIFI", vendor: "ASUS", model: "ROG STRIX X870-I GAMING WIFI",
@@ -1844,5 +1846,24 @@ extension BoardVoltageProfile {
                 .linux("+3.3V", input: 8, factor: 1),
                 .linux("CPU 1.8V", input: 9, factor: 1),
             ]),
+    ]
+
+    /// Every "// This is wrong" marker LibreHardwareMonitor leaves on a rail, by
+    /// board and input, and how the script accounts for it: fixed (a FIXES entry
+    /// overrode the divider) or known (a KNOWN entry leaves the rail as
+    /// LibreHardwareMonitor has it, reason attached). An empty account fails the test.
+    static let thisIsWrong: [(board: String, input: Int, account: String)] = [
+        ("ASUS/PROART_X670E_CREATOR_WIFI", 0, "known: Vcore has no divider in LibreHardwareMonitor and no evidence either way; left as is"),
+        ("ASUS/PROART_X670E_CREATOR_WIFI", 9, "known: LibreHardwareMonitor comments the CPU Termination rail out; left out"),
+        ("ASUS/ROG_CROSSHAIR_X670E_GENE", 0, "fixed"),
+        ("ASUS/ROG_CROSSHAIR_X670E_GENE", 9, "fixed"),
+        ("ASUS/ROG_CROSSHAIR_X670E_HERO", 0, "fixed"),
+        ("ASUS/ROG_CROSSHAIR_X670E_HERO", 9, "fixed"),
+        ("ASUS/ROG_STRIX_X670E_A_GAMING_WIFI", 0, "fixed"),
+        ("ASUS/ROG_STRIX_X670E_A_GAMING_WIFI", 9, "fixed"),
+        ("ASUS/ROG_STRIX_X670E_E_GAMING_WIFI", 0, "fixed"),
+        ("ASUS/ROG_STRIX_X670E_E_GAMING_WIFI", 9, "fixed"),
+        ("ASUS/ROG_STRIX_X670E_F_GAMING_WIFI", 0, "fixed"),
+        ("ASUS/ROG_STRIX_X670E_F_GAMING_WIFI", 9, "fixed"),
     ]
 }

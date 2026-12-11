@@ -15,8 +15,8 @@ sources; only facts are taken (input numbers, names, divider values), no code:
   driver's value, which includes the chip's internal /2 dividers.
 
 Only AMD boards are kept (the app runs on AMD only), only rails
-LibreHardwareMonitor shows (not hidden), and not boards whose comment names a
-chip the kext does not read.
+LibreHardwareMonitor shows (not hidden, unless a NAMES entry names one; see
+below), and not boards whose comment names a chip the kext does not read.
 
 Usage:
     Tools/board-voltages.py <dir with SuperIOHardware.cs and Identification.cs> <LHM commit>
@@ -30,6 +30,48 @@ AMD_MODEL = re.compile(
     re.I)
 UNSUPPORTED_CHIPS = ("IT8696", "IT8625", "IT8792", "NCT6683", "NCT6686", "NCT6687")
 FAMILY = {"GetIteConfigurationsB": "ite", "GetNuvotonConfigurationD": "nuvoton"}
+
+# Corrections to a source case, by (manufacturer, LHM model name): the input
+# index and the (ri, rf) to record for it. They stay here, not in the Swift
+# text, so the table stays generated. LibreHardwareMonitor's X670E HERO/GENE
+# and STRIX X670E A/E/F cases carry "// This is wrong" comments on the Vcore
+# and CPU Termination entries: the 2/2 divider belongs to input 9 (VTT, an
+# input the chip halves inside on the NCT6799D, Linux scale_in_6798 = 1600) and
+# sits in LHM on input 0 (Vcore, unhalved, 800). A 50-sample HWiNFO comparison
+# on the HERO confirms it: IN0 reads ~1.0 V flat, IN9 ~1.664 V flat = 3.328 V
+# at VTT.
+FIXES = {
+    ("ASUS", "ROG_CROSSHAIR_X670E_HERO"): {0: (0.0, 1.0), 9: (2.0, 2.0)},
+    ("ASUS", "ROG_CROSSHAIR_X670E_GENE"): {0: (0.0, 1.0), 9: (2.0, 2.0)},
+    ("ASUS", "ROG_STRIX_X670E_A_GAMING_WIFI"): {0: (0.0, 1.0), 9: (2.0, 2.0)},
+    ("ASUS", "ROG_STRIX_X670E_E_GAMING_WIFI"): {0: (0.0, 1.0), 9: (2.0, 2.0)},
+    ("ASUS", "ROG_STRIX_X670E_F_GAMING_WIFI"): {0: (0.0, 1.0), 9: (2.0, 2.0)},
+}
+
+# Hidden rails a board names by new evidence, by (manufacturer, LHM model
+# name): the input index and the (name, ri, rf) to show for it. They stay
+# here, not in the Swift text, like FIXES. LibreHardwareMonitor hides
+# "Voltage #6" (input 5) and "Voltage #7" (input 6) on the X670E HERO/GENE
+# case and the script drops hidden rails, but a 50-sample HWiNFO comparison
+# on the HERO (issue #212) shows IN5 = VMISC 1.101 V and IN6 = CPU SOC
+# 1.279 V, both under 2.048 V, so they read as raw (0/1) on the Hero only.
+# The GENEs share the HERO's LHM case and volts dicts, and there is no
+# evidence for the Gene, so it stays as it is.
+NAMES = {
+    ("ASUS", "ROG_CROSSHAIR_X670E_HERO"): {5: ("VMISC", 0.0, 1.0), 6: ("CPU SOC", 0.0, 1.0)},
+}
+
+# "This is wrong" markers left exactly as LibreHardwareMonitor has them, by
+# (manufacturer, LHM model name): the input index and the one-line reason. A
+# marker with neither a FIXES entry nor a KNOWN entry is printed as a warning
+# and recorded in the table with no account, so it can never be dropped
+# silently: the test fails until it is accounted for.
+KNOWN = {
+    ("ASUS", "PROART_X670E_CREATOR_WIFI"): {
+        0: "Vcore has no divider in LibreHardwareMonitor and no evidence either way; left as is",
+        9: "LibreHardwareMonitor comments the CPU Termination rail out; left out",
+    },
+}
 
 # lm-sensors boards: (vendor, display model, SMBIOS names, family, chip,
 # source file, [(input, name, factor)]). A name is matched whole, or as
@@ -113,12 +155,12 @@ def parse_voltage(args):
 def boards(hw, func):
     start = next(i for i, l in enumerate(hw) if f"private static void {func}(" in l)
     end = next(i for i in range(start + 1, len(hw)) if re.match(r"    private static void ", hw[i]))
-    out, manuf, labels, volts, open_block = [], None, [], [], False
+    out, manuf, labels, volts, wrong, open_block = [], None, [], [], [], False
     for i in range(start, end):
         line = hw[i]
         m = re.match(r"\s*case Manufacturer\.(\w+)\s*:", line)
         if m:
-            manuf, labels, volts, open_block = m.group(1), [], [], False
+            manuf, labels, volts, wrong, open_block = m.group(1), [], [], [], False
             continue
         m = re.match(r"\s*case Model\.(\w+)\s*:(.*)$", line)
         if m:
@@ -128,21 +170,51 @@ def boards(hw, func):
             labels.append((m.group(1), m.group(2).split("//", 1)[1].strip() if "//" in m.group(2) else "", i + 1))
             continue
         if re.match(r"\s*default\s*:", line):
-            labels, volts, open_block = [], [], False
+            labels, volts, wrong, open_block = [], [], [], False
             continue
         if line.strip().startswith("//"):
+            # a rail LibreHardwareMonitor marks wrong and comments out: it stays
+            # out of the table, but the marker is accounted for in main()
+            if open_block and "This is wrong" in line and "new Voltage(" in line:
+                wrong.append((parse_voltage(line.split("new Voltage(", 1)[1].rsplit("));", 1)[0])["index"], i + 1))
             continue
         if "v.Add(new Voltage(" in line and open_block:
             context = " ".join(hw[max(start, i - 4):i])
             if "index != 0" in context or "second SIO" in context:
                 continue
-            volts.append(parse_voltage(line.split("new Voltage(", 1)[1].rsplit("));", 1)[0]))
+            v = parse_voltage(line.split("new Voltage(", 1)[1].rsplit("));", 1)[0])
+            volts.append(v)
+            if "This is wrong" in line:
+                wrong.append((v["index"], i + 1))
             continue
         if re.match(r"\s*break;", line) and open_block:
             for model, comment, line_no in labels:
+                # Models can share one case block and its volts dicts (the
+                # X670E HERO and GENE do): fix and name each model's copy,
+                # so one model's change never leaks into the other's.
+                vols = [dict(v) for v in volts]
+                fix = FIXES.get((manuf, model))
+                if fix:
+                    missing = [i for i in fix if not any(v["index"] == i for v in vols)]
+                    if missing:
+                        raise ValueError(f"line {line_no}: FIXES for {manuf}/{model} do not apply: inputs {missing}")
+                    for v in vols:
+                        if v["index"] in fix:
+                            v["ri"], v["rf"] = fix[v["index"]]
+                named = NAMES.get((manuf, model))
+                if named:
+                    missing = [i for i in named if not any(v["index"] == i for v in vols)]
+                    if missing:
+                        raise ValueError(f"line {line_no}: NAMES for {manuf}/{model} do not apply: inputs {missing}")
+                    for v in vols:
+                        if v["index"] in named:
+                            name, ri, rf = named[v["index"]]
+                            v["name"], v["ri"], v["rf"] = name, ri, rf
+                            v["hidden"] = False
                 out.append(dict(manufacturer=manuf, model=model, comment=comment,
-                                volts=[v for v in volts if not v["hidden"]], line=line_no))
-            labels, volts, open_block = [], [], False
+                                volts=[v for v in vols if not v["hidden"]], wrong=wrong,
+                                line=line_no))
+            labels, volts, wrong, open_block = [], [], [], False
     return out
 
 
@@ -177,6 +249,26 @@ def main():
                 raise SystemExit(f"no SMBIOS name for Model.{b['model']}")
             rows.append((b["manufacturer"], smbios, family, chip, b, func))
     rows.sort(key=lambda r: (r[0].lower(), r[1][0][1].lower()))
+
+    # every "This is wrong" marker in the table, and how it is accounted for:
+    # a FIXES entry overrode the divider, a KNOWN entry leaves the rail as
+    # LibreHardwareMonitor has it, neither is printed as a warning and recorded
+    # with no account, so the test fails until someone accounts for it
+    wrong_rows = []
+    for manuf, smbios, family, chip, b, func in rows:
+        fix = FIXES.get((b["manufacturer"], b["model"]))
+        known = KNOWN.get((b["manufacturer"], b["model"]))
+        for idx, line_no in b["wrong"]:
+            if fix and idx in fix:
+                account = "fixed"
+            elif known and idx in known:
+                account = f"known: {known[idx]}"
+            else:
+                account = ""
+                print(f"warning: line {line_no}: {b['manufacturer']}/{b['model']} input {idx} carries a "
+                      f"'This is wrong' marker with no FIXES or KNOWN entry", file=sys.stderr)
+            wrong_rows.append((f"{b['manufacturer']}/{b['model']}", idx, account))
+    wrong_rows.sort()
 
     print("// SPDX-License-Identifier: GPL-3.0-or-later")
     print("// Copyright (C) 2026 RyzenStatus")
@@ -228,6 +320,15 @@ def main():
         for idx, name, factor in rails:
             print(f"                .linux({swift_string(name)}, input: {idx}, factor: {num(factor)}),")
         print("            ]),")
+    print("    ]")
+    print("")
+    print("    /// Every \"// This is wrong\" marker LibreHardwareMonitor leaves on a rail, by")
+    print("    /// board and input, and how the script accounts for it: fixed (a FIXES entry")
+    print("    /// overrode the divider) or known (a KNOWN entry leaves the rail as")
+    print("    /// LibreHardwareMonitor has it, reason attached). An empty account fails the test.")
+    print("    static let thisIsWrong: [(board: String, input: Int, account: String)] = [")
+    for board_id, idx, account in wrong_rows:
+        print(f"        ({swift_string(board_id)}, {idx}, {swift_string(account)}),")
     print("    ]")
     print("}")
     print(f"{len(seen) + len(HAND_BOARDS)} boards", file=sys.stderr)

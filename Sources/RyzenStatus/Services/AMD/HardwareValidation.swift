@@ -39,11 +39,11 @@ enum HardwareValidation {
     /// so a probe against an unknown build is void before it starts. Pinned by
     /// a test that reads `Config/Version.xcconfig`, the single source of truth,
     /// so bumping the kext cannot silently leave this pointing backwards.
-    static let expectedKextVersion = "3.45.0"
+    static let expectedKextVersion = "3.46.0"
 
     /// The app release that introduced this harness. Informational — the app
     /// version coming from the bundle is what gets reported.
-    static let expectedAppVersion = "1.95.6"
+    static let expectedAppVersion = "1.95.7"
 
     /// The reference machine's Super I/O family. The probe expectations (the
     /// ~15.7 % rotor-start floor, the six ITE channels) are calibrated for it;
@@ -67,7 +67,7 @@ enum HardwareValidation {
 
     /// `ISSuperIONCT67XXFamily.hpp` — the labels unique to this family.
     static let nct67xxDistinctiveNames: [String] = [
-        "AUX_0", "AUX_1", "AUX_2", "AUX_3", "PECI",
+        "AUX_0", "AUX_1", "AUX_2", "AUX_3", "AUXFAN4",
     ]
 
     /// `ISSuperIONCT668X.hpp` — the labels unique to this family.

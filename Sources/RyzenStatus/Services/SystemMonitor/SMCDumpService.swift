@@ -41,8 +41,14 @@ private final class SMCDumpReader: @unchecked Sendable {
             needsDiscovery = false
         }
 
+        // The key set merges every loaded VirtualSMC plugin, and two of them
+        // can publish the same key: SMCSuperIO and this app's SMCAMDProcessor
+        // both serve the Super I/O's fan channels (F0Ac..F6Ac on an NCT6799D).
+        // The key is the reading's identity, so a key listed twice would put
+        // the same sensor on the page twice; only the first copy is kept.
+        var seenKeys = Set<String>()
         var newReadings: [SMCSensorReading] = []
-        for key in keys {
+        for key in keys where seenKeys.insert(key.name).inserted {
             if let value = smc.readValue(key) {
                 let category: String
                 if key.name.hasPrefix("T") { category = "Temperature" }
