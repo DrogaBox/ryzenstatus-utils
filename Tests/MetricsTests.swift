@@ -10850,6 +10850,10 @@ struct MetricsTests {
                    "Language \(lang.rawValue) ocFreqPerCcdFormat must keep exactly 1 %u specifier: \(a.ocFreqPerCcdFormat)")
             expect(formatSpecifiers(in: a.ocFreqCacheFormat) == ["u"],
                    "Language \(lang.rawValue) ocFreqCacheFormat must keep exactly 1 %u specifier: \(a.ocFreqCacheFormat)")
+            // S8.3: the heat throttle line carries the MHz held (%u) and the
+            // limit in °C (%d), in that order.
+            expect(formatSpecifiers(in: a.ocThermalNoticeFormat) == ["u", "d"],
+                   "Language \(lang.rawValue) ocThermalNoticeFormat must keep 1 %u then 1 %d: \(a.ocThermalNoticeFormat)")
         }
 
         // MARK: AMDSmuPMTable (0x08 version word — BCD-ish fields)
@@ -11612,6 +11616,19 @@ struct MetricsTests {
         if case .enabled = AMDOcMode.from(code: 1) {} else { expect(false, "code 1 must decode as enabled") }
         if case .disabled = AMDOcMode.from(code: 2) {} else { expect(false, "code 2 must decode as disabled") }
         if case .unknown = AMDOcMode.from(code: 99) {} else { expect(false, "out-of-range codes must decode as unknown") }
+
+        // Selector 49 [4..6], the OC heat throttle: seven slots, [4] = 1 while
+        // the kext holds a lowered fixed clock. Fewer slots are a 1.28.0 kext
+        // and must show nothing, as must a 0 in [4].
+        expect(AMDOcThermal.parse([1, 0, 1, 1]) == nil,
+               "four slots (1.28.0) never report a held clock")
+        expect(AMDOcThermal.parse([1, 0, 1, 1, 0, 95, 4400]) == nil,
+               "slot [4] = 0 means nothing is held")
+        let throttle = AMDOcThermal.parse([1, 0, 1, 1, 1, 91, 4400])
+        expect(throttle?.freqMHz == 4400, "slot [6] is the fixed MHz the kext holds")
+        expect(throttle?.startTempC == 91, "slot [5] is the package °C when it started")
+        expect(AMDOcThermal.parse([1, 0, 1, 1, 1, 91, 4200, 0])?.freqMHz == 4200,
+               "slots beyond the seventh are ignored")
 
         // Request validation: a scalar reset only makes sense when disabling.
         expect(AMDOcMode.validate(enable: true, resetScalar: false), "enable without reset is valid")

@@ -130,7 +130,11 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// OC-mode cache state (`AMDOcMode` codes: 0 unknown / 1 enabled /
     /// 2 disabled), [3] = 1 when frequency overrides (0x5C/0x5D) are
     /// accepted; 1.28.0 shipped this slot as reserved 0, so a 0
-    /// simply hides those controls. Unsupported on pre-1.28 kexts.
+    /// simply hides those controls. From kext 3.45.0, [4] = 1 while the OC
+    /// heat throttle holds a lowered fixed frequency, [5] = package
+    /// temperature in °C when it started, [6] = the highest fixed MHz it
+    /// holds now; older kexts return four slots and the app shows nothing.
+    /// Unsupported on pre-1.28 kexts.
     case ocCapability = 49
     /// Write OC mode (privileged): [0] = 1 enable (RSMU 0x5A) or 0 disable
     /// (RSMU 0x5B), Arg0 0 in both cases (ZenStates-Core); [1] = reset-scalar

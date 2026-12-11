@@ -4,7 +4,7 @@
 
 The kext no longer refuses power changes above 75 °C. It blocked PPT/TDC/EDC, cHTC, the boost limit and Curve Optimizer whenever the package was over 75, and since 1.95.4 that made the saved preset fail after sleep on any loaded machine. It made no sense: those limits are there to cut heat, and AMD rates these chips for 90 °C under load. The "not ready" message no longer mentions temperature, in any language.
 
-In OC mode, if the package stays over your cHTC (or 90 °C), the kext now drops the fixed clock 200 MHz at a time and leaves the voltage alone, so an undervolt keeps working. It puts your clocks back once it cools down.
+In OC mode, if the package stays over your cHTC (or 90 °C), the kext now drops the fixed clock 200 MHz at a time and leaves the voltage alone, so an undervolt keeps working. It puts your clocks back once it cools down. AMD Overclocking says so while it lasts: one line under the clock controls with the clock in use and the limit it works to. Older kexts send four values and the line stays away.
 
 ## [1.95.5] — 2026-12-10 — kexts 3.44.0 + AMDCCDScheduler 0.3.1
 

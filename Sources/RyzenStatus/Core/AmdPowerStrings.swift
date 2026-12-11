@@ -153,6 +153,9 @@ struct AMDPowerFeatureStrings {
     let ocFreqApply: String
     let ocFreqBlockedNoOcMode: String
     let ocFreqCacheFormat: String
+    // The OC heat throttle line shown while the kext holds a lowered fixed
+    // clock: one %u (the MHz it holds) and one %d (the limit in °C).
+    let ocThermalNoticeFormat: String
     // PM-table diagnostics section (0x05/0x06/0x08 plumbing) — no
     // specifiers anywhere; the age row renders without localization.
     let pmTableHeader: String
@@ -450,6 +453,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "Apply",
         ocFreqBlockedNoOcMode: "Enable OC mode first — the kext only sends frequency overrides after enabling OC mode itself this boot.",
         ocFreqCacheFormat: "Programmed: all-core %u MHz",
+        ocThermalNoticeFormat: "Running at %u MHz to keep the package under %d °C. Your clocks come back when it cools down.",
         pmTableHeader: "SMU PM Table",
         pmTableFooter: "Read-only plumbing for the SMU's own metrics table (the one ryzen_smu and HWiNFO read): firmware version, documented size and physical base address. The kext refreshes its snapshot about once a second on its own timer; export a raw copy for bug reports or offline analysis.",
         pmTableVersionLabel: "Table version",
@@ -688,6 +692,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "Aplicar",
         ocFreqBlockedNoOcMode: "Activa primero el modo OC: el kext solo envía anulaciones de frecuencia tras activar él mismo el modo OC en este arranque.",
         ocFreqCacheFormat: "Programado: todos los núcleos a %u MHz",
+        ocThermalNoticeFormat: "Funcionando a %u MHz para mantener el procesador por debajo de %d °C. Tus frecuencias vuelven cuando se enfríe.",
         pmTableHeader: "Tabla PM del SMU",
         pmTableFooter: "Canalización de solo lectura para la tabla de métricas del propio SMU (la que leen ryzen_smu y HWiNFO): versión del firmware, tamaño documentado y dirección física base. El kext actualiza su instantánea una vez por segundo en su propio temporizador; exporta una copia bruta para informes de errores o análisis offline.",
         pmTableVersionLabel: "Versión de la tabla",
@@ -926,6 +931,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "Aplicar",
         ocFreqBlockedNoOcMode: "Ative primeiro o modo OC — o kext só envia substituições de frequência depois de ativar ele mesmo o modo OC neste boot.",
         ocFreqCacheFormat: "Programado: todos os núcleos a %u MHz",
+        ocThermalNoticeFormat: "Executando a %u MHz para manter o pacote abaixo de %d °C. Sua frequência volta quando esfriar.",
         pmTableHeader: "Tabela PM do SMU",
         pmTableFooter: "Canalização de somente leitura para a tabela de métricas do próprio SMU (a que o ryzen_smu e o HWiNFO leem): versão do firmware, tamanho documentado e endereço físico base. O kext atualiza o instantâneo cerca de uma vez por segundo no próprio timer; exporte uma cópia bruta para relatórios de bugs ou análise offline.",
         pmTableVersionLabel: "Versão da tabela",
@@ -1164,6 +1170,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "Anwenden",
         ocFreqBlockedNoOcMode: "Zuerst den OC-Modus aktivieren — der Kext sendet Frequenzüberschreibungen erst, nachdem er selbst in diesem Bootlauf den OC-Modus aktiviert hat.",
         ocFreqCacheFormat: "Programmiert: alle Kerne auf %u MHz",
+        ocThermalNoticeFormat: "Läuft mit %u MHz, um das Package unter %d °C zu halten. Deine Taktraten kommen zurück, sobald es kühler wird.",
         pmTableHeader: "PM-Tabelle des SMU",
         pmTableFooter: "Reine Lesepipeline für die Metricstabelle des SMU (die Quelle von ryzen_smu und HWiNFO): Firmware-Version, dokumentierte Größe und physische Basisadresse. Der Kext aktualisiert seinen Schnappschuss etwa einmal pro Sekunde über seinen eigenen Timer; exportieren Sie eine Rohkopie für Fehlerberichte oder Offline-Analyse.",
         pmTableVersionLabel: "Tabellenversion",
@@ -1402,6 +1409,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "Appliquer",
         ocFreqBlockedNoOcMode: "Activez d'abord le mode OC — le kext n'envoie des forçages de fréquence qu'après avoir lui-même activé le mode OC durant ce démarrage.",
         ocFreqCacheFormat: "Programmé : tous cœurs à %u MHz",
+        ocThermalNoticeFormat: "Fonctionne à %u MHz pour maintenir le package sous %d °C. Vos fréquences reviennent quand ça refroidit.",
         pmTableHeader: "Table PM du SMU",
         pmTableFooter: "Plomberie en lecture seule pour la table de métriques du SMU (celle que lisent ryzen_smu et HWiNFO) : version du firmware, taille documentée et adresse physique de base. Le kext rafraîchit son instantané environ une fois par seconde via son propre minuteur ; exportez une copie brute pour les rapports de bug ou l'analyse hors ligne.",
         pmTableVersionLabel: "Version de la table",
@@ -1640,6 +1648,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "Applica",
         ocFreqBlockedNoOcMode: "Attiva prima la modalità OC — il kext invia sostituzioni di frequenza solo dopo aver attivato lui stesso la modalità OC in questo avvio.",
         ocFreqCacheFormat: "Programmato: tutti i core a %u MHz",
+        ocThermalNoticeFormat: "In esecuzione a %u MHz per mantenere il package sotto i %d °C. Le tue frequenze tornano quando si raffredda.",
         pmTableHeader: "Tabella PM dello SMU",
         pmTableFooter: "Plumbing di sola lettura per la tabella di metriche dello SMU (quella che leggono ryzen_smu e HWiNFO): versione del firmware, dimensione documentata e indirizzo fisico base. Il kext aggiorna lo snapshot circa una volta al secondo con il proprio timer; esporta una copia raw per segnalazioni di bug o analisi offline.",
         pmTableVersionLabel: "Versione della tabella",
@@ -1878,6 +1887,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "Применить",
         ocFreqBlockedNoOcMode: "Сначала включите режим OC — kext отправляет переопределения частоты только после того, как сам включил режим OC в этом сеансе.",
         ocFreqCacheFormat: "Задано: все ядра на %u МГц",
+        ocThermalNoticeFormat: "Работает на %u МГц, чтобы держать пакет ниже %d °C. Частоты вернутся, когда станет прохладнее.",
         pmTableHeader: "Таблица PM (SMU)",
         pmTableFooter: "Канал только для чтения к таблице метрик самого SMU (её читают ryzen_smu и HWiNFO): версия прошивки, документированный размер и физический базовый адрес. Kext обновляет снимок примерно раз в секунду по своему таймеру; экспортируйте сырую копию для отчётов об ошибках или офлайн-анализа.",
         pmTableVersionLabel: "Версия таблицы",
@@ -2116,6 +2126,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "Uygula",
         ocFreqBlockedNoOcMode: "Önce OC modunu etkinleştirin — kext, bu açılışta OC modunu kendisi etkinleştirmeden frekans geçersiz kılmaları göndermez.",
         ocFreqCacheFormat: "Programlandı: tüm çekirdekler %u MHz",
+        ocThermalNoticeFormat: "Paketi %d °C altında tutmak için %u MHz'de çalışıyor. Soğuyunca saat hızlarınız geri gelir.",
         pmTableHeader: "SMU PM Tablosu",
         pmTableFooter: "SMU'nun kendi metrik tablosu için salt okunur boru hattı (ryzen_smu ve HWiNFO'nun okuduğu): aygıt yazılımı sürümü, belgelenmiş boyut ve fiziksel temel adres. Kext, kendi zamanlayıcısıyla saniyede bir kez anlık görüntüsünü yeniler; hata raporları veya çevrimdışı analiz için ham bir kopya dışa aktarın.",
         pmTableVersionLabel: "Tablo sürümü",
@@ -2354,6 +2365,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "適用",
         ocFreqBlockedNoOcMode: "先に OC モードを有効にしてください — kext はこのブートで自身が OC モードを有効化した後でしか周波数の上書きを送りません。",
         ocFreqCacheFormat: "設定済み:全コア %u MHz",
+        ocThermalNoticeFormat: "パッケージを %d °C 未満に保つため %u MHz で動作中です。冷えるとクロックは元に戻ります。",
         pmTableHeader: "SMU PM テーブル",
         pmTableFooter: "SMU 自身のメトリックステーブル（ryzen_smu や HWiNFO が読むもの）への読み取り専用パイプラインです: ファームウェアのバージョン、ドキュメント上のサイズ、物理ベースアドレス。kext は自分のタイマーで約 1 秒に 1 回スナップショットを更新します。バグ報告やオフライン解析のために生データをエクスポートできます。",
         pmTableVersionLabel: "テーブルのバージョン",
@@ -2592,6 +2604,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "적용",
         ocFreqBlockedNoOcMode: "먼저 OC 모드를 활성화하십시오 — kext는 이번 부팅에서 자신이 OC 모드를 활성화한 후에만 주파수 재정의를 보냅니다.",
         ocFreqCacheFormat: "설정됨: 전체 코어 %u MHz",
+        ocThermalNoticeFormat: "패키지를 %d °C 아래로 유지하려고 %u MHz로 동작 중입니다. 식으면 클럭이 돌아옵니다.",
         pmTableHeader: "SMU PM 테이블",
         pmTableFooter: "SMU 자신의 메트릭 테이블(ryzen_smu와 HWiNFO가 읽는 것)에 대한 읽기 전용 파이프라인입니다: 펌웨어 버전, 문서화된 크기, 물리 베이스 주소. kext는 자신의 타이머로 약 1초에 한 번 스냅샷을 갱신합니다. 버그 보고나 오프라인 분석을 위해 원본 복사본을 내보낼 수 있습니다.",
         pmTableVersionLabel: "테이블 버전",
@@ -2830,6 +2843,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "应用",
         ocFreqBlockedNoOcMode: "请先启用 OC 模式 — 仅当 kext 本次开机自行启用 OC 模式后，才会发送频率覆盖。",
         ocFreqCacheFormat: "已写入：全核 %u MHz",
+        ocThermalNoticeFormat: "正以 %u MHz 运行，让封装温度保持在 %d °C 以下。温度降下来后频率会恢复。",
         pmTableHeader: "SMU PM 表",
         pmTableFooter: "SMU 自带指标表（ryzen_smu 和 HWiNFO 读取的那张表）的只读管道：固件版本、文档记录的大小和物理基地址。kext 会在自己的定时器上大约每秒刷新一次快照；可导出原始副本用于错误报告或离线分析。",
         pmTableVersionLabel: "表版本",
@@ -3068,6 +3082,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "套用",
         ocFreqBlockedNoOcMode: "請先啟用 OC 模式 — 僅當 kext 本次開機自行啟用 OC 模式後，才會送出頻率覆寫。",
         ocFreqCacheFormat: "已寫入：全核 %u MHz",
+        ocThermalNoticeFormat: "正以 %u MHz 執行，讓封裝溫度保持在 %d °C 以下。溫度降下來後頻率會恢復。",
         pmTableHeader: "SMU PM 表",
         pmTableFooter: "SMU 自帶指標表（ryzen_smu 與 HWiNFO 讀取的那張表）的唯讀管道：韌體版本、文件記載的大小與實體基底位址。kext 會在自己的計時器上約每秒重新整理一次快照；可匯出原始副本用於錯誤報告或離線分析。",
         pmTableVersionLabel: "表版本",
@@ -3307,6 +3322,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "Použiť",
         ocFreqBlockedNoOcMode: "Najprv zapnite režim OC — kext posiela prepísania frekvencie iba vtedy, keď sám zapol režim OC od tohto štartu.",
         ocFreqCacheFormat: "Nastavené: všetky jadrá %u MHz",
+        ocThermalNoticeFormat: "Beží na %u MHz, aby udržal balík pod %d °C. Frekvencie sa vrátia, keď sa ochladí.",
         pmTableHeader: "Tabuľka PM SMU",
         pmTableFooter: "Prístup iba na čítanie k vlastnej tabuľke metrík SMU (tej, ktorú čítajú ryzen_smu a HWiNFO): verzia firmvéru, zdokumentovaná veľkosť a fyzická základná adresa. Kext obnovuje svoj snímok približne raz za sekundu vlastným časovačom; na hlásenie chýb alebo offline analýzu exportujte surovú kópiu.",
         pmTableVersionLabel: "Verzia tabuľky",
@@ -3544,6 +3560,7 @@ extension AMDPowerFeatureStrings {
         ocFreqApply: "Застосувати",
         ocFreqBlockedNoOcMode: "Спершу ввімкніть режим OC — kext надсилає перевизначення частоти лише після того, як сам увімкнув режим OC після цього завантаження.",
         ocFreqCacheFormat: "Задано: усі ядра %u MHz",
+        ocThermalNoticeFormat: "Працює на %u МГц, щоб тримати пакет нижче %d °C. Частоти повернуться, коли стане прохолодніше.",
         pmTableHeader: "Таблиця PM SMU",
         pmTableFooter: "Доступ лише для читання до власної таблиці метрик SMU (тієї, яку читають ryzen_smu і HWiNFO): версія мікропрограми, задокументований розмір і фізична базова адреса. Kext оновлює свій знімок приблизно раз на секунду за власним таймером; експортуйте необроблену копію для звітів про помилки або офлайн-аналізу.",
         pmTableVersionLabel: "Версія таблиці",
