@@ -305,6 +305,16 @@ enum BoardVoltageTests {
                          && table.contains { $0.id == "MSI/MAG B550 TOMAHAWK" && $0.isFromLmSensors }
                          && table.contains { $0.id == "MSI/B550-A PRO" && $0.isFromLmSensors },
                      "the lm-sensors boards are in the table")
+        // LibreHardwareMonitor marks its own doubtful rails with "// This is wrong"; the generator
+        // records how each one is accounted for (a FIXES entry, or KNOWN: left as LHM has it).
+        // One with no account fails here, so a marker can never be dropped silently again.
+        let wrong = BoardVoltageProfile.thisIsWrong
+        suite.expect(!wrong.isEmpty,
+                     "the table names the \"This is wrong\" markers it carries (empty means Tools/board-voltages.py stopped seeing them)")
+        for marker in wrong {
+            suite.expect(!marker.account.isEmpty,
+                         "\(marker.board) input \(marker.input): its \"This is wrong\" marker is accounted for in Tools/board-voltages.py (a FIXES or a KNOWN entry)")
+        }
     }
 
     private static func strings(_ suite: TestSuite) {
