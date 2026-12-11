@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [1.95.6] — 2026-12-10 — kexts 3.45.0
+
+This release carries the 3.45.0 AMD kexts, and the app now reads 1.95.6.
 
 The kext no longer refuses power changes above 75 °C. It blocked PPT/TDC/EDC, cHTC, the boost limit and Curve Optimizer whenever the package was over 75, and since 1.95.4 that made the saved preset fail after sleep on any loaded machine. It made no sense: those limits are there to cut heat, and AMD rates these chips for 90 °C under load. The "not ready" message no longer mentions temperature, in any language.
 
