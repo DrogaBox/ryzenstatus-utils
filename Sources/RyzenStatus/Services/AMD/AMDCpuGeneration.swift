@@ -316,6 +316,30 @@ enum AMDOcMode {
     }
 }
 
+// MARK: - OC Heat Throttle (selector 49 [4..6], kext 3.45.0+)
+
+/// The kext's OC heat throttle, as selector 49 reports it. While the package
+/// stays over the cHTC limit (or 90 °C) the kext holds a fixed frequency and
+/// lowers it by 200 MHz each time, leaving the voltage alone; it gives the
+/// clocks back when the package cools down. `parse` returns nil both while
+/// nothing is held and on kexts that send only the four slots of 1.28.0, so
+/// the app shows nothing in either case.
+struct AMDOcThermal: Equatable {
+    /// Package temperature in °C when the throttle started (slot [5]).
+    let startTempC: Int
+    /// The highest fixed frequency the kext holds now, in MHz (slot [6]).
+    let freqMHz: Int
+
+    /// Parse the slots selector 49 returned. Fewer than seven slots are an
+    /// older kext (nothing to show); [4] = 0 means no lowered frequency is
+    /// held. Extra slots are ignored.
+    static func parse(_ slots: [UInt64]) -> AMDOcThermal? {
+        guard slots.count >= 7, slots[4] == 1 else { return nil }
+        return AMDOcThermal(startTempC: Int(truncatingIfNeeded: slots[5]),
+                            freqMHz: Int(truncatingIfNeeded: slots[6]))
+    }
+}
+
 // MARK: - OC Frequency Override (selectors 51/52 — Vermeer 0x5C/0x5D)
 
 /// Clamp and encoding helpers for the Vermeer SMU frequency overrides

@@ -98,6 +98,15 @@ final class AmdPowerControlsModel: ObservableObject {
     @Published private(set) var ocSupported = false
     @Published private(set) var ocModeCode: UInt64 = 0
 
+    // OC heat throttle (selector 49 [4..6], kext 3.45.0+). Nil while the
+    // kext holds no lowered fixed frequency, and on kexts that send only the
+    // four slots of 1.28.0.
+    @Published private(set) var ocThermal: AMDOcThermal?
+
+    /// The package limit the throttle works to: the cHTC written this boot,
+    /// or the kext's own 90 °C when none was.
+    var ocThermalLimitCelsius: Int { chtcLimitCelsius ?? 90 }
+
     // Frequency-override support flag (selector 49 [3], promoted from
     // reserved-0 in 1.28.0) + selector-52 cache. 0 MHz slots mean "never
     // written by this driver this boot" — never fabricated state.
@@ -578,6 +587,8 @@ final class AmdPowerControlsModel: ObservableObject {
             ocSupported = false
             ocModeCode = 0
         }
+        // The heat throttle's three slots: nothing on older kexts.
+        if ocThermal != ocCap?.thermal { ocThermal = ocCap?.thermal }
 
         // Publish the frequency-override cache. `ocFreqSupported` reads
         // selector 49 [3] (0 on pre-1.30 kexts — controls stay hidden); the

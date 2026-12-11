@@ -424,9 +424,9 @@ enum HardwareLayerTests {
     }
 
     /// Opening AMD Ryzen Power showed an alert reading "(iokit/common) not
-    /// ready": the saved preset put back when the kext loaded met the
-    /// kext's 75 °C / not-ready refusal, and the raw IOKit text waited as an
-    /// alert until the page opened.
+    /// ready": the saved preset put back when the kext loaded met the kext's
+    /// not-ready answer, and the raw IOKit text waited as an alert until the
+    /// page opened.
     private static func notReadyIsRetriedAndExplained(_ suite: TestSuite) {
         let english = DashboardFeatureStrings.enUS
         for status in [kIOReturnNotReady, kIOReturnTimeout, kIOReturnError, kern_return_t(bitPattern: 0xE000_0FFF)] {
@@ -474,7 +474,7 @@ enum HardwareLayerTests {
         AmdKextVersionCheck.loadedVersion = savedVersion
         suite.expect(olderKextHint?.contains("3.42.0") == true, "a fan write under older kexts names them")
         suite.expect(readyHint == FeatureStrings.dashboard(L10n.shared.language).statusDriverNotReady,
-                     "a fan write that is not ready does not blame 75 °C")
+                     "a fan write that is not ready blames the driver")
 
         // Quiet retries: a few tries over about 2 s, only for "not ready".
         let delays = AmdNotReadyRetry.delaysNanoseconds
