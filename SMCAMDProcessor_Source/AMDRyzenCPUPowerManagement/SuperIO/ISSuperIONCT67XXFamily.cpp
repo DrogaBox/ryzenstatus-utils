@@ -50,10 +50,18 @@ ISSuperIONCT67XXFamily::ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t
         voltageNames[i] = kVOLTAGE_NAMES[i];
         voltageFlags[i] = (uint8_t)(kVOLTAGE_PRESENT | ((doubled & (1u << i)) ? kVOLTAGE_DOUBLED : 0));
     }
+    vbatMonitorWritable = linuxVBATMonitor(chipIntel);
     const uint8_t vbatCtrl = readByte(kVBAT_CTRL_REG);
+    if (!(vbatCtrl & 0x01) && vbatMonitorWritable) {
+        // Firmware left the battery monitor off. Linux turns it on at load
+        // (nct6775_init_device); do the same, with a read-modify-write that
+        // only touches bit 0.
+        writeByte(kVBAT_CTRL_REG, (uint8_t)(vbatCtrl | 0x01));
+        IOLog("NCT67XX: VBAT monitor was off, enabled it (0x5D bit 0)\n");
+    }
     IOLog("NCT67XX voltages: %d inputs, %s scaling, VBAT monitor %s\n", voltageCount,
           doubled == kVOLTAGE_DOUBLED_6798 ? "NCT6798" : "NCT6779",
-          (vbatCtrl & 0x01) ? "on" : "off");
+          (readByte(kVBAT_CTRL_REG) & 0x01) ? "on" : "off");
 
     // One line per input for a tester's log: the RPM register every reading
     // comes from, and the 13-bit count LibreHardwareMonitor reads instead.
@@ -437,9 +445,23 @@ void ISSuperIONCT67XXFamily::setDefaultFanControl(int fan){
 // tachometers. readByte() selects the bank on every access, so the bank 4
 // voltage registers and the fan registers in other banks never mix. A byte
 // read cannot tear. The VBAT monitor's enable bit is read every pass:
-// firmware may turn it on or off across a sleep.
+// firmware may turn it on or off across a sleep, and when it is off the
+// driver turns it back on the way Linux does at load (0x5D bit 0, the
+// other bits kept), logging once per off episode instead of every pass.
 void ISSuperIONCT67XXFamily::updateVoltages(){
-    const bool vbatOn = (readByte(kVBAT_CTRL_REG) & 0x01) != 0;
+    const uint8_t vbatCtrl = readByte(kVBAT_CTRL_REG);
+    bool vbatOn = (vbatCtrl & 0x01) != 0;
+    if (!vbatOn && vbatMonitorWritable) {
+        writeByte(kVBAT_CTRL_REG, (uint8_t)(vbatCtrl | 0x01));
+        vbatOn = true;
+        if (!vbatEnableLogged) {
+            IOLog("NCT67XX: VBAT monitor was off, enabled it (0x5D bit 0)\n");
+            vbatEnableLogged = true;
+        }
+    }
+    if (vbatOn) {
+        vbatEnableLogged = false;
+    }
     for (int i = 0; i < voltageCount; i++) {
         if (i == kVBAT_INPUT) {
             voltageFlags[i] = vbatOn

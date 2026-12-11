@@ -145,8 +145,12 @@ public:
     static constexpr uint32_t kVOLTAGE_DOUBLED_6779 = 0x0018C;
     static constexpr uint32_t kVOLTAGE_DOUBLED_6798 = 0x10F8C;
     // Bit 0 of bank 0 register 0x5D turns the VBAT monitor on (Linux
-    // NCT6775_REG_VBAT). Linux sets it at load; this driver only reads it,
-    // and an input the firmware left off is reported as not present.
+    // NCT6775_REG_VBAT). Linux sets it at load, on every chip this register
+    // belongs to; this driver used to only read it, and an input the
+    // firmware left off is reported as not present, so on the X670E Hero
+    // the CMOS battery never showed. The probe now sets the bit when it is
+    // off, and updateVoltages() sets it again if firmware clears it across
+    // a sleep.
     static constexpr uint16_t kVBAT_CTRL_REG = 0x05d;
     static constexpr int kVBAT_INPUT = 8;
 
@@ -156,6 +160,23 @@ public:
     // with the NCT6798D, and the NCT6701D (0xD806) with the NCT6799D.
     static bool isNCT6798Class(uint16_t chipIntel) { return (chipIntel & 0xFFF8) == 0xD428; }
     static bool isNCT6799Class(uint16_t chipIntel) { return (chipIntel & 0xFFF8) == 0xD800; }
+
+    // Linux nct6775-core.c gives the NCT6776, 6779, 6791, 6792, 6793, 6795,
+    // 6796, 6797, 6798 and 6799 their REG_VBAT = 0x5D and sets bit 0 in
+    // nct6775_init_device(). It has no NCT6771F or NCT6701D, so those two
+    // are not turned on here either.
+    static bool linuxVBATMonitor(uint16_t chipIntel) {
+        switch (chipIntel) {
+            case CHIP_NCT6776F: case CHIP_NCT6779D: case CHIP_NCT6791D:
+            case CHIP_NCT6792D: case CHIP_NCT6792DA: case CHIP_NCT6793D:
+            case CHIP_NCT6795D: case CHIP_NCT6796D: case CHIP_NCT6796D_ALT:
+            case CHIP_NCT6796DR: case CHIP_NCT6797D: case CHIP_NCT6798D:
+            case CHIP_NCT6799D:
+                return true;
+            default:
+                return false;
+        }
+    }
 
 private:
 
@@ -173,6 +194,11 @@ private:
     int lpcPortSel = 0;
 
     uint16_t chipAddr = 0;
+    // The chip is one Linux turns the VBAT monitor on for (see
+    // linuxVBATMonitor), and whether this device already logged turning it
+    // back on in updateVoltages().
+    bool vbatMonitorWritable = false;
+    bool vbatEnableLogged = false;
     uint8_t fanDefaultControlMode[NCT67XX_MAX_NUMFAN]{};
 
     uint8_t readByte(uint16_t addr);
