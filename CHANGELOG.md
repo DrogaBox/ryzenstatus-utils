@@ -2,11 +2,9 @@
 
 ## [Unreleased]
 
-### Kexts
+The kext no longer refuses power changes above 75 °C. It blocked PPT/TDC/EDC, cHTC, the boost limit and Curve Optimizer whenever the package was over 75, and since 1.95.4 that made the saved preset fail after sleep on any loaded machine. It made no sense: those limits are there to cut heat, and AMD rates these chips for 90 °C under load. The "not ready" message no longer mentions temperature, in any language.
 
-- **OC mode heat throttle**: manual OC mode (SMU 0x5A) takes the clocks from AMD's boost algorithm, so the kext's CPPC throttle, which only exists in CPPC mode, did not cover it. It is also how the app undervolts and underclocks (a fixed VID plus a fixed frequency), so turning the mode off would undo the user's undervolt. Instead, while this driver holds OC mode on and the package stays above the user's cHTC limit (or 90 °C when none was set) for two samples in a row, the kext lowers the fixed frequency by 200 MHz at a time, never below 2000 MHz, with the VID unchanged, and it gives the user's own values back once the package has cooled 10 °C below the limit. OC mode stays on. A user frequency write ends the throttle. The OC capability report says when the throttle holds the frequency down.
-- **No temperature gate on SMU writes**: the CPU kext used to refuse every SMU write while the package read above 75 °C — power limits, the PBO scalar, Curve Optimizer, the cHTC limit, OC mode and the frequency overrides — and came back with "not ready". That gate is gone. A Ryzen 9 5900XT under load sits at 76 °C, and the write that would have cut the heat was the one refused. The CPU keeps its own protection (AMD Tjmax at 90 °C, the package cHTC limit the app sets up to 95 °C, and the kext's own CPPC throttle at 95 °C), and a power limit is itself a way to cut heat. Every other check stays: the family/command-set gates, the value envelopes, root or `-amdpnopchk`, OC mode enabled by this driver, and the mailbox guard that never overwrites an unanswered command.
-- **Messages**: the "not ready" line no longer names the 75 °C reason, in every language: `statusNotReady` and the Curve Optimizer, PBO and cHTC footers say only what still applies (root or `-amdpnopchk`). "The driver is not ready" stays for the kext still starting or stopping.
+In OC mode, if the package stays over your cHTC (or 90 °C), the kext now drops the fixed clock 200 MHz at a time and leaves the voltage alone, so an undervolt keeps working. It puts your clocks back once it cools down.
 
 ## [1.95.5] — 2026-12-10 — kexts 3.44.0 + AMDCCDScheduler 0.3.1
 
