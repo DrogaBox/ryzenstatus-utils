@@ -67,7 +67,7 @@ enum HardwareValidation {
 
     /// `ISSuperIONCT67XXFamily.hpp` — the labels unique to this family.
     static let nct67xxDistinctiveNames: [String] = [
-        "AUX_0", "AUX_1", "AUX_2", "AUX_3", "PECI",
+        "AUX_0", "AUX_1", "AUX_2", "AUX_3", "AUXFAN4",
     ]
 
     /// `ISSuperIONCT668X.hpp` — the labels unique to this family.

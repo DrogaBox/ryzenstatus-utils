@@ -31,6 +31,19 @@ AMD_MODEL = re.compile(
 UNSUPPORTED_CHIPS = ("IT8696", "IT8625", "IT8792", "NCT6683", "NCT6686", "NCT6687")
 FAMILY = {"GetIteConfigurationsB": "ite", "GetNuvotonConfigurationD": "nuvoton"}
 
+# Corrections to a source case, by (manufacturer, LHM model name): the input
+# index and the (ri, rf) to record for it. They stay here, not in the Swift
+# text, so the table stays generated. LibreHardwareMonitor's X670E HERO/GENE
+# case carries "// This is wrong" comments on the Vcore and CPU Termination
+# entries: the 2/2 divider belongs to input 9 (VTT, an input the chip halves
+# inside on the NCT6799D, Linux scale_in_6798 = 1600) and sits in LHM on
+# input 0 (Vcore, unhalved, 800). A 50-sample HWiNFO comparison on the HERO
+# confirms it: IN0 reads ~1.0 V flat, IN9 ~1.664 V flat = 3.328 V at VTT.
+FIXES = {
+    ("ASUS", "ROG_CROSSHAIR_X670E_HERO"): {0: (0.0, 1.0), 9: (2.0, 2.0)},
+    ("ASUS", "ROG_CROSSHAIR_X670E_GENE"): {0: (0.0, 1.0), 9: (2.0, 2.0)},
+}
+
 # lm-sensors boards: (vendor, display model, SMBIOS names, family, chip,
 # source file, [(input, name, factor)]). A name is matched whole, or as
 # ("prefix", name). Each factor is the config's compute line read by hand; an
@@ -140,6 +153,14 @@ def boards(hw, func):
             continue
         if re.match(r"\s*break;", line) and open_block:
             for model, comment, line_no in labels:
+                fix = FIXES.get((manuf, model))
+                if fix:
+                    missing = [i for i in fix if not any(v["index"] == i for v in volts)]
+                    if missing:
+                        raise ValueError(f"line {line_no}: FIXES for {manuf}/{model} do not apply: inputs {missing}")
+                    for v in volts:
+                        if v["index"] in fix:
+                            v["ri"], v["rf"] = fix[v["index"]]
                 out.append(dict(manufacturer=manuf, model=model, comment=comment,
                                 volts=[v for v in volts if not v["hidden"]], line=line_no))
             labels, volts, open_block = [], [], False

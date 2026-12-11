@@ -49,6 +49,9 @@ class ISSuperIONCT67XXFamily : public ISSuperIOSMCFamily {
 
 
 public:
+    // The NCT6799D's seventh fan channel. SMCSuperIO names it AUXFAN4 and
+    // Linux lists PECI labels only on temperature inputs ("PECI Agent"), so
+    // the old "PECI" name did not belong to a fan channel at all.
     static constexpr const char *kFAN_READABLE_STRS[] = {
         "Pump",
         "CPU",
@@ -56,7 +59,7 @@ public:
         "AUX_1",
         "AUX_2",
         "AUX_3",
-        "PECI"
+        "AUXFAN4"
     };
 
     static ISSuperIONCT67XXFamily* getDevice(uint16_t *chipIntel, bool allowUnlock = true);

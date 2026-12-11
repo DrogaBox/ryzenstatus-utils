@@ -466,14 +466,14 @@ extension BoardVoltageProfile {
             family: .nuvoton, chip: "NCT6799D",
             source: "LibreHardwareMonitor SuperIOHardware.cs GetNuvotonConfigurationD, case Model.ROG_CROSSHAIR_X670E_GENE (line 5165)",
             rails: [
-                .lhm("Vcore", input: 0, ri: 2, rf: 2),
+                .lhm("Vcore", input: 0),
                 .lhm("+5V", input: 1, ri: 4, rf: 1),
                 .lhm("AVCC", input: 2, ri: 34, rf: 34),
                 .lhm("+3.3V", input: 3, ri: 34, rf: 34),
                 .lhm("+12V", input: 4, ri: 11, rf: 1),
                 .lhm("+3V Standby", input: 7, ri: 34, rf: 34),
                 .lhm("CMOS Battery", input: 8, ri: 34, rf: 34),
-                .lhm("CPU Termination", input: 9),
+                .lhm("CPU Termination", input: 9, ri: 2, rf: 2),
             ]),
         BoardVoltageProfile(
             id: "ASUS/ROG_CROSSHAIR_X670E_HERO", vendor: "ASUS", model: "ROG CROSSHAIR X670E HERO",
@@ -481,14 +481,14 @@ extension BoardVoltageProfile {
             family: .nuvoton, chip: "",
             source: "LibreHardwareMonitor SuperIOHardware.cs GetNuvotonConfigurationD, case Model.ROG_CROSSHAIR_X670E_HERO (line 5166)",
             rails: [
-                .lhm("Vcore", input: 0, ri: 2, rf: 2),
+                .lhm("Vcore", input: 0),
                 .lhm("+5V", input: 1, ri: 4, rf: 1),
                 .lhm("AVCC", input: 2, ri: 34, rf: 34),
                 .lhm("+3.3V", input: 3, ri: 34, rf: 34),
                 .lhm("+12V", input: 4, ri: 11, rf: 1),
                 .lhm("+3V Standby", input: 7, ri: 34, rf: 34),
                 .lhm("CMOS Battery", input: 8, ri: 34, rf: 34),
-                .lhm("CPU Termination", input: 9),
+                .lhm("CPU Termination", input: 9, ri: 2, rf: 2),
             ]),
         BoardVoltageProfile(
             id: "ASUS/ROG_CROSSHAIR_X870E_APEX", vendor: "ASUS", model: "ROG CROSSHAIR X870E APEX",

@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.95.7] — 2026-12-11 — kexts 3.45.0 (No kext changes)
+
+The Voltages group now reads the ROG Crosshair X670E Hero's rails right: the 2/2 divider LibreHardwareMonitor puts on Vcore belongs on CPU Termination (VTT), so Vcore read about twice its real value and VTT half of it. The Sensors page lists the wired fan once: SMCSuperIO and SMCAMDProcessor publish the same fan keys, and the duplicate is dropped. The seventh fan channel is labelled AUXFAN4, not PECI: PECI is a temperature input, not a fan. The SMC Fan Control page still lists every wired channel, including the ones at 0 RPM, because that page is for control and a fan parked at 0 % would have nothing to turn it back on with.
+
 ## [1.95.5] — 2026-12-10 — kexts 3.44.0 + AMDCCDScheduler 0.3.1
 
 **The disk image now really carries the 3.44.0 kexts, and an AMDCCDScheduler built from its current source.** The 1.95.x disk images shipped `AMDRyzenCPUPowerManagement.kext` and `SMCAMDProcessor.kext` 3.42.0 by mistake, although the notes for 1.94.4 and 1.95.0 announced 3.43.0 and 3.44.0. If you took your kexts from RyzenStatus 1.95.3, replace both kexts in your EFI with the ones in this image and restart. If you use AMDCCDScheduler, replace it too: every disk image since 1.83.1 carried the 0.3.0 build of 2026-11-15, without the fixes made to its source on 2026-11-27.
