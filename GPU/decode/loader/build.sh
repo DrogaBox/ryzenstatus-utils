@@ -120,3 +120,7 @@ rm -rf $FINAL && mv $OUT $FINAL
 
 print "built decode/build/$NAME.kext ($VERSION), allowing ${#entries} plug-in builds:"
 for e in $entries; do print "  ${e%% *}  ${e#* }"; done
+
+# The list of what install/ takes from decode/build (decode/build.sh writes it without the
+# kext) is written again with the kext in it.
+zsh $ROOT/tools/sums.sh $B decode

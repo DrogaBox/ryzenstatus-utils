@@ -18,6 +18,8 @@
 #   tools/driver/kcfunc.py   used by install/sensors.sh
 #   README, LICENSE, NOTICE, CHANGELOG, docs/status.md, the component READMEs
 #   SHA256SUMS      of every file: cd into the package and run shasum -a 256 -c SHA256SUMS
+#                   decode/build, jpeg/build and resolve/build have one of their own too
+#                   (tools/sums.sh), of what install/ takes from them
 #   BUILD-INFO.txt  the commit it was built from, its SOURCE_DATE_EPOCH and the versions
 #   RyzenStatus GPU.app   the installer app, at the top (not with --payload)
 #
@@ -119,6 +121,13 @@ fi
 strs=$(strings -a $bins)
 [[ $strs != *(/Users/|/var/folders/)* ]] || {
   print "a binary holds a path of this machine (a DEBUG=1 build?): rebuild with ./build.sh"; rm -rf $OUT; exit 1; }
+# Each build folder of a part carries the list a build writes too (tools/sums.sh): an
+# installer run as root from this folder in Terminal takes the part's files from a checked
+# copy of the folder (stage_build in install/common.zsh). Inside the app the whole folder is
+# the copy the app checked, and the app's own list below covers it.
+zsh tools/sums.sh $OUT/decode/build decode
+zsh tools/sums.sh $OUT/resolve/build resolve
+(( jpeg )) && zsh tools/sums.sh $OUT/jpeg/build jpeg
 {
   print -r -- "$NAME: built from commit $commit (the last commit that changed GPU/)"
   print -r -- "SOURCE_DATE_EPOCH: $SOURCE_DATE_EPOCH$epoch_note"
