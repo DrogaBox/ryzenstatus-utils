@@ -133,4 +133,11 @@ them, when, on which card and macOS build, and add the result to `docs/status.md
   (a video in `quicklookd` or Safari across `pmset sleepnow`) is still the owner's test: the
   picture must come back at the next I picture, with "a session from before a system sleep: a
   new one at …" in the log and no -12911.
+- Decoders 0.3.12, the stop for the whole process after a command that never finished: only
+  `sessiontest` and `staletest` (made-up driver, made-up hang and sleep) have run. Do not try
+  to cause a hang. On a GPU, check that nothing changed for a healthy decode: the conformance
+  clips still match, YouTube AV1 and VP9 at 4K60 in Chrome and Safari play as on 0.3.11, the
+  sleep test of 0.3.8 still rebuilds (no "hardware decoding is off in this process" line after
+  a wake), and `log show --predicate 'subsystem BEGINSWITH "com.droga.vt"'` has no such line on
+  a normal day.
 - Everything at once: `install/check.sh` ends in one line.

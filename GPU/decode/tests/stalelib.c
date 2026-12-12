@@ -2,7 +2,8 @@
 // built twice as two libraries for staletest.c. Two copies in one process are
 // what two plug-in bundles (VP9 and AV1) are: each has its own list of open
 // sessions, and they find each other's sessions from before a sleep through
-// the local notification center. Nothing here opens the real driver.
+// the local notification center. They share the breaker after a stuck
+// command the same way. Nothing here opens the real driver.
 #include <stdlib.h>
 #include <string.h>
 
@@ -42,10 +43,12 @@ static int f_delete_ctx(void* h, AVD_DriverContextDelete* del) {
   (void)h, (void)del;
   return 0;
 }
-static int g_live;  // accelerators made and not destroyed
+static int g_live;     // accelerators made and not destroyed
+static int g_creates;  // CreateAVDAccelerator calls
 static int f_create_accel(AVD_Accelerator** out, AVD_AcceleratorCreate* in,
                           void* info) {
   (void)in, (void)info;
+  g_creates++;
   AVD_Accelerator* a = calloc(1, sizeof(*a));
   a->fn[AVD_FN_CreateDriver] = (void*)f_create_driver;
   a->fn[AVD_FN_DeleteDriver] = (void*)f_delete_driver;
@@ -79,3 +82,7 @@ EXPORT void stale_close(VcnDriverSession* s) {
   free(s);
 }
 EXPORT int stale_live(void) { return g_live; }
+EXPORT int stale_creates(void) { return g_creates; }
+// What a codec does when a command of this plug-in never finished.
+EXPORT void stale_trip(void) { vcn_breaker_trip(OS_LOG_DEFAULT); }
+EXPORT bool stale_tripped(void) { return vcn_breaker_tripped(NULL); }

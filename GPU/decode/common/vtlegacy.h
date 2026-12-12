@@ -366,7 +366,7 @@ static OSStatus start_session(State* s, VTVideoDecoderSession session,
   char err[256] = "";
   // The driver session itself is made at the first picture, which says the
   // coded size; what can be known now is whether one can be made here.
-  if (!vcnlegacy_available(err, sizeof(err))) {
+  if (!vcnlegacy_available(logger(), err, sizeof(err))) {
     os_log_error(logger(), "not available: %{public}s", err);
     return kVTVideoDecoderNotAvailableNowErr;
   }

@@ -19,6 +19,7 @@
 #pragma once
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreVideo/CoreVideo.h>
+#include <os/log.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -123,8 +124,9 @@ CFDictionaryRef vcnlegacy_copy_pixel_buffer_attributes(uint32_t w, uint32_t h);
 // Whether a session could be made on this Mac at all: the driver loads, its
 // build is one this path was run on, and there is an AMD accelerator. Nothing
 // is opened. A plug-in asks this when a session starts, so that VideoToolbox
-// can pick another decoder before the first frame.
-bool vcnlegacy_available(char* err, size_t errLen);
+// can pick another decoder before the first frame. log is the plug-in's, for
+// the line said once when the breaker refuses it (vcndriver.h).
+bool vcnlegacy_available(os_log_t log, char* err, size_t errLen);
 
 VcnLegacy* vcnlegacy_create(const VcnLegacyConfig* cfg, char* err,
                             size_t errLen);
