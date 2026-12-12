@@ -74,6 +74,12 @@ log stream --predicate 'subsystem == "com.droga.vcnresolve"'
 3. It signs Resolve again, ad hoc, the way it is signed now, and verifies the signature.
    This step reads the whole application and takes about a minute.
 
+Run with `sudo` in Terminal, the script does not take the library, `loadcmd` or
+`resolveprobe` from `resolve/build`, which belongs to your user. It copies the folder into
+one of root's first, checks the copy against the `SHA256SUMS` the build left there and runs
+and installs only what is in the copy, which is removed when the script ends. A folder built
+before has no `SHA256SUMS`: the script then stops and says to build again.
+
 A Resolve update replaces the executable, and with it the load command. `check` then says
 "install again". `uninstall` removes the command, signs Resolve again, and deletes the
 library.

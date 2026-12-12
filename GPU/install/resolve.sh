@@ -22,6 +22,12 @@
 # executable and with it the command: check then says so, and install puts it back, if the
 # library knows the new version (it changes nothing in a Resolve it does not know).
 #
+# Run as root (sudo) in Terminal, the library and the two helpers (loadcmd, resolveprobe) are
+# taken from a checked copy of the folder they were built in, never from the folder itself,
+# which belongs to the user: the copy is made and checked against the folder's SHA256SUMS
+# before anything in it runs. A build writes that list; a folder built before builds did has
+# none, and is built again first.
+#
 # Exit status: 0 done, or check found it working; 1 error; 2 check found it not working or
 # not installed; 64 wrong usage. check --json ends with 0.
 emulate -L zsh
@@ -239,10 +245,23 @@ do_uninstall() {
   print -r -- "Done."
 }
 
+# As root, outside the app, the library and the two helpers are taken from a checked copy of
+# resolve/build (stage_build, common.zsh), never from the folder itself, which belongs to
+# the user. The copy is removed when the script ends.
+take_build() {
+  (( ! IN_APP && EUID == 0 )) || return 0
+  stage_build "$BUILD" && BUILD=$STAGE_DIR || stage_stop resolve.sh
+}
+res_cleanup() {
+  stage_cleanup
+}
+trap res_cleanup EXIT
+trap 'res_cleanup; exit 130' INT TERM HUP
+
 case "$CMD" in
-  check)     do_check ;;
-  install)   do_install ;;
-  uninstall) do_uninstall ;;
+  check)     take_build; do_check ;;
+  install)   take_build; do_install ;;
+  uninstall) take_build; do_uninstall ;;
   -h|--help|help) show_help ;;
   "") usage_error "no command given" ;;
   *) usage_error "unknown command '$CMD'" ;;
