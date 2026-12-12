@@ -9,16 +9,19 @@
 #                                                     config.plist; then reboot
 #   sudo install/sensors.sh uninstall [--efi diskNsM] remove the entry and the kext; then reboot
 #   sudo install/sensors.sh tools                     copy gpucontrol and gpusensors to
-#                                                     /usr/local/bin (install does it too)
+#                                                     /Library/PrivilegedHelperTools and link
+#                                                     them in /usr/local/bin (install does it too)
 #   sudo install/sensors.sh uninstall-tools           remove only those two commands, ours
 #                                                     only (uninstall does it too); for when
 #                                                     the kext is gone already
 #   install/sensors.sh --help
 #
-# The commands in /usr/local/bin belong to root and only root can change them, so a program
-# that runs "gpucontrol arm" as root (RyzenStatus asks for the administrator password for it)
-# runs the file this script put there. They are copied only when /usr/local/bin and every
-# folder above it belong to root, and only files signed as ours are replaced or removed.
+# The commands belong to root and only root can change them, so a program that runs
+# "gpucontrol arm" as root (RyzenStatus asks for the administrator password for it) runs the
+# file this script put there. They are copied only when /Library/PrivilegedHelperTools and
+# every folder above it belong to root (so not to Homebrew's /usr/local on an Intel Mac);
+# only files signed as ours are replaced or removed. /usr/local/bin gets a link for Terminal
+# only when that folder is root's too, otherwise the full path is used.
 #
 # Options:
 #   --efi diskNsM      the EFI partition your Mac boots OpenCore from. Without it the script
@@ -375,7 +378,7 @@ do_uninstall_tools() {
   [[ $EUID -eq 0 ]] || { print -r -u2 -- "uninstall-tools must run as root: sudo install/$SCRIPT uninstall-tools"; exit 1; }
   gpu_tools_look
   if (( ! ${#GPU_TOOLS_OURS} && ! ${#GPU_TOOLS_OTHER} )); then
-    print -r -- "gpucontrol and gpusensors are not in $TOOL_DIR. Nothing to remove."
+    print -r -- "gpucontrol and gpusensors are not in $TOOL_DIR or $LINK_DIR. Nothing to remove."
     return 0
   fi
   tools_uninstall
@@ -384,18 +387,22 @@ do_uninstall_tools() {
   return 0
 }
 
-# ---- the commands in /usr/local/bin ------------------------------------------------------------
-# gpucontrol and gpusensors are copied to /usr/local/bin, owned by root and writable by root
-# only, so a program can run "sudo gpucontrol arm" (or ask for the administrator password and
-# run /usr/local/bin/gpucontrol arm) knowing no other program of the user could have swapped
-# the file. Only files signed with our identifiers are ever replaced or removed.
+# ---- the commands in a folder only root can change -----------------------------------------
+# The real gpucontrol and gpusensors go to $TOOL_DIR (/Library/PrivilegedHelperTools), root's
+# and outside the /usr/local tree Homebrew owns on an Intel Mac, so a program can run
+# "$TOOL_DIR/gpucontrol arm" as root knowing no other program of the user could have swapped
+# the file. /usr/local/bin gets a link for Terminal only when every folder above it is root's;
+# where it is not (Homebrew), the link is skipped and the check says the full path instead.
+# Only files signed with our identifiers are ever replaced or removed.
 TOOL_DIR=$GPU_TOOL_DIR
+LINK_DIR=$GPU_LINK_DIR
 TOOLS=($GPU_TOOL_NAMES)
 tool_id() { gpu_tool_id "$1"; }
 # an entry that also has extended attributes shows @ in the mode column, so look for the ACL
 # lines ls -lde prints after the first one
 has_acl() { [[ -n $(/bin/ls -lde "$1" 2>/dev/null | sed -n '2,$p') ]]; }
 tool_dir_unsafe() { gpu_dir_unsafe "$TOOL_DIR"; }
+link_dir_unsafe() { gpu_dir_unsafe "$LINK_DIR"; }
 tool_file_unsound() { # file name
   local f=$1 owner mode
   [[ -f $f && ! -L $f ]] || { print -r -- "$f is not a plain file"; return 0; }
@@ -423,19 +430,42 @@ tool_look() { # name
   TOOL_ST=ok
   TOOL_WHY="$dst"
 }
+# The link in $LINK_DIR, for Terminal: ok (points to our real file), missing (a safe folder: it
+# is made by tools), skipped (the folder is not root's alone, so no link), old (our older copy
+# there, from a version that put the file itself in /usr/local/bin) or foreign (someone else's).
+LINK_ST=""
+LINK_WHY=""
+link_look() { # name
+  local dst=$LINK_DIR/$1 t
+  LINK_ST=missing
+  LINK_WHY="no link"
+  if [[ -L $dst ]]; then
+    t=$(/usr/bin/readlink "$dst")
+    if [[ $t == $TOOL_DIR/$1 ]]; then LINK_ST=ok; LINK_WHY="$dst"
+    else LINK_ST=foreign; LINK_WHY="$dst points to $t"; fi
+  elif [[ -e $dst ]]; then
+    if [[ -f $dst && $(tool_id "$dst") == com.droga.$1 ]]; then LINK_ST=old; LINK_WHY="$dst is our older copy"
+    else LINK_ST=foreign; LINK_WHY="$dst is another program"; fi
+  elif link_dir_unsafe >/dev/null; then
+    LINK_ST=skipped; LINK_WHY="no link in $LINK_DIR (it is not root's alone)"
+  fi
+}
 # TOOLS_STATE: current (both here and the same as the ones to copy), missing (one or both not
 TOOLS_STATE=current
 TOOLS_ONLY=0
 TOOLS_NOTE=""
-TOOLS_OURS=0   # 1 when at least one of the two in /usr/local/bin is ours (Remove takes it)
+TOOLS_OURS=0   # 1 when at least one of the two is ours (the real file or a link in $LINK_DIR)
 tools_check() {
   gpu_tools_look
   TOOLS_OURS=0
   (( ${#GPU_TOOLS_OURS} )) && TOOLS_OURS=1
   local -a lines
-  local name have=1 missing=0 old=0 bad=0 row efi_current=0
+  local name have=1 missing=0 old=0 bad=0 row efi_current=0 linksafe=1
+  local link_skipped=0 link_foreign=0 link_missing=0
+  link_dir_unsafe >/dev/null && linksafe=0
   for name in $TOOLS; do
     tool_look $name
+    link_look $name
     lines+=("$name: $TOOL_WHY")
     [[ -f $ROOT/sensors/build/$name ]] || have=0
     case $TOOL_ST in
@@ -443,9 +473,15 @@ tools_check() {
       old) old=1 ;;
       missing) missing=1 ;;
     esac
+    case $LINK_ST in
+      skipped) link_skipped=1 ;;
+      foreign) link_foreign=1 ;;
+      old) old=1 ;;
+      missing) (( linksafe )) && link_missing=1 ;;
+    esac
   done
   if (( bad )); then TOOLS_STATE=blocked
-  elif (( old )); then TOOLS_STATE=outdated
+  elif (( old || link_missing )); then TOOLS_STATE=outdated
   elif (( missing )); then TOOLS_STATE=missing
   else TOOLS_STATE=current
   fi
@@ -458,30 +494,39 @@ tools_check() {
         -n $RUN_VERSION && $RUN_VERSION == "$(kext_file_version "$KEXT")" ]]; then
     TOOLS_ONLY=1
   fi
-  local detail=${(j:; :)lines} verb="Update tools" how
+  local detail=${(j:; :)lines} verb="Update tools" how note=""
   [[ $TOOLS_STATE == missing ]] && verb="Install tools"
+  if (( link_skipped )); then
+    note=" No link in $LINK_DIR (it is not root's alone): run $TOOL_DIR/gpucontrol and $TOOL_DIR/gpusensors by their full path."
+  elif (( link_foreign )); then
+    note=" The name in $LINK_DIR that is not ours was left alone."
+  fi
   if (( TOOLS_ONLY )); then
     how=$(pick "'sudo install/sensors.sh tools' copies them" "GPU sensors > $verb in this window copies them")
     if [[ $TOOLS_STATE == missing ]]; then
-      TOOLS_NOTE=" gpucontrol and gpusensors are not in $TOOL_DIR yet: $how."
+      TOOLS_NOTE=" gpucontrol and gpusensors are not in $TOOL_DIR yet: $how.$note"
     else
-      TOOLS_NOTE=" gpucontrol or gpusensors in $TOOL_DIR is not the one $(pick "in sensors/build" "in this app"): $how."
+      TOOLS_NOTE=" gpucontrol or gpusensors in $TOOL_DIR is not the one $(pick "in sensors/build" "in this app"): $how.$note"
     fi
   else
     how=$(pick "'sudo install/sensors.sh tools' copies them" "installing or updating GPU sensors in this window copies them")
   fi
   case $TOOLS_STATE in
-    current)          add_check sensors-tools "Commands in $TOOL_DIR" ok "$detail" ;;
-    missing|outdated) add_check sensors-tools "Commands in $TOOL_DIR" warn "$detail; $how (optional)" ;;
-    blocked)          add_check sensors-tools "Commands in $TOOL_DIR" warn "$detail; programs will not run it as root, and tools leaves it alone" ;;
+    current)          add_check sensors-tools "Commands in $TOOL_DIR" ok "$detail$note" ;;
+    missing|outdated) add_check sensors-tools "Commands in $TOOL_DIR" warn "$detail; $how (optional)$note" ;;
+    blocked)          add_check sensors-tools "Commands in $TOOL_DIR" warn "$detail; programs will not run it as root, and tools leaves it alone$note" ;;
   esac
 }
 tools_install() {
   local name src dst tmp why
+  if [[ ! -e $TOOL_DIR && ! -L $TOOL_DIR ]]; then
+    /bin/mkdir -p -m 755 "$TOOL_DIR" || return 1
+  fi
   if why=$(tool_dir_unsafe); then
     print -r -u2 -- "Not copying the commands: $why, so programs could not trust them there."
     return 1
   fi
+  [[ -d $TOOL_DIR && ! -L $TOOL_DIR ]] || { print -r -u2 -- "$TOOL_DIR is not a folder."; return 1; }
   for name in $TOOLS; do
     src=$ROOT/sensors/build/$name
     [[ -f $src && $(tool_id "$src") == com.droga.$name ]] ||
@@ -489,11 +534,6 @@ tools_install() {
     tool_look $name
     [[ $TOOL_ST == foreign ]] && { print -r -u2 -- "Not replacing $TOOL_WHY."; return 1; }
   done
-  if [[ ! -e $TOOL_DIR ]]; then
-    /bin/mkdir -p -m 755 "$TOOL_DIR" || return 1
-    if why=$(tool_dir_unsafe); then print -r -u2 -- "Not copying the commands: $why."; return 1; fi
-  fi
-  [[ -d $TOOL_DIR && ! -L $TOOL_DIR ]] || { print -r -u2 -- "$TOOL_DIR is not a folder."; return 1; }
   for name in $TOOLS; do
     src=$ROOT/sensors/build/$name
     dst=$TOOL_DIR/$name
@@ -511,28 +551,91 @@ tools_install() {
     [[ $TOOL_ST == ok ]] || { print -r -u2 -- "$dst did not come out right: $TOOL_WHY"; return 1; }
     print -r -- "Copied $name to $dst (root, mode 755)."
   done
+  tools_link
 }
-# Removes the commands that are ours; anything else under those names stays.
-tools_uninstall() {
-  local name dst
+# A link in /usr/local/bin for Terminal, when that folder is root's too (it is not on an Intel
+# Mac with Homebrew). Never a reason for the install to fail: the app and the daemon use the
+# real path. An older version put the file itself there; ours is removed (or replaced by the
+# link), anyone else's is left alone.
+tools_link() {
+  local name dst t
+  if link_dir_unsafe >/dev/null; then
+    for name in $TOOLS; do
+      dst=$LINK_DIR/$name
+      [[ -e $dst || -L $dst ]] || continue
+      if [[ -L $dst ]]; then
+        t=$(/usr/bin/readlink "$dst")
+        [[ $t == $TOOL_DIR/$name ]] && /bin/rm -f "$dst" && print -r -- "Removed the old link $dst."
+      elif [[ -f $dst && $(tool_id "$dst") == com.droga.$name ]]; then
+        /bin/rm -f "$dst" && print -r -- "Removed our older copy $dst."
+      else
+        print -r -- "Left $dst alone: it is not ours."
+      fi
+    done
+    print -r -- "No link in $LINK_DIR (it is not root's alone): run $TOOL_DIR/gpucontrol and $TOOL_DIR/gpusensors by their full path."
+    return 0
+  fi
+  if [[ ! -e $LINK_DIR && ! -L $LINK_DIR ]]; then
+    /bin/mkdir -p -m 755 "$LINK_DIR" || return 0
+  fi
+  [[ -d $LINK_DIR && ! -L $LINK_DIR ]] || return 0
   for name in $TOOLS; do
-    dst=$TOOL_DIR/$name
+    dst=$LINK_DIR/$name
+    if [[ -L $dst ]]; then
+      t=$(/usr/bin/readlink "$dst")
+      if [[ $t == $TOOL_DIR/$name ]]; then print -r -- "Linked $dst -> $t."; continue; fi
+      print -r -- "Left $dst alone: it points to $t."
+      continue
+    elif [[ -e $dst ]]; then
+      if [[ -f $dst && $(tool_id "$dst") == com.droga.$name ]]; then
+        /bin/rm -f "$dst" || continue
+      else
+        print -r -- "Left $dst alone: it is not ours."
+        continue
+      fi
+    fi
+    /bin/ln -s "$TOOL_DIR/$name" "$dst" && print -r -- "Linked $dst -> $TOOL_DIR/$name."
+  done
+  return 0
+}
+# Removes the commands that are ours: the link in /usr/local/bin, an older copy there, and
+# the real file in $TOOL_DIR. Anything else under those names stays. The folder goes too when
+# nothing is left in it (only the one the tools made).
+tools_uninstall() {
+  local name dst t left
+  for name in $TOOLS; do
+    dst=$LINK_DIR/$name
     [[ -e $dst || -L $dst ]] || continue
-    if [[ ! -f $dst || -L $dst ]]; then
-      print -r -- "Left $dst alone: it is not a plain file."
-    elif [[ $(tool_id "$dst") == com.droga.$name ]]; then
+    if [[ -L $dst ]]; then
+      t=$(/usr/bin/readlink "$dst")
+      if [[ $t == $TOOL_DIR/$name ]]; then /bin/rm -f "$dst" && print -r -- "Removed $dst."
+      else print -r -- "Left $dst alone: it points to $t."; fi
+    elif [[ -f $dst && $(tool_id "$dst") == com.droga.$name ]]; then
       /bin/rm -f "$dst" && print -r -- "Removed $dst."
     else
       print -r -- "Left $dst alone: it is another program."
     fi
   done
+  for name in $TOOLS; do
+    dst=$TOOL_DIR/$name
+    [[ -e $dst || -L $dst ]] || continue
+    if [[ -f $dst && ! -L $dst && $(tool_id "$dst") == com.droga.$name ]]; then
+      /bin/rm -f "$dst" && print -r -- "Removed $dst."
+    else
+      print -r -- "Left $dst alone: it is not ours."
+    fi
+  done
+  if [[ -d $TOOL_DIR && ! -L $TOOL_DIR ]]; then
+    left=$(/bin/ls -A "$TOOL_DIR" 2>/dev/null | head -1)
+    [[ -z $left ]] && /bin/rmdir "$TOOL_DIR" 2>/dev/null && print -r -- "Removed $TOOL_DIR."
+  fi
 }
 
 do_tools() {
   [[ -z $EFI_ID && -z $EFI_DIR ]] || usage_error "tools takes no --efi or --efi-folder"
   [[ $EUID -eq 0 ]] || { print -r -u2 -- "tools must run as root: sudo install/$SCRIPT tools"; exit 1; }
   tools_install || exit 1
-  print -r -- "'sudo gpucontrol arm' now works from any folder."
+  print -r -- "'sudo $TOOL_DIR/gpucontrol arm' now works from any folder."
 }
 
 case "$CMD" in

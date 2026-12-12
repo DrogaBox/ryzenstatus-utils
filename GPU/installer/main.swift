@@ -1580,14 +1580,14 @@ struct ContentView: View {
         case .installSensorsTools:
             return Alert(
                 title: Text("Install gpucontrol and gpusensors?"),
-                message: Text("Copies gpucontrol and gpusensors to /usr/local/bin, owned by root, where RyzenStatus looks for them. The GPU sensors kext stays as it is. No reboot needed."),
+                message: Text("Copies gpucontrol and gpusensors to /Library/PrivilegedHelperTools, owned by root, where RyzenStatus looks for them, and links them in /usr/local/bin when that folder is root's too. The GPU sensors kext stays as it is. No reboot needed."),
                 primaryButton: .default(Text("Install")) {
                     engine.runAction(
                         title: "Install GPU tools",
                         script: "install/sensors.sh",
                         args: ["tools"],
                         setsReboot: false,
-                        doneMessage: "gpucontrol and gpusensors are in /usr/local/bin."
+                        doneMessage: "gpucontrol and gpusensors are in /Library/PrivilegedHelperTools."
                     )
                 },
                 secondaryButton: .cancel()
@@ -1610,14 +1610,14 @@ struct ContentView: View {
         case .removeSensorsTools:
             return Alert(
                 title: Text("Remove gpucontrol and gpusensors?"),
-                message: Text("GPUSensors.kext is not loaded and is not on a mounted EFI partition, so only these two commands are removed from /usr/local/bin. A program with one of those names that is not ours is left alone. No reboot needed."),
+                message: Text("GPUSensors.kext is not loaded and is not on a mounted EFI partition, so only these two commands are removed from /Library/PrivilegedHelperTools (and a link in /usr/local/bin). A program with one of those names that is not ours is left alone. No reboot needed."),
                 primaryButton: .destructive(Text("Remove")) {
                     engine.runAction(
                         title: "Remove GPU tools",
                         script: "install/sensors.sh",
                         args: ["uninstall-tools"],
                         setsReboot: false,
-                        doneMessage: "gpucontrol and gpusensors are removed from /usr/local/bin."
+                        doneMessage: "gpucontrol and gpusensors are removed from /Library/PrivilegedHelperTools."
                     )
                 },
                 secondaryButton: .cancel()
@@ -1625,7 +1625,7 @@ struct ContentView: View {
         case .removeAll:
             return Alert(
                 title: Text("Remove all GPU components?"),
-                message: Text("Runs install/undo.sh --yes to remove every installed kext, the encoding fix service, the decoder plug-ins, and gpucontrol and gpusensors from /usr/local/bin. Reboot afterwards. Kept: the log /var/log/vcnencodefix.log and the config.plist backups next to config.plist on the EFI."),
+                message: Text("Runs install/undo.sh --yes to remove every installed kext, the encoding fix service, the decoder plug-ins, and gpucontrol and gpusensors from /Library/PrivilegedHelperTools (and their link in /usr/local/bin). Reboot afterwards. Kept: the log /var/log/vcnencodefix.log and the config.plist backups next to config.plist on the EFI."),
                 primaryButton: .destructive(Text("Remove all")) {
                     engine.runAction(
                         title: "Remove all components",
