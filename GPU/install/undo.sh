@@ -51,7 +51,7 @@ done
 # signals too, or an interrupt between its mount and its unmount leaves the
 # partition mounted. Same shape as install.sh, encoder.sh and efikext.zsh.
 trap '[[ -n $OPEN_ID ]] && efi_close "$OPEN_ID"' EXIT
-trap '[[ -n $OPEN_ID ]] && efi_close "$OPEN_ID"; OPEN_ID=""; exit 130' INT TERM HUP
+trap 'efi_stop; exit 130' INT TERM HUP
 
 # What is installed. The EFI parts are read from the kexts that are loaded and from every
 # mounted OpenCore EFI; a kext that is on an EFI that is not mounted is found by its own

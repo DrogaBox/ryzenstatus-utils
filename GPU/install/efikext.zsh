@@ -197,7 +197,7 @@ cleanup() {
   stage_cleanup
 }
 trap cleanup EXIT
-trap 'cleanup; exit 130' INT TERM HUP
+trap 'STOPPED=1; cleanup; exit 130' INT TERM HUP
 
 need_root() { # command
   [[ -n $EFI_DIR || $EUID -eq 0 ]] || { print -r -u2 -- "$1 must run as root: sudo install/$SCRIPT $1"; exit 1; }
@@ -336,12 +336,12 @@ kext_install() {
     if [[ -d $dst ]]; then
       had=$(kext_file_version "$dst")
       if ! remove_kext_dir "$dst.old"; then
-        trap 'cleanup; exit 130' INT TERM HUP
+        trap 'STOPPED=1; cleanup; exit 130' INT TERM HUP
         remove_kext_dir "$dst.new"
         die "cannot remove a leftover $dst.old. Nothing was changed."
       fi
       if ! /bin/mv "$dst" "$dst.old"; then
-        trap 'cleanup; exit 130' INT TERM HUP
+        trap 'STOPPED=1; cleanup; exit 130' INT TERM HUP
         remove_kext_dir "$dst.new"
         die "cannot move the kext that is there out of the way. Nothing was changed."
       fi
@@ -352,11 +352,11 @@ kext_install() {
         if /bin/mv "$dst.old" "$dst"; then back="The one that was there is back."
         else back="The one that was there is in $dst.old: rename it to $NAME by hand."; fi
       fi
-      trap 'cleanup; exit 130' INT TERM HUP
+      trap 'STOPPED=1; cleanup; exit 130' INT TERM HUP
       remove_kext_dir "$dst.new"
       die "cannot move the kext into place. $back"
     fi
-    trap 'cleanup; exit 130' INT TERM HUP
+    trap 'STOPPED=1; cleanup; exit 130' INT TERM HUP
     remove_kext_dir "$dst.old"
     if [[ -n $had ]]; then
       print -r -- "kext: replaced $KNAME $had with $(kext_file_version "$dst")"
@@ -372,17 +372,17 @@ kext_install() {
     # a failed add puts config.plist back as it was before the remove.
     trap '' INT TERM HUP
     if ! edit_entry remove "$cfg"; then
-      trap 'cleanup; exit 130' INT TERM HUP
+      trap 'STOPPED=1; cleanup; exit 130' INT TERM HUP
       die "the old entry could not be removed; config.plist is as it was. The kext was copied, and OpenCore loads it with the old entry."
     fi
     if ! edit_entry add "$cfg"; then
       local back="config.plist has no entry for the kext now; copy EFI/OC/${RUN_BACKUP:t} over it by hand."
       [[ -n $RUN_BACKUP && -f $RUN_BACKUP ]] && /bin/cp -p "$RUN_BACKUP" "$cfg" && /bin/sync &&
         back="config.plist is back as it was, with the old entry."
-      trap 'cleanup; exit 130' INT TERM HUP
+      trap 'STOPPED=1; cleanup; exit 130' INT TERM HUP
       die "the new entry could not be added (see above). $back"
     fi
-    trap 'cleanup; exit 130' INT TERM HUP
+    trap 'STOPPED=1; cleanup; exit 130' INT TERM HUP
     # the add's own backup is config.plist without the entry, between the two edits: only
     # the first one (config.plist as it was) is worth keeping
     if [[ -n $LAST_BACKUP && $LAST_BACKUP != $RUN_BACKUP && $LAST_BACKUP == $OC/config.plist.backup-* && -f $LAST_BACKUP ]]; then

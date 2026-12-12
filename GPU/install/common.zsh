@@ -512,6 +512,15 @@ efi_tiebreak() {
 MOUNTED_BY_US=0
 EFI_MP=""
 OPEN_ID=""
+# 1 once a signal ended the run (the traps the scripts set). A mount that was still going when
+# the trap ran finishes after it, so the mount checks this and unmounts what it just mounted.
+STOPPED=0
+# The trap a script sets for a signal: says so, and unmounts the partition a run may have open.
+efi_stop() {
+  STOPPED=1
+  [[ -n $OPEN_ID ]] && efi_close "$OPEN_ID"
+  OPEN_ID=""
+}
 
 # Finds the EFI partition this Mac started OpenCore from, for a run that was not told which
 # one. Sets EFI_FOUND and returns 0; returns 1 with EFI_FIND_WHY set (and EFI_CANDIDATES
@@ -554,6 +563,9 @@ efi_find_opencore() {
       OPEN_ID=$id
       MOUNTED_BY_US=1
       /usr/sbin/diskutil mount readOnly $id >/dev/null 2>&1 || { OPEN_ID=""; MOUNTED_BY_US=0; unmountable+=($id); continue; }
+      # A signal that ended the run while this mount was still going: it is mounted now, and the
+      # trap that ran could not unmount it.
+      if (( STOPPED )); then efi_close $id; OPEN_ID=""; exit 130; fi
     fi
     mp=$(efi_field $id 'Mount Point')
     if [[ -n $mp && -f $mp/EFI/OC/config.plist && -f $mp/EFI/OC/OpenCore.efi ]]; then
@@ -710,6 +722,8 @@ efi_open() { # id [lilu]
   if ! print -r -- "$info" | grep -qE 'Mounted: +Yes'; then
     /usr/sbin/diskutil mount "$id" >/dev/null || { echo "could not mount $id" >&2; return 1; }
     MOUNTED_BY_US=1
+    # as in efi_find_opencore: a signal that ended the run while this mount was still going
+    if (( STOPPED )); then efi_close "$id"; exit 130; fi
   fi
   EFI_MP=$(efi_field "$id" 'Mount Point')
   [[ -n "$EFI_MP" && -f $EFI_MP/EFI/OC/config.plist && -f $EFI_MP/EFI/OC/OpenCore.efi ]] \

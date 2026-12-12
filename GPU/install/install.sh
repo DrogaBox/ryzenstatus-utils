@@ -343,7 +343,7 @@ fi
 # signals too, or an interrupt between its mount and its unmount leaves the
 # partition mounted. Same shape as encoder.sh and efikext.zsh.
 trap '[[ -n $OPEN_ID ]] && efi_close "$OPEN_ID"' EXIT
-trap '[[ -n $OPEN_ID ]] && efi_close "$OPEN_ID"; OPEN_ID=""; exit 130' INT TERM HUP
+trap 'efi_stop; exit 130' INT TERM HUP
 if needs_efi && [[ -z $EFI_ID ]]; then
   if efi_find_opencore; then
     EFI_ID=$EFI_FOUND
