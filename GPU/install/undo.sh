@@ -74,8 +74,9 @@ decoders=no
 for b in AV1VCNDecoder.bundle VP9VCNDecoder.bundle $LEGACY_BUNDLES $JPEG_BUNDLE; do
   [[ -d /System/Library/Video/Plug-Ins/$b ]] && decoders=yes
 done
-# gpucontrol and gpusensors in /usr/local/bin: only ours (signed with our identifiers) are
-# removed; another program under one of those names stays, and is named.
+# gpucontrol and gpusensors in /usr/local/bin: only ours are removed (gpu_tools_look says
+# which: by the SHA-256 written down when they were installed, or by our identifiers until
+# one is); another program under one of those names stays, and is named.
 gpu_tools_look
 tools=no
 (( ${#GPU_TOOLS_OURS} )) && tools=yes

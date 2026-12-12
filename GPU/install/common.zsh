@@ -238,12 +238,30 @@ stage_stop() { # script name
 }
 
 # ---- the GPU sensors' commands in /usr/local/bin ---------------------------------------------
-# sensors.sh copies gpucontrol and gpusensors there. Ours are signed with the identifiers
-# com.droga.gpucontrol and com.droga.gpusensors; anything else under those names is someone
+# sensors.sh copies gpucontrol and gpusensors there. Anything else under those names is someone
 # else's program and is never replaced or removed.
+# A command is known by the SHA-256 written down when it was installed (gpu_tool_record keeps
+# installed-tool-<name>.txt in the records folder, see "install records" below): only the file
+# that was installed has it. An identifier alone says less, because a program signed ad hoc
+# declares whatever identifier its maker chooses; it is what counts until a line is written.
 GPU_TOOL_DIR=/usr/local/bin
 GPU_TOOL_NAMES=(gpucontrol gpusensors)
 gpu_tool_id() { /usr/bin/codesign -dv "$1" 2>&1 | sed -n 's/^Identifier=//p' | head -1; }
+# True when the file in /usr/local/bin is our command of that name: its SHA-256 is the one
+# written down for it or, while nothing was, its identifier is ours (com.droga.<name>).
+gpu_tool_ours() { # name file
+  local recorded=$(record_hash "tool-$1")
+  if [[ -n $recorded ]]; then
+    [[ $(files_hash "$2") == $recorded ]]
+  else
+    [[ $(gpu_tool_id "$2") == com.droga.$1 ]]
+  fi
+}
+# Writes down the SHA-256 of a command of ours as it is now installed, so that from then on
+# it is known by that hash. Prints why when it cannot (the install itself is done then).
+gpu_tool_record() { # name file
+  record_put "tool-$1" "hash=$(files_hash "$2")"
+}
 # Sets GPU_TOOLS_OURS to the paths there that are ours and GPU_TOOLS_OTHER to the ones that
 # are not.
 GPU_TOOLS_OURS=()
@@ -255,7 +273,7 @@ gpu_tools_look() {
   for n in $GPU_TOOL_NAMES; do
     f=$GPU_TOOL_DIR/$n
     [[ -e $f || -L $f ]] || continue
-    if [[ -f $f && ! -L $f && $(gpu_tool_id "$f") == com.droga.$n ]]; then GPU_TOOLS_OURS+=($f)
+    if [[ -f $f && ! -L $f ]] && gpu_tool_ours "$n" "$f"; then GPU_TOOLS_OURS+=($f)
     else GPU_TOOLS_OTHER+=($f); fi
   done
 }
@@ -797,6 +815,16 @@ record_file() { # record-name
   [[ -f $file && ! -L $file && $(/usr/bin/stat -f '%Su' "$file") == $(record_owner) ]] || return 1
   (( (8#$(/usr/bin/stat -f '%Lp' "$file") & 8#022) == 0 )) || return 1
   print -r -- "$file"
+}
+# Prints the hash a record wrote down (the value of its hash line), or nothing: only from a
+# record that is safe to believe (record_file), whichever boot it is from. What a record of
+# the tools in /usr/local/bin says is read this way.
+record_hash() { # record-name
+  local file line
+  file=$(record_file "$1") || return 0
+  while IFS= read -r line; do
+    case $line in hash=*) print -r -- ${line#hash=} ;; esac
+  done < "$file"
 }
 # Reads the record of this boot session. Sets REC_PARTITION, REC_NAME, REC_ID, REC_BUNDLE,
 # REC_VERSION and REC_HASH and returns 0; returns 1 when there is none, it is not safe to
