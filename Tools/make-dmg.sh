@@ -545,12 +545,12 @@ image_attached() { hdiutil info 2>/dev/null | grep -q "^$1[[:space:]]"; }
 detach_mount() {
     local dev="$1" try
     for try in 1 2 3 4 5; do
-        image_attached "$dev" || return 0
         hdiutil detach "$dev" -quiet 2>/dev/null && return 0
+        image_attached "$dev" || return 0
         sleep 2
     done
-    image_attached "$dev" || return 0
     hdiutil detach "$dev" -force && return 0
+    image_attached "$dev" || return 0
     echo "✗ Error: could not detach $dev" >&2
     return 1
 }
