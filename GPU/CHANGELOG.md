@@ -2,6 +2,39 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Decoders 0.3.12: one stuck video command turns hardware decoding off for the process (host tests only)
+
+- A tester's RX 6600 (Tahoe 26.7.3, a Chromium browser) froze: one video decode command never
+  finished, macOS restarted the GPU four times in a minute, then the Mac froze. Apple's driver
+  recovers a hung video engine by resetting only its queue; when that reset fails it refuses
+  every later submission and whoever waits on the GPU waits forever (read in IDA, 25G342). The
+  danger is the next submission: the browser closes the broken decoder and opens a new one for
+  the next video, or for AV1 after VP9.
+- Now, when a decode command does not finish in time and no system sleep explains it, hardware
+  decoding stops for the whole process, in every VCN decoder it has loaded (AV1, VP9, MPEG-2,
+  VC-1, MPEG-4): a new decoder is refused as "not available" before the driver is touched, and
+  decoders already open fail their next frame as a malfunction, so the browser or app goes on
+  with its software decoder. It stays off until the process quits (quitting the browser turns
+  it back on); no timer, no retry. Each decoder says so once in its own log subsystem.
+- After the trip, no session of the process sends the engine anything more, its close included:
+  the stuck session and every other one close on a background thread without the driver's own
+  teardown (DeleteContexts and DeleteDriver send the engine a command and wait for it with no
+  limit), as a session from before a sleep does. What that leaves allocated is returned when
+  the process quits.
+- The plug-in bundles are separate images, each with its own copy of the shared code. They
+  share the state through the process's local notification center, which the sleep code
+  already uses to count each other's sessions; a decoder loaded after the trip asks once and
+  finds it.
+- A command that times out because the Mac slept during it still rebuilds the session, as in
+  0.3.8. A failed status query or a driver error code still stops only that session.
+- `tests/sessiontest.c` (both codecs, made-up driver): what trips it and what does not, an open
+  session refused without a command, a new one refused before the driver is loaded, and both
+  closed after the trip without a driver call; `tests/mutants.sh` adds a damaged build that
+  still tears down after a trip.
+  `tests/staletest.c` now loads three copies of the session code: a trip in one stops new
+  sessions in the others, also in one loaded after the trip. The Motion JPEG decoder goes
+  through the VCNJpeg kext, not this wait, and is unchanged.
+
 ## Two OpenCore EFI partitions: the right one is found without --efi
 
 - When more than one EFI partition holds OpenCore and OpenCore does not say which one it
@@ -130,6 +163,60 @@ From Izzy's vcn-video-decoders (c1d32438), ported to this tree.
   and 1.1.3 (as his repository's list does), so this loader keeps accepting them on a Mac that moves from his release
   to the RyzenStatus package before the plug-ins are replaced. The kext's code and version are unchanged; its list of
   allowed hashes grows by four.
+
+## Decoder installer: boot snapshot safety (not released; tested with stand-ins only, not on a real system volume)
+
+Ported from Izzy's vcn-video-decoders installer (8d7d6aff, 56233e4d and 7ad9643a on
+`macos-unique-functions-fixes`), reworked for `install/decoders.sh`.
+
+- **A blessed snapshot could be undone at the next boot.** `com.apple.MobileSoftwareUpdate`
+  sets the system volume back to a snapshot a few seconds after boot while Software Update has
+  an update staged, and deletes every newer snapshot, the one `bless` just made among them
+  (kernel log on Izzy's Mac, 2026-11-26). `install`, `repair` and `uninstall` now refuse a
+  system volume that is set to go back to another snapshot than the one the Mac boots next
+  (exit status 7), and `install` and `repair` refuse while an update is staged (a
+  `com.apple.os.update-MSUPrepareUpdate` snapshot; exit status 8). `uninstall` goes on and
+  notes it in the log.
+- **A snapshot made from the wrong volume would not boot.** On Izzy's Mac the system volume
+  held macOS 26.7.3 while the Mac ran 15.8.2. The scripts now refuse a volume that holds
+  another macOS build than the one that runs, or that does not match the snapshot the Mac
+  boots next in its macOS version file, `boot.efi` and boot kernel collection, kernel
+  collections, number of extensions or video plug-ins (exit status 7). Unlike in Izzy's
+  version, our own plug-ins and the Apple plug-ins a repair restores from Apple's sealed
+  snapshot are allowed to differ, so that an install, repair or uninstall whose `bless`
+  failed can be run again, as the messages say. The snapshot the Mac booted is read at `/`,
+  since APFS refuses to mount it a second time (`mount_apfs`: "Resource busy", status 75;
+  seen on Sequoia 15.8.3 and Tahoe 26.7.3). A Mac that boots the system volume itself
+  instead of a snapshot is refused before anything is mounted (exit status 7).
+- **bless is checked.** After `bless --create-snapshot` the new snapshot must be the one the
+  Mac boots next, no revert may point elsewhere, and it must be the running macOS build with
+  `boot.efi`, a kernel collection, Apple's video plug-ins and our plug-ins as asked, with the
+  same links for apps that also encode (`System/Volumes/macOS/...`) as the volume. Otherwise,
+  and also when `bless` fails, the Mac is set back to the snapshot it was going to boot and the
+  command fails, so the app no longer reports success; if that fails too, the script says not
+  to restart and prints the command to run.
+- `RootTo` and `RevertTo` were checked in Tahoe's `diskutil` only. When `diskutil` does not
+  give them, the scripts say what they could not check and go on: the new snapshot is the
+  one `bless` added and that it is the root is taken from `bless`. A missing key alone never
+  sets the root back, fails a run or prints "do not restart".
+- **`uninstall --sealed`** (and `undo.sh --sealed`) sets the Mac back to Apple's own sealed
+  snapshot without changing the system volume, only when that snapshot is the running macOS
+  build, has `boot.efi`, holds none of our plug-ins and has the same boot files as the snapshot
+  the Mac boots next (so that setting the Mac back after a failed `bless` is safe). `bless` is
+  given the system volume mounted writable, not `/`, the way it worked in Recovery.
+- `uninstall` makes a new snapshot when the snapshot the Mac boots next still holds our
+  plug-ins or their links although the volume does not, and none when neither holds them. An existing mount
+  on `/System/Volumes/Update/mnt1` is used only when it is the system volume and writable.
+  `repair` no longer takes `com.apple.os.update-MSUPrepareUpdate` for Apple's sealed snapshot,
+  and refuses a sealed snapshot of another macOS build (exit status 5).
+- `check` has a new row, "No macOS update staged": a warning when an update is staged or
+  automatic download of macOS updates is on.
+- Every step of `install`, `repair` and `uninstall` is logged to
+  `/var/log/ryzenstatus-gpu-decoders.log`, with the snapshots before and after `bless`.
+- `tests/decoders_snapshot.sh` (run by `tests/run.sh`) runs `install`, `repair` and
+  `uninstall` against a made-up system volume with stand-ins for `diskutil`, `mount`,
+  `mount_apfs`, `umount`, `bless`, `csrutil` and `chown`, which `decoders.sh` takes only when it
+  does not run as root (60 checks, the links included).
 
 ## GPU sensors 0.9.3 (host tests only, not booted)
 

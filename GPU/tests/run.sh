@@ -9,7 +9,10 @@
 #      what install/install.sh plan decides on made-up Macs (tests/install_plan.sh); that every
 #      absolute command path the root installers and the installer window name exists here
 #      (tests/command_paths.sh)
-#   2. the decoders build, twice, to the same bytes
+#   2. the decoders build, twice, to the same bytes; install/decoders.sh install, repair and
+#      uninstall bless only a system volume that matches the snapshot the Mac boots next,
+#      check the new snapshot and set the root back when it is wrong (made-up volume and
+#      stand-in tools, tests/decoders_snapshot.sh)
 #   3. the AV1 and VP9 parsers read the public test streams exactly as recorded in
 #      tests/expected-digests.txt
 #   4. a refused AV1 sample or VP9 header leaves the parser consistent (av1state, vp9state);
@@ -26,7 +29,8 @@
 #      damaged at random, under the address and undefined-behaviour sanitizers
 #   5. the rule that picks AMD's accelerator; the wait for a decode command gives up on a
 #      command that never finishes (waittest, with a made-up driver); two plug-ins of one
-#      process: a session from before a sleep is seen by the other, which opens anyway
+#      process: a session from before a sleep is seen by the other, which opens anyway, and
+#      a stuck command in one stops new sessions in every copy, also one loaded later
 #      (staletest)
 #   5b. the loader kext: its decisions, that it builds twice to the same bytes and lists the
 #      plug-ins just built, that install/loader.sh puts it on an EFI and takes it off again
@@ -117,6 +121,11 @@ probe_signed() {
   [[ $d == *library-validation* ]] || { print "lvprobe is not signed with the library-validation flag"; return 1; }
 }
 check "the installer's probe is built with library validation" probe_signed
+decoders_snapshot() {
+  tests/decoders_snapshot.sh > decode/build/decoders_snapshot.txt 2>&1 ||
+    { grep -A15 '^FAIL' decode/build/decoders_snapshot.txt; return 1; }
+}
+check "decoders.sh blesses only a volume that matches the system the Mac boots next, checks the new snapshot and sets the root back when it is wrong (made-up volume)" decoders_snapshot
 
 step "decoders: parsers"
 check "test media" tests/fetch_media.sh
@@ -182,9 +191,9 @@ check "$rounds damaged copies of each stream are survived" damaged
 step "decoders: accelerator rule"
 check "only AMD's accelerator is taken" decode/build/tests/acceltest
 check "a decode command that never finishes times out" decode/build/tests/waittest
-stale() { decode/build/tests/staletest decode/build/tests/libstale-{a,b}.dylib > decode/build/tests/staletest.txt ||
+stale() { decode/build/tests/staletest decode/build/tests/libstale-{a,b,c}.dylib > decode/build/tests/staletest.txt ||
   { cat decode/build/tests/staletest.txt; return 1; }; }
-check "two plug-ins of one process: a session from before a sleep is seen, new ones open anyway" stale
+check "two plug-ins of one process: a session from before a sleep is seen, new ones open anyway; a stuck command in one stops new sessions in all, also in one loaded later" stale
 sessions() {
   decode/build/tests/sessiontest-av1 tests/media/av1/av1-1-b8-01-size-16x16.ivf tests/media/av1/av1-1-b8-05-mv.ivf > decode/build/tests/sessiontest-av1.txt &&
     decode/build/tests/sessiontest-vp9 tests/media/vp9/vp90-2-12-droppable_1.ivf \
@@ -195,7 +204,7 @@ sessions() {
     { cat decode/build/tests/sessiontest-av1.txt decode/build/tests/sessiontest-vp9.txt 2>/dev/null | grep -v ^PASS; return 1; }
 }
 check "decoder sessions release the driver once, also after failures and a stuck GPU; a sleep: decode on, rebuild at a key frame; hidden frames keep their picture; a VP9 reference more than 2x smaller is refused and such a frame empties its slots (made-up driver)" sessions
-check "sessiontest-vp9 notices when those two rules are broken (3 damaged builds)" ./decode/tests/mutants.sh
+check "sessiontest-vp9 notices when those two rules, or the quiet close after a stuck command, are broken (4 damaged builds)" ./decode/tests/mutants.sh
 
 step "decoders: loader kext"
 check "the kext's decisions" decode/build/tests/loadertest

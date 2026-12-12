@@ -492,40 +492,41 @@ enum GPUControlPageTests {
         typealias Tool = GPUControlArmTool
         let rootDir = Tool.FileInfo(kind: .directory, uid: 0, permissions: 0o755)
         let rootTool = Tool.FileInfo(kind: .regular, uid: 0, permissions: 0o755)
+        let helperDir = Tool.FileInfo(kind: .directory, uid: 0, permissions: 0o1755)
         let safe: [String: Tool.FileInfo] = [
-            "/usr/local/bin/gpucontrol": rootTool, "/usr/local/bin": rootDir, "/usr/local": rootDir,
-            "/usr": rootDir, "/": Tool.FileInfo(kind: .directory, uid: 0, permissions: 0o1755),
+            "/Library/PrivilegedHelperTools/gpucontrol": rootTool,
+            "/Library/PrivilegedHelperTools": helperDir, "/Library": rootDir,
+            "/": Tool.FileInfo(kind: .directory, uid: 0, permissions: 0o1755),
         ]
         let ours: Tool.Signature = { _ in Tool.identifier }
         func availability(_ table: [String: Tool.FileInfo], signature: @escaping Tool.Signature = ours) -> Tool.Availability {
             Tool.availability(lookup: { table[$0] }, signature: signature)
         }
         suite.expect(availability(safe) == .button, "our signed tool, root's, in root's folders: the button")
-        suite.expect(Tool.armCommand == "/usr/local/bin/gpucontrol arm", "the dialog runs a fixed command")
+        suite.expect(Tool.armCommand == "/Library/PrivilegedHelperTools/gpucontrol arm", "the dialog runs a fixed command")
         suite.expect(AdminShell.appleScriptSource(command: Tool.armCommand, prompt: "p")
-                        == "do shell script \"/usr/local/bin/gpucontrol arm\" with administrator privileges with prompt \"p\"",
+                        == "do shell script \"/Library/PrivilegedHelperTools/gpucontrol arm\" with administrator privileges with prompt \"p\"",
                      "the administrator script carries the fixed command and nothing else")
         // The installer's rule is "no group or other write", not one mode.
         for mode: UInt16 in [0o755, 0o555, 0o700, 0o750] {
             var table = safe
-            table["/usr/local/bin/gpucontrol"] = Tool.FileInfo(kind: .regular, uid: 0, permissions: mode)
+            table["/Library/PrivilegedHelperTools/gpucontrol"] = Tool.FileInfo(kind: .regular, uid: 0, permissions: mode)
             suite.expect(availability(table) == .button, "mode \(String(mode, radix: 8)): no group or other write, the button")
         }
         let cases: [(String, Tool.FileInfo, String)] = [
-            ("/usr/local/bin/gpucontrol", Tool.FileInfo(kind: .regular, uid: 501, permissions: 0o755), "the user's file"),
-            ("/usr/local/bin/gpucontrol", Tool.FileInfo(kind: .regular, uid: 0, permissions: 0o775), "group can write the file"),
-            ("/usr/local/bin/gpucontrol", Tool.FileInfo(kind: .regular, uid: 0, permissions: 0o757), "others can write the file"),
-            ("/usr/local/bin/gpucontrol", Tool.FileInfo(kind: .regular, uid: 0, permissions: 0o4755), "setuid file"),
-            ("/usr/local/bin/gpucontrol", Tool.FileInfo(kind: .symlink, uid: 0, permissions: 0o755), "a link"),
-            ("/usr/local/bin/gpucontrol", Tool.FileInfo(kind: .regular, uid: 0, permissions: 0o755, hasACL: true),
+            ("/Library/PrivilegedHelperTools/gpucontrol", Tool.FileInfo(kind: .regular, uid: 501, permissions: 0o755), "the user's file"),
+            ("/Library/PrivilegedHelperTools/gpucontrol", Tool.FileInfo(kind: .regular, uid: 0, permissions: 0o775), "group can write the file"),
+            ("/Library/PrivilegedHelperTools/gpucontrol", Tool.FileInfo(kind: .regular, uid: 0, permissions: 0o757), "others can write the file"),
+            ("/Library/PrivilegedHelperTools/gpucontrol", Tool.FileInfo(kind: .regular, uid: 0, permissions: 0o4755), "setuid file"),
+            ("/Library/PrivilegedHelperTools/gpucontrol", Tool.FileInfo(kind: .symlink, uid: 0, permissions: 0o755), "a link"),
+            ("/Library/PrivilegedHelperTools/gpucontrol", Tool.FileInfo(kind: .regular, uid: 0, permissions: 0o755, hasACL: true),
              "an access control list on the file"),
-            ("/usr/local/bin", Tool.FileInfo(kind: .directory, uid: 501, permissions: 0o755), "the user's bin folder (Homebrew)"),
-            ("/usr/local/bin", Tool.FileInfo(kind: .directory, uid: 0, permissions: 0o775), "group can write bin"),
-            ("/usr/local/bin", Tool.FileInfo(kind: .directory, uid: 0, permissions: 0o755, hasACL: true),
-             "an access control list on bin"),
-            ("/usr/local", Tool.FileInfo(kind: .directory, uid: 0, permissions: 0o757), "others can write /usr/local"),
-            ("/usr/local", Tool.FileInfo(kind: .symlink, uid: 0, permissions: 0o755), "/usr/local is a link"),
-            ("/usr", Tool.FileInfo(kind: .directory, uid: 0, permissions: 0o755, hasACL: true), "an access control list on /usr"),
+            ("/Library/PrivilegedHelperTools", Tool.FileInfo(kind: .directory, uid: 501, permissions: 0o755), "the user's tools folder"),
+            ("/Library/PrivilegedHelperTools", Tool.FileInfo(kind: .directory, uid: 0, permissions: 0o775), "group can write the tools folder"),
+            ("/Library/PrivilegedHelperTools", Tool.FileInfo(kind: .directory, uid: 0, permissions: 0o755, hasACL: true),
+             "an access control list on the tools folder"),
+            ("/Library", Tool.FileInfo(kind: .directory, uid: 0, permissions: 0o757), "others can write /Library"),
+            ("/Library", Tool.FileInfo(kind: .symlink, uid: 0, permissions: 0o755), "/Library is a link"),
             ("/", Tool.FileInfo(kind: .directory, uid: 501, permissions: 0o755), "the root folder is not root's"),
         ]
         for (path, info, why) in cases {
@@ -537,7 +538,7 @@ enum GPUControlPageTests {
             }
             suite.expect(failed == path, "\(why): the failing path is \(path)")
             suite.expect(!GPUControlPageStrings.es.sentence(reason).isEmpty, "\(why): a translated reason")
-            suite.expect(availability(table).command == "sudo /usr/local/bin/gpucontrol arm", "\(why): the command to copy")
+            suite.expect(availability(table).command == "sudo /Library/PrivilegedHelperTools/gpucontrol arm", "\(why): the command to copy")
         }
         suite.expect(availability(safe, signature: { _ in nil }) == .unsafe(.signature, path: Tool.installedPath),
                      "a broken signature: no button")
@@ -568,10 +569,10 @@ enum GPUControlPageTests {
             suite.expect(!text.contains(":") && !text.contains("：") && text.hasSuffix(t.sentence(.notRoot)),
                          "\(language.rawValue): no colon before the reason")
         }
-        var userBin = safe
-        userBin["/usr/local/bin"] = Tool.FileInfo(kind: .directory, uid: 501, permissions: 0o755)
-        suite.expect(availability(userBin) == .unsafe(.notRoot, path: "/usr/local/bin"),
-                     "a bin folder that is not root's: that reason and that folder")
+        var homebrewBin = safe
+        homebrewBin["/usr/local/bin"] = Tool.FileInfo(kind: .directory, uid: 501, permissions: 0o755)
+        suite.expect(availability(homebrewBin) == .button,
+                     "a user-owned /usr/local/bin (Homebrew on Intel): the dialog runs the real folder, not the link there")
         for reason in Tool.UnsafeReason.allCases {
             for language in AppLanguage.allCases {
                 suite.expect(!FeatureStrings.gpuControlPage(language).sentence(reason).isEmpty,
@@ -579,13 +580,13 @@ enum GPUControlPageTests {
             }
         }
         var unreadable = safe
-        unreadable["/usr"] = nil
+        unreadable["/Library"] = nil
         if case .unsafe = availability(unreadable) {} else { suite.expect(false, "a folder that cannot be read: no button") }
         var missing = safe
-        missing["/usr/local/bin/gpucontrol"] = nil
+        missing["/Library/PrivilegedHelperTools/gpucontrol"] = nil
         suite.expect(availability(missing) == .missing, "not installed: missing")
-        suite.expect(availability(missing).command == "sudo /usr/local/bin/gpucontrol arm", "missing: the installed command")
-        // Only /usr/local/bin is looked at: a copy anywhere else, even a
+        suite.expect(availability(missing).command == "sudo /Library/PrivilegedHelperTools/gpucontrol arm", "missing: the installed command")
+        // Only /Library/PrivilegedHelperTools is looked at: a copy anywhere else, even a
         // plain file the user built, is never offered as a command.
         var asked: [String] = []
         _ = Tool.availability(lookup: { asked.append($0); return missing[$0] }, signature: ours)
@@ -599,8 +600,8 @@ enum GPUControlPageTests {
         for language in AppLanguage.allCases {
             let t = FeatureStrings.gpuControlPage(language)
             suite.expect(t.notInstalled.contains("RyzenStatus GPU") && t.notInstalled.contains("GPU RX 6000")
-                            && t.notInstalled.contains("/usr/local/bin") && t.notInstalled.contains("DMG"),
-                         "\(language.rawValue): not installed names the app, the DMG folder and /usr/local/bin")
+                            && t.notInstalled.contains("/Library/PrivilegedHelperTools") && t.notInstalled.contains("DMG"),
+                         "\(language.rawValue): not installed names the app, the DMG folder and the tools folder")
             suite.expect(t.unsafeOtherProgram.contains("RyzenStatus GPU"),
                          "\(language.rawValue): another program is told apart from the one RyzenStatus GPU installs")
             for text in t.all {

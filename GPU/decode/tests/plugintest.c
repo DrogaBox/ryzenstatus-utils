@@ -297,8 +297,8 @@ void vcnav1_color(VcnAV1* d, VcnColor* c) {
 // The codec layer the plug-in drives, and the two functions of
 // common/vcnlegacy.c it calls itself.
 int vcnlegacy_gpu_armed;
-bool vcnlegacy_available(char* err, size_t n) {
-  (void)err, (void)n;
+bool vcnlegacy_available(os_log_t log, char* err, size_t n) {
+  (void)log, (void)err, (void)n;
   return !failCreate;
 }
 CFDictionaryRef vcnlegacy_copy_pixel_buffer_attributes(uint32_t w, uint32_t h) {

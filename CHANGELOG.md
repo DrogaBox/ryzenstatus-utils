@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.95.8] — 2026-12-12 — kexts 3.46.0
+
+The app now reads 1.95.8. The AMD processor kexts stay at 3.46.0; they are rebuilt only for a quieter log, so your EFI's CPU kexts need no change.
+
+The GPU video decoders are now 0.3.12. A tester's RX 6600 froze after one video decode command never finished: macOS reset the GPU four times in a minute and then hung. Now, when a decode command times out and no system sleep explains it, hardware decoding turns off for that app, in every decoder loaded there (AV1, VP9, MPEG-2, VC-1, MPEG-4), and the app falls back to software instead of sending the GPU more work.
+
+The decoder installer is safer with boot snapshots. It refuses to install or repair while a macOS update is staged, or when the system volume holds another macOS build than the one running, because macOS can roll the volume back a few seconds after boot and delete newer snapshots. After it makes the new snapshot it checks that the Mac will really boot it, with Apple's files and ours in it; if not, it puts the Mac back on the snapshot it was going to boot and reports the failure instead of success.
+
+The GPU installers are harder to fool. Root only runs files from a copy it checked against SHA-256 sums first, never from the package folder or your user folder, and the install scripts start zsh with -f, as Apple advises for scripts run with administrator rights. The EFI is looked at read-only.
+
+gpucontrol and gpusensors now live in /Library/PrivilegedHelperTools, a folder only root can change. /usr/local/bin gets a link only when that folder is also root-only, so "Install tools" no longer refuses on a Mac with Homebrew.
+
+The sensors kext logs "VBAT monitor was off, enabled it" once per episode instead of on every pass, on boards whose firmware keeps turning the CMOS battery monitor off.
+
+This version also carries the first part of HEVC decoding above Apple's 4096-wide hardware limit on RX 6000 cards: the header parser and the decode message. It does not decode anything yet.
+
 ## [1.95.7] — 2026-12-11 — kexts 3.46.0
 
 This release carries the 3.46.0 AMD kexts, and the app now reads 1.95.7.
