@@ -17,6 +17,7 @@
 #      and the attachments set from them on a real pixel buffer (colortest);
 #      the plug-ins' VideoToolbox side, with a stand-in decoder (plugintest);
 #      the MPEG-2, VC-1 and MPEG-4 parsers and the messages built from them (legacyparse);
+#      the HEVC parser and its VCN message, offsets against Mesa's own struct (hevcparse);
 #      what the MPEG-2, VC-1 and MPEG-4 codec layers send for a stream, on a stand-in session
 #      (layertest);
 #      which decoder VideoToolbox gives an MPEG-4 stream, ours (on a stand-in session)
@@ -151,6 +152,9 @@ check "the plug-ins' VideoToolbox side, with a stand-in decoder" plugins
 legacyparse() { decode/build/tests/legacyparse > decode/build/tests/legacyparse.txt ||
   { cat decode/build/tests/legacyparse.txt; return 1; }; }
 check "the MPEG-2, VC-1 and MPEG-4 parsers and messages, with made-up and damaged streams" legacyparse
+hevcparse() { decode/build/tests/hevcparse > decode/build/tests/hevcparse.txt ||
+  { cat decode/build/tests/hevcparse.txt; return 1; }; }
+check "the HEVC parser and its VCN message: Mesa's offsets, made-up and damaged streams" hevcparse
 bootargs() { tests/amfidetect.sh > decode/build/tests/amfidetect.txt 2>&1 ||
   { cat decode/build/tests/amfidetect.txt; return 1; }; }
 check "the boot arguments that decide whether the loader kext is needed" bootargs
