@@ -98,6 +98,15 @@ final class AmdPowerControlsModel: ObservableObject {
     @Published private(set) var ocSupported = false
     @Published private(set) var ocModeCode: UInt64 = 0
 
+    // OC heat throttle (selector 49 [4..6], kext 3.45.0+). Nil while the
+    // kext holds no lowered fixed frequency, and on kexts that send only the
+    // four slots of 1.28.0.
+    @Published private(set) var ocThermal: AMDOcThermal?
+
+    /// The package limit the throttle works to: the cHTC written this boot,
+    /// or the kext's own 90 °C when none was.
+    var ocThermalLimitCelsius: Int { chtcLimitCelsius ?? 90 }
+
     // Frequency-override support flag (selector 49 [3], promoted from
     // reserved-0 in 1.28.0) + selector-52 cache. 0 MHz slots mean "never
     // written by this driver this boot" — never fabricated state.
@@ -352,7 +361,7 @@ final class AmdPowerControlsModel: ObservableObject {
             if res == kIOReturnUnsupported {
                 self.privilegeWarning = L10n.shared.amdPower.pstateNotApplied
             } else {
-                self.privilegeWarning = AmdWriteStatus.text(res, strings: L10n.shared.dashboard)
+                self.privilegeWarning = AmdWriteStatus.localized(res)
             }
         }
     }
@@ -383,7 +392,7 @@ final class AmdPowerControlsModel: ObservableObject {
     private func reportWriteFailure(_ status: kern_return_t) async {
         guard status != KERN_SUCCESS else { return }
         lastWriteStatus = status
-        privilegeWarning = AmdWriteStatus.text(status, strings: L10n.shared.dashboard)
+        privilegeWarning = AmdWriteStatus.localized(status)
         if isSyncingFromKext {
             resyncRequested = true
         } else {
@@ -578,6 +587,8 @@ final class AmdPowerControlsModel: ObservableObject {
             ocSupported = false
             ocModeCode = 0
         }
+        // The heat throttle's three slots: nothing on older kexts.
+        if ocThermal != ocCap?.thermal { ocThermal = ocCap?.thermal }
 
         // Publish the frequency-override cache. `ocFreqSupported` reads
         // selector 49 [3] (0 on pre-1.30 kexts — controls stay hidden); the
@@ -726,6 +737,20 @@ final class AmdPowerControlsModel: ObservableObject {
         return String(format: "0x%08X%@ valid=%@ age=%lums",
                       pmTableVersionRaw, size,
                       pmTableValid ? "1" : "0", pmTableAgeMs)
+    }
+
+    /// What the app decodes from the table, as one line for the hardware-
+    /// validation report: every mapped package field with its value, then
+    /// the unmapped ones by name. Nil before the first capture.
+    func pmTableDecodeLine() -> String? {
+        guard pmTableVersionPolled else { return nil }
+        if let decoded = pmTableDecoded {
+            return AMDSmuPMTable.reportLine(decoded)
+        }
+        if !AMDSmuPMTable.hasLayout(pmTableVersionRaw) {
+            return "no layout for this table version (raw export only)"
+        }
+        return "no fresh snapshot to decode"
     }
 
     /// Bounded append for one per-core sparkline window. Skips slots

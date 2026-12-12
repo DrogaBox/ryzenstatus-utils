@@ -109,7 +109,7 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// set — the SMU has no cHTC read command). Unsupported on pre-1.26 kexts.
     case chtcLimitRead = 45
     /// Write cHTC thermal limit (S6, privileged): [0] = target in °C
-    /// (40…95). Same Vermeer gate + thermal interlock as the PBO limits.
+    /// (40…95). Same Vermeer gate as the PBO limits.
     case chtcLimitWrite = 46
     /// Read-only SMU firmware version (S7): [0] = raw byte-packed version
     /// word (24-bit A.B.C, or 32-bit A.B.C.D when byte 3 ≠ 0 — decoded
@@ -130,7 +130,11 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// OC-mode cache state (`AMDOcMode` codes: 0 unknown / 1 enabled /
     /// 2 disabled), [3] = 1 when frequency overrides (0x5C/0x5D) are
     /// accepted; 1.28.0 shipped this slot as reserved 0, so a 0
-    /// simply hides those controls. Unsupported on pre-1.28 kexts.
+    /// simply hides those controls. From kext 3.45.0, [4] = 1 while the OC
+    /// heat throttle holds a lowered fixed frequency, [5] = package
+    /// temperature in °C when it started, [6] = the highest fixed MHz it
+    /// holds now; older kexts return four slots and the app shows nothing.
+    /// Unsupported on pre-1.28 kexts.
     case ocCapability = 49
     /// Write OC mode (privileged): [0] = 1 enable (RSMU 0x5A) or 0 disable
     /// (RSMU 0x5B), Arg0 0 in both cases (ZenStates-Core); [1] = reset-scalar
@@ -147,7 +151,7 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// kernel writes 0x5D to every core of each CCD with masks it builds
     /// itself — user space sends plain MHz. Refuses with
     /// `kIOReturnNotPermitted` unless THIS driver enabled OC mode earlier
-    /// this boot, `kIOReturnNotReady` under the thermal interlock. Output:
+    /// this boot. Output:
     /// [0] = 0, [1] = programmed MHz (all-core), [2] = 0x5C argument
     /// (all-core) or 0, [3] = CCDs processed, [4..7] reserved.
     /// Unsupported on pre-1.29 kexts.
@@ -239,6 +243,17 @@ enum AMDKextSelector: UInt32, CaseIterable {
     case fanToCurveMap     = 102
     /// Write current GPU temperature into kext for GPU-sourced fan curves.
     case gpuTempWrite      = 103
+
+    // MARK: — Board voltages (via SuperIO, kext 3.44.0+)
+
+    /// 3 × UInt64: number of analog inputs, chip id, ADC step in 10 µV units.
+    case superIOVoltageInfo = 104
+    /// One UInt64 per input: bits 15:0 raw ADC code, bit 16 sampled,
+    /// bit 17 present, bit 18 internally halved. Keeps the inputs being
+    /// read in the kext's once-a-second Super I/O pass while it is called.
+    case superIOVoltageRead = 105
+    /// The chip's own name for input N (1 scalar in, string out).
+    case superIOVoltageName = 106
 
     // MARK: — Curve Optimizer
 

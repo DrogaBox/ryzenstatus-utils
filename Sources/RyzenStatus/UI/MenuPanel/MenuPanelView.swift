@@ -2697,7 +2697,7 @@ struct PanelBetaBadge: View {
 /// content is pinned to the full width and reports its natural height back after
 /// every layout pass, so the popover sizes itself to fit and only scrolls once the
 /// content is taller than the screen.
-private struct OverlayScrollView<Content: View>: NSViewRepresentable {
+struct OverlayScrollView<Content: View>: NSViewRepresentable {
     @Binding var measuredHeight: CGFloat
     let content: Content
 
@@ -2765,7 +2765,7 @@ private struct OverlayScrollView<Content: View>: NSViewRepresentable {
 /// menu panel uses it because collapsing or expanding a section flips state inside
 /// this view's own SwiftUI graph and never re-runs the surrounding `updateNSView`
 /// — so the height has to be read from here, where the change actually lands.
-private final class HeightReportingHostingView<Content: View>: NSHostingView<Content> {
+final class HeightReportingHostingView<Content: View>: NSHostingView<Content> {
     var onLayout: (() -> Void)?
 
     required init(rootView: Content) {

@@ -370,14 +370,15 @@ enum MixerRoutingSupport {
         volume < 0.005
     }
 
-    /// Inactive apps with a custom volume or output remain visible so hiding
-    /// idle rows can never conceal a setting the user may want to undo.
+    /// Inactive apps with a custom volume, pan or output remain visible so
+    /// hiding idle rows can never conceal a setting the user may want to undo.
     static func shouldShowApp(isPlaying: Bool,
                               volume: Double,
+                              pan: Double = 0,
                               selectedOutputDeviceUID: String?,
                               hideInactiveApps: Bool) -> Bool {
         guard hideInactiveApps else { return true }
-        return isPlaying || !isUnity(volume) || selectedOutputDeviceUID != nil
+        return isPlaying || !isUnity(volume) || !MixerBalance.isCentred(pan) || selectedOutputDeviceUID != nil
     }
 
     /// Turns the text entered beside a mixer slider into its level. The field

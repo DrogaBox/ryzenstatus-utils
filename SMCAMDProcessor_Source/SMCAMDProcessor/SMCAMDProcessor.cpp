@@ -23,11 +23,15 @@ bool SMCAMDProcessor::setupKeysVsmc(){
         suc &= VirtualSMCAPI::addKey(KeyTCxP(0), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TempPackage(fProvider, 0))); keyCount++;
         suc &= VirtualSMCAPI::addKey(KeyTCxT(0), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TempPackage(fProvider, 0))); keyCount++;
         suc &= VirtualSMCAPI::addKey(KeyTCxp(0), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TempPackage(fProvider, 0))); keyCount++;
-        
+        suc &= VirtualSMCAPI::addKey(KeyTCAD, vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TempPackage(fProvider, 0))); keyCount++;
+
         // === Energy keys (SP96/Float format) ===
-        // PCPR/PSTR: package power reported by RAPL MSR
+        // PCPR/PSTR/PCPT: package power reported by RAPL MSR. PCPT is SP96
+        // as in VirtualSMC's SMCProcessor; real Macs use signed fixed point
+        // for it too, never flt.
         suc &= VirtualSMCAPI::addKey(KeyPCPR, vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp96, new EnergyPackage(fProvider, 0))); keyCount++;
         suc &= VirtualSMCAPI::addKey(KeyPSTR, vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp96, new EnergyPackage(fProvider, 0))); keyCount++;
+        suc &= VirtualSMCAPI::addKey(KeyPCPT, vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp96, new EnergyPackage(fProvider, 0))); keyCount++;
 
         // PC0C/PCPC: cores power from CORE_ENERGY_STAT, where it reads.
         if (fProvider->coreEnergySupported) {

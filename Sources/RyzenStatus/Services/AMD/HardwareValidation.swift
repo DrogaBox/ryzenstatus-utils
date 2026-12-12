@@ -39,11 +39,11 @@ enum HardwareValidation {
     /// so a probe against an unknown build is void before it starts. Pinned by
     /// a test that reads `Config/Version.xcconfig`, the single source of truth,
     /// so bumping the kext cannot silently leave this pointing backwards.
-    static let expectedKextVersion = "3.42.0"
+    static let expectedKextVersion = "3.46.0"
 
     /// The app release that introduced this harness. Informational — the app
     /// version coming from the bundle is what gets reported.
-    static let expectedAppVersion = "1.93.0"
+    static let expectedAppVersion = "1.95.7"
 
     /// The reference machine's Super I/O family. The probe expectations (the
     /// ~15.7 % rotor-start floor, the six ITE channels) are calibrated for it;
@@ -67,7 +67,7 @@ enum HardwareValidation {
 
     /// `ISSuperIONCT67XXFamily.hpp` — the labels unique to this family.
     static let nct67xxDistinctiveNames: [String] = [
-        "AUX_0", "AUX_1", "AUX_2", "AUX_3", "PECI",
+        "AUX_0", "AUX_1", "AUX_2", "AUX_3", "AUXFAN4",
     ]
 
     /// `ISSuperIONCT668X.hpp` — the labels unique to this family.
@@ -200,6 +200,9 @@ enum HardwareValidation {
         /// carries) — this type deliberately knows nothing about SMU decoding.
         var smuLines: [String] = []
         var pmTableLine: String? = nil
+        /// The decoded package fields (or why there are none), pre-formatted
+        /// like `pmTableLine`.
+        var pmTableDecodeLine: String? = nil
         var expectedKextVersion: String = HardwareValidation.expectedKextVersion
         /// Third-party drivers attached to the AMD host bridge, by bundle
         /// identifier. Empty when the SMU is ours alone.
@@ -233,6 +236,9 @@ enum HardwareValidation {
         /// selector 100 packet, as the kext delivers them.
         var ccdTempsC: [Double] = []
         var coreClocksMHz: [Double] = []
+        /// CPPC HighestPerformance per physical core (selector 21, cached
+        /// at launch); empty when the ranking is unsupported.
+        var coreHighestPerf: [UInt8] = []
         /// Selector 23 readback: CPPC autonomous mode and the EPP the kext holds.
         var cppcActive: Bool = false
         var cppcEPP: UInt8? = nil
@@ -484,6 +490,30 @@ enum HardwareValidation {
         return lines
     }
 
+    /// "ccd cppc highest: 1=166-181 2=150-158 v-cache=1": the CPPC
+    /// HighestPerformance range of each CCD's cores and the CCD the app marks
+    /// as 3D V-Cache ("none" when it marks none), so a report from an X3D
+    /// part shows what the detection saw. Nil without CPPC scores or CCDs,
+    /// or when the cores do not split evenly over the CCDs.
+    static func ccdHighestPerfLine(_ s: Snapshot) -> String? {
+        let ccdCount = s.ccdTempsC.count
+        let count = s.coreHighestPerf.count
+        guard ccdCount > 0, count > 0,
+              AMDCCDTopology.ccd(ofPhysicalCore: 0, physicalCount: count, ccdCount: ccdCount) != nil else { return nil }
+        var groups = Array(repeating: [UInt8](), count: ccdCount)
+        for (core, perf) in s.coreHighestPerf.enumerated() {
+            if let c = AMDCCDTopology.ccd(ofPhysicalCore: core, physicalCount: count, ccdCount: ccdCount) {
+                groups[c].append(perf)
+            }
+        }
+        let ranges = groups.enumerated().map { index, values in
+            "\(index + 1)=\(values.min() ?? 0)-\(values.max() ?? 0)"
+        }
+        let cache = AMDCCDTopology.cacheCCDs(brand: s.cpuBrand, highestPerf: s.coreHighestPerf, ccdCount: ccdCount)
+        let marked = cache.isEmpty ? "none" : cache.sorted().map { String($0 + 1) }.joined(separator: ",")
+        return "ccd cppc highest: " + ranges.joined(separator: " ") + " v-cache=" + marked
+    }
+
     /// The "sensors:" block: CCD temperatures, per-core clocks, CPPC/EPP and
     /// the CCD scheduler, all as already read; nothing here asks the kext.
     static func sensorLines(_ s: Snapshot) -> [String] {
@@ -494,6 +524,7 @@ enum HardwareValidation {
             lines.append("ccd temps (\(s.ccdTempsC.count)): "
                          + s.ccdTempsC.map(decimal).joined(separator: " ") + " C")
         }
+        if let line = ccdHighestPerfLine(s) { lines.append(line) }
         if s.coreClocksMHz.isEmpty {
             lines.append("core clocks: none reported")
         } else {
@@ -575,6 +606,9 @@ enum HardwareValidation {
         lines.append("")
         lines.append("pm-table:")
         lines.append("  \(s.pmTableLine ?? "not available")")
+        if let decode = s.pmTableDecodeLine {
+            lines.append("  decoded: \(decode)")
+        }
         lines.append("")
         lines.append("samples (\(samples.count)):")
         if samples.isEmpty {

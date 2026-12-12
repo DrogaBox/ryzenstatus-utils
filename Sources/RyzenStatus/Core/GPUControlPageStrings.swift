@@ -268,7 +268,7 @@ extension FeatureStrings {
 extension GPUControlPageStrings {
     static let enUS = GPUControlPageStrings(
         stateSection: "Status",
-        powerSection: "Power limit",
+        powerSection: "Power Limit",
         detailsSection: "Details",
         ready: "Ready",
         closed: "Control closed",
@@ -311,7 +311,7 @@ extension GPUControlPageStrings {
         closeRefused: "A change is still applied, by another program or not confirmed back yet. Changes close once the GPU is at its start-up values.",
         closeNotSupported: "This kext version cannot close changes; restarting the Mac closes them.",
         closedByOther: "Another program closed GPU changes. Allowing them again needs an administrator.",
-        readOnlyTitle: "This card can only be read",
+        readOnlyTitle: "This Card Can Only Be Read",
         readOnlyDetail: "RyzenStatus shows its readings, but the kext never changes the power limit, the fan or the clock on this card.",
         cardRangeFormat: "Card minimum: %d W · maximum: %d W",
         floorUnknown: "The card's minimum is not known yet, so only the start-up value can be chosen.",

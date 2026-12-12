@@ -12,15 +12,23 @@ enum HardwareLayerTests {
     static func run(_ suite: TestSuite) {
         manualFansKeepTheirDuty(suite)
         curveMappingsChangeOnlyWhenNeeded(suite)
+        refusedWritesKeepTheSavedMapping(suite)
+        curvesSwitchKeepsTheAssignments(suite)
+        unreadableFanSettingsAreKept(suite)
         planInvariantOverEveryState(suite)
         suspectReturnCodes(suite)
         eppWrites(suite)
         pStateRoutes(suite)
         presetFailureMessage(suite)
+        notReadyIsRetriedAndExplained(suite)
+        failedPowerWritesSaveNothing(suite)
+        failedPresetWritesBackTheSavedChoice(suite)
+        gamingModeSavedOnlyOnceApplied(suite)
         pmTableAgeAtReadTime(suite)
         cachesClear(suite)
         wiring(suite)
         ccdSchedulerStatus(suite)
+        disclosureHeadersToggleWholeRow(suite)
     }
 
     // MARK: - Fan write plan
@@ -56,6 +64,88 @@ enum HardwareLayerTests {
                                                      assertDutyFor: [0])
         suite.expect(afterReconnect == [.manualDuty(fan: 0, pwm: 90), .mapToCurve(fan: 1, curve: 0)],
                      "after a reconnect the manual duty is re-applied and the curve fan mapped again")
+    }
+
+    /// Issue 184: a write refused for privileges (the privilege can be late
+    /// at launch) erased the user's saved curve for good.
+    private static func refusedWritesKeepTheSavedMapping(_ suite: TestSuite) {
+        var record = FanMappingRecord()
+        var live: [Int: Int] = [6: 0, 2: 1]
+        record.noteRefusal(fan: 6, userValue: live[6] ?? -1)
+        live[6] = -1
+        suite.expect(live[6] == -1 && record.saved(live: live) == [6: 0, 2: 1],
+                     "a refused write puts the fan on the BIOS live, and the saved mapping keeps its curve")
+
+        record.noteRefusal(fan: 6, userValue: live[6] ?? -1)
+        suite.expect(record.saved(live: live)[6] == 0,
+                     "a second refusal does not replace the user's value with the live -1")
+
+        live[2] = -1
+        suite.expect(record.saved(live: live) == [6: 0, 2: -1],
+                     "a change the user makes to another fan is saved without losing the refused one")
+
+        var restored = record
+        live = restored.restore(into: live)
+        suite.expect(live == [6: 0, 2: -1] && restored.isEmpty,
+                     "after a privileged write lands the refused fan goes back on its curve")
+
+        var userPick = record
+        userPick.userChanged(fans: [6])
+        suite.expect(userPick.saved(live: [6: -1, 2: -1]) == [6: -1, 2: -1],
+                     "the user moving the refused fan to Auto is the value saved")
+
+        var deleted = FanMappingRecord()
+        deleted.noteRefusal(fan: 6, userValue: 2)
+        deleted.noteRefusal(fan: 7, userValue: 0)
+        deleted.compactOnDeletion(deletedIndex: 0)
+        suite.expect(deleted.saved(live: [6: -1, 7: -1]) == [6: 1, 7: -1],
+                     "deleting a curve compacts the held values like the live ones")
+    }
+
+    /// Turning the curves switch off saved an empty mapping table, so turning
+    /// it back on left every fan on the BIOS with its assignment gone.
+    private static func curvesSwitchKeepsTheAssignments(_ suite: TestSuite) {
+        let saved = [0: 1, 2: 0, 3: -1]
+        suite.expect(FanKextWritePlan.runningMappings(saved: saved, curvesEnabled: true) == saved,
+                     "with the curves on, the saved assignments run")
+        let off = FanKextWritePlan.runningMappings(saved: saved, curvesEnabled: false)
+        suite.expect(off.isEmpty, "with the curves off, no assignment runs")
+        suite.expect(FanKextWritePlan.writes(mappings: off, manualPWMs: [:],
+                                             kextMappings: [0: 1, 2: 0], curveCount: 2)
+                     == [.mapToCurve(fan: 0, curve: -1), .mapToCurve(fan: 2, curve: -1)],
+                     "a fan the kext still runs a curve on goes to the BIOS while the curves are off")
+
+        let controller = source("Sources/RyzenStatus/Services/AMD/FanCurveController.swift", suite)
+        let disable = body(of: "disableCurves", in: controller)
+        suite.expect(!disable.isEmpty && !disable.contains("fanMappings ="),
+                     "turning the curves off leaves the saved assignments alone")
+        suite.expect(body(of: "plannedFanWrites", in: controller).contains("runningMappings.filter")
+                     && !body(of: "plannedFanWrites", in: controller).contains("fanMappings.filter"),
+                     "the kext gets the running assignments, not the saved ones")
+        let view = source("Sources/RyzenStatus/UI/Settings/FansSettingsView.swift", suite)
+        suite.expect(view.contains("controller.enableCurves()"),
+                     "turning the curves back on puts the saved assignments back")
+    }
+
+    /// A saved curve set that did not decode was replaced by the factory
+    /// curves, and the controller saved those over it at the same launch.
+    private static func unreadableFanSettingsAreKept(_ suite: TestSuite) {
+        let suiteName = "ryzenstatus.tests.fansettings.\(getpid())"
+        guard let defaults = UserDefaults(suiteName: suiteName) else { return }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let key = "curves"
+        let garbage = Data("{not json".utf8)
+        defaults.set(garbage, forKey: key)
+        suite.expect(FanSettingsBlob.decode([Int: Int].self, forKey: key, in: defaults) == nil
+                     && defaults.data(forKey: FanSettingsBlob.unreadableKey(for: key)) == garbage,
+                     "an unreadable value is copied aside before the defaults replace it")
+        defaults.set(try? JSONEncoder().encode([4: 1]), forKey: "mappings")
+        suite.expect(FanSettingsBlob.decode([Int: Int].self, forKey: "mappings", in: defaults) == [4: 1]
+                     && defaults.data(forKey: FanSettingsBlob.unreadableKey(for: "mappings")) == nil,
+                     "a readable value loads and nothing is copied")
+        suite.expect(FanSettingsBlob.decode([Int: Int].self, forKey: "absent", in: defaults) == nil
+                     && defaults.data(forKey: FanSettingsBlob.unreadableKey(for: "absent")) == nil,
+                     "nothing saved, nothing copied")
     }
 
     private static func curveMappingsChangeOnlyWhenNeeded(_ suite: TestSuite) {
@@ -236,6 +326,213 @@ enum HardwareLayerTests {
                      "an older kext without a profile keeps selector 10")
     }
 
+    /// A preset, custom profile or manual EPP was saved before the kext write
+    /// and rolled back only on a privilege denial: a timeout or an
+    /// unsupported answer left saved a choice the CPU never ran.
+    private static func failedPowerWritesSaveNothing(_ suite: TestSuite) {
+        var timedOut = AMDPowerProfileApplyResult()
+        timedOut.statuses = [(.c6Idle, KERN_SUCCESS), (.powerLimits, kIOReturnTimeout)]
+        suite.expect(!timedOut.succeeded && !timedOut.privilegeDenied && timedOut.firstFailureMessage != nil,
+                     "a timeout is a failure with its own message, not a privilege denial")
+
+        let presets = source("Sources/RyzenStatus/Services/AMD/AmdPresetController.swift", suite)
+        for name in ["withPresetTransaction", "apply(_ preset", "apply(custom"] {
+            let text = body(of: name, in: presets)
+            suite.expect(!text.isEmpty && text.contains("if !result.succeeded")
+                         && !text.contains("if result.privilegeDenied"),
+                         "\(name) rolls back what it saved on any failure")
+        }
+        suite.expect(body(of: "apply(custom", in: presets).contains("AutoEppService.shared.setEnabled(true)")
+                     && body(of: "apply(_ preset", in: presets).contains("AutoEppService.shared.setEnabled(true)"),
+                     "a failed preset or profile switches Auto EPP back on if it stopped it")
+
+        suite.expect(AdaptivePowerPolicy.target(stored: 0) == AdaptivePowerPolicy.defaultTargetCelsius
+                     && AdaptivePowerPolicy.target(stored: 200) == AdaptivePowerPolicy.targetRange.upperBound
+                     && AdaptivePowerPolicy.target(stored: 20) == AdaptivePowerPolicy.targetRange.lowerBound
+                     && AdaptivePowerPolicy.target(stored: 82) == 82,
+                     "the adaptive target stays inside its range, unset is the default")
+    }
+
+    /// A preset that failed part-way rolled the saved choice back but left
+    /// the levers that landed in the CPU, so hardware and settings disagreed.
+    private static func failedPresetWritesBackTheSavedChoice(_ suite: TestSuite) {
+        suite.expect(PowerChoiceRestore.target(autoEppDriving: false, customInForce: nil,
+                                               savedPreset: .balance, failed: .preset(.extreme)) == .preset(.balance),
+                     "a failed preset writes the saved preset back")
+        suite.expect(PowerChoiceRestore.target(autoEppDriving: false, customInForce: "Quiet",
+                                               savedPreset: .balance, failed: .preset(.extreme)) == .custom("Quiet"),
+                     "a custom profile in force is written back before the saved preset")
+        suite.expect(PowerChoiceRestore.target(autoEppDriving: false, customInForce: nil,
+                                               savedPreset: .extreme, failed: .preset(.extreme)) == nil
+                     && PowerChoiceRestore.target(autoEppDriving: false, customInForce: "Quiet",
+                                                  savedPreset: nil, failed: .custom("Quiet")) == nil,
+                     "the choice that just failed is not tried again")
+        suite.expect(PowerChoiceRestore.target(autoEppDriving: true, customInForce: nil,
+                                               savedPreset: .balance, failed: .preset(.extreme)) == nil
+                     && PowerChoiceRestore.target(autoEppDriving: false, customInForce: nil,
+                                                  savedPreset: nil, failed: .preset(.extreme)) == nil,
+                     "nothing is written while Auto EPP drives or when nothing was saved")
+
+        var timedOut = AMDPowerProfileApplyResult()
+        timedOut.statuses = [(.powerLimits, kIOReturnTimeout)]
+        var denied = AMDPowerProfileApplyResult()
+        denied.statuses = [(.powerLimits, ProcessorModel.kIOReturnNotPrivilegedCode)]
+        var landed = AMDPowerProfileApplyResult()
+        landed.statuses = [(.powerLimits, KERN_SUCCESS)]
+        let first = timedOut.firstFailureMessage ?? ""
+        let second = denied.firstFailureMessage ?? ""
+        suite.expect(!first.isEmpty && first != second
+                     && PowerChoiceRestore.message(applied: timedOut, restored: landed) == first
+                     && PowerChoiceRestore.message(applied: timedOut, restored: nil) == first
+                     && PowerChoiceRestore.message(applied: timedOut, restored: timedOut) == first
+                     && PowerChoiceRestore.message(applied: timedOut, restored: denied) == "\(first) \(second)",
+                     "a failed restore adds its own reason once, after the first one")
+
+        let presets = source("Sources/RyzenStatus/Services/AMD/AmdPresetController.swift", suite)
+        for name in ["withPresetTransaction", "apply(custom"] {
+            suite.expect(body(of: name, in: presets).contains("PowerChoiceRestore.target("),
+                         "\(name) writes the saved choice back after a failure")
+        }
+        suite.expect(body(of: "apply(_ preset", in: presets).contains("restore(.custom("),
+                     "a failed preset writes back the custom profile it replaced")
+        suite.expect(!body(of: "restore(_ target", in: presets).contains("withPresetTransaction"),
+                     "the restore writes to the kext directly, never through the queue it runs in")
+    }
+
+    /// Gaming Mode was saved before Extreme was applied: a refusal left the
+    /// mode saved and Auto EPP suspended, at every launch after.
+    private static func gamingModeSavedOnlyOnceApplied(_ suite: TestSuite) {
+        let gaming = source("Sources/RyzenStatus/Services/AMD/GamingModeService.swift", suite)
+        let activate = gaming.range(of: "func activate()").flatMap { start in
+            gaming.range(of: "private func applyExtremePreset", range: start.upperBound..<gaming.endIndex)
+                .map { String(gaming[start.upperBound..<$0.lowerBound]) }
+        } ?? ""
+        suite.expect(!activate.isEmpty && !activate.contains("gamingModeActive = true"),
+                     "turning the mode on saves nothing before Extreme lands")
+        let apply = gaming.range(of: "private func applyExtremePreset").flatMap { start in
+            gaming.range(of: "private func rollBackFailedActivation", range: start.upperBound..<gaming.endIndex)
+                .map { String(gaming[start.upperBound..<$0.lowerBound]) }
+        } ?? ""
+        suite.expect(apply.contains("if result.succeeded")
+                     && apply.contains("if isNewActivation { AmdSettingsStore.shared.gamingModeActive = true }")
+                     && apply.contains("if isNewActivation { self.rollBackFailedActivation() }"),
+                     "the mode is saved once Extreme landed, and a failed activation is undone")
+        let rollBack = body(of: "rollBackFailedActivation", in: gaming)
+        suite.expect(rollBack.contains("gamingModeActive = false") && rollBack.contains("AutoEppService.shared.resume()")
+                     && rollBack.contains("isActive = false"),
+                     "a refused activation turns the mode off and resumes Auto EPP")
+    }
+
+    /// Opening AMD Ryzen Power showed an alert reading "(iokit/common) not
+    /// ready": the saved preset put back when the kext loaded met the kext's
+    /// not-ready answer, and the raw IOKit text waited as an alert until the
+    /// page opened.
+    private static func notReadyIsRetriedAndExplained(_ suite: TestSuite) {
+        let english = DashboardFeatureStrings.enUS
+        for status in [kIOReturnNotReady, kIOReturnTimeout, kIOReturnError, kern_return_t(bitPattern: 0xE000_0FFF)] {
+            let hint = ProcessorModel.privilegeHint(for: status) ?? ""
+            let raw = String(cString: mach_error_string(status))
+            suite.expect(!hint.isEmpty && hint != raw && !hint.contains("(iokit/"),
+                         "a failed write is explained, never the raw IOKit text (0x\(String(UInt32(bitPattern: status), radix: 16)))")
+        }
+        var notReady = AMDPowerProfileApplyResult()
+        notReady.statuses = [(.c6Idle, KERN_SUCCESS), (.powerLimits, kIOReturnNotReady)]
+        suite.expect(notReady.notReady && !notReady.succeeded && !notReady.privilegeDenied
+                     && !(notReady.firstFailureMessage ?? "(iokit/").contains("(iokit/"),
+                     "a not-ready lever is a failure with a readable reason")
+        var timedOut = AMDPowerProfileApplyResult()
+        timedOut.statuses = [(.powerLimits, kIOReturnTimeout)]
+        suite.expect(!timedOut.notReady, "only kIOReturnNotReady counts as not ready")
+
+        // Kexts older than the app: the EFI was updated, the Mac not restarted.
+        let old = AmdKextVersionCheck.mismatch(loaded: "3.42.0", expected: "3.44.0")
+        suite.expect(old == AmdKextVersionCheck.Mismatch(loaded: "3.42.0", expected: "3.44.0"),
+                     "3.42.0 loaded under an app built for 3.44.0 is older")
+        suite.expect(AmdKextVersionCheck.mismatch(loaded: "3.9.0", expected: "3.10.0") != nil
+                     && AmdKextVersionCheck.mismatch(loaded: "3.44.0", expected: "3.44.0") == nil
+                     && AmdKextVersionCheck.mismatch(loaded: "3.45.0", expected: "3.44.0") == nil
+                     && AmdKextVersionCheck.mismatch(loaded: "", expected: "3.44.0") == nil,
+                     "versions compare numerically; equal, newer or unknown is no mismatch")
+        let outdated = AmdWriteStatus.text(kIOReturnNotReady, strings: english, outdatedKext: old)
+        suite.expect(outdated.contains("3.42.0") && outdated.contains("3.44.0") && outdated.contains("Restart"),
+                     "not ready under older kexts says to restart or update them")
+        suite.expect(AmdWriteStatus.text(kern_return_t(bitPattern: 0xE000_0FFF), strings: english, outdatedKext: old) == outdated
+                     && AmdWriteStatus.text(ProcessorModel.kIOReturnNotPrivilegedCode, strings: english, outdatedKext: old)
+                        == english.statusRequiresRoot
+                     && AmdWriteStatus.text(kIOReturnNotReady, strings: english) == english.statusNotReady,
+                     "an unknown code names the old kexts too; a specific refusal keeps its own reason")
+        suite.expect(DashboardFeatureStrings.es.statusKextOutdatedFormat.contains("Reinicia")
+                     && DashboardFeatureStrings.es.statusDriverNotReady.contains("Vuelve"),
+                     "Spanish speaks to the user as tú")
+        let savedVersion = AmdKextVersionCheck.loadedVersion
+        let (olderKextHint, readyHint): (String?, String?) = MainActor.assumeIsolated {
+            AmdKextVersionCheck.loadedVersion = "3.42.0"
+            let older = FanCurveController.writeHint(for: kIOReturnNotReady)
+            AmdKextVersionCheck.loadedVersion = ""
+            return (older, FanCurveController.writeHint(for: kIOReturnNotReady))
+        }
+        AmdKextVersionCheck.loadedVersion = savedVersion
+        suite.expect(olderKextHint?.contains("3.42.0") == true, "a fan write under older kexts names them")
+        suite.expect(readyHint == FeatureStrings.dashboard(L10n.shared.language).statusDriverNotReady,
+                     "a fan write that is not ready blames the driver")
+
+        // Quiet retries: a few tries over about 2 s, only for "not ready".
+        let delays = AmdNotReadyRetry.delaysNanoseconds
+        suite.expect(delays.count == 3 && delays.reduce(0, +) <= 2_000_000_000,
+                     "four tries, under 2 s of waiting in all")
+        final class Probe: @unchecked Sendable {
+            var answers: [kern_return_t] = []
+            var attempts = 0
+            var slept: [UInt64] = []
+            var result: kern_return_t = KERN_SUCCESS
+        }
+        func runRetry(_ answers: [kern_return_t]) -> Probe {
+            let probe = Probe()
+            probe.answers = answers
+            let done = DispatchSemaphore(value: 0)
+            Task.detached {
+                probe.result = await AmdNotReadyRetry.run(
+                    attempt: { () async -> kern_return_t in
+                        let answer = probe.answers[min(probe.attempts, probe.answers.count - 1)]
+                        probe.attempts += 1
+                        return answer
+                    },
+                    notReady: { $0 == kIOReturnNotReady },
+                    sleep: { probe.slept.append($0) })
+                done.signal()
+            }
+            _ = done.wait(timeout: .now() + 5)
+            return probe
+        }
+        let recovers = runRetry([kIOReturnNotReady, kIOReturnNotReady, KERN_SUCCESS])
+        suite.expect(recovers.result == KERN_SUCCESS && recovers.attempts == 3
+                     && recovers.slept == Array(delays.prefix(2)),
+                     "a driver that becomes ready lands on a later try")
+        let stuck = runRetry([kIOReturnNotReady])
+        suite.expect(stuck.result == kIOReturnNotReady && stuck.attempts == 4 && stuck.slept == delays,
+                     "a driver that stays not ready is tried four times, then reported")
+        let refused = runRetry([kIOReturnTimeout])
+        suite.expect(refused.result == kIOReturnTimeout && refused.attempts == 1 && refused.slept.isEmpty,
+                     "any other answer is not retried")
+
+        // Wiring: the app's own re-apply retries and reports inline.
+        let presets = source("Sources/RyzenStatus/Services/AMD/AmdPresetController.swift", suite)
+        let reapply = body(of: "reapplySaved", in: presets)
+        suite.expect(reapply.contains("withPresetTransaction(preset, automatic: true)")
+                     && reapply.contains("withPresetTransaction(.extreme, automatic: true)")
+                     && reapply.contains("AmdNotReadyRetry.run")
+                     && reapply.contains("automaticReapplyFailure"),
+                     "the saved preset or profile put back after load or wake retries and reports inline")
+        let transaction = body(of: "withPresetTransaction", in: presets)
+        suite.expect(transaction.contains("AmdNotReadyRetry.run")
+                     && transaction.contains("self?.automaticReapplyFailure = message"),
+                     "an automatic transaction keeps its failure out of the alert")
+        let page = source("Sources/RyzenStatus/UI/Settings/AmdPowerSettingsView.swift", suite)
+        suite.expect(page.contains("presetCtrl.automaticReapplyFailure")
+                     && page.contains("l10n.dashboard.savedPowerNotApplied"),
+                     "the AMD Ryzen Power page shows that failure in place")
+    }
+
     private static func presetFailureMessage(_ suite: TestSuite) {
         let privilegeHint = ProcessorModel.privilegeHint(for: ProcessorModel.kIOReturnNotPrivilegedCode)
         var denied = AMDPowerProfileApplyResult()
@@ -331,6 +628,32 @@ enum HardwareLayerTests {
         return text
     }
 
+    /// Every expandable group in the UI opens from its whole header, not
+    /// only the small chevron: a plain `DisclosureGroup(` must have a label
+    /// with `.disclosureHeader` before the next group starts.
+    private static func disclosureHeadersToggleWholeRow(_ suite: TestSuite) {
+        let root = "Sources/RyzenStatus/UI"
+        let files = (FileManager.default.enumerator(atPath: root)?.allObjects as? [String] ?? [])
+            .filter { $0.hasSuffix(".swift") && !$0.hasSuffix("DisclosureHeader.swift") }
+        suite.expect(!files.isEmpty, "the UI sources are readable")
+        for file in files {
+            let text = (try? String(contentsOfFile: "\(root)/\(file)", encoding: .utf8)) ?? ""
+            var pieces = text.components(separatedBy: "DisclosureGroup(")
+            guard pieces.count > 1 else { continue }
+            var plain: [String] = []
+            for index in 1..<pieces.count where !pieces[index - 1].hasSuffix("Header") {
+                plain.append(pieces[index])
+            }
+            pieces = plain
+            for piece in pieces {
+                // The piece runs to the next group of any kind, which is enough
+                // to hold this group's label.
+                suite.expect(piece.contains(".disclosureHeader("),
+                             "\(file): a DisclosureGroup opens from its whole header")
+            }
+        }
+    }
+
     /// The text of `name`'s body: from its declaration to the next `func`.
     private static func body(of name: String, in text: String) -> String {
         guard let start = text.range(of: "func \(name)") ?? text.range(of: "var \(name)") else { return "" }
@@ -359,6 +682,8 @@ enum HardwareLayerTests {
                      "the curve and mapping uploads go through the write chain, not their own tasks")
         suite.expect(controller.contains("kextWriteTail") && !controller.contains("kextWriteTail?.cancel()"),
                      "nothing cancels the write chain")
+        suite.expect(body(of: "persistMappings", in: controller).contains("refusedMappings.saved(live: fanMappings)"),
+                     "a refused write never reaches the saved fan mappings")
 
         let editor = source("Sources/RyzenStatus/UI/Settings/FanCurveEditor.swift", suite)
         suite.expect(!editor.contains("getTelemetry()"), "the curve editor's body makes no kext call")
@@ -366,6 +691,10 @@ enum HardwareLayerTests {
         let model = source("Sources/RyzenStatus/Services/AMD/ProcessorModel.swift", suite)
         suite.expect(model.contains("await self.forgetUnloadedKext()"),
                      "the watchdog clears the kext's caches when it unloads")
+        let getFans = body(of: "getFans", in: model)
+        suite.expect(getFans.contains("guard AMDFanSafety.isHeaderWired(raw: raw) else { continue }")
+                     && getFans.contains("FanSnapshot(id: i,"),
+                     "an unwired fan channel is left out and the others keep their kext index as id")
         suite.expect(body(of: "_finishInit", in: model).contains("kextChanged(loaded: true)")
                      && body(of: "_finishInit", in: model).contains("reapplySaved()")
                      && body(of: "_finishInit", in: model).contains("reapplyC6Idle()")

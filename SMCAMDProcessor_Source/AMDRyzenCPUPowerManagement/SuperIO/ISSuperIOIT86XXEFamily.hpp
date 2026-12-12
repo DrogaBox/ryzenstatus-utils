@@ -44,7 +44,7 @@ class ISSuperIOIT86XXEFamily : public ISSuperIOSMCFamily
     static ISSuperIOIT86XXEFamily* getDevice(uint16_t* chipIntel, bool allowUnlock = true);
 
     ISSuperIOIT86XXEFamily(int psel, uint16_t addr, uint16_t chipIntel, uint16_t gpioAddr, bool allowUnlock = true,
-                           uint8_t ecConfig = 0, uint8_t smbusBits = 0);
+                           uint8_t ecConfig = 0, uint8_t smbusBits = 0, bool avcc3 = true);
 
     int fanRPMs[IT86XXE_MAX_NUMFAN]{};
     int fanControlMode[IT86XXE_MAX_NUMFAN]{};
@@ -75,6 +75,8 @@ class ISSuperIOIT86XXEFamily : public ISSuperIOSMCFamily
     void endAccess() override;
 
     bool feedCPUTemperature(uint8_t celsius) override;
+
+    void updateVoltages() override;
 
     // Raw access for diagnostics (selectors 98/99). reg 0x000-0x3ff is a
     // hardware-monitor register, bits 9:8 its bank (as Linux it87 numbers
@@ -109,6 +111,35 @@ class ISSuperIOIT86XXEFamily : public ISSuperIOSMCFamily
     int accessDepth = 0;           // beginAccess() nesting; callers hold superIOLock
 
     uint8_t readConfig(uint8_t index);
+
+    //
+    // Analog inputs (Linux it87 IT87_REG_VIN, register addresses only),
+    // all in bank 0. in0-in8 always exist. in7 (3VSB), in8 (VBAT) and in9
+    // (AVCC3) go through an internal /2 divider on these chips (Linux sets
+    // in_scaled for them on every chip with FEAT_12MV_ADC/FEAT_10_9MV_ADC
+    // and FEAT_IN7_INTERNAL/FEAT_AVCC3). in9 exists on the IT8665E, and on
+    // the others when global configuration register 0x2C bit 0 enables
+    // AVCC3. in10-in12 share their pins with temperature inputs 4-6 and are
+    // voltages only where register 0x77 puts that pin in voltage mode
+    // (field value 1); never on the IT8665E, whose temperatures 4-6 are
+    // fixed. This follows the it87 driver at github.com/frankcrawford/it87,
+    // which carries the IT8665E/IT8686E/IT8688E.
+    //
+    static constexpr uint16_t kVOLTAGE_REGS[] = {
+        0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2f, 0x2c, 0x2d, 0x2e };
+    static constexpr const char *kVOLTAGE_NAMES[] = {
+        "VIN0", "VIN1", "VIN2", "VIN3", "VIN4", "VIN5", "VIN6", "3VSB",
+        "VBAT", "AVCC3", "", "", "" };
+    static constexpr int kVOLTAGE_INPUTS = 13;
+    static constexpr uint16_t kVOLTAGE_DOUBLED_MASK = (1u << 7) | (1u << 8) | (1u << 9);
+    static constexpr uint16_t kTEMP456_ENABLE_REG = 0x77;
+
+    // The voltage registers are in bank 0 (bank select is bits 6:5 of
+    // register 0x06). beginAccess() selects it when it takes the chip from
+    // the EC; without SMBus bits to toggle nothing does, so the voltage
+    // pass selects bank 0 itself and puts back what it found.
+    uint8_t enterBank0();
+    void leaveBank0(uint8_t found);
 
     //
     // Temperature input 1 (register 0x29) is what the firmware fan curves of

@@ -36,8 +36,8 @@ extension FeatureStrings {
 
 extension DiskExclusionStrings {
     static let enUS = DiskExclusionStrings(
-        listTitle: "Excluded drives",
-        addButton: "Add drive…",
+        listTitle: "Excluded Drives",
+        addButton: "Add Drive…",
         otherDrive: "Other drive name…",
         removeButton: "Remove",
         customPlaceholder: "Drive or volume name",

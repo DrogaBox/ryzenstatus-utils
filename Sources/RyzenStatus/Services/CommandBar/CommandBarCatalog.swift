@@ -765,6 +765,25 @@ enum CommandBarCatalog {
                     openSettings(at: .appUpdates)
                 }))
         }
+        if AppFeature.fileTranscription.isAvailable {
+            let transcription = FeatureStrings.fileTranscription(language)
+            entries.append(CommandBarEntry(
+                id: "action.fileTranscription",
+                title: transcription.barTranscribe,
+                englishTitle: FileTranscriptionStrings.enUS.barTranscribe,
+                subtitle: area(.fileTranscription),
+                keywords: transcription.barKeywords,
+                icon: .symbol("waveform.badge.plus"),
+                run: { _ in
+                    // The bar closes first, so the open panel gets the keyboard.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        NSApp.activate(ignoringOtherApps: true)
+                        guard let urls = FileTranscriptionPanel.choose(), !urls.isEmpty else { return }
+                        FileTranscriptionQueue.shared.add(urls)
+                        openSettings(at: .fileTranscription)
+                    }
+                }))
+        }
         if AppFeature.cleaner.isAvailable {
             entries.append(CommandBarEntry(
                 id: "action.cleaner",

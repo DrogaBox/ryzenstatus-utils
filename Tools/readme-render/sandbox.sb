@@ -1,0 +1,21 @@
+(version 1)
+; Sandbox for Tools/render-readme-images.sh. The renderer draws the app's own
+; views with sample data; it must never reach the hardware or the network, and
+; it may write only to its work folder and the output folder.
+(allow default)
+
+; No kext or SMC connections. The AMD power-management user client owns the
+; fans and the CPPC limits, the GPU control client owns the GPU settings.
+(deny iokit-open (iokit-user-client-class "AMDRyzenCPUPMUserClient"))
+(deny iokit-open (iokit-user-client-class "DrogaBoxGPUControlClient"))
+(deny iokit-open (iokit-user-client-class "AppleSMCClient"))
+
+; No network: no update checks, no downloads.
+(deny network-outbound (remote ip))
+
+; Writes only to the work folder (fake home, module cache) and the output.
+(deny file-write*)
+(allow file-write* (subpath (param "WORK")))
+(allow file-write* (subpath (param "OUT")))
+(allow file-write* (subpath "/private/var/folders"))
+(allow file-write* (subpath "/dev"))

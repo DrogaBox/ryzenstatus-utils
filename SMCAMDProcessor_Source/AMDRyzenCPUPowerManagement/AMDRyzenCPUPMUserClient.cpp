@@ -417,7 +417,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         case 6: {
             arguments->scalarOutputCount = 0;
 
-            uint32_t requiredSize = (provider->totalNumberOfPhysicalCores) * sizeof(float);
+            // Capped at MaxCpus like cases 2 and 4.
+            uint32_t numPhyCores = provider->totalNumberOfPhysicalCores;
+            if (numPhyCores > CPUInfo::MaxCpus) numPhyCores = CPUInfo::MaxCpus;
+            uint32_t requiredSize = numPhyCores * sizeof(float);
             uint32_t maxLen = arguments->structureOutputSize;
             if (maxLen < requiredSize) return kIOReturnBadArgument;
             arguments->structureOutputSize = requiredSize;
@@ -436,7 +439,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 lcpu_percore = 1;
             }
 
-            uint32_t copyCount = (maxLen / sizeof(float) < provider->totalNumberOfPhysicalCores) ? (maxLen / sizeof(float)) : provider->totalNumberOfPhysicalCores;
+            uint32_t copyCount = (maxLen / sizeof(float) < numPhyCores) ? (maxLen / sizeof(float)) : numPhyCores;
 
             for(uint32_t i = 0; i < copyCount; i++){
                 float l = pmRyzen_avgload_pcpu(i * lcpu_percore);
@@ -1638,13 +1641,16 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             // Same shared cache as selector 93: tachometers and duty estimate
             // are refreshed together, at most once a second.
             provider->refreshFanTelemetryIfStale();
-            // One uint64_t per fan: bits 15:8 throttle, bit 1 tachometer
-            // reading trusted (the driver holds the last good RPM otherwise),
-            // bit 0 BIOS auto control. All other bits are zero.
+            // One uint64_t per fan: bits 15:8 throttle, bit 2 input not
+            // wired on this board (3.43.0; the app leaves the fan out, its
+            // index keeps its slot), bit 1 tachometer reading trusted (the
+            // driver holds the last good RPM otherwise), bit 0 BIOS auto
+            // control. All other bits are zero.
             uint32_t copyCount = (maxLen / sizeof(uint64_t) < numFans) ? (maxLen / sizeof(uint64_t)) : numFans;
             for (uint32_t i = 0; i < copyCount; i++) {
                 int fan = (int)i;
                 dataOut[i] = (uint64_t)provider->superIO->getFanThrottle(fan) << 8
+                           | (provider->superIO->isFanPresent(fan) ? 0u : 0x4u)
                            | (provider->superIO->getFanRPMValid(fan) ? 0x2u : 0u)
                            | (provider->superIO->getFanAutoControlMode(fan) ? 0x1u : 0u);
             }
@@ -1664,6 +1670,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (!provider->superIOLock)
                 return kIOReturnNoDevice;
 
+            // Range-check before narrowing: a truncating cast would turn
+            // fan 2^32 into fan 0 and duty 256 into 0 (a stopped fan).
+            if (arguments->scalarInput[0] >= AMDRyzenCPUPowerManagement::kMAX_FANS || arguments->scalarInput[1] > 0xFF)
+                return kIOReturnBadArgument;
             int fanSel = (int)arguments->scalarInput[0];
             uint8_t pwm = (uint8_t)arguments->scalarInput[1];
 
@@ -1684,6 +1694,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (fanSel < 0 || fanSel >= provider->superIO->getNumberOfFans()) {
                 IOLockUnlock(provider->superIOLock);
                 return kIOReturnBadArgument;
+            }
+            if (provider->superIO->isFanControlReadOnly()) {
+                IOLockUnlock(provider->superIOLock);
+                return kIOReturnUnsupported;
             }
             // A duty below kCURVE_MIN_ACTIVE_PWM may not start a stopped rotor,
             // and nothing would notice: the controller is open loop. So such a
@@ -1750,6 +1764,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (!provider->superIO) {
                 IOLockUnlock(provider->superIOLock);
                 return kIOReturnNoDevice;
+            }
+            if (arguments->scalarInput[0] && provider->superIO->isFanControlReadOnly()) {
+                IOLockUnlock(provider->superIOLock);
+                return kIOReturnUnsupported;
             }
             int numFan = provider->superIO->getNumberOfFans();
             for (int i = 0; i < numFan; i++) {
@@ -1903,6 +1921,12 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 IOLockUnlock(provider->superIOLock);
                 return kIOReturnBadArgument;
             }
+            // A read-only chip's fans stay with the BIOS: Auto is the only
+            // mapping it takes.
+            if (curveIdx != -1 && provider->superIO && provider->superIO->isFanControlReadOnly()) {
+                IOLockUnlock(provider->superIOLock);
+                return kIOReturnUnsupported;
+            }
             provider->fanToCurveMap[fanIdx] = (int8_t)curveIdx;
             provider->fanOwner[fanIdx] = (const void *)this;
             // Whatever the fan held (a manual duty, another curve), the next
@@ -1949,6 +1973,113 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             break;
         }
 
+        // Board voltages (3.44.0): what the Super I/O offers. Three
+        // uint64_t: [0] number of analog inputs (0 without a chip or
+        // without inputs), [1] the chip id (as selector 90), [2] the chip's
+        // ADC step in units of 10 uV. Read only, no privilege.
+        case 104: {
+            if (!provider->superIOLock)
+                return kIOReturnNoDevice;
+
+            arguments->scalarOutputCount = 0;
+            uint32_t requiredSize = 3 * sizeof(uint64_t);
+            uint32_t maxLen = arguments->structureOutputSize;
+            if (!arguments->structureOutput || maxLen < requiredSize)
+                return kIOReturnBadArgument;
+            arguments->structureOutputSize = requiredSize;
+
+            uint64_t *dataOut = (uint64_t*) arguments->structureOutput;
+            IOLockLock(provider->superIOLock);
+            if (provider->superIO) {
+                dataOut[0] = (uint64_t)provider->superIO->getNumberOfVoltages();
+                dataOut[1] = (uint64_t)provider->savedSMCChipIntel;
+                dataOut[2] = (uint64_t)provider->superIO->getVoltageStep();
+            } else {
+                dataOut[0] = 0;
+                dataOut[1] = 0;
+                dataOut[2] = 0;
+            }
+            IOLockUnlock(provider->superIOLock);
+            break;
+        }
+
+        // Board voltages: one uint64_t per input. Bits 15:0 the raw ADC
+        // code, bit 16 the code is a real read, bit 17 the input is present
+        // (enabled by the chip's configuration), bit 18 the chip divides it
+        // by two internally (volts = 2 x code x step). The analog inputs are
+        // read in the once-a-second Super I/O pass, and only while this
+        // selector keeps being called: the first call after a pause asks the
+        // pass to run now, so the reply carries a fresh sample.
+        case 105: {
+            if (!provider->superIOLock)
+                return kIOReturnNoDevice;
+            if (!arguments->structureOutput)
+                return kIOReturnBadArgument;
+
+            arguments->scalarOutputCount = 0;
+            uint64_t *dataOut = (uint64_t*) arguments->structureOutput;
+            uint32_t maxLen = arguments->structureOutputSize;
+
+            IOLockLock(provider->superIOLock);
+            if (!provider->superIO) {
+                IOLockUnlock(provider->superIOLock);
+                return kIOReturnNoDevice;
+            }
+            uint32_t count = (uint32_t)provider->superIO->getNumberOfVoltages();
+            uint32_t requiredSize = count * sizeof(uint64_t);
+            // Reject undersized output buffer to prevent uninitialized kernel memory leak
+            if (count == 0 || maxLen < requiredSize) {
+                IOLockUnlock(provider->superIOLock);
+                return kIOReturnBadArgument;
+            }
+            arguments->structureOutputSize = requiredSize;
+
+            uint64_t nowMs = getCurrentTimeNs() / 1000000;
+            const bool stale = provider->voltageLastMs == 0
+                || nowMs - provider->voltageLastMs > 2 * AMDRyzenCPUPowerManagement::kFAN_TELEMETRY_MIN_INTERVAL_MS;
+            provider->voltageDemandMs = nowMs;
+            if (stale) provider->fanTelemetryLastMs = 0;
+            provider->refreshFanTelemetryIfStale();
+            for (uint32_t i = 0; i < count; i++) {
+                int input = (int)i;
+                dataOut[i] = (uint64_t)provider->superIO->getVoltageCode(input)
+                           | (uint64_t)provider->superIO->getVoltageFlags(input) << 16;
+            }
+            IOLockUnlock(provider->superIOLock);
+            break;
+        }
+
+        // Board voltages: the chip's own name for input N (scalar 0).
+        case 106: {
+            if (!provider->superIOLock)
+                return kIOReturnNoDevice;
+
+            arguments->scalarOutputCount = 0;
+            if (arguments->scalarInputCount != 1)
+                return kIOReturnBadArgument;
+
+            uint32_t maxLen = arguments->structureOutputSize;
+            if (!arguments->structureOutput || maxLen == 0) {
+                arguments->structureOutputSize = 0;
+                return kIOReturnBadArgument;
+            }
+
+            char *dataOut = (char*) arguments->structureOutput;
+            char localBuf[16] = {0};
+
+            IOLockLock(provider->superIOLock);
+            if (!provider->superIO) {
+                IOLockUnlock(provider->superIOLock);
+                return kIOReturnNoDevice;
+            }
+            strlcpy(localBuf, provider->superIO->getVoltageName((int)arguments->scalarInput[0]), sizeof(localBuf));
+            IOLockUnlock(provider->superIOLock);
+
+            strlcpy(dataOut, localBuf, maxLen);
+            arguments->structureOutputSize = (uint32_t)strlen(dataOut);
+            break;
+        }
+
         // Get Curve Optimizer offsets
         case 110: {
             if(!provider)
@@ -1981,8 +2112,17 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if(arguments->scalarInputCount != 2)
                 return kIOReturnBadArgument;
 
+            // Range-check before narrowing: core 256 would become core 0, and
+            // offset 200 would wrap to -56. The offset arrives sign-extended
+            // (the app sends Int64 bit patterns); setCurveOptimizer's own
+            // bounds are -30..+30.
+            const int64_t offsetIn = (int64_t)arguments->scalarInput[1];
+            if (arguments->scalarInput[0] >= provider->totalNumberOfPhysicalCores
+                || arguments->scalarInput[0] >= CPUInfo::MaxCpus
+                || offsetIn < -30 || offsetIn > 30)
+                return kIOReturnBadArgument;
             uint8_t core = (uint8_t)arguments->scalarInput[0];
-            int8_t offset = (int8_t)arguments->scalarInput[1];
+            int8_t offset = (int8_t)offsetIn;
 
             // controlLock serializes every SMU write path (selectors 10, 24,
             // 25, 41, 42, 46, 50); the thermal check and the cache update in
@@ -2115,8 +2255,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
 
         // Set cHTC thermal limit (privileged): [0] = target in °C, valid
         // window 40..95 (0x56 Arg0 = degrees Celsius). Privilege required,
-        // same as the PBO limits; the provider enforces the command-set gate and
-        // the package-temperature interlock.
+        // same as the PBO limits; the provider enforces the command-set gate.
         case 46: {
             if(!provider)
                 return kIOReturnNoDevice;
@@ -2201,11 +2340,26 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if(!provider)
                 return kIOReturnNoDevice;
 
-            arguments->scalarOutputCount = 4;
+            // [4] = 1 while the OC heat throttle holds a lowered fixed
+            // frequency, [5] = the package temperature when it started (°C),
+            // [6] = the highest fixed MHz in force now (0 = not throttling).
+            // Only filled for a caller that offers room for them, so a
+            // four-scalar client (the shipping app) keeps working unchanged.
+            uint32_t outRoom = arguments->scalarOutputCount;
             arguments->scalarOutput[0] = provider->smuOcSupported() ? 1 : 0;
             arguments->scalarOutput[1] = provider->smuProcessorParametersRaw;
             arguments->scalarOutput[2] = provider->smuOcModeState;
             arguments->scalarOutput[3] = provider->smuOcSupported() ? 1 : 0;
+            arguments->scalarOutputCount = 4;
+            if (outRoom >= 6) {
+                arguments->scalarOutput[4] = provider->ocThermalThrottling ? 1 : 0;
+                arguments->scalarOutput[5] = (uint64_t)(uint32_t)(provider->ocThermalStartC + 0.5f);
+                arguments->scalarOutputCount = 6;
+                if (outRoom >= 7) {
+                    arguments->scalarOutput[6] = provider->ocThermalMHz;
+                    arguments->scalarOutputCount = 7;
+                }
+            }
 
             break;
         }
@@ -2215,7 +2369,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         // writes the PBO scalar back to 1.0 via 0x58 after a disable, since
         // some SMU firmware does not reset it. Frequency overrides are
         // selector 51, the VID selector 65. The provider enforces the
-        // command-set gate and the package-temperature interlock.
+        // command-set gate.
         case 50: {
             if(!provider)
                 return kIOReturnNoDevice;
@@ -2257,8 +2411,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         // the kernel: 400..8000 MHz, startCcd + count <= 8. CCDs are counted
         // in order of the enabled ones; the kernel builds every core mask
         // itself, user space only sends MHz. OC mode must have been enabled
-        // by this driver earlier this boot (kIOReturnNotPermitted otherwise);
-        // the thermal interlock maps to kIOReturnNotReady.
+        // by this driver earlier this boot (kIOReturnNotPermitted otherwise).
         // Output scalars: [0] = 0 on success, [1] = programmed MHz (all-core
         // mode) or 0, [2] = 0x5C argument (all-core mode) or 0, [3] = CCD
         // count processed, [4..7] reserved 0.
@@ -2292,6 +2445,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 uint32_t mhz = (uint32_t)arguments->scalarInput[1];
                 if (provider->controlLock) IOLockLock(provider->controlLock);
                 rc = provider->setOverclockFreqAllCores(mhz);
+                // the user's own choice replaces anything the heat throttle did
+                if (rc == 0) provider->ocThermalEndOnUserFreqWrite();
                 if (provider->controlLock) IOLockUnlock(provider->controlLock);
                 maskUsed = mhz & 0xFFFFF;
             } else {
@@ -2310,6 +2465,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 }
                 if (provider->controlLock) IOLockLock(provider->controlLock);
                 rc = provider->setOverclockFreqPerCcd(mhzByCcd, (uint8_t)ccdCount, (uint8_t)startCcd);
+                // the user's own choice replaces anything the heat throttle did
+                if (rc == 0) provider->ocThermalEndOnUserFreqWrite();
                 if (provider->controlLock) IOLockUnlock(provider->controlLock);
                 ccdsDone = (rc == 0) ? ccdCount : 0;
             }

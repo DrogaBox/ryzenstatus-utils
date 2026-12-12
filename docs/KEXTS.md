@@ -1,6 +1,24 @@
-# Updating the AMD kexts
+# Installing and updating the AMD kexts
 
 RyzenStatus ships the two kexts it needs in the `Kexts` folder of the disk image: `AMDRyzenCPUPowerManagement.kext` and `SMCAMDProcessor.kext`. Always replace them as a pair, from the same release as the app, and never mix versions: `SMCAMDProcessor.kext` reads data straight out of `AMDRyzenCPUPowerManagement.kext`, and 3.42.0 changed its layout, so a 3.42.0 kext next to an older one reads wrong values. The app also runs with an older pair, but then Hardware Validation reports the driver version, and features that need the newer kext stay off (the idle clock limit needs 3.41.0 or later).
+
+Most releases do not change the kexts. Each [changelog](../CHANGELOG.md) entry names the kext version in its title, for example "kexts 3.42.0 (No kext changes)": when it says no kext changes, your EFI needs nothing. `AMDCCDScheduler.kext` has its own version and is updated only when its changelog line says so.
+
+## First install
+
+These kexts replace the original SMCAMDProcessor project's: they keep its bundle identifiers (`wtf.spinach.AMDRyzenCPUPowerManagement` and `wtf.spinach.SMCAMDProcessor`), so an older copy of either must come out of your EFI, not sit beside the new one. They need OpenCore 0.7.1 or newer with the AMD Vanilla kernel patches and `ProvideCurrentCpuInfo` enabled, plus Lilu and VirtualSMC.
+
+1. Keep a copy of the EFI that boots today (step 1 below).
+2. Copy both bundles from the disk image's `Kexts` folder into `/Volumes/EFI/EFI/OC/Kexts`.
+3. In `config.plist`, add one entry per kext under `Kernel › Add`, after Lilu and VirtualSMC, in this order:
+
+   | Kext | `BundlePath` | `ExecutablePath` | `PlistPath` |
+   |---|---|---|---|
+   | AMDRyzenCPUPowerManagement | `AMDRyzenCPUPowerManagement.kext` | `Contents/MacOS/AMDRyzenCPUPowerManagement` | `Contents/Info.plist` |
+   | SMCAMDProcessor | `SMCAMDProcessor.kext` | `Contents/MacOS/SMCAMDProcessor` | `Contents/Info.plist` |
+
+   Set `Enabled` to true. Tools such as OCAT or ProperTree fill these fields when you add the kexts; either way the result is the same.
+4. Restart, and check that they loaded (step 3 below). In RyzenStatus, the kext version row in Settings › AMD Ryzen › Hardware Validation should pass.
 
 ## 1. Keep a copy of the EFI that boots today
 

@@ -99,6 +99,12 @@ struct AMDPowerProfileApplyResult: Sendable {
         statuses.contains { $0.status == ProcessorModel.kIOReturnNotPrivilegedCode }
     }
 
+    /// True when a lever got `kIOReturnNotReady`: the kext answers that while
+    /// it is starting or stopping. Passes on its own.
+    var notReady: Bool {
+        statuses.contains { $0.status == kIOReturnNotReady }
+    }
+
     /// Reason for the first failed lever; a privilege denial wins, being the
     /// one the user can act on.
     var firstFailureMessage: String? {
@@ -106,6 +112,60 @@ struct AMDPowerProfileApplyResult: Sendable {
             return ProcessorModel.privilegeHint(for: ProcessorModel.kIOReturnNotPrivilegedCode)
         }
         return statuses.first { $0.status != KERN_SUCCESS }.flatMap { ProcessorModel.privilegeHint(for: $0.status) }
+    }
+}
+
+/// Quiet retries for writes the app makes on its own (the saved preset put
+/// back after the kext loads or after wake): a "not ready" answer is tried
+/// again a few times over about 2 s before anything is shown.
+enum AmdNotReadyRetry {
+    /// Waits between tries: four tries, 1.75 s of waiting in all.
+    static let delaysNanoseconds: [UInt64] = [250_000_000, 500_000_000, 1_000_000_000]
+
+    static func run<Result>(attempt: () async -> Result,
+                            notReady: (Result) -> Bool,
+                            sleep: (UInt64) async -> Void = { try? await Task.sleep(nanoseconds: $0) }) async -> Result {
+        var result = await attempt()
+        for delay in delaysNanoseconds where notReady(result) {
+            await sleep(delay)
+            result = await attempt()
+        }
+        return result
+    }
+}
+
+/// What goes back to the hardware after a preset or custom profile failed
+/// part-way: the levers that landed stay in force while the saved choice was
+/// rolled back, so the choice still saved is written again. Nothing is
+/// written while Auto EPP drives (it applies its own preset on its next
+/// poll), when nothing was saved, or when the saved choice is the one that
+/// just failed (a re-apply at launch or after wake): that would only fail
+/// again.
+enum PowerChoiceRestore: Equatable {
+    case preset(AMDPowerPreset)
+    case custom(String)
+
+    static func target(autoEppDriving: Bool, customInForce: String?, savedPreset: AMDPowerPreset?,
+                       failed: PowerChoiceRestore) -> PowerChoiceRestore? {
+        guard !autoEppDriving else { return nil }
+        let inForce: PowerChoiceRestore?
+        if let customInForce {
+            inForce = .custom(customInForce)
+        } else {
+            inForce = savedPreset.map(PowerChoiceRestore.preset)
+        }
+        guard let inForce, inForce != failed else { return nil }
+        return inForce
+    }
+
+    /// The message for a failed apply, with the failed restore's own reason
+    /// after it when that differs.
+    static func message(applied: AMDPowerProfileApplyResult,
+                        restored: AMDPowerProfileApplyResult?) -> String? {
+        let first = applied.firstFailureMessage
+        guard let restored, !restored.succeeded,
+              let second = restored.firstFailureMessage, second != first else { return first }
+        return [first, second].compactMap { $0 }.joined(separator: " ")
     }
 }
 

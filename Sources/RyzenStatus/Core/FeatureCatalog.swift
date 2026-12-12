@@ -37,6 +37,7 @@ enum AppFeature: String, CaseIterable {
     case wallpaper
     case portManager
     case worldClock
+    case fileTranscription
     // Dynamic Island
     case notch, notchCalendar, notchNotifications, notchGestures, notchTimer, notchAccessories, notchLyrics,
          notchLiveEqualizer, notchQueue, notchDownloads, notchAgents, notchWatch, notchMascot
@@ -94,6 +95,8 @@ extension AppFeature {
         case .portManager:
             return .tools
         case .worldClock:
+            return .tools
+        case .fileTranscription:
             return .tools
         case .notch, .notchCalendar, .notchNotifications, .notchGestures, .notchTimer, .notchAccessories,
              .notchLyrics, .notchLiveEqualizer, .notchQueue, .notchDownloads, .notchAgents, .notchWatch,
@@ -171,6 +174,7 @@ extension AppFeature {
         case .commandBar: return "command"
         case .wallpaper: return "photo.on.rectangle"
         case .worldClock: return "globe"
+        case .fileTranscription: return "waveform.and.mic"
         case .notch: return "macbook"
         case .notchGestures: return "hand.draw"
         case .notchTimer: return "timer"
@@ -285,6 +289,9 @@ extension AppFeature {
         // On demand: the rows redraw only while the panel shows them.
         case .worldClock:
             return []
+        // On demand: works only on the files dropped on its page.
+        case .fileTranscription:
+            return []
         case .windowLayout, .mixer, .micMute, .keepAwake,
              .quickLauncher, .quickToggles, .quitApps, .colorPicker, .screenOCR, .cleaningMode, .mediaTools,
              .cleaner, .uninstaller, .homebrew, .appUpdates, .whatsAppDownloads, .screenshot, .screenRecorder, .cameraPreview, .scratchpad, .killProcess,
@@ -363,6 +370,8 @@ extension AppFeature {
         // Port Manager reads `lsof` and terminates through Kill Process;
         // Connected Devices reads the IOKit registry. Neither needs a grant.
         case .portManager, .connectedDevices: return []
+        // Reads the files dropped on it and writes its text beside them.
+        case .fileTranscription: return []
         case .clipboardHistory, .shelf, .urlCleaner, .soundOutputSwitcher, .musicBlock, .nowPlaying,
              .extraBrightness, .quickLauncher, .colorPicker, .micMute, .mediaTools,
              .scratchpad, .killProcess, .monitorNetwork, .commandBar,
@@ -616,6 +625,7 @@ extension AppFeature {
         case .wallpaper: return FeatureStrings.wallpaper(language).pageTitle
         case .portManager: return FeatureStrings.portManager(language).title
         case .worldClock: return FeatureStrings.worldClock(language).pageTitle
+        case .fileTranscription: return FeatureStrings.fileTranscription(language).title
         case .cleaningMode: return s.cleaningMenuItem
         case .mediaTools: return s.mediaName
         case .cleaner: return s.cleanerName

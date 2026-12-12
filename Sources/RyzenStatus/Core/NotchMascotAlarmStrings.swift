@@ -178,7 +178,7 @@ extension NotchMascotAlarmStrings {
 
     static let es = NotchMascotAlarmStrings(
         alarm: "Alarma", alarms: "Alarmas", alarmsMenu: "Alarmas…", everyoneHome: "¡Todos a casa!",
-        everyoneHomeSign: "¡TODOS A CASA!", noAlarms: "Todavía no hay alarmas", noAlarmsHint: "Agregá una y te despierto.",
+        everyoneHomeSign: "¡TODOS A CASA!", noAlarms: "Todavía no hay alarmas", noAlarmsHint: "Agrega una y te despierto.",
         addAlarm: "Agregar alarma", editAlarm: "Editar alarma", time: "Hora", repeatTitle: "Repetir", once: "Una vez",
         everyDay: "Todos los días", weekdays: "Días de semana", weekend: "Fines de semana", label: "Nombre",
         sound: "Sonido", tunes: "Melodías", system: "Sistema", yours: "Tuyos", addSound: "Agregar sonido…",

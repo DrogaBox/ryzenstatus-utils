@@ -428,6 +428,16 @@ struct AmdOverclockingSettingsView: View {
             Section {
                 if controls.ocFreqSupported,
                    AMDOcMode.from(code: controls.ocModeCode) == .enabled {
+                    // The kext lowered the fixed clock because the package is
+                    // hot: say so where the clock controls are.
+                    if let thermal = controls.ocThermal {
+                        Text(String(format: l10n.amdPower.ocThermalNoticeFormat,
+                                    UInt32(thermal.freqMHz), Int32(controls.ocThermalLimitCelsius)))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(l10n.amdPower.ocFreqAllCoreLabel)

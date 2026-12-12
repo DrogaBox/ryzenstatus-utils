@@ -49,6 +49,11 @@ struct MixerApp: Identifiable, Equatable {
     var effectiveOutputDeviceUID: String?
     var outputDeviceUnavailable: Bool
     var volume: Double
+    /// −1 (left) … 0 (centre) … +1 (right). Like the volume, resolved from
+    /// what is saved when the row is published.
+    var pan: Double = 0
+    /// The app has Audio Unit effects, which only an engine can play.
+    var hasEffects: Bool = false
 
     var identity: MixerRowIdentity {
         MixerRowIdentity(rowID: id, persistenceID: persistenceID)
@@ -144,6 +149,7 @@ final class AppVolumeMixer: ObservableObject {
     /// process runs, never written to disk.
     private var sessionVolumes: [String: Double] = [:]
     private var sessionRoutes: [String: String] = [:]
+    private var sessionPans: [String: Double] = [:]
     /// A manual "all apps" choice only changes the system default. Kept as a
     /// request, it moved apps still on another output to the default, which
     /// also caught apps playing through an output of their own, such as a
@@ -1223,6 +1229,44 @@ final class AppVolumeMixer: ObservableObject {
         reconcileEngines(with: apps)
     }
 
+    /// Pans an app between the left and right channels. Centre needs no
+    /// engine of its own, so an app at 100% and centre goes back to playing
+    /// untouched.
+    func setPan(_ pan: Double, for app: MixerApp) {
+        guard !app.isBypassed else { return }
+        engineRecovery.clear(app.id)
+        let clamped = MixerBalance.isCentred(pan) ? 0 : MixerBalance.sanitized(pan)
+        persistPan(clamped, for: app)
+        var updated = app
+        if let index = apps.firstIndex(where: { $0.id == app.id }) {
+            apps[index].pan = clamped
+            updated = apps[index]
+        } else {
+            updated.pan = clamped
+        }
+        applyRouting(for: updated)
+        reconcileEngines(with: apps)
+    }
+
+    private func savedPans() -> [String: Double] {
+        (UserDefaults.standard.dictionary(forKey: DefaultsKey.appPans) ?? [:])
+            .compactMapValues { ($0 as? NSNumber).map { MixerBalance.sanitized($0.doubleValue) } }
+    }
+
+    private func persistPan(_ pan: Double, for app: MixerApp) {
+        guard let id = app.persistenceID else {
+            sessionPans[app.id] = pan == 0 ? nil : pan
+            return
+        }
+        var pans = savedPans()
+        pans[id] = pan == 0 ? nil : pan
+        if pans.isEmpty {
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.appPans)
+        } else {
+            UserDefaults.standard.set(pans, forKey: DefaultsKey.appPans)
+        }
+    }
+
     func setOutputDeviceUID(_ uid: String?, for app: MixerApp) {
         guard !app.isBypassed else { return }
         if uid == MixerRoutingSupport.airPlaySpeakerChoiceID {
@@ -1429,6 +1473,7 @@ final class AppVolumeMixer: ObservableObject {
            engine.outputDeviceUID == targetOutputDeviceUID,
            !engine.requiresRebuild {
             engine.gain = MixerRoutingSupport.gain(forVolume: app.volume)
+            engine.pan = Float(app.pan)
             return
         }
         if let delay = configurationRepairDelay(for: app.id) {
@@ -1487,6 +1532,8 @@ final class AppVolumeMixer: ObservableObject {
             let engine = TapGainEngine(objects: app.audioObjects,
                                        gain: MixerRoutingSupport.gain(forVolume: app.volume),
                                        outputDeviceUID: targetOutputDeviceUID)
+            // Before the first block is heard, not once the build has landed.
+            engine?.pan = Float(app.pan)
             DispatchQueue.main.async {
                 guard let self else {
                     engine?.stop()
@@ -1565,12 +1612,15 @@ final class AppVolumeMixer: ObservableObject {
             return
         }
         engine.gain = MixerRoutingSupport.gain(forVolume: latestApp.volume)
+        engine.pan = Float(latestApp.pan)
         configurationRepairs.removeValue(forKey: id)
         let previous = engines.updateValue(engine, forKey: id)
         engineChangeAt[id] = CFAbsoluteTimeGetCurrent()
         // The fresh engine starts its render count over.
         engineRenderProgress.removeValue(forKey: id)
         previous?.stop()
+        MixerEffects.shared.engineInstalled(for: latestApp, inserts: engine.inserts,
+                                            sampleRate: engine.renderSampleRate)
         // A tap mutes immediately. Arm the render check here instead of
         // waiting for another HAL event, or a dead first aggregate can leave
         // the app silent until the mixer quits.
@@ -1620,6 +1670,7 @@ final class AppVolumeMixer: ObservableObject {
 
     private func rowMayBeTapped(_ app: MixerApp) -> Bool {
         guard !app.isBypassed else { return false }
+        if app.pan != 0 || app.hasEffects { return true }
         return MixerRoutingSupport.rowMayBeTapped(
             savedVolume: storedVolume(for: app.identity, saved: savedVolumes()),
             savedRouteUID: storedRoute(for: app.identity, saved: savedOutputDeviceUIDs()),
@@ -1646,6 +1697,9 @@ final class AppVolumeMixer: ObservableObject {
         // A universal route and its effective output come from one snapshot.
         // The picker may already show the next successful choice, but that
         // must not dismantle this route before its replacement is ready.
+        // A pan or effects are adjustments like a volume: only an engine can play them.
+        if app.pan != 0 || app.hasEffects, !app.audioObjects.isEmpty,
+           app.effectiveOutputDeviceUID != nil { return true }
         return MixerRoutingSupport.requiresEngine(hasAudioObjects: !app.audioObjects.isEmpty,
                                            volume: app.volume,
                                            selectedOutputDeviceUID: app.selectedOutputDeviceUID,
@@ -2596,11 +2650,28 @@ final class AppVolumeMixer: ObservableObject {
     /// write from being reverted; everything else in a row stays as read.
     private func applyingCurrentVolumes(to rows: [MixerApp]) -> [MixerApp] {
         let saved = savedVolumes()
+        // The pass reads no pans from the HAL; each row takes the one saved for it.
+        let pans = savedPans()
+        let effects = MixerEffects.shared
         return rows.map { row in
             var row = row
             row.volume = row.isBypassed ? 1 : (storedVolume(for: row.identity, saved: saved) ?? 1)
+            row.pan = row.isBypassed ? 0 : (row.persistenceID.map { pans[$0] } ?? sessionPans[row.id]) ?? 0
+            row.hasEffects = !row.isBypassed && effects.hasEffects(row)
             return row
         }
+    }
+
+    /// The probe on what an app's engine plays, when it has an engine that
+    /// can be measured. The level meters read it in place of a tap.
+    func outputProbe(for id: String) -> MixerOutputProbe? { engines[id]?.outputProbe }
+
+    /// An app gained its first effect or lost its last: it may now need an
+    /// engine, or no longer need one.
+    func effectsChanged() {
+        let next = applyingCurrentVolumes(to: apps)
+        if next != apps { apps = next }
+        reconcileEngines(with: apps)
     }
 
     private func persistVolume(_ volume: Double, for app: MixerApp) {
@@ -2659,9 +2730,16 @@ final class AppVolumeMixer: ObservableObject {
 
     // MARK: - CoreAudio plumbing
 
-    /// Every process object the audio HAL knows about. The island's level
-    /// reader groups them by responsible app the same way this mixer does.
+    /// Every process object the audio HAL knows about, but for system-wide
+    /// processors such as an equalizer's daemon, which carry other apps'
+    /// sound and must never be tapped. The island's level reader groups them
+    /// by responsible app the same way this mixer does.
     static func audioProcessObjects() -> [AudioObjectID] {
+        SystemWideAudioProcessors.excluding(allAudioProcessObjects())
+    }
+
+    /// Every process object, processors included.
+    static func allAudioProcessObjects() -> [AudioObjectID] {
         objectList(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)
     }
 
@@ -3081,6 +3159,14 @@ final class AppVolumeMixer: ObservableObject {
 /// any macOS while the implementation requires 14.4.
 private protocol GainEngine: AnyObject {
     var gain: Float { get set }
+    /// −1 (left) … +1 (right). An engine that cannot pan ignores it.
+    var pan: Float { get set }
+    /// Where insert effects plug in, nil for an engine that cannot run them.
+    var inserts: MixerInserts? { get }
+    /// The rate the engine renders at, which its effects have to match.
+    var renderSampleRate: Double { get }
+    /// Measures what the engine plays, nil for one that cannot be metered.
+    var outputProbe: MixerOutputProbe? { get }
     var tappedObjects: [AudioObjectID] { get }
     var outputDeviceUID: String { get }
     /// The hardware output that clocks an engine streaming elsewhere (AirPlay),
@@ -3102,6 +3188,10 @@ private protocol GainEngine: AnyObject {
 
 private extension GainEngine {
     var requiresRebuild: Bool { false }
+    var pan: Float { get { 0 } set {} }
+    var inserts: MixerInserts? { nil }
+    var renderSampleRate: Double { 0 }
+    var outputProbe: MixerOutputProbe? { nil }
     var capturesOnlyTargetOutput: Bool { false }
 }
 
@@ -3646,6 +3736,18 @@ private final class TapGainEngine: GainEngine {
         }
     }
 
+    private let probe = MixerOutputProbe()
+    var outputProbe: MixerOutputProbe? { probe }
+    private let insertPoint = MixerInserts()
+    var inserts: MixerInserts? { insertPoint }
+    private(set) var renderSampleRate: Double = 0
+
+    private let balance = MixerBalance()
+    var pan: Float {
+        get { balance.pan }
+        set { balance.pan = newValue }
+    }
+
     private let gainBox = AtomicFloatBox(1)
     /// Multiplies the gain to give back what the tap took from the app's
     /// output. Same one-float exchange as the gain.
@@ -3741,6 +3843,10 @@ private final class TapGainEngine: GainEngine {
         releaseBox.value = BoostLimiter.release(sampleRate: sampleRate)
         let release = releaseBox
         let cycles = cycleBox
+        let balance = self.balance
+        let inserts = insertPoint
+        let probe = self.probe
+        renderSampleRate = sampleRate
         let tapChannels = capture.format.channels
         guard AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregateID, nil, { now, input, _, output, _ in
             let inputBuffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
@@ -3751,6 +3857,8 @@ private final class TapGainEngine: GainEngine {
                 MixerRender.silence(outputBuffers)
                 limiterBox.reset()
                 appliedGain.reset()
+                balance.reset()
+                inserts.reset()
                 return
             }
             // The output clock keeps moving through a short or missing tap
@@ -3763,21 +3871,32 @@ private final class TapGainEngine: GainEngine {
                 // whatever the HAL left there plays otherwise.
                 MixerRender.silence(outputBuffers)
                 appliedGain.reset()
+                balance.reset()
+                inserts.reset()
                 return
             }
             let gain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)
             // `render` silences whatever it does not fill, so every path from
             // here on leaves the output written.
+            // With effects in place the fader comes after them: see `MixerInserts`.
+            let stage = inserts.load()
             let frames = MixerRender.render(source: inputBuffers[tapIndex],
                                             into: outputBuffers,
-                                            gain: gain,
+                                            gain: MixerInserts.renderGain(gain, stage: stage),
                                             rampingFrom: appliedGain)
             // Draining delayed audio alone must not hide a stalled capture
             // from the engine's recovery check.
             guard frames > 0 else {
                 appliedGain.reset()
+                balance.reset()
+                inserts.reset()
                 return
             }
+            inserts.process(stage, outputBuffers, frames: frames, gain: gain)
+            // After the fader, before the limiter that runs on the way out.
+            balance.apply(to: outputBuffers, frames: frames)
+            // What a desk's channel meter shows: after effects, fader and pan.
+            probe.measure(outputBuffers, frames: frames)
             cycles.increment()
         }) == noErr else {
             ioProc = nil

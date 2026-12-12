@@ -37,6 +37,7 @@
 #define CHIP_SIO_OPEN 0x87
 #define CHIP_SIO_CLOSE 0xaa
 #define CHIP_HWM_LDN 0x0b
+#define CHIP_LDN_12 0x12
 
 #define CHIP_IO_SPACE_LOCK 0x28
 #define CHIP_ADDR_REG_OFFSET 0x05
@@ -48,6 +49,9 @@ class ISSuperIONCT67XXFamily : public ISSuperIOSMCFamily {
 
 
 public:
+    // The NCT6799D's seventh fan channel. SMCSuperIO names it AUXFAN4 and
+    // Linux lists PECI labels only on temperature inputs ("PECI Agent"), so
+    // the old "PECI" name did not belong to a fan channel at all.
     static constexpr const char *kFAN_READABLE_STRS[] = {
         "Pump",
         "CPU",
@@ -55,13 +59,14 @@ public:
         "AUX_1",
         "AUX_2",
         "AUX_3",
-        "PECI"
+        "AUXFAN4"
     };
 
     static ISSuperIONCT67XXFamily* getDevice(uint16_t *chipIntel, bool allowUnlock = true);
 
 
-    ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t chipIntel);
+    ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t chipIntel,
+                           uint8_t presentMask = 0x7F);
 
     int fanRPMs[NCT67XX_MAX_NUMFAN]{};
     uint8_t fanThrottles[NCT67XX_MAX_NUMFAN]{};
@@ -74,6 +79,26 @@ public:
 
     int activeFansOnSystem = 0;
 
+    // Bit i set: fan channel i is wired on this board, its tachometer input
+    // or its PWM output. All set unless the chip can say otherwise
+    // (NCT6799D, from its pin configuration at probe time); a channel marked
+    // not wired that turns out to read a turning fan is set again in
+    // updateFanRPMS(), so a misread configuration can never hide a real fan.
+    uint8_t fanPresentMask = 0x7F;
+
+    // The Super I/O configuration registers the NCT6799D pin check reads:
+    // global CR1B..CR2F, CRE6 of the hardware monitor (LDN 0x0B), CRE0,
+    // CREB and CRED of LDN 0x12.
+    struct NCT6799PinConfig {
+        uint8_t cr1b, cr1c, cr1d, cr2a, cr2b, cr2d, cr2f, cre6, cre0, creb, cred;
+    };
+
+    // Linux nct6775_check_fan_inputs() for the NCT6799D: which of the seven
+    // tachometer inputs (has_fan) and PWM outputs (has_pwm) the board wired.
+    // Channels 0 and 1 are always wired.
+    static uint8_t nct6799FanInputMask(const NCT6799PinConfig &c);
+    static uint8_t nct6799PWMOutputMask(const NCT6799PinConfig &c);
+
     int getNumberOfFans() override;
     const char *getReadableStringForFan(int fan) override;
 
@@ -84,6 +109,8 @@ public:
 
     void updateFanRPMS() override;
     void updateFanControl() override;
+
+    bool isFanPresent(int fan) override;
 
     void overrideFanControl(int fan, uint8_t thr) override;
     void setDefaultFanControl(int fan) override;
@@ -97,9 +124,68 @@ public:
     uint8_t readReg(uint16_t reg) override { return readByte(reg); }
     void writeReg(uint16_t reg, uint8_t val) override { writeByte(reg, val); }
 
+    void updateVoltages() override;
+
+    // Analog inputs, from Linux drivers/hwmon/nct6775-core.c (register
+    // addresses and scaling only): NCT6779_REG_IN, scale_in and
+    // scale_in_6798. Bank 4 (0x480..0x48F), plus 0x470/0x471 on the
+    // NCT6799D class. The labels are the chip's pin names, as Linux lists
+    // them for the NCT6779D and later.
+    static constexpr uint16_t kVOLTAGE_REGS[] = {
+        0x480, 0x481, 0x482, 0x483, 0x484, 0x485, 0x486, 0x487,
+        0x488, 0x489, 0x48a, 0x48b, 0x48c, 0x48d, 0x48e, 0x48f,
+        0x470, 0x471 };
+    static constexpr const char *kVOLTAGE_NAMES[] = {
+        "CPUVCORE", "VIN1", "AVSB", "3VCC", "VIN0", "VIN8", "VIN4", "3VSB",
+        "VBAT", "VTT", "VIN5", "VIN6", "VIN2", "VIN3", "VIN7", "VIN9",
+        "VHIF", "VIN10" };
+    // Inputs read through an internal /2 divider (16 mV steps instead of
+    // 8 mV). scale_in: in2, in3, in7, in8. scale_in_6798 adds in9, in10,
+    // in11 and in16.
+    static constexpr uint32_t kVOLTAGE_DOUBLED_6779 = 0x0018C;
+    static constexpr uint32_t kVOLTAGE_DOUBLED_6798 = 0x10F8C;
+    // Bit 0 of bank 0 register 0x5D turns the VBAT monitor on (Linux
+    // NCT6775_REG_VBAT). Linux sets it at load, on every chip this register
+    // belongs to; this driver used to only read it, and an input the
+    // firmware left off is reported as not present, so on the X670E Hero
+    // the CMOS battery never showed. The probe now sets the bit when it is
+    // off, and updateVoltages() sets it again if firmware clears it across
+    // a sleep.
+    static constexpr uint16_t kVBAT_CTRL_REG = 0x05d;
+    static constexpr int kVBAT_INPUT = 8;
+
+    // The Linux driver class of a chip id, by its SIO_ID_MASK (0xFFF8):
+    // 0xD428..0xD42F is nct6798, 0xD800..0xD807 is nct6799. That puts the
+    // ids this driver calls NCT6796D_ALT (0xD428) and NCT6796DR (0xD42A)
+    // with the NCT6798D, and the NCT6701D (0xD806) with the NCT6799D.
+    static bool isNCT6798Class(uint16_t chipIntel) { return (chipIntel & 0xFFF8) == 0xD428; }
+    static bool isNCT6799Class(uint16_t chipIntel) { return (chipIntel & 0xFFF8) == 0xD800; }
+
+    // Linux nct6775-core.c gives the NCT6776, 6779, 6791, 6792, 6793, 6795,
+    // 6796, 6797, 6798 and 6799 their REG_VBAT = 0x5D and sets bit 0 in
+    // nct6775_init_device(). It has no NCT6771F or NCT6701D, so those two
+    // are not turned on here either.
+    static bool linuxVBATMonitor(uint16_t chipIntel) {
+        switch (chipIntel) {
+            case CHIP_NCT6776F: case CHIP_NCT6779D: case CHIP_NCT6791D:
+            case CHIP_NCT6792D: case CHIP_NCT6792DA: case CHIP_NCT6793D:
+            case CHIP_NCT6795D: case CHIP_NCT6796D: case CHIP_NCT6796D_ALT:
+            case CHIP_NCT6796DR: case CHIP_NCT6797D: case CHIP_NCT6798D:
+            case CHIP_NCT6799D:
+                return true;
+            default:
+                return false;
+        }
+    }
+
 private:
 
     static constexpr uint16_t kFAN_RPM_REGS[] = { 0x4c0, 0x4c2, 0x4c4, 0x4c6, 0x4c8, 0x4ca, 0x4ce };
+    // 13-bit tachometer counts of the same inputs (LibreHardwareMonitor's
+    // table for NCT6779D and later, rpm = 1350000 / count). Read once at
+    // probe on an NCT6799D for the log only; the RPM registers above stay
+    // the source of every reading, as in Linux nct6775 and VirtualSMC.
+    static constexpr uint16_t kFAN_COUNT_REGS[] = { 0x4b0, 0x4b2, 0x4b4, 0x4b6, 0x4b8, 0x4ba, 0x4cc };
     static constexpr uint16_t kFAN_PWMCMD_REGS[] = { 0x109, 0x209, 0x309, 0x809, 0x909, 0xA09, 0xB09 };
     static constexpr uint16_t kFAN_CTRL_MODE_REGS[] = { 0x102, 0x202, 0x302, 0x802, 0x902, 0xA02, 0xB02 };
 
@@ -108,6 +194,11 @@ private:
     int lpcPortSel = 0;
 
     uint16_t chipAddr = 0;
+    // The chip is one Linux turns the VBAT monitor on for (see
+    // linuxVBATMonitor), and whether this device already logged turning it
+    // back on in updateVoltages().
+    bool vbatMonitorWritable = false;
+    bool vbatEnableLogged = false;
     uint8_t fanDefaultControlMode[NCT67XX_MAX_NUMFAN]{};
 
     uint8_t readByte(uint16_t addr);

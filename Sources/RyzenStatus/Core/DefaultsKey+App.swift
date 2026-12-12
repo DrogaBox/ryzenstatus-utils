@@ -99,7 +99,10 @@ extension DefaultsKey {
     static let appVolumes = "appVolumes"                  // [bundle id: 0...2]
     static let appVolumesArePositions = "appVolumesArePositions" // appVolumes hold slider positions, not gains; travels with them so an older backup converts on restore
     static let appOutputDevices = "appOutputDevices"      // [bundle id: audio device UID]
+    static let appPans = "appPans"                        // [bundle id: pan, -1 (left) to 1 (right)]
+    static let appEffectChains = "appEffectChains"        // [bundle id: Audio Unit effects in order, each with its saved state]
     static let mixerShowFinder = "mixerShowFinder"
+    static let mixerShowLevelMeters = "mixerShowLevelMeters" // a level meter under each playing app and the output
     static let mixerLowerVolumeOnHeadphonesDisconnect = "mixerLowerVolumeOnHeadphonesDisconnect"
     static let mixerHeadphonesDisconnectVolumePercent = "mixerHeadphonesDisconnectVolumePercent"
     static let mixerHeadphonesDisconnectSilenceAllowed = "mixerHeadphonesDisconnectSilenceAllowed" // one-time: volumes below 10% were rewritten before silence became a choice
@@ -529,6 +532,7 @@ extension DefaultsKey {
     static let pboLastScalarTenths = "pboLastScalarTenths"       // Double, last applied PBO scalar ×10
     static let showPreciseTemperature = "showPreciseTemperature" // Bool, Sensors page shows one decimal
     static let showRawSMCSensors = "showRawSMCSensors"           // Bool, Sensors page lists every SMC key
+    static let boardVoltageProfile = "boardVoltageProfile"       // String, Voltages board: "" automatic, "raw" chip inputs, else a BoardVoltageProfile id
     static let fanCurvesEditorEnabled = "fanCurvesEditorEnabled"   // Bool, Fans & Cooling curve editor toggle (persisted)
     static let customCurvesV2 = "customCurves_v2"                 // Data: [FanCurveDefinition] JSON
     static let fanMappingsV2 = "fanMappings_v2"                   // Data: [Int: Int] JSON (fanId -> curveSlot, -1 = auto)

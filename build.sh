@@ -37,7 +37,11 @@ else
 fi
 TARGET="x86_64-apple-macosx14.0"
 ENTITLEMENTS="Resources/ZenStatus.entitlements"
-LEGACY_IDENTITY="RyzenStatus Utils Signing"
+# A self-signed code signing identity for local builds. To use your own instead of
+# the default name, set RYZENSTATUS_SIGN_IDENTITY or, for every checkout of this
+# clone, `git config ryzenstatus.signIdentity "<identity name>"`.
+LEGACY_IDENTITY="${RYZENSTATUS_SIGN_IDENTITY:-$(git config --get ryzenstatus.signIdentity 2>/dev/null || true)}"
+LEGACY_IDENTITY="${LEGACY_IDENTITY:-RyzenStatus Utils Signing}"
 
 developer_id_identity() {
     security find-identity -v -p codesigning 2>/dev/null \
@@ -139,6 +143,11 @@ rm -f "build/$EXECUTABLE"
 SWIFT_FLAGS=(-O -num-threads 8 -target "$TARGET" -sdk "$SDK")
 if (( DEV )); then
     SWIFT_FLAGS+=(-DDEBUG)
+else
+    # Release links drop code and data nothing references, as Xcode's
+    # release configuration does. Swift metadata, protocol conformances and
+    # Objective-C classes stay, so lookups by name keep working.
+    SWIFT_FLAGS+=(-Xlinker -dead_strip)
 fi
 swiftc "${SWIFT_FLAGS[@]}" \
     Sources/RyzenStatus/**/*.swift \
@@ -226,9 +235,11 @@ xattr -c -r "$STAGE" 2>/dev/null || true
 #      notarization), the app's entitlements and a secure timestamp. Gives a
 #      stable, team-based designated requirement, so permissions persist across
 #      updates AND Gatekeeper shows no "unverified developer" warning.
-#   2. "RyzenStatus Utils Signing" — the legacy stable self-signed identity, kept
-#      as a fallback so contributors without a Developer ID still get a constant
-#      designated requirement across their local builds.
+#   2. "RyzenStatus Utils Signing", or the identity named in
+#      RYZENSTATUS_SIGN_IDENTITY or ryzenstatus.signIdentity — a stable
+#      self-signed identity, so contributors without a Developer ID still get a
+#      constant designated requirement across their local builds and macOS keeps
+#      the permissions they granted.
 #   3. Ad-hoc — fresh clone with no identity at all.
 DEVID="$(developer_id_identity)"
 codesign_target() {

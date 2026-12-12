@@ -68,7 +68,7 @@ extension NotchMusicVisualizerStrings {
     static let enUS = NotchMusicVisualizerStrings(
         title: "Middle of the island while music plays",
         hint: "On a capsule island, what sits between the cover and the bars. The visualizer follows the real sound when “Bars follow the music” is on, and keeps its own motion otherwise.",
-        modeTitle: "Song name",
+        modeTitle: "Song Name",
         modeTitleThenVisualizer: "Name, then visualizer",
         modeVisualizer: "Visualizer only",
         titleSeconds: "Show the name for",

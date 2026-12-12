@@ -23,7 +23,21 @@ static constexpr const struct tctl_offset tctl_offset_table[] = {
 
 static constexpr float  kTHERMAL_THROTTLE_TEMP_C     = 95.0f; // CPPC throttle
 static constexpr float  kTHERMAL_THROTTLE_CLEAR_C    = 85.0f;
-static constexpr float  kCURVE_OPTIMIZER_BLOCK_TEMP_C = 75.0f;
+// Heat guard for manual OC mode (SMU 0x5A), which takes the clocks from AMD's
+// boost algorithm; the CPPC throttle above only exists while cppcActiveMode is
+// on. Manual OC mode is also how this driver undervolts and underclocks (a
+// fixed VID at 0x61 plus a fixed frequency at 0x5C or 0x5D), so the guard
+// lowers that fixed frequency at the same VID instead of turning the mode off:
+// a lower frequency cools an overclock and an undervolt alike, while dropping
+// OC mode would give the user stock boost at stock voltage, which is hotter.
+// Limit: the user's cHTC when one was programmed this boot, else Tjmax for the
+// 105 W Ryzen 5000 parts (90 °C); the user's values come back 10 °C below it;
+// two samples (500 ms apart) in a row for each move.
+static constexpr float    kOC_THERMAL_LIMIT_DEFAULT_C = 90.0f;  // Tjmax, 105 W Ryzen 5000
+static constexpr float    kOC_THERMAL_RESTORE_HYST_C  = 10.0f;
+static constexpr uint8_t  kOC_THERMAL_SAMPLES         = 2;
+static constexpr uint32_t kOC_THERMAL_STEP_MHZ        = 200;
+static constexpr uint32_t kOC_THERMAL_FLOOR_MHZ       = 2000;
 
 bool ADDPR(debugEnabled) = false;
 uint32_t ADDPR(debugPrintDelay) = 0;
@@ -396,7 +410,7 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
         provider->tempNextSample = (next_samp + 1) % HF_TEMP_SAMPLE_LEN;
 
         // Package temperature (the average of the ring above) and package
-        // power feed the SMC keys and the thermal interlocks, so they are
+        // power feed the SMC keys and the fan guard, so they are
         // refreshed here whether or not the main sampler runs.
         provider->updatePackageTemp();
         provider->updatePackageEnergy();
@@ -2749,7 +2763,7 @@ bool AMDRyzenCPUPowerManagement::runMailboxDiagnostics(SMUDiagnosticReport &out)
 // DisableOcMode, both with Arg0 = 0 (ZenStates-Core Zen2Settings and
 // SetOcMode.ExecuteOcMode; ryzen_smu rsmu_commands.md lists 0 as "enabled"
 // for 0x5A, while 0x1000000 in that argument is the PROCHOT switch).
-// Same capability gate and thermal interlock as every other SMU write path.
+// Same capability gate as every other SMU write path.
 // Some SMU firmware does not reset the PBO scalar when OC mode is left
 // (ZenStates-Core SetOcMode), so `resetScalar` writes 1.0 (100) via 0x58
 // after a successful disable.
@@ -2757,19 +2771,17 @@ int AMDRyzenCPUPowerManagement::setOcMode(bool enable, bool resetScalar) {
     if (!smuOcSupported()) return -1;
     const uint32_t cmd = enable ? smuCmd.ocEnable : smuCmd.ocDisable;
 
-    // Thermal safety interlock, same policy as CO/PBO/cHTC: no new OC-mode
-    // transitions while the package is already hot.
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked OC mode %s (0x%X) due to high package temperature (%.1f C).\n",
-              enable ? "enable" : "disable", cmd, currentTemp);
-        return -4;
-    }
-
     int response = smuSendCmd(cmd, 0);
 
     if (response == SMU_RSP_OK) {
         smuOcModeState = enable ? 1 : 2;
+        // Any OC-mode switch ends a heat throttle: 0x5C/0x5D are not in force
+        // while 0x5A is off, and after a fresh enable the user starts again.
+        if (ocThermalThrottling) {
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle ended: OC mode was switched %s.\n",
+                  enable ? "on" : "off");
+        }
+        ocThermalForgetLocked();
         IOLog("AMDRyzenCPUPowerManagement: OC mode %s (0x%X).\n", enable ? "ENABLED" : "DISABLED", cmd);
 
         if (!enable && resetScalar && smuCmd.setScalar) {
@@ -2795,9 +2807,8 @@ int AMDRyzenCPUPowerManagement::setOcMode(bool enable, bool resetScalar) {
 // a Vermeer CCD is one CCX, so a CCD is set by writing 0x5D to each of its
 // cores, as ZenStates-Core SetFrequencyCCD does.
 // The SMU cannot read these back: the caches hold this driver's last
-// successful writes. Writes need the family's OC commands, OC mode enabled by this driver
-// this boot (another tool's enable does not count) and a package below the
-// thermal interlock.
+// successful writes. Writes need the family's OC commands and OC mode enabled by this
+// driver this boot (another tool's enable does not count).
 // ------------------------------------------------------------------
 
 int AMDRyzenCPUPowerManagement::setOverclockFreqAllCores(uint32_t mhz) {
@@ -2813,13 +2824,6 @@ int AMDRyzenCPUPowerManagement::setOverclockFreqAllCores(uint32_t mhz) {
     if (smuOcModeState != 1) {
         IOLog("AMDRyzenCPUPowerManagement: Blocked freq override (0x5C): OC mode not enabled by this driver this boot.\n");
         return -3;
-    }
-
-    // Thermal safety interlock, same policy as CO/PBO/cHTC/OC-mode.
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked freq override (0x5C) due to high package temperature (%.1f C).\n", currentTemp);
-        return -4;
     }
 
     uint32_t arg = mhz & 0xFFFFF;   // 0x5C: absolute MHz in the low 20 bits
@@ -2854,14 +2858,6 @@ int AMDRyzenCPUPowerManagement::setOverclockFreqPerCcd(const uint32_t *mhzByCcd,
     if (smuOcModeState != 1) {
         IOLog("AMDRyzenCPUPowerManagement: Blocked per-CCD freq override (0x5D): OC mode not enabled by this driver this boot.\n");
         return -3;
-    }
-
-    // Thermal safety interlock (one check up front — the whole sequence
-    // runs within a single controlLock hold, milliseconds apart).
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked per-CCD freq override (0x5D) due to high package temperature (%.1f C).\n", currentTemp);
-        return -4;
     }
 
     // ccd counts the enabled CCDs in order; the core map gives each core's
@@ -2905,19 +2901,10 @@ bool AMDRyzenCPUPowerManagement::physicalCcdForIndex(uint8_t index, uint32_t &ph
 }
 
 // Program the cHTC thermal limit (smuCmd.setTctl; Vermeer: SMU 0x56, Arg0 = °C, per
-// ryzen_smu rsmu_commands.md). Same capability gate and thermal interlock
-// policy as the PBO limits: the family must have the command, writes blocked while
-// the package is already hot. Cache updated for read-back on success.
+// ryzen_smu rsmu_commands.md). Same capability gate as the PBO limits: the
+// family must have the command. Cache updated for read-back on success.
 int AMDRyzenCPUPowerManagement::setCHTCLimit(uint32_t arg) {
     if (!smuTctlSupported()) return -1;
-
-    // Thermal safety interlock, same policy as Curve Optimizer / PBO: don't
-    // push a new thermal limit while the package is already hot.
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked cHTC limit write (0x56) due to high package temperature (%.1f C).\n", currentTemp);
-        return -4;
-    }
 
     int response = smuSendCmd(smuCmd.setTctl, arg);
 
@@ -2995,12 +2982,6 @@ int AMDRyzenCPUPowerManagement::setCurveOptimizer(uint8_t core, int8_t offset) {
         return -3;
     }
 
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked Curve Optimizer write due to high package temperature (%.1f C).\n", currentTemp);
-        return -4;
-    }
-
     uint32_t args[kSMU_ARG_COUNT] = { coreSmuMask[core] | ((uint32_t)(int32_t)offset & 0xFFFF) };
     int response = smuExecute(mp1, smuCmd.mp1CoPerCore, args, 25000);
 
@@ -3025,18 +3006,11 @@ int AMDRyzenCPUPowerManagement::setCurveOptimizer(uint8_t core, int8_t offset) {
 //   Boost ceiling       MP1, MHz
 // These are write-only SMU commands: there is no read-back, so the
 // successfully-programmed values are cached for the UI in the same way as
-// Curve Optimizer offsets. Every write is blocked while the package is
-// above the thermal interlock.
+// Curve Optimizer offsets.
 // ------------------------------------------------------------------
 
 int AMDRyzenCPUPowerManagement::setPBOLimit(uint32_t cmd, uint32_t arg, uint32_t &cacheSlot) {
     if (!rsmu.supported || cmd == 0) return -1;
-
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked SMU write 0x%X due to high package temperature (%.1f C).\n", cmd, currentTemp);
-        return -4;
-    }
 
     int response = smuSendCmd(cmd, arg);
 
@@ -3086,12 +3060,6 @@ int AMDRyzenCPUPowerManagement::setCurveOptimizerAll(int8_t offset) {
     if (!smuCoAllSupported()) return -1;
     if (offset < -30 || offset > 30) return -2;
 
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked all-core Curve Optimizer due to high package temperature (%.1f C).\n", currentTemp);
-        return -4;
-    }
-
     uint32_t args[kSMU_ARG_COUNT] = { (uint32_t)(int32_t)offset & 0xFFFF };
     int response = smuExecute(mp1, smuCmd.mp1CoAll, args, 25000);
     if (response == SMU_RSP_OK) {
@@ -3109,12 +3077,6 @@ int AMDRyzenCPUPowerManagement::setCurveOptimizerAll(int8_t offset) {
 int AMDRyzenCPUPowerManagement::setBoostLimit(uint32_t mhz) {
     if (!smuBoostLimitSupported()) return -1;
     if (mhz < 400 || mhz > 8000) return -2;
-
-    float currentTemp = PACKAGE_TEMPERATURE_perPackage[0];
-    if (currentTemp > kCURVE_OPTIMIZER_BLOCK_TEMP_C) {
-        IOLog("AMDRyzenCPUPowerManagement: Blocked boost ceiling due to high package temperature (%.1f C).\n", currentTemp);
-        return -4;
-    }
 
     uint32_t args[kSMU_ARG_COUNT] = { mhz };
     int response = smuExecute(mp1, smuCmd.mp1BoostLimit, args, 10000);
@@ -3146,6 +3108,188 @@ void AMDRyzenCPUPowerManagement::updatePackageTemp(){
             applyEPPControl();
         }
     }
+
+    // OC mode heat throttle (why: the kOC_THERMAL_* comment at the top of
+    // this file). Runs on the workloop thread that owns this timer and holds
+    // no lock, so it takes controlLock for the writes, as the app's frequency
+    // selectors do; setOverclockFreq* take no lock themselves.
+    if (controlLock) IOLockLock(controlLock);
+    if (smuOcModeState != 1) {
+        if (ocThermalThrottling)
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle ended: OC mode is off, so the fixed frequencies are not in force.\n");
+        ocThermalForgetLocked();
+    } else {
+        float limit = smuCHTCLimitCelsius ? (float)smuCHTCLimitCelsius : kOC_THERMAL_LIMIT_DEFAULT_C;
+        bool haveFreq = ocFreqMHzAllCores != 0;
+        for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i]) haveFreq = true;
+
+        if (!haveFreq) {
+            /* OC mode on, but this driver set no fixed frequency: a stock boost
+               part has no value the kext may pick safely. Say so once. */
+            if (!ocThermalNoFreqLogged) {
+                IOLog("AMDRyzenCPUPowerManagement: package at %.1f C with OC mode on and no fixed frequency set by this driver: nothing to lower (%.0f C limit).\n",
+                      currentTemp, limit);
+                ocThermalNoFreqLogged = true;
+            }
+            ocThermalHotSamples = 0;
+            ocThermalCoolSamples = 0;
+        } else if (currentTemp > limit) {
+            ocThermalCoolSamples = 0;
+            if (ocThermalHotSamples < kOC_THERMAL_SAMPLES) ocThermalHotSamples++;
+            if (ocThermalHotSamples >= kOC_THERMAL_SAMPLES) {
+                ocThermalStepLocked(currentTemp, limit);
+                ocThermalHotSamples = 0;   /* the next step waits for two more hot samples */
+            }
+        } else if (ocThermalThrottling && currentTemp < limit - kOC_THERMAL_RESTORE_HYST_C) {
+            ocThermalHotSamples = 0;
+            if (ocThermalCoolSamples < kOC_THERMAL_SAMPLES) ocThermalCoolSamples++;
+            if (ocThermalCoolSamples >= kOC_THERMAL_SAMPLES) {
+                if (ocThermalRestoreLocked()) ocThermalForgetLocked();
+                else ocThermalCoolSamples = 0;
+            }
+        } else {
+            ocThermalHotSamples = 0;
+            ocThermalCoolSamples = 0;
+        }
+    }
+    if (controlLock) IOLockUnlock(controlLock);
+}
+
+// One heat-throttle step (controlLock held): 200 MHz off every fixed frequency
+// this driver holds, never below 2000 MHz, VID untouched. Per-CCD values win,
+// because 0x5D overrides 0x5C for the cores it writes. The user's values are
+// copied out before the first step so they can be given back.
+void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
+    bool perCcd = false;
+    for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i]) perCcd = true;
+
+    /* what the step can do, before any command: at the floor it costs nothing */
+    bool lower = false;
+    if (perCcd) {
+        for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i] > kOC_THERMAL_FLOOR_MHZ) lower = true;
+    } else {
+        lower = ocFreqMHzAllCores > kOC_THERMAL_FLOOR_MHZ;
+    }
+    if (!lower) {
+        if (!ocThermalFloorLogged) {
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: the fixed frequency is already at the %u MHz floor and the package is at %.1f C. Nothing more to lower at this VID.\n",
+                  (unsigned)kOC_THERMAL_FLOOR_MHZ, tempC);
+            ocThermalFloorLogged = true;
+        }
+        return;
+    }
+
+    /* the values the user set, before this step changes them */
+    uint32_t copyAll = ocFreqMHzAllCores;
+    uint32_t copyCcd[kOC_MAX_CCDS];
+    memcpy(copyCcd, ocFreqMHzPerCcd, sizeof copyCcd);
+    bool first = !ocThermalThrottling;
+
+    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: package at %.1f C, above the %.0f C limit for %u samples.\n",
+          tempC, limit, (unsigned)kOC_THERMAL_SAMPLES);
+
+    bool anyOk = false;
+    if (perCcd) {
+        for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) {
+            uint32_t cur = ocFreqMHzPerCcd[i];
+            if (!cur || cur <= kOC_THERMAL_FLOOR_MHZ) continue;
+            uint32_t next = cur - kOC_THERMAL_STEP_MHZ;
+            if (next < kOC_THERMAL_FLOOR_MHZ) next = kOC_THERMAL_FLOOR_MHZ;
+            int rc = setOverclockFreqPerCcd(&next, 1, i);
+            if (rc != 0) {
+                IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: CCD%u step to %u MHz failed (rc %d), it keeps %u MHz.\n", i, next, rc, cur);
+                continue;
+            }
+            anyOk = true;
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: CCD%u %u -> %u MHz (VID unchanged).\n", i, cur, next);
+        }
+    } else {
+        uint32_t cur = ocFreqMHzAllCores;
+        uint32_t next = cur - kOC_THERMAL_STEP_MHZ;
+        if (next < kOC_THERMAL_FLOOR_MHZ) next = kOC_THERMAL_FLOOR_MHZ;
+        int rc = setOverclockFreqAllCores(next);
+        if (rc != 0) {
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: all-core step to %u MHz failed (rc %d), it keeps %u MHz.\n", next, rc, cur);
+        } else {
+            anyOk = true;
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: all cores %u -> %u MHz (VID unchanged).\n", cur, next);
+        }
+    }
+
+    if (!anyOk) {
+        /* no command took effect: leave the throttle as it was and keep the
+           counters, so the next try waits two more hot samples */
+        if (first) {
+            ocThermalThrottling = false;
+            ocThermalStartC = 0.0f;
+            ocThermalMHz = 0;
+        }
+        return;
+    }
+
+    if (first) {
+        ocThermalThrottling = true;
+        ocThermalStartC = tempC;
+        ocUserFreqMHzAllCores = copyAll;
+        memcpy(ocUserFreqMHzPerCcd, copyCcd, sizeof ocUserFreqMHzPerCcd);
+        IOLog("AMDRyzenCPUPowerManagement: OC heat throttle on: the user's fixed frequencies are kept and come back when the package has cooled %.0f C below the limit. OC mode and the VID stay as they are.\n",
+              kOC_THERMAL_RESTORE_HYST_C);
+    }
+
+    /* highest fixed MHz in force now, for selector 49 */
+    uint32_t highest = ocFreqMHzAllCores;
+    for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i] > highest) highest = ocFreqMHzPerCcd[i];
+    ocThermalMHz = highest;
+}
+
+// Give the user's own fixed frequencies back (controlLock held). Returns false
+// when an SMU command failed; the caller then tries again on cool samples.
+bool AMDRyzenCPUPowerManagement::ocThermalRestoreLocked(void) {
+    bool ok = true;
+    if (ocUserFreqMHzAllCores) {
+        if (setOverclockFreqAllCores(ocUserFreqMHzAllCores) != 0) {
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: restoring the all-core %u MHz failed.\n", ocUserFreqMHzAllCores);
+            ok = false;
+        }
+    }
+    for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) {
+        uint32_t mhz = ocUserFreqMHzPerCcd[i];
+        if (!mhz) continue;
+        if (setOverclockFreqPerCcd(&mhz, 1, i) != 0) {
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: restoring CCD%u %u MHz failed.\n", i, mhz);
+            ok = false;
+        }
+    }
+    if (!ok) {
+        IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: the restore is not complete; it is tried again on the next cool samples.\n");
+        return false;
+    }
+    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle off: the package cooled %.0f C below the limit, the fixed frequencies are the user's own again (VID unchanged).\n",
+          kOC_THERMAL_RESTORE_HYST_C);
+    return true;
+}
+
+// Drop the throttle bookkeeping without sending anything. controlLock held (or
+// no IO to race with, as in setOcMode under the same lock).
+void AMDRyzenCPUPowerManagement::ocThermalForgetLocked(void) {
+    ocThermalHotSamples = 0;
+    ocThermalCoolSamples = 0;
+    ocThermalThrottling = false;
+    ocThermalFloorLogged = false;
+    ocThermalStartC = 0.0f;
+    ocThermalMHz = 0;
+    ocUserFreqMHzAllCores = 0;
+    memset(ocUserFreqMHzPerCcd, 0, sizeof ocUserFreqMHzPerCcd);
+}
+
+// The user wrote a fixed frequency: that value is the truth now, and the
+// throttle's copy of their old one is meaningless (controlLock held by the
+// selector that checked the write succeeded).
+void AMDRyzenCPUPowerManagement::ocThermalEndOnUserFreqWrite(void) {
+    if (!ocThermalThrottling) return;
+    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle ended: the user set a fixed frequency while it ran (it was at %u MHz).\n",
+          ocThermalMHz);
+    ocThermalForgetLocked();
 }
 
 void AMDRyzenCPUPowerManagement::updatePackageEnergy(){
@@ -3441,7 +3585,9 @@ bool AMDRyzenCPUPowerManagement::initSuperIO(uint16_t *chipIntel, bool allowUnlo
     // (if any) is read, they report 0 like the old locked read did.
     for (size_t i = 0; i < kMAX_FANS; i++) fanRPMCache[i] = 0;
     // Pass allowUnlock to NCT668X to prevent unprivileged firmware unlock
-    if(!superIO) superIO = ISSuperIONCT668X::getDevice(&savedSMCChipIntel, allowUnlock);
+    // The board name picks the NCT6687D fan map (MSI's NCT6687D-R boards).
+    if(!superIO) superIO = ISSuperIONCT668X::getDevice(&savedSMCChipIntel, allowUnlock,
+                                                       boardInfoValid ? boardName : nullptr);
     // Only privileged callers may clear the NCT67XX I/O-space lock.
     if(!superIO) superIO = ISSuperIONCT67XXFamily::getDevice(&savedSMCChipIntel, allowUnlock);
     // Only privileged callers may write the IT86XXE 16-bit tachometer enable register (0x0c).
@@ -3458,6 +3604,8 @@ bool AMDRyzenCPUPowerManagement::initSuperIO(uint16_t *chipIntel, bool allowUnlo
         lastPWMAssertMs[i] = 0;
     }
     fanTelemetryLastMs = 0;
+    voltageDemandMs = 0;
+    voltageLastMs = 0;
     firmwareTempLastMs = 0;
     firmwareTempTrustedMs = 0;
     // Reset per-curve hysteresis state on re-probe
@@ -3535,9 +3683,14 @@ void AMDRyzenCPUPowerManagement::refreshFanTelemetryIfStale() {
     fanTelemetryLastMs = now;
     // RPMs first: under firmware control the duty register reads 0 and
     // updateFanControl() estimates the duty from the tachometer just read.
+    const bool voltagesWanted = voltageDemandMs != 0 && now - voltageDemandMs < kVOLTAGE_DEMAND_WINDOW_MS;
     superIO->beginAccess();
     superIO->updateFanRPMS();
     superIO->updateFanControl();
+    if (voltagesWanted) {
+        superIO->updateVoltages();
+        voltageLastMs = now;
+    }
     superIO->endAccess();
 
     int fans = superIO->getNumberOfFans();

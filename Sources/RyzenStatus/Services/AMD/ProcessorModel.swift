@@ -200,6 +200,7 @@ actor ProcessorModel {
 
         func set(version: String) {
             lock.lock(); _kextVersion = version; lock.unlock()
+            AmdKextVersionCheck.loadedVersion = version
         }
         func setBaseboard(valid: Bool, vendor: String, name: String) {
             lock.lock()
@@ -215,6 +216,7 @@ actor ProcessorModel {
             _boardName = "Unknown"
             _boardVendor = "Unknown"
             lock.unlock()
+            AmdKextVersionCheck.loadedVersion = ""
         }
     }
     nonisolated let identityCache = IdentityCache()
@@ -329,10 +331,11 @@ actor ProcessorModel {
             return AMDSmuPMTable.isFresh(ageMs: age)
         }
         /// Cached SMU-native socket power (SOCKET_POWER), valid only while
-        /// the snapshot is fresh (kext timer alive). 0 when absent/stale.
+        /// the snapshot is fresh (kext timer alive). 0 when absent/stale or
+        /// unmapped in the table's layout.
         var freshSocketPowerW: Double {
             guard let d = decoded, isFresh else { return 0 }
-            return max(0, Double(d.summary.socketPowerW))
+            return d.summary.socketPowerW.map { max(0, Double($0)) } ?? 0
         }
         /// Cached per-slot SMU effective clocks in MHz (index = table slot,
         /// value 0 for disabled slots). Empty when absent/stale.
@@ -960,6 +963,8 @@ actor ProcessorModel {
     }
 
     /// Human-readable message for failed kernel write calls (localized).
+    /// Other failures go through `AmdWriteStatus`: never the raw IOKit text
+    /// ("(iokit/common) not ready"), which said nothing a user can act on.
     nonisolated static func privilegeHint(for status: kern_return_t) -> String? {
         if status == kIOReturnNotPrivilegedCode {
             return NSLocalizedString(
@@ -968,7 +973,7 @@ actor ProcessorModel {
             )
         }
         if status != KERN_SUCCESS {
-            return String(cString: mach_error_string(status))
+            return AmdWriteStatus.localized(status)
         }
         return nil
     }
@@ -1664,11 +1669,17 @@ actor ProcessorModel {
     final class FavoriteThreadsCache: @unchecked Sendable {
         private let lock = NSLock()
         private var _threads: Set<Int> = []
+        private var _scores: [UInt8] = []
         var value: Set<Int> {
             lock.lock(); defer { lock.unlock() }; return _threads
         }
-        func set(_ threads: Set<Int>) {
-            lock.lock(); _threads = threads; lock.unlock()
+        /// CPPC HighestPerformance per logical thread, trimmed to the
+        /// threads that exist; empty when the ranking is unsupported.
+        var scores: [UInt8] {
+            lock.lock(); defer { lock.unlock() }; return _scores
+        }
+        func set(_ threads: Set<Int>, scores: [UInt8] = []) {
+            lock.lock(); _threads = threads; _scores = scores; lock.unlock()
         }
     }
     nonisolated let favoriteThreadsCache = FavoriteThreadsCache()
@@ -1682,7 +1693,7 @@ actor ProcessorModel {
             supported: supported,
             scores: scores,
             logicalThreadCount: logicalThreadCount
-        ))
+        ), scores: supported ? Array(scores.prefix(max(0, logicalThreadCount))) : [])
     }
 
     /// Per-core C6 residency percentage (kext 1.20.0+, selector 32).
@@ -1866,7 +1877,10 @@ actor ProcessorModel {
         }
     }
 
-    /// Every fan header the kext reports. Names are the hardware's; the
+    /// Every fan header the kext reports, less the channels the chip says
+    /// the board did not wire. `id` stays the kext's channel index, so a
+    /// left-out channel leaves a gap and curve mappings, names and hidden
+    /// flags keep pointing at the same header. Names are the hardware's; the
     /// names the user gives fans live in `FanState.customName`.
     nonisolated func getFans(includeNames: Bool = true) -> [FanSnapshot] {
         let fansRes = kernelGetUInt64(count: 1, selector: AMDKextSelector.fanCountRead.id)
@@ -1880,18 +1894,43 @@ actor ProcessorModel {
         let kextVer = identityCache.kextVersion
         var fans: [FanSnapshot] = []
         for i in 0..<numFans {
+            let raw = (i < fanCtrls.count) ? fanCtrls[i] : 0
+            guard AMDFanSafety.isHeaderWired(raw: raw) else { continue }
             let name = includeNames
                 ? kernelGetString(selector: AMDKextSelector.fanName, args: [UInt64(i)])
                 : ""
             let finalName = name.isEmpty ? "Fan \(i + 1)" : name
 
             let rawRPM = (i < fanRpms.count) ? fanRpms[i] : 0
-            let raw = (i < fanCtrls.count) ? fanCtrls[i] : 0
             let decoded = AMDFanSafety.decodeSelector94(raw: raw, rawRPM: rawRPM, kextVersion: kextVer)
 
             fans.append(FanSnapshot(id: i, name: finalName, rpm: decoded.rpm, rpmValid: decoded.rpmValid, throttle: decoded.throttle, isOverridden: !decoded.isAuto))
         }
         return fans
+    }
+
+    // MARK: - Board voltages (Super I/O, kext 3.44.0+)
+
+    /// The Super I/O analog inputs (selectors 104-106), or nil when the kext
+    /// is older than 3.44.0, has no Super I/O chip, or the chip has no
+    /// inputs. `knownPins` are the chip's input names from an earlier call
+    /// for the same chip; selector 106 is only asked when they are missing.
+    nonisolated func getSuperIOVoltages(knownPins: [String] = []) -> SuperIOVoltageReading? {
+        let kextVer = identityCache.kextVersion
+        guard !kextVer.isEmpty, kextVer.compare("3.44.0", options: .numeric) != .orderedAscending else { return nil }
+        let info = kernelGetUInt64(count: 3, selector: AMDKextSelector.superIOVoltageInfo.id)
+        guard info.count == 3 else { return nil }
+        let count = min(Int(info[0]), 24)
+        guard count > 0, info[2] > 0 else { return nil }
+        let raw = kernelGetUInt64(count: count, selector: AMDKextSelector.superIOVoltageRead.id)
+        guard raw.count == count else { return nil }
+        let pins = knownPins.count == count
+            ? knownPins
+            : (0..<count).map { kernelGetString(selector: AMDKextSelector.superIOVoltageName.id, args: [UInt64($0)]) }
+        return SuperIOVoltageReading(
+            chipID: UInt16(truncatingIfNeeded: info[1]),
+            step10uV: UInt16(truncatingIfNeeded: info[2]),
+            inputs: (0..<count).map { SuperIOVoltageInput(index: $0, raw: raw[$0], pin: pins[$0]) })
     }
 
     // MARK: - SMC Fan Control
@@ -2102,15 +2141,17 @@ actor ProcessorModel {
     /// cached ProcessorParameters (0x6F) bitfield for context, the OC-mode
     /// cache state (`AMDOcMode` codes), and — S8.2 — whether frequency
     /// overrides are accepted (slot [3]; 0 on pre-1.29 kexts, which shipped
-    /// it reserved). Returns nil on pre-1.28 kexts or when the connection is
-    /// down.
-    nonisolated func getOcCapability() -> (supported: Bool, procParamsRaw: UInt32, modeCode: UInt64, freqSupported: Bool)? {
-        var output: [UInt64] = [0, 0, 0, 0]
-        var outputCount: UInt32 = 4
+    /// it reserved), and — kext 3.45.0+ — the OC heat throttle's slots
+    /// [4..6] (`AMDOcThermal`; nil while nothing is held and on older kexts).
+    /// Returns nil on pre-1.28 kexts or when the connection is down.
+    nonisolated func getOcCapability() -> (supported: Bool, procParamsRaw: UInt32, modeCode: UInt64, freqSupported: Bool, thermal: AMDOcThermal?)? {
+        var output = [UInt64](repeating: 0, count: 7)
+        var outputCount: UInt32 = 7
         let res = safeIOConnectCallMethod(AMDKextSelector.ocCapability.id, nil, 0, nil, 0,
                                           &output, &outputCount, nil, nil)
         guard res == KERN_SUCCESS, outputCount >= 4 else { return nil }
-        return (output[0] == 1, UInt32(truncatingIfNeeded: output[1]), output[2], output[3] == 1)
+        return (output[0] == 1, UInt32(truncatingIfNeeded: output[1]), output[2], output[3] == 1,
+                AMDOcThermal.parse(Array(output.prefix(Int(outputCount)))))
     }
 
     /// Enable or disable Vermeer OC mode (RSMU 0x5A/0x5B — semantics pinned

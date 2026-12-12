@@ -45,6 +45,12 @@ final class AmdPresetController: ObservableObject {
     /// Non-nil when the last `apply` was denied by the kext (no root / no -amdpnopchk).
     @Published private(set) var privilegeMessage: String?
 
+    /// Why the saved choice the app put back on its own (after the kext
+    /// loads, after wake) did not land. Shown inline on the AMD Ryzen Power
+    /// page, never as an alert: nobody clicked anything, and the alert used
+    /// to wait until the page opened to show the raw IOKit text.
+    @Published private(set) var automaticReapplyFailure: String?
+
     // MARK: - Private
 
     private var cancellables = Set<AnyCancellable>()
@@ -84,17 +90,26 @@ final class AmdPresetController: ObservableObject {
     /// Puts the user's saved custom profile or preset back: after the kext
     /// loads, which starts from firmware defaults, and after wake. Not while
     /// Auto EPP owns the power settings; Gaming Mode re-applies Extreme.
+    /// Nobody asked for these writes, so a "not ready" answer is retried
+    /// quietly and a failure that stays is shown inline, not as an alert.
     func reapplySaved() async {
         if AmdSettingsStore.shared.gamingModeActive || GamingModeService.shared.isActive {
-            await withPresetTransaction(.extreme)
+            await withPresetTransaction(.extreme, automatic: true)
             AdaptivePowerService.shared.limitsReapplied()
             return
         }
-        guard !AmdSettingsStore.shared.autoEppEnabled else { return }
+        guard !AmdSettingsStore.shared.autoEppEnabled else {
+            // Auto EPP applies its own preset: an old failure is moot.
+            automaticReapplyFailure = nil
+            return
+        }
         if let name = selectedCustomName, let profile = customProfiles.first(where: { $0.name == name }) {
-            _ = await ProcessorModel.shared.applyPowerProfile(profile)
+            let result = await AmdNotReadyRetry.run(
+                attempt: { await ProcessorModel.shared.applyPowerProfile(profile) },
+                notReady: { $0.notReady })
+            automaticReapplyFailure = result.succeeded ? nil : result.firstFailureMessage
         } else if let preset = AMDPowerPreset.saved() {
-            await withPresetTransaction(preset)
+            await withPresetTransaction(preset, automatic: true)
         }
         AdaptivePowerService.shared.limitsReapplied()
     }
@@ -103,12 +118,15 @@ final class AmdPresetController: ObservableObject {
 
     /// Applies `preset` to the kext: stops Auto EPP if active, writes the
     /// preset's profile for this CPU (`AMDPowerPreset.profile(for:)`),
-    /// persists the choice, and surfaces privilege errors.
+    /// persists the choice, and surfaces privilege errors. A write that does
+    /// not land in full (refused, timed out, unsupported) puts back the saved
+    /// EPP, custom profile and Auto EPP switch it changed.
     ///
     /// Called from both `AmdPowerSettingsView.presetCard` and `AmdControlSection.presetButton`.
     func apply(_ preset: AMDPowerPreset) {
         let previousManualEpp = AmdSettingsStore.shared.manualEpp
         let previousCustomName = selectedCustomName
+        let autoEppWasOn = AutoEppService.shared.isActive
         // The preset's EPP becomes the manual one first: switching Auto EPP
         // off below writes the manual EPP, which must not race the preset's
         // own write with a different value.
@@ -123,10 +141,19 @@ final class AmdPresetController: ObservableObject {
 
         Task {
             let result = await withPresetTransaction(preset)
-            if result.privilegeDenied {
+            if !result.succeeded {
                 AmdSettingsStore.shared.manualEpp = previousManualEpp
                 if self.selectedCustomName == nil {
                     self.setSelectedCustom(previousCustomName)
+                    // The transaction put a saved preset back; a custom
+                    // profile that was in force is written back here.
+                    if !autoEppWasOn, let name = previousCustomName,
+                       let restored = await self.restore(.custom(name)) {
+                        self.privilegeMessage = PowerChoiceRestore.message(applied: result, restored: restored)
+                    }
+                }
+                if autoEppWasOn && !AutoEppService.shared.isActive {
+                    AutoEppService.shared.setEnabled(true)
                 }
             }
         }
@@ -136,20 +163,36 @@ final class AmdPresetController: ObservableObject {
 
     /// Applies a custom profile the way `apply(_:)` applies a preset: Auto EPP
     /// stops, the profile is written, and on success it becomes the one shown
-    /// as selected.
+    /// as selected. Any failure puts back what was saved before.
     @discardableResult
     func apply(custom profile: AMDPowerProfile) async -> AMDPowerProfileApplyResult {
         let previousManualEpp = AmdSettingsStore.shared.manualEpp
+        let autoEppWasOn = AutoEppService.shared.isActive
         if let epp = profile.epp { AmdSettingsStore.shared.manualEpp = epp }
         if AutoEppService.shared.isActive {
             AutoEppService.shared.setEnabled(false, restore: false)
         }
         let result = await ProcessorModel.shared.applyPowerProfile(profile)
-        if result.privilegeDenied {
+        if !result.succeeded {
+            // Not only a privilege denial: a timeout or an unsupported lever
+            // also means the CPU is not running this profile, so it does not
+            // become the saved one and the preset in force stays saved.
             AmdSettingsStore.shared.manualEpp = previousManualEpp
-            privilegeMessage = result.firstFailureMessage
+            // The levers that landed are written back to the choice still
+            // saved, once; a failed restore is reported, not retried.
+            let target = PowerChoiceRestore.target(autoEppDriving: autoEppWasOn,
+                                                   customInForce: selectedCustomName,
+                                                   savedPreset: AMDPowerPreset.saved(),
+                                                   failed: .custom(profile.name))
+            var restored: AMDPowerProfileApplyResult?
+            if let target { restored = await restore(target) }
+            privilegeMessage = PowerChoiceRestore.message(applied: result, restored: restored)
+            if autoEppWasOn && !AutoEppService.shared.isActive {
+                AutoEppService.shared.setEnabled(true)
+            }
         } else {
             privilegeMessage = nil
+            automaticReapplyFailure = nil
             AmdSettingsStore.shared.amdPowerPreset = nil
             selectedPreset = nil
             setSelectedCustom(profile.name)
@@ -202,9 +245,9 @@ final class AmdPresetController: ObservableObject {
     /// Applies a preset transactionally: the persisted `amdPowerPreset` key is
     /// written *before* the kext is touched, so a crash between the kext write
     /// and `UserDefaults.set` can never leave hardware and UI out of sync.
-    /// If the kext denies the write (`kIOReturnNotPrivileged`), the key is
-    /// rolled back to its previous value so the UI never advertises a preset
-    /// the kext rejected.
+    /// If any lever fails (a privilege denial, a timeout, an unsupported or
+    /// out-of-range answer), the key is rolled back to its previous value so
+    /// the UI never advertises a preset the kext did not take.
     ///
     /// Internal so `GamingModeService` can reuse it for its activate/deactivate/
     /// restoreIfNeeded paths (it does NOT touch Auto EPP — callers that need
@@ -215,11 +258,16 @@ final class AmdPresetController: ObservableObject {
     /// write / kext write / rollback steps. The kext apply itself runs even if
     /// the controller has been released; only the published state needs `self`.
     ///
+    /// `automatic` marks a write the app makes on its own (`reapplySaved`):
+    /// a "not ready" answer is retried quietly (`AmdNotReadyRetry`), and a
+    /// failure goes to `automaticReapplyFailure`, shown inline, instead of
+    /// `privilegeMessage`, which the settings page shows as an alert.
+    ///
     /// - Warning: do NOT call this re-entrantly from inside `apply` — the
     ///   chain tasks await each other's values on the MainActor, so a nested
     ///   transaction would deadlock.
     @discardableResult
-    func withPresetTransaction(_ preset: AMDPowerPreset) async -> AMDPowerProfileApplyResult {
+    func withPresetTransaction(_ preset: AMDPowerPreset, automatic: Bool = false) async -> AMDPowerProfileApplyResult {
         let previous = presetQueueTail
         let sequence = presetQueueSequence
         presetQueueSequence += 1
@@ -232,17 +280,41 @@ final class AmdPresetController: ObservableObject {
             AmdSettingsStore.shared.amdPowerPreset = preset.rawValue
             self?.selectedPreset = preset
 
-            let result = await ProcessorModel.shared.applyPreset(preset)
+            let result: AMDPowerProfileApplyResult
+            if automatic {
+                result = await AmdNotReadyRetry.run(
+                    attempt: { await ProcessorModel.shared.applyPreset(preset) },
+                    notReady: { $0.notReady })
+            } else {
+                result = await ProcessorModel.shared.applyPreset(preset)
+            }
 
-            if result.privilegeDenied {
-                // Roll back: the kext never accepted the preset, so the
+            if !result.succeeded {
+                // Roll back: the kext did not take the whole preset, so the
                 // persisted key must not claim it did. Keep the error visible.
                 AmdSettingsStore.shared.amdPowerPreset = previousKey
-                self?.selectedPreset = previousKey.flatMap(AMDPowerPreset.init(rawValue:))
-                self?.privilegeMessage = result.firstFailureMessage
+                let previousPreset = previousKey.flatMap(AMDPowerPreset.init(rawValue:))
+                self?.selectedPreset = previousPreset
+                // The levers that landed are written back to the choice
+                // still saved, once; a failed restore is reported, not retried.
+                var restored: AMDPowerProfileApplyResult?
+                if let self, let target = PowerChoiceRestore.target(
+                    autoEppDriving: self.autoPreset != nil,
+                    customInForce: self.selectedCustomName,
+                    savedPreset: previousPreset,
+                    failed: .preset(preset)) {
+                    restored = await self.restore(target)
+                }
+                let message = PowerChoiceRestore.message(applied: result, restored: restored)
                     ?? "Requires admin privileges (-amdpnopchk)."
+                if automatic {
+                    self?.automaticReapplyFailure = message
+                } else {
+                    self?.privilegeMessage = message
+                }
             } else {
                 self?.privilegeMessage = nil
+                self?.automaticReapplyFailure = nil
             }
             return result
         }
@@ -253,6 +325,18 @@ final class AmdPresetController: ObservableObject {
         // so the chain must keep pointing at it).
         if presetQueueSequence == sequence + 1 { presetQueueTail = nil }
         return result
+    }
+
+    /// Writes `target` back to the kext directly, outside the transaction
+    /// queue (a transaction calls this), so it never chains or retries.
+    private func restore(_ target: PowerChoiceRestore) async -> AMDPowerProfileApplyResult? {
+        switch target {
+        case .preset(let preset):
+            return await ProcessorModel.shared.applyPreset(preset)
+        case .custom(let name):
+            guard let profile = customProfiles.first(where: { $0.name == name }) else { return nil }
+            return await ProcessorModel.shared.applyPowerProfile(profile)
+        }
     }
 
     func refreshPresetClass() async {
