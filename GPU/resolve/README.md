@@ -80,6 +80,14 @@ one of root's first, checks the copy against the `SHA256SUMS` the build left the
 and installs only what is in the copy, which is removed when the script ends. A folder built
 before has no `SHA256SUMS`: the script then stops and says to build again.
 
+`install` writes down the SHA-256 of the library it put in place in
+`installed-vcnresolve.txt`, next to it. From then on `install` replaces the library, and
+`uninstall` removes it, only while its SHA-256 is that one. A file that changed since, or
+that something else put there, is left alone: `check` says so, and the scripts tell you to
+look at the file and to remove it by hand. A library installed by an earlier version of the
+script has no such line; it counts as ours while it is a plain file of root's that others
+cannot write.
+
 A Resolve update replaces the executable, and with it the load command. `check` then says
 "install again". `uninstall` removes the command, signs Resolve again, and deletes the
 library.
