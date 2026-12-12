@@ -56,6 +56,25 @@ when they fail: it lets in only these plug-ins and the next run needs it.
 Every tool has `--help`. The `check` commands change nothing and need no `sudo`. Run them
 first.
 
+## As root, from a checked copy
+
+The parts are built in folders that belong to your user (`decode/build`, `jpeg/build`,
+`resolve/build`). A script run with `sudo` does not run or install anything straight from
+those folders. `loader.sh`, `jpeg.sh` and `resolve.sh` first copy what they take from a
+folder into one of root's (`/private/tmp/ryzenstatus-pkg.XXXXXX`, removed when the script
+ends), check the copy against the `SHA256SUMS` the build left in the folder, and take the
+kext, the library and the helpers only from there. `encoder.sh` does the same with its
+package. Messages still name the folder you built in.
+
+`./build.sh` writes the `SHA256SUMS` of each folder. A folder built before has none: as root,
+`check`, `install` and `uninstall` then stop with exit status 1 before running anything from
+it and say to build again. A file that changed after the build stops the script the same
+way. A `--kext` or `--bundles` of another folder needs a `SHA256SUMS` of its own.
+
+Inside RyzenStatus GPU.app the scripts run from the copy of root's that the app made and
+checked before, so nothing is copied again. A `check` run as your user, without `sudo`, uses
+the folders as they are: nothing of it runs as root.
+
 ## Undo everything
 
 To remove every part this repository installed, in a safe order (EFI kexts first, decoders

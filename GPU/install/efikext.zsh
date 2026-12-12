@@ -4,10 +4,13 @@
 #
 # The script that sources it sets, before calling anything here:
 #   KNAME       the kext's name without ".kext", as kextentry knows it: VCNVTLoader
-#   KEXT        the built kext to install
+#   KEXT        the built kext to install. As root, outside the app, the one in the checked
+#               copy of its folder (stage_file, common.zsh), which the script makes before
+#               reading this: root installs nothing out of a folder that belongs to the user
 #   KEXEC       the executable inside it: VCNVTLoader
 #   KOFFARG     the kext's own boot argument that switches it off: -vcnvtoff
-#   ENTRY       decode/build/kextentry, the config.plist editor
+#   ENTRY       decode/build/kextentry, the config.plist editor; as root, outside the app,
+#               the one in the checked copy of its folder (stage_file)
 #   SCRIPT      its own name, for messages: loader.sh
 #   CMD         the command being run (install, uninstall, check)
 #   EFI_ID      the partition given with --efi, or empty
@@ -30,6 +33,9 @@
 # Ctrl-C, and a run cut there by a power loss is repaired by the next one.
 
 NAME=$KNAME.kext
+# The folder the kext comes from, for check's messages: taken here, before a script swaps in
+# the checked copy root installs from (stage_file), whose folder is a temporary one.
+KEXT_AT=${KEXT:h:t}
 die() { print -r -u2 -- "error: $*"; exit 1; }
 
 # Prints the version, or nothing. PlistBuddy writes "File Doesn't Exist, Will Create" to
@@ -123,9 +129,9 @@ efi_row() { # id name media mount-point
   local entry=$OC_ENTRY kext=$OC_KEXT
   [[ $OC_ENTRY == differs ]] && entry="there with other settings ($ENTRY_DETAIL)"
   [[ $OC_ENTRY == unreadable ]] && entry="config.plist could not be read ($ENTRY_DETAIL)"
-  [[ $OC_KEXT == current ]] && kext="the one in ${KEXT:h:t}/${KEXT:t}"
-  [[ $OC_KEXT == outdated ]] && kext="another build than ${KEXT:h:t}/${KEXT:t}"
-  [[ $OC_KEXT == unknown ]] && kext="there (no build in ${KEXT:h:t} to compare it with)"
+  [[ $OC_KEXT == current ]] && kext="the one in $KEXT_AT/$KEXT:t"
+  [[ $OC_KEXT == outdated ]] && kext="another build than $KEXT_AT/$KEXT:t"
+  [[ $OC_KEXT == unknown ]] && kext="there (no build in $KEXT_AT to compare it with)"
   if [[ $OC_KEXT != missing ]]; then
     if [[ $OC_USABLE == yes ]]; then
       [[ -n $USABLE_YES ]] && kext+=", $USABLE_YES"
@@ -183,10 +189,12 @@ efi_record_look() {
 
 # ---- install and uninstall -------------------------------------------------------------------
 # The partition this run mounted (OPEN_ID, in common.zsh) is unmounted again however the run
-# ends.
+# ends, and the checked copies root took the part's files from (stage_build, common.zsh) are
+# removed.
 cleanup() {
   [[ -n $OPEN_ID ]] && efi_close "$OPEN_ID"
   OPEN_ID=""
+  stage_cleanup
 }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT TERM HUP
@@ -396,9 +404,11 @@ kext_install() {
   else
     record_write $KNAME "$(efi_field $EFI_ID 'Disk / Partition UUID')" "$(efi_field $EFI_ID 'Volume Name')" $EFI_ID $KBUNDLE "$(kext_file_version "$KEXT")" "$(kext_hash "$KEXT")"
   fi
+  # the version is read before cleanup: it removes the checked copy root took the kext from
+  local version=$(kext_file_version "$KEXT")
   cleanup
   print
-  print -r -- "Done. $KNAME $(kext_file_version "$KEXT") is on the EFI and listed in config.plist."
+  print -r -- "Done. $KNAME $version is on the EFI and listed in config.plist."
   rescue_note
 }
 

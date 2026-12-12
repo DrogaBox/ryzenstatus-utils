@@ -196,16 +196,20 @@ stage_cleanup() {
 # the script ran, and as the user nothing runs as root from anywhere: both take the folder
 # itself.
 # Sets STAGE_DIR to the folder to use. Returns 1, with STAGE_WHY set, when root has no
-# checked copy: then nothing of the part may run or be installed.
+# checked copy: then nothing of the part may run or be installed. A folder inside a copy
+# made in this run is a checked one already, and is not copied again.
 typeset -gA STAGE_OF
 STAGE_OF=()
 STAGE_DIR=""
 stage_build() { # folder
-  local src=${1:A}
+  local src=${1:A} d
   STAGE_WHY=""
   STAGE_DIR=$src
   (( IN_APP || EUID != 0 )) && return 0
   if [[ -z ${STAGE_OF[$src]:-} ]]; then
+    for d in $STAGE_OF; do
+      [[ $src == $d || $src == $d/* ]] && return 0
+    done
     stage_package "$src" listed || return 1
     STAGE_OF[$src]=$STAGE_PKG
   fi
@@ -223,6 +227,14 @@ stage_file() { # file
     return 1
   fi
   STAGE_DIR=$STAGE_DIR/${f:t}
+}
+# What a script says when root has no checked copy of a part, and then it ends. The script's
+# traps remove the copies made until then.
+stage_stop() { # script name
+  print -r -u2 -- "$1: as root it runs and installs only what it could copy into a folder of root's and check first, and it could not make that copy:"
+  print -r -u2 -- "  ${STAGE_WHY:-the folder of the part could not be copied}"
+  print -r -u2 -- "Nothing was changed. Build again with ./build.sh, or take a new package: both bring the SHA256SUMS of the folder, and a folder from before has none."
+  exit 1
 }
 
 # ---- the GPU sensors' commands in /usr/local/bin ---------------------------------------------
