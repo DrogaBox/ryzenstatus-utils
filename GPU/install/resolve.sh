@@ -205,10 +205,18 @@ do_install() {
     exit 1
   fi
   not_running install
-  # The library first: the executable then names a file that is already there.
+  # The library first: the executable then names a file that is already there. The copy is
+  # made under a name only this run knows: mktemp makes the file itself, in the folder of the
+  # library, so nobody can put a file of that name there first.
   /bin/mkdir -p "$LIB_DIR" || exit 1
-  local tmp="$LIB_DIR/.$LIB_NAME.new"
-  /bin/cp -f "$BUILD/$LIB_NAME" "$tmp" && /bin/chmod 755 "$tmp" && /bin/mv -f "$tmp" "$LIB" || { /bin/rm -f "$tmp"; exit 1; }
+  local tmp=$(/usr/bin/mktemp "$LIB_DIR/.vcnresolve.XXXXXX") ||
+    { print -r -u2 -- "Could not make a temporary file in $LIB_DIR. Nothing was changed."; exit 1; }
+  RES_TMP=$tmp
+  if ! { /bin/cp -f "$BUILD/$LIB_NAME" "$tmp" && /bin/chmod 755 "$tmp" && /bin/mv -f "$tmp" "$LIB"; }; then
+    print -r -u2 -- "Could not put the library in $LIB_DIR. Nothing was changed."
+    exit 1
+  fi
+  RES_TMP=""
   if (( ! TEST_MODE )); then
     /usr/sbin/chown root:wheel "$LIB" "$LIB_DIR"
     /bin/chmod 755 "$LIB_DIR"
@@ -252,7 +260,12 @@ take_build() {
   (( ! IN_APP && EUID == 0 )) || return 0
   stage_build "$BUILD" && BUILD=$STAGE_DIR || stage_stop resolve.sh
 }
+# RES_TMP names the temporary copy of the library while install makes it, so that the traps
+# can remove it when the script ends before it is moved into place.
+RES_TMP=""
 res_cleanup() {
+  [[ -z $RES_TMP ]] || /bin/rm -f -- "$RES_TMP"
+  RES_TMP=""
   stage_cleanup
 }
 trap res_cleanup EXIT
