@@ -19,6 +19,11 @@
 #   --kext DIR         the kext to install (default jpeg/build/VCNJpeg.kext)
 #   --json             with check: print the result as one JSON object (for a front end)
 #
+# Run as root (sudo) in Terminal, the kext and kextentry are taken from a checked copy of
+# the folders they were built in, never from the folders themselves: the copies are made and
+# checked against each folder's SHA256SUMS before anything in them runs. A build writes that
+# list; a folder built before builds did has none, and is built again first.
+#
 # What install changes is described in install/efikext.zsh: the kext is copied into
 # EFI/OC/Kexts and one entry is added to Kernel > Add after Lilu, with a backup of
 # config.plist written first and the edit verified.
@@ -92,6 +97,16 @@ USABLE_YES=""
 USABLE_NO="cannot be used"
 source $SELF_DIR/efikext.zsh
 
+# What check says about where the kext comes from: the folder it was built in, not the copy
+# root makes of it below.
+KEXT_IN=$KEXT
+# As root, outside the app, the kext and the helper that edits config.plist are taken from a
+# checked copy of the folder they were built in (stage_file, common.zsh), never from the
+# folder itself, which belongs to the user: two folders here, jpeg/build and decode/build.
+if (( ! IN_APP && EUID == 0 )); then
+  stage_file "$KEXT" && KEXT=$STAGE_DIR && stage_file "$ENTRY" && ENTRY=$STAGE_DIR || stage_stop jpeg.sh
+fi
+
 # Sets JPEG_BUILD (this macOS build) and JPEG_VALUE, its "jpeg" value in
 # validated-builds.json: true, untested-on-gpu, false, or empty when the build is not listed.
 # VCNVT_FAKE_BUILD is for testing only, and only with check, like in decoders.sh.
@@ -121,7 +136,7 @@ preflight() {
 
   # 1. the kext and the helper that edits config.plist are built
   if [[ ! -f $KEXT/Contents/MacOS/$KEXEC || ! -f $KEXT/Contents/Info.plist ]]; then
-    add_check jpeg-kext "JPEG kext built" fail "$(pick "no VCNJpeg.kext in ${KEXT:h}; build it with ./build.sh jpeg (tools/bootstrap.sh once before)" "no VCNJpeg.kext inside RyzenStatus GPU.app; $APP_DAMAGED")"
+    add_check jpeg-kext "JPEG kext built" fail "$(pick "no VCNJpeg.kext in ${KEXT_IN:h}; build it with ./build.sh jpeg (tools/bootstrap.sh once before)" "no VCNJpeg.kext inside RyzenStatus GPU.app; $APP_DAMAGED")"
     CAN_INSTALL=0
   elif [[ ! -x $ENTRY ]]; then
     add_check jpeg-kext "JPEG kext built" fail "$(pick "$ENTRY is missing; decode/build.sh builds it" "kextentry is missing; $APP_DAMAGED")"
@@ -205,7 +220,7 @@ conclude() {
   local next=""
   (( on_efi )) && next=" VCNJpeg $new is on $READY_ON and loads at the next boot."
   local update=""
-  [[ -n $STALE_ON && $CAN_INSTALL -eq 1 ]] && update=" The kext on $STALE_ON is not the one in ${KEXT:h:t}: 'sudo install/jpeg.sh install' updates it."
+  [[ -n $STALE_ON && $CAN_INSTALL -eq 1 ]] && update=" The kext on $STALE_ON is not the one in $KEXT_AT: 'sudo install/jpeg.sh install' updates it."
   local blocked=""
   (( CAN_INSTALL )) || blocked=" The checks marked FAIL stop a new install."
   if [[ $RUN_STATE == (ready*|decoding*) ]]; then
@@ -249,7 +264,7 @@ do_check() {
   fi
   local json_to=$(check_json_to)
   [[ -n $json_to ]] && check_json > "$json_to"
-  print -r -- "VCNJpeg ${$(kext_file_version "$KEXT"):-(not built)} in $KEXT"
+  print -r -- "VCNJpeg ${$(kext_file_version "$KEXT"):-(not built)} in $KEXT_IN"
   print -rl -- "${CHECK_LINES[@]}"
   print -r -- "Running now: $RUN_LINE"
   if [[ -n $EFI_DIR ]]; then print -r -- "EFI folder:"; else print -r -- "EFI partitions:"; fi

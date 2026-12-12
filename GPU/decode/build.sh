@@ -9,6 +9,8 @@
 #   lvprobe                the installer's helper that asks macOS whether it would accept them
 #   kextentry              the installers' helper that edits OpenCore's config.plist for the
 #                          loader kext and the sensors kext
+#   SHA256SUMS             of what install/ takes from this folder (tools/sums.sh): an
+#                          installer run as root checks a copy of the folder against it
 # It installs nothing. Needs the Command Line Tools only.
 #
 #   ./build.sh          the bundles, lvprobe and kextentry
@@ -137,3 +139,9 @@ if [[ ${1:-} == tests ]]; then
   xcrun clang++ -std=c++17 $TFLAGS -Iloader tests/loadertest.cpp -o $T/loadertest
   print "built the test programs in decode/$T"
 fi
+
+# What install/ takes from this folder, with its SHA-256 (tools/sums.sh). As root, an
+# installer runs and installs these from a checked copy of the folder only (stage_build in
+# install/common.zsh). The loader kext is in the list when it is built already; its own
+# build writes the list again with it.
+zsh ../tools/sums.sh $B decode

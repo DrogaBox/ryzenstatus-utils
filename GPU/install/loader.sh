@@ -20,6 +20,11 @@
 #   --bundles DIR      the plug-ins the kext must list (default decode/build)
 #   --json             with check: print the result as one JSON object (for a front end)
 #
+# Run as root (sudo) in Terminal, the kext, the plug-ins and the two helpers are taken from
+# a checked copy of the folder they were built in, never from the folder itself: the copy is
+# made and checked against the folder's SHA256SUMS before any of them runs. A build writes
+# that list; a folder built before builds did has none, and is built again first.
+#
 # What install changes, all of it on the EFI partition:
 #   EFI/OC/Kexts/VCNVTLoader.kext        copied; a copy that was there is replaced
 #   EFI/OC/config.plist                  one entry added to Kernel > Add, after Lilu. A backup
@@ -112,6 +117,20 @@ USABLE_NO="does NOT list the plug-ins"
 USABLE_UNKNOWN="not known whether it lists the plug-ins (none built in ${BUNDLES:t} to compare with)"
 source $SELF_DIR/efikext.zsh
 
+# What check says about where the files come from: the folder they were built in, not the
+# copy root makes of it below.
+KEXT_IN=$KEXT
+BUNDLES_IN=$BUNDLES
+# As root, outside the app, the kext, the plug-ins and the two helpers are taken from a
+# checked copy of the folder they were built in (stage_build, common.zsh), never from the
+# folder itself, which belongs to the user. The copy holds only what the folder's SHA256SUMS
+# names, so a --kext or --bundles from another folder needs a list of its own there.
+if (( ! IN_APP && EUID == 0 )); then
+  stage_file "$KEXT" && KEXT=$STAGE_DIR && stage_build "$BUNDLES" && BUNDLES=$STAGE_DIR &&
+    stage_file "$ENTRY" && ENTRY=$STAGE_DIR && stage_file "$PROBE" && PROBE=$STAGE_DIR ||
+    stage_stop loader.sh
+fi
+
 # 0 the kext lists both plug-ins, 1 it does not, 2 there are no built plug-ins to compare with.
 # With VCNVT_LEGACY_DECODERS=1 the MPEG-2, VC-1 and MPEG-4 plug-ins count too, and with
 # VCNVT_JPEG_DECODER=1 the JPEG one.
@@ -137,7 +156,7 @@ preflight() {
 
   # 1. the kext and the helper that edits config.plist are built
   if [[ ! -f $KEXT/Contents/MacOS/VCNVTLoader || ! -f $KEXT/Contents/Info.plist ]]; then
-    add_check loader-kext "Loader kext built" fail "$(pick "no VCNVTLoader.kext in ${KEXT:h}; build it with ./build.sh (tools/bootstrap.sh once before)" "no VCNVTLoader.kext inside RyzenStatus GPU.app; $APP_DAMAGED")"
+    add_check loader-kext "Loader kext built" fail "$(pick "no VCNVTLoader.kext in ${KEXT_IN:h}; build it with ./build.sh (tools/bootstrap.sh once before)" "no VCNVTLoader.kext inside RyzenStatus GPU.app; $APP_DAMAGED")"
     CAN_INSTALL=0
   elif [[ ! -x $ENTRY ]]; then
     add_check loader-kext "Loader kext built" fail "$(pick "$ENTRY is missing; decode/build.sh builds it" "kextentry is missing; $APP_DAMAGED")"
@@ -148,14 +167,14 @@ preflight() {
 
   # 2. the kext lists the plug-ins it is going to be used with
   if [[ ! -d $BUNDLES/$AV1 || ! -d $BUNDLES/$VP9 ]]; then
-    add_check loader-match "The kext lists the plug-ins" fail "missing $AV1 or $VP9 $(pick "in $BUNDLES; build them with ./build.sh" "inside RyzenStatus GPU.app; $APP_DAMAGED")"
+    add_check loader-match "The kext lists the plug-ins" fail "missing $AV1 or $VP9 $(pick "in $BUNDLES_IN; build them with ./build.sh" "inside RyzenStatus GPU.app; $APP_DAMAGED")"
     CAN_INSTALL=0
   elif [[ ! -f $KEXT/Contents/MacOS/VCNVTLoader ]]; then
     add_check loader-match "The kext lists the plug-ins" fail "there is no kext to look into"
   elif lists_both "$KEXT"; then
-    add_check loader-match "The kext lists the plug-ins" ok "$(legacy_on && print "the AV1, VP9, MPEG-2, VC-1 and MPEG-4 plug-ins" || print "both plug-ins")$(jpeg_on && print " and the JPEG one") $(pick "in $BUNDLES" "inside RyzenStatus GPU.app")"
+    add_check loader-match "The kext lists the plug-ins" ok "$(legacy_on && print "the AV1, VP9, MPEG-2, VC-1 and MPEG-4 plug-ins" || print "both plug-ins")$(jpeg_on && print " and the JPEG one") $(pick "in $BUNDLES_IN" "inside RyzenStatus GPU.app")"
   else
-    add_check loader-match "The kext lists the plug-ins" fail "this kext was built for other plug-ins than the ones $(pick "in $BUNDLES" "inside RyzenStatus GPU.app"), so it would refuse them. $(pick "Build both again with ./build.sh: the kext and the plug-ins must come from the same build." "$APP_DAMAGED.")"
+    add_check loader-match "The kext lists the plug-ins" fail "this kext was built for other plug-ins than the ones $(pick "in $BUNDLES_IN" "inside RyzenStatus GPU.app"), so it would refuse them. $(pick "Build both again with ./build.sh: the kext and the plug-ins must come from the same build." "$APP_DAMAGED.")"
     CAN_INSTALL=0
   fi
 
@@ -242,7 +261,7 @@ conclude() {
   RESULT_OK=1
   PENDING_REBOOT=0
   local update=""
-  [[ -n $STALE_ON && $CAN_INSTALL -eq 1 ]] && update=" The kext on $STALE_ON is not the one $(pick "in ${KEXT:h:t}: 'sudo install/loader.sh install' updates it" "in this app: Loader kext > Update in this window updates it")."
+  [[ -n $STALE_ON && $CAN_INSTALL -eq 1 ]] && update=" The kext on $STALE_ON is not the one $(pick "in $KEXT_AT: 'sudo install/loader.sh install' updates it" "in this app: Loader kext > Update in this window updates it")."
   # the kext that runs is what check is about; checks marked FAIL only stop a new install
   local blocked=""
   (( CAN_INSTALL )) || blocked=" The checks marked FAIL stop a new install."
@@ -302,7 +321,7 @@ do_check() {
   fi
   local json_to=$(check_json_to)
   [[ -n $json_to ]] && check_json > "$json_to"
-  print -r -- "VCNVTLoader ${$(kext_file_version "$KEXT"):-(not built)} in $KEXT"
+  print -r -- "VCNVTLoader ${$(kext_file_version "$KEXT"):-(not built)} in $KEXT_IN"
   print -rl -- "${CHECK_LINES[@]}"
   print -r -- "Running now: $running"
   print -r -- "macOS accepts the plug-ins now: $accepted ($ACCEPT_WHY)"
@@ -321,19 +340,26 @@ do_install() {
     print -rl -u2 -- "${CHECK_LINES[@]}"
     exit 2
   fi
+  # Which note follows about the decoder plug-ins installed now is looked at here, before the
+  # install: the copies root takes the kext and the plug-ins from are removed with it.
+  local live_note=""
+  if [[ ! -d $LIVE/$AV1 || ! -d $LIVE/$VP9 ]]; then
+    live_note=none
+  elif [[ "$(cdhash_of "$LIVE/$AV1")" != "$(cdhash_of "$BUNDLES/$AV1")" || "$(cdhash_of "$LIVE/$VP9")" != "$(cdhash_of "$BUNDLES/$VP9")" ]] &&
+        ! { kext_lists "$KEXT" "$LIVE/$AV1" && kext_lists "$KEXT" "$LIVE/$VP9"; }; then
+    live_note=other
+  fi
   kext_install
   print -r -- "Reboot. Then $(pick "'install/loader.sh check' tells you in one line whether it works" "open RyzenStatus GPU again: it checks whether the kext works")."
   # install.sh sets GPU_INSTALL_DECODERS_NEXT=1 when it installs the decoder plug-ins right
   # after this kext, in the same run: a note on the plug-ins installed now would send the
   # user to do what the run does next.
   [[ ${GPU_INSTALL_DECODERS_NEXT:-0} == 1 ]] && return 0
-  if [[ ! -d $LIVE/$AV1 || ! -d $LIVE/$VP9 ]]; then
+  if [[ $live_note == none ]]; then
     print -r -- "The decoder plug-ins are not installed yet: $(pick "'sudo install/decoders.sh install' before you reboot." "install them in this window (Decoder plug-ins > Install) before you reboot; if that stays unavailable, reboot first and install them then.")"
-  elif [[ "$(cdhash_of "$LIVE/$AV1")" != "$(cdhash_of "$BUNDLES/$AV1")" || "$(cdhash_of "$LIVE/$VP9")" != "$(cdhash_of "$BUNDLES/$VP9")" ]]; then
-    if ! { kext_lists "$KEXT" "$LIVE/$AV1" && kext_lists "$KEXT" "$LIVE/$VP9"; }; then
-      print -r -- "The decoder plug-ins installed now are another build, which this kext does not list:"
-      print -r -- "$(pick "'sudo install/decoders.sh install' before you reboot." "Update them in this window (Decoder plug-ins > Update) before you reboot; if that stays unavailable, reboot first and update them then.")"
-    fi
+  elif [[ $live_note == other ]]; then
+    print -r -- "The decoder plug-ins installed now are another build, which this kext does not list:"
+    print -r -- "$(pick "'sudo install/decoders.sh install' before you reboot." "Update them in this window (Decoder plug-ins > Update) before you reboot; if that stays unavailable, reboot first and update them then.")"
   fi
 }
 

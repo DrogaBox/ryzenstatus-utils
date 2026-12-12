@@ -262,7 +262,7 @@ enum GPUControlPageLogic {
 // MARK: - Opening writing (plan 4, D1 = A2 with B as the fallback)
 
 /// Whether the app may offer "Open writing…": it runs
-/// `/usr/local/bin/gpucontrol arm` as root through the administrator dialog,
+/// `/Library/PrivilegedHelperTools/gpucontrol arm` as root through the administrator dialog,
 /// so nothing a program of this user can replace may be on that path. The
 /// checks are the ones the RyzenStatus GPU installer makes before it puts the
 /// tool there (`GPU/install/sensors.sh`, `tool_file_unsound` and `tool_dir_unsafe`):
@@ -273,7 +273,10 @@ enum GPUControlPageLogic {
 /// running some other program of that name; the trust comes from only root
 /// being able to change the file and its folders.
 enum GPUControlArmTool {
-    static let installedPath = "/usr/local/bin/gpucontrol"
+    /// Outside /usr/local, which Homebrew owns on an Intel Mac: the whole path must be root's
+    /// alone for the administrator dialog to run it (GPU/install/sensors.sh copies it there and
+    /// links it in /usr/local/bin for Terminal only when that folder is root's too).
+    static let installedPath = "/Library/PrivilegedHelperTools/gpucontrol"
 
     /// The whole command the administrator dialog runs: a fixed path, no
     /// input from anyone.
@@ -327,7 +330,7 @@ enum GPUControlArmTool {
         /// owner to run. `path`: the file or folder that failed.
         case unsafe(UnsafeReason, path: String)
 
-        /// Not installed in /usr/local/bin, the only place the app looks:
+        /// Not installed in /Library/PrivilegedHelperTools, the only place the app looks:
         /// the RyzenStatus GPU installer puts it there.
         case missing
 

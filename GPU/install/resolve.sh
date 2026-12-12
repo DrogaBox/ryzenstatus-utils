@@ -22,6 +22,18 @@
 # executable and with it the command: check then says so, and install puts it back, if the
 # library knows the new version (it changes nothing in a Resolve it does not know).
 #
+# install writes down the SHA-256 of the library it put in place (installed-vcnresolve.txt,
+# next to it). From then on a new install replaces the library, and uninstall removes it, only
+# while its SHA-256 is that one: a file that changed since, or that something else put there, is
+# left alone and named. A library installed by an earlier version of this script has no such
+# line: it counts as ours while it is a plain file of root's that others cannot write.
+#
+# Run as root (sudo) in Terminal, the library and the two helpers (loadcmd, resolveprobe) are
+# taken from a checked copy of the folder they were built in, never from the folder itself,
+# which belongs to the user: the copy is made and checked against the folder's SHA256SUMS
+# before anything in it runs. A build writes that list; a folder built before builds did has
+# none, and is built again first.
+#
 # Exit status: 0 done, or check found it working; 1 error; 2 check found it not working or
 # not installed; 64 wrong usage. check --json ends with 0.
 emulate -L zsh
@@ -78,6 +90,62 @@ app_id() { /usr/bin/defaults read "$APP/Contents/Info" CFBundleIdentifier 2>/dev
 resolve_pids() { /usr/bin/pgrep -f -x "$EXE.*" 2>/dev/null; }
 loads_lib() { [[ -x $BUILD/loadcmd ]] && $BUILD/loadcmd check "$EXE" "$LIB" >/dev/null 2>&1; }
 
+# ---- the library there is ours ----------------------------------------------------------------
+# install writes down the SHA-256 of the library it put in place, in installed-vcnresolve.txt
+# next to it. From then on the library is known by that hash: a file whose SHA-256 is not that
+# one is neither replaced by install nor removed by uninstall. A library installed by an earlier
+# version of this script has no such line; it counts as ours while it is a plain file of root's
+# that others cannot write, and the next install writes the line.
+LIB_RECORD=installed-vcnresolve.txt
+# The owner the library and its line must have: root, or the user in test mode.
+lib_owner() { if (( TEST_MODE )); then /usr/bin/id -un; else print -r -- root; fi; }
+# True for a plain file (no link) of that owner that others cannot write.
+lib_sound() { # file
+  [[ -f $1 && ! -L $1 && $(/usr/bin/stat -f '%Su' "$1") == $(lib_owner) ]] || return 1
+  (( (8#$(/usr/bin/stat -f '%Lp' "$1") & 8#022) == 0 ))
+}
+# Prints the SHA-256 written down for the library, or nothing.
+lib_recorded_hash() {
+  local file=$LIB_DIR/$LIB_RECORD line
+  lib_sound "$file" || return 0
+  while IFS= read -r line; do
+    case $line in hash=*) print -r -- ${line#hash=} ;; esac
+  done < "$file"
+}
+# Says whether the library in LIB_DIR is ours. Sets OURS to yes (its SHA-256 is the one written
+# down), unrecorded (nothing was written down: a plain file of root's that others cannot
+# write), no (a file is there that is not ours; OURS_WHY says why) or none (no file is there).
+OURS="" OURS_WHY=""
+lib_ours() {
+  OURS="" OURS_WHY=""
+  [[ -e $LIB || -L $LIB ]] || { OURS=none; return 0; }
+  local recorded=$(lib_recorded_hash)
+  if [[ -n $recorded ]]; then
+    if [[ $(files_hash "$LIB") == $recorded ]]; then OURS=yes
+    else OURS=no; OURS_WHY="its SHA-256 is not the one install wrote down for it: it changed since, or something else put a file there"; fi
+  elif lib_sound "$LIB"; then
+    OURS=unrecorded
+  else
+    OURS=no; OURS_WHY="it is not a plain file of $(lib_owner)'s that others cannot write"
+  fi
+}
+# Writes the line with the SHA-256 of the library as it is now, under a name mktemp makes and
+# in one move. Returns 1, after saying why, when it could not.
+lib_record_write() {
+  local file=$LIB_DIR/$LIB_RECORD tmp
+  if [[ -d $file ]]; then
+    print -r -u2 -- "note: $file is a folder, so the SHA-256 of the library was not written down"
+    return 1
+  fi
+  tmp=$(/usr/bin/mktemp "$LIB_DIR/.vcnresolve.XXXXXX") || { print -r -u2 -- "note: could not make a temporary file in $LIB_DIR, so the SHA-256 of the library was not written down"; return 1; }
+  RES_TMP=$tmp
+  if ! { print -r -- "hash=$(files_hash "$LIB")" > "$tmp" && /bin/chmod 644 "$tmp" && /bin/mv -f "$tmp" "$file"; }; then
+    print -r -u2 -- "note: could not write $file, so the SHA-256 of the library was not written down"
+    return 1
+  fi
+  RES_TMP=""
+}
+
 RESULT=""
 RESULT_OK=0
 CAN_INSTALL=0
@@ -115,7 +183,11 @@ look() {
   local have=$(lib_version "$LIB")
   local in_exe=0
   loads_lib && in_exe=1
-  if [[ -n $have ]] && (( in_exe )); then
+  lib_ours
+  if [[ $OURS == no ]]; then
+    add_check resolve-installed "Installed" fail "no: the file at $LIB is not ours, $OURS_WHY. install and uninstall leave it alone: look at the file and remove it by hand, then run install again, or uninstall"
+    CAN_INSTALL=0
+  elif [[ -n $have ]] && (( in_exe )); then
     INSTALLED=1
     if [[ -n $ver && $(files_hash "$LIB") != $(files_hash $BUILD/$LIB_NAME) ]]; then
       add_check resolve-installed "Installed" warn "vcnresolve $have, not this build ($ver): install again to update it"
@@ -199,15 +271,31 @@ do_install() {
     exit 1
   fi
   not_running install
-  # The library first: the executable then names a file that is already there.
+  # The library first: the executable then names a file that is already there. The folder of
+  # the library is root's before anything is written in it, and it is not a link.
   /bin/mkdir -p "$LIB_DIR" || exit 1
-  local tmp="$LIB_DIR/.$LIB_NAME.new"
-  /bin/cp -f "$BUILD/$LIB_NAME" "$tmp" && /bin/chmod 755 "$tmp" && /bin/mv -f "$tmp" "$LIB" || { /bin/rm -f "$tmp"; exit 1; }
-  if (( ! TEST_MODE )); then
-    /usr/sbin/chown root:wheel "$LIB" "$LIB_DIR"
-    /bin/chmod 755 "$LIB_DIR"
+  if [[ -L $LIB_DIR ]]; then
+    print -r -u2 -- "$LIB_DIR is a link. Nothing was changed: remove the link by hand, then run install again."
+    exit 1
   fi
+  if (( ! TEST_MODE )); then
+    /usr/sbin/chown root:wheel "$LIB_DIR" || exit 1
+    /bin/chmod 755 "$LIB_DIR" || exit 1
+  fi
+  # The copy is made under a name only this run knows: mktemp makes the file itself, in the
+  # folder of the library, so nobody can put a file of that name there first.
+  local tmp=$(/usr/bin/mktemp "$LIB_DIR/.vcnresolve.XXXXXX") ||
+    { print -r -u2 -- "Could not make a temporary file in $LIB_DIR. Nothing was changed."; exit 1; }
+  RES_TMP=$tmp
+  if ! { /bin/cp -f "$BUILD/$LIB_NAME" "$tmp" && /bin/chmod 755 "$tmp" && /bin/mv -f "$tmp" "$LIB"; }; then
+    print -r -u2 -- "Could not put the library in $LIB_DIR. Nothing was changed."
+    exit 1
+  fi
+  RES_TMP=""
   print -r -- "Copied vcnresolve $(lib_version "$LIB") to $LIB_DIR."
+  if ! lib_record_write; then
+    print -r -u2 -- "Until the next install does, uninstall takes the library for ours only while nobody else can have changed it."
+  fi
   if loads_lib; then
     print -r -- "Resolve's executable already loads it."
   else
@@ -226,6 +314,12 @@ do_install() {
 
 do_uninstall() {
   need_root uninstall
+  lib_ours
+  if [[ $OURS == no ]]; then
+    print -r -u2 -- "Not uninstalled; nothing was changed: the file at $LIB is not ours, $OURS_WHY."
+    print -r -u2 -- "uninstall and install leave it alone: look at the file and remove it by hand, then run uninstall again."
+    exit 1
+  fi
   if [[ -x $EXE ]] && loads_lib; then
     not_running uninstall
     $BUILD/loadcmd remove "$EXE" "$LIB" || exit 1
@@ -235,14 +329,33 @@ do_uninstall() {
   if [[ -e $LIB ]]; then
     /bin/rm -f "$LIB" && print -r -- "Removed $LIB."
   fi
+  /bin/rm -f "$LIB_DIR/$LIB_RECORD"
   [[ -d $LIB_DIR ]] && /bin/rmdir "$LIB_DIR" 2>/dev/null
   print -r -- "Done."
 }
 
+# As root, outside the app, the library and the two helpers are taken from a checked copy of
+# resolve/build (stage_build, common.zsh), never from the folder itself, which belongs to
+# the user. The copy is removed when the script ends.
+take_build() {
+  (( ! IN_APP && EUID == 0 )) || return 0
+  stage_build "$BUILD" && BUILD=$STAGE_DIR || stage_stop resolve.sh
+}
+# RES_TMP names the temporary copy of the library while install makes it, so that the traps
+# can remove it when the script ends before it is moved into place.
+RES_TMP=""
+res_cleanup() {
+  [[ -z $RES_TMP ]] || /bin/rm -f -- "$RES_TMP"
+  RES_TMP=""
+  stage_cleanup
+}
+trap res_cleanup EXIT
+trap 'res_cleanup; exit 130' INT TERM HUP
+
 case "$CMD" in
-  check)     do_check ;;
-  install)   do_install ;;
-  uninstall) do_uninstall ;;
+  check)     take_build; do_check ;;
+  install)   take_build; do_install ;;
+  uninstall) take_build; do_uninstall ;;
   -h|--help|help) show_help ;;
   "") usage_error "no command given" ;;
   *) usage_error "unknown command '$CMD'" ;;

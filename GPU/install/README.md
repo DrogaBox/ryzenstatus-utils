@@ -27,7 +27,8 @@ AMFIPass is running, Lilu, SIP, and what is already installed. It installs the d
 and the loader kext only when nothing else lets the plug-ins in. The encoding fix and the
 GPU sensors are optional: add `--with-encoder` and `--with-sensors`. With the sensors kext
 already current, `--with-sensors` copies only `gpucontrol` and `gpusensors` to
-`/usr/local/bin` when they are missing there or differ. It finds the EFI
+`/Library/PrivilegedHelperTools` when they are missing or differ, and links them in
+`/usr/local/bin` when that folder is root's too. It finds the EFI
 partition OpenCore started from (or the only one that holds OpenCore), or takes `--efi`.
 `plan` looks at the EFI partitions too, without mounting any: when more than one mounted
 EFI partition holds OpenCore and OpenCore does not say which one it started from, the plan
@@ -44,7 +45,7 @@ when they fail: it lets in only these plug-ins and the next run needs it.
 |---|---|
 | `install.sh` | Decides what this Mac needs and runs the tools below in order. `plan` only says what it would do |
 | `check.sh` | Runs every `check` below once and sums them up. It counts the loader kext only when this Mac needs it. `--full` also shows every single check; `--json-dir DIR` also writes each part's `check --json` answer to `DIR/<part>.json`, from the same look (the app uses it) |
-| `undo.sh` | Takes off everything below that it finds installed, each part with its own `uninstall`, EFI parts first, after one confirmation, and `gpucontrol` and `gpusensors` from `/usr/local/bin` (ours only) even when the sensors kext is gone already. `--dry-run` only lists the steps. It never picks a partition that is not of type EFI (a rescue USB stick) by itself |
+| `undo.sh` | Takes off everything below that it finds installed, each part with its own `uninstall`, EFI parts first, after one confirmation, and `gpucontrol` and `gpusensors` from `/Library/PrivilegedHelperTools` and their link in `/usr/local/bin` (ours only) even when the sensors kext is gone already. `--dry-run` only lists the steps. It never picks a partition that is not of type EFI (a rescue USB stick) by itself |
 | `decoders.sh` | Installs, repairs or removes the AV1 and VP9 decoder plug-ins |
 | `loader.sh` | Puts VCNVTLoader, the kext the plug-ins need on a Mac without AMFIPass, on your EFI, or takes it off |
 | `sensors.sh` | Puts GPUSensors, the optional kext that shows the GPU readings macOS hides, on your EFI, or takes it off |
@@ -55,6 +56,25 @@ when they fail: it lets in only these plug-ins and the next run needs it.
 
 Every tool has `--help`. The `check` commands change nothing and need no `sudo`. Run them
 first.
+
+## As root, from a checked copy
+
+The parts are built in folders that belong to your user (`decode/build`, `jpeg/build`,
+`resolve/build`). A script run with `sudo` does not run or install anything straight from
+those folders. `loader.sh`, `jpeg.sh` and `resolve.sh` first copy what they take from a
+folder into one of root's (`/private/tmp/ryzenstatus-pkg.XXXXXX`, removed when the script
+ends), check the copy against the `SHA256SUMS` the build left in the folder, and take the
+kext, the library and the helpers only from there. `encoder.sh` does the same with its
+package. Messages still name the folder you built in.
+
+`./build.sh` writes the `SHA256SUMS` of each folder. A folder built before has none: as root,
+`check`, `install` and `uninstall` then stop with exit status 1 before running anything from
+it and say to build again. A file that changed after the build stops the script the same
+way. A `--kext` or `--bundles` of another folder needs a `SHA256SUMS` of its own.
+
+Inside RyzenStatus GPU.app the scripts run from the copy of root's that the app made and
+checked before, so nothing is copied again. A `check` run as your user, without `sudo`, uses
+the folders as they are: nothing of it runs as root.
 
 ## Undo everything
 
@@ -326,6 +346,10 @@ sudo install/sensors.sh install          # then reboot
 sudo install/sensors.sh uninstall        # then reboot
 sudo install/sensors.sh uninstall-tools  # only gpucontrol and gpusensors, when the kext is gone
 ```
+
+The commands go to `/Library/PrivilegedHelperTools`, root's and outside the `/usr/local` tree
+Homebrew owns on an Intel Mac, and are linked in `/usr/local/bin` when that folder is root's
+too. Where it is not, `check` says to run them by their full path.
 
 It puts the kext on the EFI the same way `loader.sh` does (the code is shared:
 `efikext.zsh`), with the same choice of EFI, the same backup of `config.plist` and the same

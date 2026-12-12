@@ -27,3 +27,8 @@ if [[ ${1:-} == tests ]]; then
   xcrun clang $TF $HERE/tests/mkv_test.c $HERE/mkvvp9.c -o $B/mkv_test
 fi
 print "resolve: built $VERSION in $B"
+
+# What install/resolve.sh takes from this folder, with its SHA-256 (tools/sums.sh): as root,
+# it runs and installs these from a checked copy of the folder only (stage_build in
+# install/common.zsh).
+zsh ${HERE:h}/tools/sums.sh $B resolve

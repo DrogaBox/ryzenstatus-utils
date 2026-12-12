@@ -74,3 +74,8 @@ codesign -f -s - $OUT 2>/dev/null
 [[ "$(nm $OUT/Contents/MacOS/$NAME)" == *' D _kmod_info'* ]] || { print "kmod_info missing"; exit 1; }
 rm -rf $FINAL && mv $OUT $FINAL
 print "built jpeg/build/$NAME.kext ($VERSION)"
+
+# What install/ takes from this folder, with its SHA-256 (tools/sums.sh): as root, an
+# installer runs and installs it from a checked copy of the folder only (stage_build in
+# install/common.zsh).
+zsh $ROOT/tools/sums.sh $B jpeg

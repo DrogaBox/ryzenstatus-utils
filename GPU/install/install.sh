@@ -26,7 +26,8 @@
 #   jpeg       VCNJpeg.kext, only with --with-jpeg (the decoders then take the JPEG plug-in)
 #   sensors    GPUSensors.kext, only with --with-sensors; when the kext that runs is already
 #              this one, only the commands gpucontrol and gpusensors are copied to
-#              /usr/local/bin, if they are missing there or differ from these
+#              /Library/PrivilegedHelperTools (and linked in /usr/local/bin when that is
+#              root's), if they are missing or differ from these
 # Everything is checked before the first change. When one part cannot be installed on this
 # Mac (macOS build not validated, card not supported, Lilu missing, ...), nothing is
 # installed and the reason is printed, so a run never stops half way because of a check.
@@ -47,7 +48,7 @@
 # 'sudo install/undo.sh' takes everything off. A loader kext put on the EFI just before the
 # decoders stays there when they fail: it lets in only these plug-ins, the next run needs it,
 # and taking it off would be one more change to the EFI. Nothing takes effect until the
-# reboot, except the commands in /usr/local/bin.
+# reboot, except the commands, which work at once.
 #
 # Exit status: 0 done, or plan printed; 1 a step failed; 2 something this Mac needs cannot
 # be installed (nothing was changed); 64 wrong usage.
@@ -242,12 +243,12 @@ jpeg_listed_on_target() {
 }
 
 # The commands gpucontrol and gpusensors, when the sensors kext needs nothing: copied when
-# they are missing from /usr/local/bin or differ from the ones here. A sensors install copies
-# them too, so this is a step of its own only when the kext is in place.
+# they are missing from /Library/PrivilegedHelperTools or differ from the ones here. A sensors
+# install copies them too, so this is a step of its own only when the kext is in place.
 plan_tools() {
   case $(jfield sensors tools) in
     missing|outdated) STEPS+=(tools) ;;
-    blocked) SKIPS+=("gpucontrol and gpusensors: something else is in their place in /usr/local/bin, so they are left alone ($(pick "install/sensors.sh check" "GPU sensors in this window") says what)") ;;
+    blocked) SKIPS+=("gpucontrol and gpusensors: something else is in their place in /Library/PrivilegedHelperTools, so they are left alone ($(pick "install/sensors.sh check" "GPU sensors in this window") says what)") ;;
   esac
 }
 
@@ -324,9 +325,9 @@ for part in $ORDER; do
       fi ;;
     loader)   print -r -- "  put VCNVTLoader.kext on the EFI: no AMFIPass here and AMFI is on, so it lets the plug-ins in" ;;
     encoder)  print -r -- "  install the encoding fix: the service now, its kext on the EFI" ;;
-    sensors)  print -r -- "  put GPUSensors.kext on the EFI (it copies gpucontrol and gpusensors to /usr/local/bin too)" ;;
+    sensors)  print -r -- "  put GPUSensors.kext on the EFI (it copies gpucontrol and gpusensors to /Library/PrivilegedHelperTools too)" ;;
     jpeg)     print -r -- "  put VCNJpeg.kext on the EFI: JPEG and Motion JPEG on the GPU (needs a reboot)" ;;
-    tools)    print -r -- "  copy gpucontrol and gpusensors to /usr/local/bin: the GPU sensors kext is already this one (no reboot needed)" ;;
+    tools)    print -r -- "  copy gpucontrol and gpusensors to /Library/PrivilegedHelperTools: the GPU sensors kext is already this one (no reboot needed)" ;;
   esac
 done
 for s in $SKIPS; do print -r -- "  skip $s"; done
@@ -343,7 +344,7 @@ fi
 # signals too, or an interrupt between its mount and its unmount leaves the
 # partition mounted. Same shape as encoder.sh and efikext.zsh.
 trap '[[ -n $OPEN_ID ]] && efi_close "$OPEN_ID"' EXIT
-trap '[[ -n $OPEN_ID ]] && efi_close "$OPEN_ID"; OPEN_ID=""; exit 130' INT TERM HUP
+trap 'efi_stop; exit 130' INT TERM HUP
 if needs_efi && [[ -z $EFI_ID ]]; then
   if efi_find_opencore; then
     EFI_ID=$EFI_FOUND
@@ -396,7 +397,7 @@ print
 done_names=()
 for done_p in $DONE; do [[ $done_p == tools ]] && done_p="gpucontrol and gpusensors"; done_names+=($done_p); done
 if [[ ${(j: :)DONE} == tools ]]; then
-  print -r -- "Installed: $done_names, in /usr/local/bin. They work now; no reboot needed."
+  print -r -- "Installed: $done_names, in $GPU_TOOL_DIR. They work now; no reboot needed."
 else
   print -r -- "Installed: $done_names. Reboot for it to take effect, then $(pick "run install/check.sh" "open RyzenStatus GPU again to check it")."
   if (( DEC_AFTER_LOADER )); then
