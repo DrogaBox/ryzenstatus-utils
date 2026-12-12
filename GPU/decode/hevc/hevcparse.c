@@ -535,7 +535,11 @@ int hevc_parse_slice(const HEVCNal* n, const HEVCSps* sps, const HEVCPps* pps,
     sl->num_ref_idx_active_override_flag = f(&b, 1);
     if (sl->num_ref_idx_active_override_flag) {
       sl->num_ref_idx_l0_active_minus1 = ue(&b);
-      if (sl->slice_type == 0) sl->num_ref_idx_l1_active_minus1 = ue(&b);
+      if (sl->num_ref_idx_l0_active_minus1 > 14) return -1;  // 7.4.7.3
+      if (sl->slice_type == 0) {
+        sl->num_ref_idx_l1_active_minus1 = ue(&b);
+        if (sl->num_ref_idx_l1_active_minus1 > 14) return -1;
+      }
     }
     int used = 0;  // NumPicTotalCurr (7.4.7.2), the gate on list modification
     if (sl->short_term_ref_pic_set_sps_flag) {
@@ -578,32 +582,39 @@ int hevc_parse_slice(const HEVCNal* n, const HEVCSps* sps, const HEVCPps* pps,
       if ((fromL0 && l0 > 1) || (!fromL0 && l1 > 1))
         sl->collocated_ref_idx = ue(&b);
     }
-    // pred_weight_table is read past for cursor honesty when weighted pred is on
+    // pred_weight_table (7.3.6.3) is read past for cursor honesty when weighted pred is on.
+    // Its flags come in one run per list and the weights in a second pass over those flags;
+    // reading a flag, its weights and the next flag in one loop put the cursor early and
+    // shifted the rest of the header (the 6K x265 P and B slices with weights).
     if ((pps->weighted_pred_flag && sl->slice_type == 1) ||
         (pps->weighted_bipred_flag && sl->slice_type == 0)) {
-      int luma_log2 = ue(&b);
-      if (luma_log2 > 7) return -1;
+      if (ue(&b) > 7) return -1;                 // luma_log2_weight_denom
       int chroma = 0;
-      if (sps->chroma_format_idc) chroma = ue(&b);
+      if (sps->chroma_format_idc) {
+        se(&b);  // delta_chroma_log2_weight_denom
+        chroma = 1;
+      }
       int l0 = sl->num_ref_idx_active_override_flag ? sl->num_ref_idx_l0_active_minus1 + 1
                                                      : pps->num_ref_idx_l0_default_active_minus1 + 1;
+      int l1 = sl->slice_type == 0
+                   ? (sl->num_ref_idx_active_override_flag ? sl->num_ref_idx_l1_active_minus1 + 1
+                                                            : pps->num_ref_idx_l1_default_active_minus1 + 1)
+                   : 0;
+      if (l0 > 16 || l1 > 16) return -1;
+      int luma_l0[16] = {0}, chroma_l0[16] = {0}, luma_l1[16] = {0}, chroma_l1[16] = {0};
+      for (int i = 0; i < l0; i++) luma_l0[i] = f(&b, 1);
+      if (chroma)
+        for (int i = 0; i < l0; i++) chroma_l0[i] = f(&b, 1);
+      for (int i = 0; i < l1; i++) luma_l1[i] = f(&b, 1);
+      if (chroma)
+        for (int i = 0; i < l1; i++) chroma_l1[i] = f(&b, 1);
       for (int i = 0; i < l0; i++) {
-        int flag = f(&b, 1);
-        if (flag) {
-          ue(&b); ue(&b);
-          if (chroma) { ue(&b); ue(&b); }
-        }
+        if (luma_l0[i]) { se(&b); se(&b); }
+        if (chroma_l0[i]) { se(&b); se(&b); se(&b); se(&b); }
       }
-      if (sl->slice_type == 0) {
-        int l1 = sl->num_ref_idx_active_override_flag ? sl->num_ref_idx_l1_active_minus1 + 1
-                                                       : pps->num_ref_idx_l1_default_active_minus1 + 1;
-        for (int i = 0; i < l1; i++) {
-          int flag = f(&b, 1);
-          if (flag) {
-            ue(&b); ue(&b);
-            if (chroma) { ue(&b); ue(&b); }
-          }
-        }
+      for (int i = 0; i < l1; i++) {
+        if (luma_l1[i]) { se(&b); se(&b); }
+        if (chroma_l1[i]) { se(&b); se(&b); se(&b); se(&b); }
       }
     }
     sl->five_minus_max_num_merge_cand = ue(&b);
