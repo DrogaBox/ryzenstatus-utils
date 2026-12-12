@@ -6,7 +6,8 @@
 #   sudo install/undo.sh --yes ...       the same without the question
 #
 # It only removes what it finds installed, each part with its own tool:
-#   1. GPUSensors.kext from the EFI, and gpucontrol and gpusensors from /usr/local/bin
+#   1. GPUSensors.kext from the EFI, and gpucontrol and gpusensors from /Library/PrivilegedHelperTools
+#      (and the link in /usr/local/bin)
 #                                             install/sensors.sh uninstall (when the kext is
 #                                             gone already: install/sensors.sh uninstall-tools)
 #   2. VCNVTLoader.kext from the EFI          install/loader.sh uninstall
@@ -46,13 +47,6 @@ while (( $# )); do
 done
 (( DRY )) || [[ $EUID -eq 0 ]] || { print -u2 "undo must run as root: sudo install/undo.sh (or --dry-run to look first)"; exit 1; }
 
-# The EXIT trap does not run when the shell is killed by an untrapped signal, and
-# efi_find_opencore below mounts partitions to look inside them: catch the
-# signals too, or an interrupt between its mount and its unmount leaves the
-# partition mounted. Same shape as install.sh, encoder.sh and efikext.zsh.
-trap '[[ -n $OPEN_ID ]] && efi_close "$OPEN_ID"' EXIT
-trap 'efi_stop; exit 130' INT TERM HUP
-
 # What is installed. The EFI parts are read from the kexts that are loaded and from every
 # mounted OpenCore EFI; a kext that is on an EFI that is not mounted is found by its own
 # uninstall when it mounts the partition, so it is listed as "maybe".
@@ -81,9 +75,9 @@ decoders=no
 for b in AV1VCNDecoder.bundle VP9VCNDecoder.bundle $LEGACY_BUNDLES $JPEG_BUNDLE; do
   [[ -d /System/Library/Video/Plug-Ins/$b ]] && decoders=yes
 done
-# gpucontrol and gpusensors in /usr/local/bin: only ours are removed (gpu_tools_look says
-# which: by the SHA-256 written down when they were installed, or by our identifiers until
-# one is); another program under one of those names stays, and is named.
+# gpucontrol and gpusensors, in /Library/PrivilegedHelperTools and the link in /usr/local/bin:
+# only ours (signed with our identifiers) are removed; another program under one of those
+# names stays, and is named.
 gpu_tools_look
 tools=no
 (( ${#GPU_TOOLS_OURS} )) && tools=yes
@@ -162,7 +156,7 @@ fi
 for s in $steps; do
   print
   print -r -- "== $s"
-  /bin/zsh -f $ROOT/${=s} || { print -r -u2 -- "This step failed; the steps after it were not run. The ones before it are done."; exit 1; }
+  /bin/zsh $ROOT/${=s} || { print -r -u2 -- "This step failed; the steps after it were not run. The ones before it are done."; exit 1; }
 done
 print
 print -r -- "Done. Reboot to finish: the kexts stay loaded and the decoders stay in use until then."

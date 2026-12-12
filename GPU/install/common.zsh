@@ -5,7 +5,6 @@
 #   checks      add_check collects the result of each check, as text and as JSON
 #   loading     what lets the decoder plug-ins into Safari's media processes
 #   EFI         finding, mounting and unmounting the OpenCore EFI partition
-#   staging     a package or a part's build folder, copied and checked before root uses it
 
 # ---- quarantine ------------------------------------------------------------------------------
 # sudo keeps the caller's PATH on macOS: only the system's own tools, whatever is in it
@@ -107,163 +106,72 @@ gpu_dir_unsafe() { # folder
 }
 
 # Copies a package into a new root-only folder, makes the copy root-owned and checks every
-# file against its SHA256SUMS. Sets STAGE_PKG to the copy; stage_cleanup removes every copy
-# made in the run. With "listed", the folder is the build folder of a part, which holds what
-# no installer takes from it as well (object files, test programs): only the files its
-# SHA256SUMS names stay in the copy, and the reason of a refusal goes into STAGE_WHY for the
-# script that asked to show, instead of to stderr.
+# file against its SHA256SUMS. Sets STAGE_PKG to the copy; stage_cleanup removes it.
 STAGE_PKG=""
-STAGE_DIRS=()
-STAGE_WHY=""
-# stage_package's way of refusing: the reason in STAGE_WHY, and on stderr as well unless the
-# caller shows it itself. It returns 1, and so does the line that calls it.
-stage_refuse() { # listed|package reason
-  STAGE_WHY=$2
-  [[ $1 == listed ]] || print -r -u2 -- "$2"
-  return 1
-}
-stage_package() { # package folder [listed]
-  local src=$1 keep=${2:-package} dst listed present
+stage_package() { # package folder
+  local src=$1 dst listed present
   STAGE_PKG=""
-  STAGE_WHY=""
-  [[ $EUID -eq 0 ]] || { stage_refuse $keep "only root can stage a package"; return 1; }
-  [[ -f $src/SHA256SUMS && ! -L $src/SHA256SUMS ]] || { stage_refuse $keep "$src has no SHA256SUMS"; return 1; }
-  dst=$(/usr/bin/mktemp -d /private/tmp/ryzenstatus-pkg.XXXXXX 2>/dev/null) ||
-    { stage_refuse $keep "could not make a folder in /private/tmp for a copy of $src"; return 1; }
-  if ! /bin/chmod 700 "$dst"; then
-    /bin/rm -rf "$dst"
-    stage_refuse $keep "could not make the folder of the copy of $src root-only"
-    return 1
-  fi
+  [[ $EUID -eq 0 ]] || { print -r -u2 -- "only root can stage a package"; return 1; }
+  [[ -f $src/SHA256SUMS && ! -L $src/SHA256SUMS ]] ||
+    { print -r -u2 -- "$src has no SHA256SUMS"; return 1; }
+  dst=$(/usr/bin/mktemp -d /private/tmp/ryzenstatus-pkg.XXXXXX) || return 1
+  /bin/chmod 700 "$dst" || { /bin/rm -rf "$dst"; return 1; }
   if ! /usr/bin/ditto --norsrc --noextattr "$src" "$dst/pkg"; then
     /bin/rm -rf "$dst"
-    stage_refuse $keep "could not copy $src"
+    print -r -u2 -- "could not copy $src"
     return 1
   fi
   if ! /usr/sbin/chown -R root:wheel "$dst/pkg" || ! /bin/chmod -R go-w "$dst/pkg" ||
      ! /bin/chmod -R -N "$dst/pkg" 2>/dev/null; then
     /bin/rm -rf "$dst"
-    stage_refuse $keep "could not make the copy of $src root-owned"
-    return 1
-  fi
-  if [[ $keep == listed ]] && ! stage_keep_listed "$dst/pkg"; then
-    /bin/rm -rf "$dst"
-    stage_refuse $keep "the copy of $src could not be reduced to the files of its SHA256SUMS"
+    print -r -u2 -- "could not make the copy of $src root-owned"
     return 1
   fi
   if ! (cd "$dst/pkg" && /usr/bin/shasum -a 256 -c -s SHA256SUMS) ||
      [[ -n $(/usr/bin/find "$dst/pkg" -type l -print -quit) ]]; then
     /bin/rm -rf "$dst"
-    stage_refuse $keep "the copy of $src does not match its SHA256SUMS"
+    print -r -u2 -- "the copy of $src does not match its SHA256SUMS"
     return 1
   fi
   listed=$(cd "$dst/pkg" && /usr/bin/awk '{ sub(/^[0-9a-f]+  /, ""); print }' SHA256SUMS | LC_ALL=C /usr/bin/sort)
   present=$(cd "$dst/pkg" && /usr/bin/find . -type f ! -path ./SHA256SUMS -print | LC_ALL=C /usr/bin/sort)
   if [[ $listed != "$present" ]]; then
     /bin/rm -rf "$dst"
-    stage_refuse $keep "SHA256SUMS does not list exactly the files of $src"
+    print -r -u2 -- "SHA256SUMS does not list exactly the files of $src"
     return 1
   fi
-  STAGE_DIRS+=($dst)
   STAGE_PKG=$dst/pkg
 }
-# Leaves in a copy only the regular files its SHA256SUMS names, and the folders they are in:
-# what the list does not name goes, and so does every link and anything that is not a file.
-stage_keep_listed() { # copy
-  local f
-  local -A named
-  while IFS= read -r f; do named[$f]=1; done < <(cd "$1" && /usr/bin/awk '{ sub(/^[0-9a-f]+  /, ""); print }' SHA256SUMS)
-  while IFS= read -r -d '' f; do
-    [[ -n ${named[$f]:-} && -f "$1/$f" && ! -L "$1/$f" ]] && continue
-    /bin/rm -f -- "$1/$f" || return 1
-  done < <(cd "$1" && /usr/bin/find . ! -type d ! -path ./SHA256SUMS -print0)
-  (cd "$1" && /usr/bin/find . -depth -type d -empty ! -name . -exec /bin/rmdir {} \;)
-}
 stage_cleanup() {
-  local d
-  for d in $STAGE_DIRS; do /bin/rm -rf -- "$d"; done
-  STAGE_DIRS=()
-  STAGE_OF=()
+  [[ -n $STAGE_PKG ]] && /bin/rm -rf "${STAGE_PKG:h}"
   STAGE_PKG=""
-  STAGE_DIR=""
 }
 
-# The folder a script takes the built files of a part from (decode/build, jpeg/build,
-# resolve/build). The folder itself belongs to the user. So as root, outside the app, a
-# script takes them from a checked copy: stage_package copies the folder into one of root's
-# and checks it against the SHA256SUMS the part's build wrote (tools/sums.sh). One copy per
-# folder and run. Inside the app the folder is in the copy the app made and checked before
-# the script ran, and as the user nothing runs as root from anywhere: both take the folder
-# itself.
-# Sets STAGE_DIR to the folder to use. Returns 1, with STAGE_WHY set, when root has no
-# checked copy: then nothing of the part may run or be installed. A folder inside a copy
-# made in this run is a checked one already, and is not copied again.
-typeset -gA STAGE_OF
-STAGE_OF=()
-STAGE_DIR=""
-stage_build() { # folder
-  local src=${1:A} d
-  STAGE_WHY=""
-  STAGE_DIR=$src
-  (( IN_APP || EUID != 0 )) && return 0
-  if [[ -z ${STAGE_OF[$src]:-} ]]; then
-    for d in $STAGE_OF; do
-      [[ $src == $d || $src == $d/* ]] && return 0
-    done
-    stage_package "$src" listed || return 1
-    STAGE_OF[$src]=$STAGE_PKG
-  fi
-  STAGE_DIR=${STAGE_OF[$src]}
-}
-# A built file (a kext, a helper) as root uses it: the one in the copy stage_build made of its
-# folder, or the file itself where no copy is needed. Sets STAGE_DIR to the file. Returns 1,
-# with STAGE_WHY set, when root has no checked copy of it: then it may neither run nor be
-# installed.
-stage_file() { # file
-  local f=${1:A}
-  stage_build "${f:h}" || return 1
-  if [[ $STAGE_DIR != ${f:h} && ! -e $STAGE_DIR/${f:t} ]]; then
-    STAGE_WHY="$f is not named in the SHA256SUMS of ${f:h}"
-    return 1
-  fi
-  STAGE_DIR=$STAGE_DIR/${f:t}
-}
-# What a script says when root has no checked copy of a part, and then it ends. The script's
-# traps remove the copies made until then.
-stage_stop() { # script name
-  print -r -u2 -- "$1: as root it runs and installs only what it could copy into a folder of root's and check first, and it could not make that copy:"
-  print -r -u2 -- "  ${STAGE_WHY:-the folder of the part could not be copied}"
-  print -r -u2 -- "Nothing was changed. Build again with ./build.sh, or take a new package: both bring the SHA256SUMS of the folder, and a folder from before has none."
-  exit 1
-}
-
-# ---- the GPU sensors' commands in /usr/local/bin ---------------------------------------------
-# sensors.sh copies gpucontrol and gpusensors there. Anything else under those names is someone
-# else's program and is never replaced or removed.
-# A command is known by the SHA-256 written down when it was installed (gpu_tool_record keeps
-# installed-tool-<name>.txt in the records folder, see "install records" below): only the file
-# that was installed has it. An identifier alone says less, because a program signed ad hoc
-# declares whatever identifier its maker chooses; it is what counts until a line is written.
-GPU_TOOL_DIR=/usr/local/bin
+# ---- the GPU sensors' commands -------------------------------------------------------------
+# sensors.sh copies gpucontrol and gpusensors to GPU_TOOL_DIR, a folder only root can change,
+# and links them from /usr/local/bin for Terminal when that folder is root's too. Homebrew on
+# an Intel Mac owns /usr/local and every folder under it, so a tool there could be replaced
+# by the user before a program ran it as root. /Library/PrivilegedHelperTools is root's and
+# lies outside that tree; its whole path is root's, with no group or other write. Ours are
+# signed with the identifiers com.droga.gpucontrol and com.droga.gpusensors; anything else
+# under those names is someone else's program and is never replaced or removed.
+GPU_TOOL_DIR=/Library/PrivilegedHelperTools
+GPU_LINK_DIR=/usr/local/bin
 GPU_TOOL_NAMES=(gpucontrol gpusensors)
 gpu_tool_id() { /usr/bin/codesign -dv "$1" 2>&1 | sed -n 's/^Identifier=//p' | head -1; }
-# True when the file in /usr/local/bin is our command of that name: its SHA-256 is the one
-# written down for it or, while nothing was, its identifier is ours (com.droga.<name>).
-gpu_tool_ours() { # name file
-  local recorded=$(record_hash "tool-$1")
-  if [[ -n $recorded ]]; then
-    [[ $(files_hash "$2") == $recorded ]]
+# True when the path is ours: a plain file signed as ours, or a link that resolves to ours in
+# GPU_TOOL_DIR.
+gpu_tool_ours() { # path name
+  local f=$1 n=$2 t
+  if [[ -L $f ]]; then
+    t=$(/usr/bin/readlink "$f")
+    [[ $t == $GPU_TOOL_DIR/$n && -f $t && $(gpu_tool_id "$t") == com.droga.$n ]]
   else
-    [[ $(gpu_tool_id "$2") == com.droga.$1 ]]
+    [[ -f $f && $(gpu_tool_id "$f") == com.droga.$n ]]
   fi
 }
-# Writes down the SHA-256 of a command of ours as it is now installed, so that from then on
-# it is known by that hash. Prints why when it cannot (the install itself is done then).
-gpu_tool_record() { # name file
-  record_put "tool-$1" "hash=$(files_hash "$2")"
-}
-# Sets GPU_TOOLS_OURS to the paths there that are ours and GPU_TOOLS_OTHER to the ones that
-# are not.
+# Sets GPU_TOOLS_OURS to the paths of ours (the real folder and the link folder) and
+# GPU_TOOLS_OTHER to the ones that are not.
 GPU_TOOLS_OURS=()
 GPU_TOOLS_OTHER=()
 gpu_tools_look() {
@@ -271,10 +179,11 @@ gpu_tools_look() {
   GPU_TOOLS_OURS=()
   GPU_TOOLS_OTHER=()
   for n in $GPU_TOOL_NAMES; do
-    f=$GPU_TOOL_DIR/$n
-    [[ -e $f || -L $f ]] || continue
-    if [[ -f $f && ! -L $f ]] && gpu_tool_ours "$n" "$f"; then GPU_TOOLS_OURS+=($f)
-    else GPU_TOOLS_OTHER+=($f); fi
+    for f in $GPU_TOOL_DIR/$n $GPU_LINK_DIR/$n; do
+      [[ -e $f || -L $f ]] || continue
+      if gpu_tool_ours "$f" "$n"; then GPU_TOOLS_OURS+=($f)
+      else GPU_TOOLS_OTHER+=($f); fi
+    done
   done
 }
 
@@ -372,19 +281,12 @@ kext_lists() { # kext-dir bundle
 # Does macOS accept these Mach-O files in a protected program right now? Asked with lvprobe
 # (decode/build/lvprobe), which loads nothing. Returns 0 yes, 1 no, 2 could not ask, and
 # sets PROBE_WHY to the kernel's reason when the answer is not yes.
-# As root, outside the app, lvprobe runs from a checked copy of its folder (stage_build),
-# never from the folder itself.
 PROBE_WHY=""
 lv_accepts() { # probe file...
-  local probe=$1 out rc had=${#STAGE_OF}
+  local probe=$1 out rc
   shift
-  stage_build "${probe:h}" || { PROBE_WHY="lvprobe was not run: ${STAGE_WHY}"; return 2; }
-  probe=$STAGE_DIR/${probe:t}
   out=$("$probe" "$@" 2>&1)
   rc=$?
-  # A copy made only to ask this is removed with the question. One a script made for its whole
-  # run, to install from as well (loader.sh), stays until the script removes it.
-  (( had )) || stage_cleanup
   PROBE_WHY=$(print -r -- "$out" | sed -n 's/^refused [^:]*: //p; s/^error   [^:]*: //p' | head -1)
   return $rc
 }
@@ -512,24 +414,14 @@ efi_tiebreak() {
 MOUNTED_BY_US=0
 EFI_MP=""
 OPEN_ID=""
-# 1 once a signal ended the run (the traps the scripts set). A mount that was still going when
-# the trap ran finishes after it, so the mount checks this and unmounts what it just mounted.
-STOPPED=0
-# The trap a script sets for a signal: says so, and unmounts the partition a run may have open.
-efi_stop() {
-  STOPPED=1
-  [[ -n $OPEN_ID ]] && efi_close "$OPEN_ID"
-  OPEN_ID=""
-}
 
 # Finds the EFI partition this Mac started OpenCore from, for a run that was not told which
 # one. Sets EFI_FOUND and returns 0; returns 1 with EFI_FIND_WHY set (and EFI_CANDIDATES
 # listing the partitions that hold OpenCore) when it cannot tell. First what OpenCore itself
 # says (boot-path), else the only EFI partition that holds OpenCore, else the one whose kexts
-# match what this Mac is running (efi_tiebreak). A partition that is not mounted is mounted
-# read-only, to look inside it (so it needs root), and unmounted again right after; while one
-# is open, OPEN_ID names it, so the caller's exit trap unmounts it if the run is stopped. Only
-# the partition a run goes on with is mounted again, for writing (efi_open).
+# match what this Mac is running (efi_tiebreak). Partitions are mounted
+# to look (so it needs root) and unmounted again; while one is open, OPEN_ID names it, so
+# the caller's exit trap unmounts it if the run is stopped.
 EFI_FOUND=""
 EFI_FIND_WHY=""
 EFI_FIND_KIND=""   # when it cannot tell: ambiguous | foreign | none (for efi_choice_help)
@@ -557,15 +449,9 @@ efi_find_opencore() {
   fi
   for id in $(efi_ids); do
     if [[ $(efi_field $id Mounted) != Yes ]]; then
-      # read-only: to look inside, nothing is written to a partition that may be someone else's.
-      # It counts as open from before the mount on, so a trap that ends the run meanwhile
-      # unmounts it.
+      /usr/sbin/diskutil mount $id >/dev/null 2>&1 || { unmountable+=($id); continue; }
       OPEN_ID=$id
       MOUNTED_BY_US=1
-      /usr/sbin/diskutil mount readOnly $id >/dev/null 2>&1 || { OPEN_ID=""; MOUNTED_BY_US=0; unmountable+=($id); continue; }
-      # A signal that ended the run while this mount was still going: it is mounted now, and the
-      # trap that ran could not unmount it.
-      if (( STOPPED )); then efi_close $id; OPEN_ID=""; exit 130; fi
     fi
     mp=$(efi_field $id 'Mount Point')
     if [[ -n $mp && -f $mp/EFI/OC/config.plist && -f $mp/EFI/OC/OpenCore.efi ]]; then
@@ -711,19 +597,9 @@ efi_open() { # id [lilu]
   [[ $id =~ '^disk[0-9]+s[0-9]+$' ]] || { echo "bad EFI partition '$id'" >&2; return 1; }
   local info=$(/usr/sbin/diskutil info "$id" 2>/dev/null)
   print -r -- "$info" | grep -qE 'Partition Type: +EFI$' || { echo "$id is not an EFI partition" >&2; return 1; }
-  # A partition that is mounted read-only (efi_find_opencore mounts one so to look inside it;
-  # when it could not be unmounted, or someone mounted it so, it is still that way) is
-  # unmounted and mounted again, for writing.
-  local mp=$(efi_field "$id" 'Mount Point')
-  if [[ -n $mp ]] && mount | grep -F -- " on $mp (" | grep -q read-only; then
-    /usr/sbin/diskutil unmount "$id" >/dev/null 2>&1 || { sleep 2; /usr/sbin/diskutil unmount "$id" >/dev/null 2>&1; }
-    info=$(/usr/sbin/diskutil info "$id" 2>/dev/null)
-  fi
   if ! print -r -- "$info" | grep -qE 'Mounted: +Yes'; then
     /usr/sbin/diskutil mount "$id" >/dev/null || { echo "could not mount $id" >&2; return 1; }
     MOUNTED_BY_US=1
-    # as in efi_find_opencore: a signal that ended the run while this mount was still going
-    if (( STOPPED )); then efi_close "$id"; exit 130; fi
   fi
   EFI_MP=$(efi_field "$id" 'Mount Point')
   [[ -n "$EFI_MP" && -f $EFI_MP/EFI/OC/config.plist && -f $EFI_MP/EFI/OC/OpenCore.efi ]] \
@@ -841,16 +717,6 @@ record_file() { # record-name
   [[ -f $file && ! -L $file && $(/usr/bin/stat -f '%Su' "$file") == $(record_owner) ]] || return 1
   (( (8#$(/usr/bin/stat -f '%Lp' "$file") & 8#022) == 0 )) || return 1
   print -r -- "$file"
-}
-# Prints the hash a record wrote down (the value of its hash line), or nothing: only from a
-# record that is safe to believe (record_file), whichever boot it is from. What a record of
-# the tools in /usr/local/bin says is read this way.
-record_hash() { # record-name
-  local file line
-  file=$(record_file "$1") || return 0
-  while IFS= read -r line; do
-    case $line in hash=*) print -r -- ${line#hash=} ;; esac
-  done < "$file"
 }
 # Reads the record of this boot session. Sets REC_PARTITION, REC_NAME, REC_ID, REC_BUNDLE,
 # REC_VERSION and REC_HASH and returns 0; returns 1 when there is none, it is not safe to
