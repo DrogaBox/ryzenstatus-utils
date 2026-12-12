@@ -205,6 +205,7 @@ static void build_slice_idr(BW* w) {
   wse(w, 0); wse(w, 0);  // slice chroma qp offsets (the PPS says they are here)
   wf(w, 0, 1);        // deblocking override off
   wf(w, 0, 1);        // loop filter across slices
+  wue(w, 0);          // num_entry_point_offsets (the PPS has tiles)
   wb(w, 1);          // rbsp stop bit, so the byte is not zero
 }
 
@@ -346,10 +347,10 @@ static int check_stream(uint8_t* buf, size_t size, const char* what) {
     return 1;
   }
   int bad = 0;
-  HEVCVps vps;
-  HEVCSps sps;
-  HEVCPps pps;
-  HEVCSlice p;
+  HEVCVps vps = {0};
+  HEVCSps sps = {0};
+  HEVCPps pps = {0};
+  HEVCSlice p = {0};
   if (hevc_parse_vps(&nals[0], &vps) || !vps.valid) {
     fprintf(stderr, "FAIL %s: vps\n", what);
     bad++;
@@ -444,13 +445,15 @@ int main(int argc, char** argv) {
     HEVCNal nals[16384];
     static uint8_t arena[16 << 20];
     int n = hevc_split_nals(buf, size, nals, 16384, arena, sizeof arena);
-    HEVCVps vps;
-    HEVCSps sps;
-    HEVCPps pps;
-    int have_vps = 0, have_sps = 0, have_pps = 0;
+    HEVCVps vps = {0};
+    HEVCSps sps = {0};
+    HEVCPps pps = {0};
+    int have_sps = 0, have_pps = 0;
     for (int i = 0; i < n; i++) {
       if (nals[i].nal_unit_type == HEVC_NAL_VPS) {
-        if (hevc_parse_vps(&nals[i], &vps) == 0) have_vps++;
+        if (hevc_parse_vps(&nals[i], &vps) == 0) {
+          hevc_dump_vps(&vps);
+        }
       } else if (nals[i].nal_unit_type == HEVC_NAL_SPS) {
         if (hevc_parse_sps(&nals[i], &vps, &sps) == 0) {
           hevc_dump_sps(&sps, sps.sps_seq_parameter_set_id);
@@ -621,10 +624,10 @@ int main(int argc, char** argv) {
     uint8_t ar[4096];
     int k = hevc_split_nals(tmp, size, ns, 8, ar, sizeof ar);
     for (int j = 0; j < k; j++) {
-      HEVCVps vv;
-      HEVCSps ss;
-      HEVCPps pp;
-      HEVCSlice sll;
+      HEVCVps vv = {0};
+      HEVCSps ss = {0};
+      HEVCPps pp = {0};
+      HEVCSlice sll = {0};
       if (ns[j].nal_unit_type == HEVC_NAL_VPS) hevc_parse_vps(&ns[j], &vv);
       else if (ns[j].nal_unit_type == HEVC_NAL_SPS) hevc_parse_sps(&ns[j], &vv, &ss);
       else if (ns[j].nal_unit_type == HEVC_NAL_PPS) hevc_parse_pps(&ns[j], &ss, &pp);

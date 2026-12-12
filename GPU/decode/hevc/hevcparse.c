@@ -138,7 +138,7 @@ int hevc_parse_vps(const HEVCNal* n, HEVCVps* v) {
   memset(v, 0, sizeof *v);
   if (!n || n->rbsp_size < 3 || n->nal_unit_type != HEVC_NAL_VPS) return -1;
   BR b = {n->rbsp, n->rbsp_size, 0, false};
-  f(&b, 4);  // vps_video_parameter_set_id
+  v->vps_video_parameter_set_id = (int)f(&b, 4);
   f(&b, 2);  // base layer internal / available
   f(&b, 6);  // vps_max_layers_minus1
   v->vps_max_sub_layers_minus1 = f(&b, 3);
@@ -669,6 +669,14 @@ int hevc_poc_msb(int prev_msb, int prev_lsb, int lsb, int max_lsb) {
 
 // ------------------------------------------------------------------ the dump
 static const char* slice_names[] = {"B", "P", "I"};
+
+void hevc_dump_vps(const HEVCVps* v) {
+  printf("VPS id=%d vps_max_sub_layers_minus1=%d vps_max_dec_pic_buffering_minus1=%d "
+         "vps_max_num_reorder_pics=%d\n",
+         v->vps_video_parameter_set_id, v->vps_max_sub_layers_minus1,
+         v->vps_max_dec_pic_buffering_minus1[v->vps_max_sub_layers_minus1],
+         v->vps_max_num_reorder_pics[v->vps_max_sub_layers_minus1]);
+}
 
 void hevc_dump_sps(const HEVCSps* s, int set_id) {
   printf("SPS id=%d profile=%d tier=%d level=%d chroma_format_idc=%d "

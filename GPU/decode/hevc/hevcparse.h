@@ -177,6 +177,7 @@ int hevc_parse_slice(const HEVCNal* n, const HEVCSps* sps, const HEVCPps* pps,
 int hevc_strps_delta_count(const HEVCStrps* s);
 
 // One line a field, like the MPEG-2 parser's dump: what trace_headers shows.
+void hevc_dump_vps(const HEVCVps* v);
 void hevc_dump_sps(const HEVCSps* s, int set_id);
 void hevc_dump_pps(const HEVCPps* p, int set_id);
 void hevc_dump_slice(const HEVCSlice* sl);
