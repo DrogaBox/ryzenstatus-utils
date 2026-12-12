@@ -147,15 +147,31 @@ stage_cleanup() {
   STAGE_PKG=""
 }
 
-# ---- the GPU sensors' commands in /usr/local/bin ---------------------------------------------
-# sensors.sh copies gpucontrol and gpusensors there. Ours are signed with the identifiers
-# com.droga.gpucontrol and com.droga.gpusensors; anything else under those names is someone
-# else's program and is never replaced or removed.
-GPU_TOOL_DIR=/usr/local/bin
+# ---- the GPU sensors' commands -------------------------------------------------------------
+# sensors.sh copies gpucontrol and gpusensors to GPU_TOOL_DIR, a folder only root can change,
+# and links them from /usr/local/bin for Terminal when that folder is root's too. Homebrew on
+# an Intel Mac owns /usr/local and every folder under it, so a tool there could be replaced
+# by the user before a program ran it as root. /Library/PrivilegedHelperTools is root's and
+# lies outside that tree; its whole path is root's, with no group or other write. Ours are
+# signed with the identifiers com.droga.gpucontrol and com.droga.gpusensors; anything else
+# under those names is someone else's program and is never replaced or removed.
+GPU_TOOL_DIR=/Library/PrivilegedHelperTools
+GPU_LINK_DIR=/usr/local/bin
 GPU_TOOL_NAMES=(gpucontrol gpusensors)
 gpu_tool_id() { /usr/bin/codesign -dv "$1" 2>&1 | sed -n 's/^Identifier=//p' | head -1; }
-# Sets GPU_TOOLS_OURS to the paths there that are ours and GPU_TOOLS_OTHER to the ones that
-# are not.
+# True when the path is ours: a plain file signed as ours, or a link that resolves to ours in
+# GPU_TOOL_DIR.
+gpu_tool_ours() { # path name
+  local f=$1 n=$2 t
+  if [[ -L $f ]]; then
+    t=$(/usr/bin/readlink "$f")
+    [[ $t == $GPU_TOOL_DIR/$n && -f $t && $(gpu_tool_id "$t") == com.droga.$n ]]
+  else
+    [[ -f $f && $(gpu_tool_id "$f") == com.droga.$n ]]
+  fi
+}
+# Sets GPU_TOOLS_OURS to the paths of ours (the real folder and the link folder) and
+# GPU_TOOLS_OTHER to the ones that are not.
 GPU_TOOLS_OURS=()
 GPU_TOOLS_OTHER=()
 gpu_tools_look() {
@@ -163,10 +179,11 @@ gpu_tools_look() {
   GPU_TOOLS_OURS=()
   GPU_TOOLS_OTHER=()
   for n in $GPU_TOOL_NAMES; do
-    f=$GPU_TOOL_DIR/$n
-    [[ -e $f || -L $f ]] || continue
-    if [[ -f $f && ! -L $f && $(gpu_tool_id "$f") == com.droga.$n ]]; then GPU_TOOLS_OURS+=($f)
-    else GPU_TOOLS_OTHER+=($f); fi
+    for f in $GPU_TOOL_DIR/$n $GPU_LINK_DIR/$n; do
+      [[ -e $f || -L $f ]] || continue
+      if gpu_tool_ours "$f" "$n"; then GPU_TOOLS_OURS+=($f)
+      else GPU_TOOLS_OTHER+=($f); fi
+    done
   done
 }
 
