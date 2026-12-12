@@ -131,7 +131,7 @@ print -r -- "the sensors kext is current, gpucontrol and gpusensors are missing"
 fake toolsonly on "$DEC_CURRENT" "" "$LDR_WORKING" "" "$ENC_NONE" "$SNS_TOOLS_ONLY"
 plan toolsonly --with-sensors
 expect "the plan goes ahead (exit 0)" $(( RC == 0 ))
-expect "the commands are the only step" $(( $(has "copy gpucontrol and gpusensors to /usr/local/bin") && $(lacks "put GPUSensors.kext") && $(lacks "Nothing to install") ))
+expect "the commands are the only step" $(( $(has "copy gpucontrol and gpusensors to /Library/PrivilegedHelperTools") && $(lacks "put GPUSensors.kext") && $(lacks "Nothing to install") ))
 expect "the kext is skipped" $(has "skip sensors: already installed and running, the same version")
 plan toolsonly
 expect "without --with-sensors the commands are not a step" $(( $(lacks "copy gpucontrol") && $(has "Nothing to install") ))
@@ -139,7 +139,7 @@ expect "without --with-sensors the commands are not a step" $(( $(lacks "copy gp
 print -r -- "the sensors kext is current, gpucontrol or gpusensors differs"
 fake toolsold on "$DEC_CURRENT" "" "$LDR_WORKING" "" "$ENC_NONE" "$SNS_TOOLS_OLD"
 plan toolsold --with-sensors
-expect "the commands are a step" $(has "copy gpucontrol and gpusensors to /usr/local/bin")
+expect "the commands are a step" $(has "copy gpucontrol and gpusensors to /Library/PrivilegedHelperTools")
 
 print -r -- "everything current"
 fake allcurrent on "$DEC_CURRENT" "" "$LDR_WORKING" "" "$ENC_NONE" "$SNS_CURRENT"
@@ -156,7 +156,7 @@ print -r -- "an older sensors kext: the kext install copies the commands"
 fake oldkext on "$DEC_CURRENT" "" "$LDR_WORKING" "" "$ENC_NONE" "$SNS_OLD_KEXT"
 plan oldkext --with-sensors
 expect "the kext is a step" $(has "put GPUSensors.kext on the EFI")
-expect "the commands are not a step of their own" $(lacks "copy gpucontrol and gpusensors to /usr/local/bin:")
+expect "the commands are not a step of their own" $(lacks "copy gpucontrol and gpusensors to /Library/PrivilegedHelperTools:")
 
 print -r -- "this sensors kext is on the EFI, an older one runs until the reboot"
 fake pendingkext on "$DEC_CURRENT" "" "$LDR_WORKING" "" "$ENC_NONE" "$SNS_PENDING"

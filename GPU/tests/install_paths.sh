@@ -36,5 +36,6 @@ expect "a folder owned by the user is not safe" 'unsafe "$tmp"'
 expect "a link is not a folder" 'unsafe "$tmp/link"'
 expect "a world-writable folder is not safe" 'unsafe /private/tmp'
 expect "/usr/local/bin is safe on this Mac" 'safe /usr/local/bin'
+expect "the GPU commands' folder is safe on this Mac" 'safe /Library/PrivilegedHelperTools'
 
 (( ! failed ))

@@ -6,7 +6,8 @@
 #   sudo install/undo.sh --yes ...       the same without the question
 #
 # It only removes what it finds installed, each part with its own tool:
-#   1. GPUSensors.kext from the EFI, and gpucontrol and gpusensors from /usr/local/bin
+#   1. GPUSensors.kext from the EFI, and gpucontrol and gpusensors from /Library/PrivilegedHelperTools
+#      (and the link in /usr/local/bin)
 #                                             install/sensors.sh uninstall (when the kext is
 #                                             gone already: install/sensors.sh uninstall-tools)
 #   2. VCNVTLoader.kext from the EFI          install/loader.sh uninstall
@@ -74,8 +75,9 @@ decoders=no
 for b in AV1VCNDecoder.bundle VP9VCNDecoder.bundle $LEGACY_BUNDLES $JPEG_BUNDLE; do
   [[ -d /System/Library/Video/Plug-Ins/$b ]] && decoders=yes
 done
-# gpucontrol and gpusensors in /usr/local/bin: only ours (signed with our identifiers) are
-# removed; another program under one of those names stays, and is named.
+# gpucontrol and gpusensors, in /Library/PrivilegedHelperTools and the link in /usr/local/bin:
+# only ours (signed with our identifiers) are removed; another program under one of those
+# names stays, and is named.
 gpu_tools_look
 tools=no
 (( ${#GPU_TOOLS_OURS} )) && tools=yes

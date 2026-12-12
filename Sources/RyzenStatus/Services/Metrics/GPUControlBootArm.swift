@@ -33,7 +33,7 @@ enum GPUControlBootArm {
     /// System Settings > General > Login Items & Extensions.
     static let label = "com.ryzenstatus.utils.gpu-arm"
     static let plistPath = "/Library/LaunchDaemons/" + label + ".plist"
-    static let folders = ["/usr/local/bin", "/usr/local", "/usr", "/"]
+    static let folders = ["/Library/PrivilegedHelperTools", "/Library", "/"]
     static let tries = 120
     static let pauseSeconds = 5
 

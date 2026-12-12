@@ -83,7 +83,8 @@ mkdir -p $OUT/decode/build $OUT/sensors/build $OUT/encode/dist $OUT/install $OUT
 for f in $plugins lvprobe kextentry VCNVTLoader.kext; do
   ditto --norsrc --noextattr decode/build/$f $OUT/decode/build/$f
 done
-# gpucontrol: install/sensors.sh copies it to /usr/local/bin with gpusensors, for the app's
+# gpucontrol: install/sensors.sh copies it to /Library/PrivilegedHelperTools with gpusensors,
+# and links both in /usr/local/bin, for the app's
 # GPU control page.
 for f in GPUSensors.kext gpusensors gpucontrol; do ditto --norsrc --noextattr sensors/build/$f $OUT/sensors/build/$f; done
 ditto --norsrc --noextattr $ENC $OUT/$ENC
