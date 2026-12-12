@@ -459,7 +459,11 @@ void ISSuperIONCT67XXFamily::updateVoltages(){
             vbatEnableLogged = true;
         }
     }
-    if (vbatOn) {
+    // Reset the once-per-episode flag only when the bit was already set by
+    // the read above. After our own write vbatOn is true too, and resetting
+    // it there logged the line again on every pass when firmware cleared the
+    // bit each time.
+    if (vbatCtrl & 0x01) {
         vbatEnableLogged = false;
     }
     for (int i = 0; i < voltageCount; i++) {
