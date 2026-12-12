@@ -245,7 +245,7 @@ enum GPUInstallerDMGTests {
                      "the installer checks every copied file against SHA256SUMS before it runs one")
         if let mktemp = main.range(of: "mktemp -d /private/tmp/ryzenstatus-gpu"),
            let sums = main.range(of: "shasum -a 256 -c -s SHA256SUMS"),
-           let run = main.range(of: "/bin/zsh \\\"$stage/GPU/") {
+           let run = main.range(of: "/bin/zsh -f \\\"$stage/GPU/") {
             suite.expect(mktemp.lowerBound < sums.lowerBound && sums.lowerBound < run.lowerBound,
                          "the copy and its SHA256SUMS check come before the zsh run")
         } else {
@@ -366,7 +366,7 @@ enum GPUInstallerDMGTests {
                      "the GPU sensors row offers Install tools / Update tools when only the commands need copying")
         suite.expect(main.contains("if let sns = sensors, sns.toolsOnly == true {"),
                      "the guided install ticks GPU sensors when only the commands need copying")
-        suite.expect(install.contains("tools)    /bin/zsh \"$SELF_DIR/sensors.sh\" tools ;;")
+        suite.expect(install.contains("tools)    /bin/zsh -f \"$SELF_DIR/sensors.sh\" tools ;;")
                          && install.contains("for part in loader decoders encoder sensors jpeg tools; do"),
                      "install.sh copies just the commands, last, when the sensors kext is in place")
     }
