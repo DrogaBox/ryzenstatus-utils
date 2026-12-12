@@ -257,17 +257,21 @@ gpu_tool_id() { /usr/bin/codesign -dv "$1" 2>&1 | sed -n 's/^Identifier=//p' | h
 # (or its identifier while nothing was written), a link only through its destination — the
 # binary in GPU_TOOL_DIR, the one the hash was taken of. Anything else is someone else's.
 gpu_tool_ours() { # path name
-  local f=$1 t
+  local f=$1 t linked=0
   if [[ -L $f ]]; then
     t=$(/usr/bin/readlink "$f")
     [[ $t == $GPU_TOOL_DIR/$2 && -f $t ]] || return 1
-    f=$t
+    f=$t linked=1
   elif [[ ! -f $f ]]; then
     return 1
   fi
   local recorded=$(record_hash "tool-$2")
   if [[ -n $recorded ]]; then
     [[ $(files_hash "$f") == $recorded ]]
+  elif (( linked )); then
+    # a link is ours only through a recorded hash: its destination cannot say it by itself,
+    # since a program declares whatever identifier its maker chose
+    return 1
   else
     [[ $(gpu_tool_id "$f") == com.droga.$2 ]]
   fi

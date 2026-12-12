@@ -8,7 +8,8 @@
 #   1. the repository is clean (tools/check_clean.sh) and formatted (tools/format.sh --check);
 #      what install/install.sh plan decides on made-up Macs (tests/install_plan.sh); that every
 #      absolute command path the root installers and the installer window name exists here
-#      (tests/command_paths.sh)
+#      (tests/command_paths.sh); what counts as our GPU command, plain file or link, on a
+#      made-up install (tests/tool_rule.sh)
 #   2. the decoders build, twice, to the same bytes
 #   3. the AV1 and VP9 parsers read the public test streams exactly as recorded in
 #      tests/expected-digests.txt
@@ -96,6 +97,7 @@ check "the validated builds list agrees with the decoders' driver lists" install
 check "install.sh plan decides as expected on made-up Macs" tests/install_plan.sh
 check "root installers refuse folders another user can change" tests/install_paths.sh
 check "every command the installers run exists on this Mac" tests/command_paths.sh
+check "a command counts as ours by its hash, a link only through its destination" tests/tool_rule.sh
 
 step "decoders: build"
 build_twice() {
