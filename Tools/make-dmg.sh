@@ -24,7 +24,7 @@ GPU_ZIP="ReleaseAssets/GPU-Package.zip"
 # Tools/build-gpu-assets.sh prints it; refresh it in the same commit as the zip.
 # The zip's own hash is not pinned: ditto stores modification times, so the same
 # files give another zip (the same lesson as the kext zip below).
-GPU_PAYLOAD_SUMS_SHA256="2c4dee0735db9ccb63345cd5abde5821f2941398a5246007ded5f1d860e556aa"
+GPU_PAYLOAD_SUMS_SHA256="8f424b4a13df42b02dad5415dab87bdf9aae42642cc7fcd43ef679417a83f670"
 STAGING=""
 WORK=""
 MOUNT=""
@@ -545,12 +545,12 @@ image_attached() { hdiutil info 2>/dev/null | grep -q "^$1[[:space:]]"; }
 detach_mount() {
     local dev="$1" try
     for try in 1 2 3 4 5; do
-        image_attached "$dev" || return 0
         hdiutil detach "$dev" -quiet 2>/dev/null && return 0
+        image_attached "$dev" || return 0
         sleep 2
     done
-    image_attached "$dev" || return 0
     hdiutil detach "$dev" -force && return 0
+    image_attached "$dev" || return 0
     echo "✗ Error: could not detach $dev" >&2
     return 1
 }
