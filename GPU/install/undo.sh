@@ -46,6 +46,13 @@ while (( $# )); do
 done
 (( DRY )) || [[ $EUID -eq 0 ]] || { print -u2 "undo must run as root: sudo install/undo.sh (or --dry-run to look first)"; exit 1; }
 
+# The EXIT trap does not run when the shell is killed by an untrapped signal, and
+# efi_find_opencore below mounts partitions to look inside them: catch the
+# signals too, or an interrupt between its mount and its unmount leaves the
+# partition mounted. Same shape as install.sh, encoder.sh and efikext.zsh.
+trap '[[ -n $OPEN_ID ]] && efi_close "$OPEN_ID"' EXIT
+trap '[[ -n $OPEN_ID ]] && efi_close "$OPEN_ID"; OPEN_ID=""; exit 130' INT TERM HUP
+
 # What is installed. The EFI parts are read from the kexts that are loaded and from every
 # mounted OpenCore EFI; a kext that is on an EFI that is not mounted is found by its own
 # uninstall when it mounts the partition, so it is listed as "maybe".

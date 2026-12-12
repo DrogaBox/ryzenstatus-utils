@@ -517,9 +517,10 @@ OPEN_ID=""
 # one. Sets EFI_FOUND and returns 0; returns 1 with EFI_FIND_WHY set (and EFI_CANDIDATES
 # listing the partitions that hold OpenCore) when it cannot tell. First what OpenCore itself
 # says (boot-path), else the only EFI partition that holds OpenCore, else the one whose kexts
-# match what this Mac is running (efi_tiebreak). Partitions are mounted
-# to look (so it needs root) and unmounted again; while one is open, OPEN_ID names it, so
-# the caller's exit trap unmounts it if the run is stopped.
+# match what this Mac is running (efi_tiebreak). A partition that is not mounted is mounted
+# read-only, to look inside it (so it needs root), and unmounted again right after; while one
+# is open, OPEN_ID names it, so the caller's exit trap unmounts it if the run is stopped. Only
+# the partition a run goes on with is mounted again, for writing (efi_open).
 EFI_FOUND=""
 EFI_FIND_WHY=""
 EFI_FIND_KIND=""   # when it cannot tell: ambiguous | foreign | none (for efi_choice_help)
@@ -547,9 +548,12 @@ efi_find_opencore() {
   fi
   for id in $(efi_ids); do
     if [[ $(efi_field $id Mounted) != Yes ]]; then
-      /usr/sbin/diskutil mount $id >/dev/null 2>&1 || { unmountable+=($id); continue; }
+      # read-only: to look inside, nothing is written to a partition that may be someone else's.
+      # It counts as open from before the mount on, so a trap that ends the run meanwhile
+      # unmounts it.
       OPEN_ID=$id
       MOUNTED_BY_US=1
+      /usr/sbin/diskutil mount readOnly $id >/dev/null 2>&1 || { OPEN_ID=""; MOUNTED_BY_US=0; unmountable+=($id); continue; }
     fi
     mp=$(efi_field $id 'Mount Point')
     if [[ -n $mp && -f $mp/EFI/OC/config.plist && -f $mp/EFI/OC/OpenCore.efi ]]; then
@@ -695,6 +699,14 @@ efi_open() { # id [lilu]
   [[ $id =~ '^disk[0-9]+s[0-9]+$' ]] || { echo "bad EFI partition '$id'" >&2; return 1; }
   local info=$(/usr/sbin/diskutil info "$id" 2>/dev/null)
   print -r -- "$info" | grep -qE 'Partition Type: +EFI$' || { echo "$id is not an EFI partition" >&2; return 1; }
+  # A partition that is mounted read-only (efi_find_opencore mounts one so to look inside it;
+  # when it could not be unmounted, or someone mounted it so, it is still that way) is
+  # unmounted and mounted again, for writing.
+  local mp=$(efi_field "$id" 'Mount Point')
+  if [[ -n $mp ]] && mount | grep -F -- " on $mp (" | grep -q read-only; then
+    /usr/sbin/diskutil unmount "$id" >/dev/null 2>&1 || { sleep 2; /usr/sbin/diskutil unmount "$id" >/dev/null 2>&1; }
+    info=$(/usr/sbin/diskutil info "$id" 2>/dev/null)
+  fi
   if ! print -r -- "$info" | grep -qE 'Mounted: +Yes'; then
     /usr/sbin/diskutil mount "$id" >/dev/null || { echo "could not mount $id" >&2; return 1; }
     MOUNTED_BY_US=1
