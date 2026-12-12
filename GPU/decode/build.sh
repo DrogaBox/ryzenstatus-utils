@@ -120,14 +120,15 @@ if [[ ${1:-} == tests ]]; then
     -o $T/waittest
   # Two plug-ins in one process, each with its own copy of the session code (stalelib.c built
   # twice), and a made-up sleep: the other sees a session from before the sleep and opens anyway.
-  for l in a b; do
+  # A third copy, loaded only after one of the others tripped the breaker, finds it tripped.
+  for l in a b c; do
     xcrun clang $TFLAGS -dynamiclib -fvisibility=hidden -Icommon tests/stalelib.c common/vcnsession.c \
       -framework CoreFoundation -framework IOKit -install_name @rpath/libstale-$l.dylib -o $T/libstale-$l.dylib
   done
   xcrun clang $TFLAGS -Icommon tests/staletest.c -o $T/staletest
   # The decoder sessions against a made-up driver: sessiontest.c stands in for common/vcndriver.c.
   for c in av1 vp9; do
-    xcrun clang $TFLAGS -DTEST_${(U)c} -Icommon -I$c tests/sessiontest.c $c/vcn$c.c $c/${c}parse.c \
+    xcrun clang $TFLAGS -DTEST_${(U)c} -DVCN_TEST_HOOKS -Icommon -I$c tests/sessiontest.c $c/vcn$c.c $c/${c}parse.c \
       common/vcnsession.c -framework CoreFoundation -framework CoreVideo -framework IOKit \
       -framework IOSurface -o $T/sessiontest-$c
   done

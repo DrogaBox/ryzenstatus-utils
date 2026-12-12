@@ -641,6 +641,16 @@ VcnVP9* vcnvp9_create(uint32_t maxWidth, uint32_t maxHeight, char* err,
     vcnvp9_destroy(d);                                     \
     return NULL;                                           \
   } while (0)
+  // A command of this process never finished (vcndriver.h): refused before
+  // anything of the driver is loaded or opened, so the host uses its software
+  // decoder.
+  if (vcn_breaker_tripped(vlog())) {
+    if (err && errLen)
+      snprintf(err, errLen,
+               "hardware decoding is off in this process: an earlier GPU "
+               "command never finished");
+    return NULL;
+  }
   VcnVP9* d = calloc(1, sizeof(*d));
   if (!d) {
     if (err && errLen) snprintf(err, errLen, "out of memory");
@@ -882,6 +892,14 @@ static void recount_refs(VcnVP9* d) {
 
 static int submit(VcnVP9* d, VP9Params* prm) {
   vcnvp9_dryrun_checkpoint(2);
+  // Checked again right before the command: another session of the process
+  // may have hung since this decode began (vcndriver.h).
+  if (vcn_breaker_tripped(vlog())) {
+    d->failure = VCNVP9_FAIL_DEVICE;
+    snprintf(d->err, sizeof(d->err),
+             "session stopped: hardware decoding is off in this process");
+    return -1;
+  }
   AVD_CmdInfo cmd = {.kind = 1,
                      .function = AVD_FUNC_AV1,
                      .mode = VCN_MODE_VCN0,
@@ -930,6 +948,10 @@ static int submit(VcnVP9* d, VP9Params* prm) {
                limit);
       return -1;
     }
+    // No sleep explains it (a session from before one would be lost): the
+    // engine may be wedged, and the next submission from any session of this
+    // process could freeze the Mac. Nothing more goes to it (vcndriver.h).
+    if (!vcn_session_lost(&d->s)) vcn_breaker_trip(vlog());
     snprintf(d->err, sizeof(d->err),
              "the GPU did not finish a frame in %u ms; session stopped", limit);
     return -1;
@@ -1183,6 +1205,15 @@ int vcnvp9_decode(VcnVP9* d, const uint8_t* chunk, size_t size, int64_t tag,
     snprintf(d->err, sizeof(d->err), "session stopped: %s",
              d->stuck ? "the GPU did not finish an earlier frame"
                       : "an earlier driver call failed");
+    d->failure = VCNVP9_FAIL_DEVICE;
+    return -1;
+  }
+  // Another session of this process left a command on the GPU that never
+  // finished: this one sends nothing more either (vcndriver.h).
+  if (vcn_breaker_tripped(vlog())) {
+    snprintf(d->err, sizeof(d->err),
+             "session stopped: hardware decoding is off in this process after "
+             "a GPU command never finished");
     d->failure = VCNVP9_FAIL_DEVICE;
     return -1;
   }

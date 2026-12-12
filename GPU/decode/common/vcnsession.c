@@ -177,6 +177,105 @@ static int stale_sessions(const VcnSleepMark* now) {
   return q.stale;
 }
 
+// The breaker (vcndriver.h). This copy's state is g_tripped; the copies in
+// the other plug-ins of the process keep theirs equal through BREAKER_NOTE,
+// which is delivered to every copy on the posting thread before the post
+// returns, like STALE_QUERY above.
+#define BREAKER_NOTE CFSTR("com.droga.vcn.breaker")
+typedef struct {
+  bool trip;     // in: the poster tripped, every copy takes it
+  bool tripped;  // out: some copy (the poster's included) is tripped
+} BreakerNote;
+static bool g_tripped;  // only touched with __atomic builtins
+static bool g_breakerTold;
+
+static void breaker_heard(CFNotificationCenterRef center, void* observer,
+                          CFNotificationName name, const void* object,
+                          CFDictionaryRef info) {
+  (void)center, (void)observer, (void)name, (void)object;
+  CFNumberRef n = info ? CFDictionaryGetValue(info, CFSTR("note")) : NULL;
+  int64_t addr = 0;
+  if (!n || CFGetTypeID(n) != CFNumberGetTypeID() ||
+      !CFNumberGetValue(n, kCFNumberSInt64Type, &addr) || !addr)
+    return;
+  BreakerNote* b = (BreakerNote*)(intptr_t)addr;
+  if (b->trip) __atomic_store_n(&g_tripped, true, __ATOMIC_SEQ_CST);
+  if (__atomic_load_n(&g_tripped, __ATOMIC_SEQ_CST)) b->tripped = true;
+}
+
+// Posts b to every copy of this code in the process. False when it could not
+// be posted (no memory for the dictionary).
+static bool breaker_post(BreakerNote* b) {
+  int64_t addr = (int64_t)(intptr_t)b;
+  CFNumberRef n = CFNumberCreate(NULL, kCFNumberSInt64Type, &addr);
+  const void* k[] = {CFSTR("note")};
+  const void* v[] = {n};
+  CFDictionaryRef info =
+      n ? CFDictionaryCreate(NULL, k, v, 1, &kCFTypeDictionaryKeyCallBacks,
+                             &kCFTypeDictionaryValueCallBacks)
+        : NULL;
+  if (n) CFRelease(n);
+  if (!info) return false;
+  CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(),
+                                       BREAKER_NOTE, NULL, info, true);
+  CFRelease(info);
+  return true;
+}
+
+// Once per copy: listen, then ask whether a copy tripped before this one was
+// listening. In that order, a trip is never missed: one posted after the
+// observer was added reaches it, and a copy that tripped earlier had set its
+// own state before it posted, so the question finds it.
+static void breaker_join(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    // The observer is called from other plug-ins: this image must stay.
+    pin_this_image();
+    CFNotificationCenterAddObserver(
+        CFNotificationCenterGetLocalCenter(), (const void*)&g_tripped,
+        breaker_heard, BREAKER_NOTE, NULL,
+        CFNotificationSuspensionBehaviorDeliverImmediately);
+    BreakerNote b = {0};
+    if (breaker_post(&b) && b.tripped)
+      __atomic_store_n(&g_tripped, true, __ATOMIC_SEQ_CST);
+  });
+}
+
+void vcn_breaker_trip(os_log_t log) {
+  breaker_join();
+  // The plug-in whose command hung says it, once; the others say it when they
+  // first refuse something (vcn_breaker_tripped).
+  if (!__atomic_exchange_n(&g_breakerTold, true, __ATOMIC_RELAXED))
+    os_log_error(log,
+                 "a decode command never finished on the GPU: hardware "
+                 "decoding is off in this process until it quits, in every "
+                 "VCN decoder; videos go to the software decoder");
+  if (__atomic_exchange_n(&g_tripped, true, __ATOMIC_SEQ_CST)) return;
+  BreakerNote b = {.trip = true};
+  if (!breaker_post(&b))
+    os_log_error(log,
+                 "could not tell the other VCN decoders of this process: "
+                 "only this one stops");
+}
+
+bool vcn_breaker_tripped(os_log_t log) {
+  breaker_join();
+  if (!__atomic_load_n(&g_tripped, __ATOMIC_SEQ_CST)) return false;
+  if (log && !__atomic_exchange_n(&g_breakerTold, true, __ATOMIC_RELAXED))
+    os_log_error(log,
+                 "hardware decoding is off in this process: a decode command "
+                 "never finished on the GPU earlier; new sessions and frames "
+                 "are refused until the process quits");
+  return true;
+}
+
+#ifdef VCN_TEST_HOOKS
+void vcn_breaker_reset(void) {
+  __atomic_store_n(&g_tripped, false, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&g_breakerTold, false, __ATOMIC_RELAXED);
+}
+#endif
+
 // Shared by open and reopen. `rebuild` keeps the session in this plug-in's
 // list of open sessions (it is replacing one, not adding one) and skips the
 // question asked of the other plug-ins, which was for a new session opened
@@ -211,6 +310,13 @@ static bool open_session(VcnDriverSession* s, const VcnDriverLib* lib,
     vcn_session_close(s);               \
     return false;                       \
   } while (0)
+  // A command of this process never finished: no new driver session, not even
+  // the rebuild of one after a sleep (vcndriver.h). Nothing of the driver has
+  // been called yet; the close only releases svc.
+  if (vcn_breaker_tripped(log))
+    FAIL(
+        "hardware decoding is off in this process: an earlier GPU command "
+        "never finished");
   // Other sessions of this process from before a sleep are only counted now: a
   // new session opens beside them and each one rebuilds for itself, which is
   // what stops a paused tab from turning hardware decode off for the process
@@ -347,12 +453,22 @@ void vcn_session_drop_later(VcnDriverSession* s, const char* what,
 // notify (escape 0x34), which can wait after a failed wake. That is why a lost
 // or stuck session is closed on the teardown queue (vcn_teardown) and never on
 // the caller's thread.
+//
+// After the breaker tripped (vcndriver.h), every session of the process closes
+// the same way, the stuck one and any other one, in every plug-in.
+// DeleteContexts and DeleteDriver are submissions too: each sends the engine a
+// destroy command and waits for it with no limit. Apple's recovery of a hung
+// video engine only re-initialises its ring; when that fails the channel takes
+// nothing more, and a command sent to it is waited for forever. What the
+// skipped teardown leaves allocated stays until the process exits, which is
+// also when the breaker goes away.
 void vcn_session_close(VcnDriverSession* s) {
   // Asked here too: a session can be closed without having been asked since
   // the wake (a paused video that is closed after it).
   bool lost = vcn_session_lost(s);
+  bool tripped = vcn_breaker_tripped(NULL);
   if (s->accel) {
-    if (s->drv && !lost) {
+    if (s->drv && !lost && !tripped) {
       if (s->ctx) {
         void* ctxs[1] = {s->ctx};
         AVD_DriverContextDelete del = {.count = 1, .contexts = ctxs};
@@ -378,6 +494,16 @@ void vcn_session_close(VcnDriverSession* s) {
           s->destroy ? ""
                      : " (this driver build has no "
                        "AVD_DestroyAVDAccelerator: it stays open)");
+    } else if (tripped && s->drv) {
+      // The same accounting, for the closes after a stuck command.
+      static long trippedCloses;
+      long n = __atomic_add_fetch(&trippedCloses, 1, __ATOMIC_RELAXED);
+      os_log_error(
+          s->log,
+          "session closed without the driver's own teardown, hardware "
+          "decoding being off in this process: %ld so far, up to %lld MiB of "
+          "the driver's bitstream pool and its context not returned",
+          n, (long long)n * VCN_NUM_BS * VCN_BS_SIZE / (1024 * 1024));
     }
   }
   // Out of the list only now: until the accelerator is closed, the session
@@ -417,7 +543,11 @@ static void pin_this_image(void) {
 
 void vcn_teardown(bool stuck, bool lost, os_log_t log, const char* what,
                   const char* why, void (^close)(void)) {
-  if (!stuck && !lost) {
+  // After the breaker tripped, a close skips the driver's own teardown
+  // (vcn_session_close) and runs here as a lost one does: what is left can
+  // still wait in the kernel.
+  bool tripped = !stuck && !lost && vcn_breaker_tripped(NULL);
+  if (!stuck && !lost && !tripped) {
     close();
     return;
   }
@@ -432,13 +562,14 @@ void vcn_teardown(bool stuck, bool lost, os_log_t log, const char* what,
   // the close. This reference is given up on the block's last line. The
   // default log is a global that must not be retained or released.
   if (log != OS_LOG_DEFAULT) os_retain(log);
-  os_log_error(
-      log,
-      "%{public}s: %{public}s; closing the session on a background "
-      "thread, the close may wait for the GPU",
-      name ? name : "session",
-      why ? why : (stuck ? "a command never finished"
-                         : "the system slept since it opened"));
+  os_log_error(log,
+               "%{public}s: %{public}s; closing the session on a background "
+               "thread, the close may wait for the GPU",
+               name ? name : "session",
+               why ? why
+                   : (stuck  ? "a command never finished"
+                      : lost ? "the system slept since it opened"
+                             : "hardware decoding is off in this process"));
   dispatch_queue_t q = teardown_queue();  // also makes the group
   // dispatch_group_async copies this block, and with it close.
   dispatch_group_async(teardown_group, q, ^{
@@ -446,7 +577,10 @@ void vcn_teardown(bool stuck, bool lost, os_log_t log, const char* what,
     close();
     os_log_error(log, "%{public}s: %{public}s session closed after %.0f ms",
                  name ? name : "session",
-                 whyCopy ? whyCopy : (stuck ? "stuck" : "lost"),
+                 whyCopy ? whyCopy
+                 : stuck ? "stuck"
+                 : lost  ? "lost"
+                         : "stopped",
                  wait_now_ms() - t0);
     free(name);
     free(whyCopy);

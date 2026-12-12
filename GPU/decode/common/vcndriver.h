@@ -125,6 +125,42 @@ VcnWaitResult vcn_wait_command(AVD_QueryAVDCommandStatus_fn query, void* driver,
                                void* refcon, unsigned timeoutMs,
                                uint32_t* hwStatus, int* driverStatus);
 
+// The stop for the whole process after a command that never finished. Apple's
+// driver recovers a hung video engine by resetting only its queue; when that
+// reset fails, it marks the engine as one it will not reset again and refuses
+// every later submission, and whoever then waits on the GPU waits forever
+// (AMDRadeonX6000 and X6810HWLibs, 25G342 KDK, read in IDA). A tester's RX
+// 6600 froze that way: one decode never finished, then four GPU restarts in a
+// minute. The danger is the next submission after the stuck one, and it comes
+// from the next session of the same process (a browser closes the broken
+// decoder and opens another one for the next video, or for AV1 after VP9).
+//
+// So a command that times out, when no sleep explains it, trips this breaker
+// for every VCN plug-in of the process: from then on a new session fails
+// before it touches the driver, as "decoder not available", and the sessions
+// still open fail their next frame as a device failure, so the client uses its
+// software decoder. Every session closed after it, the stuck one included,
+// skips the driver's own teardown as a lost one does (vcn_session_close): that
+// teardown sends the engine a command too. It stays tripped until the process
+// exits (quitting the browser): no timer, no retry.
+//
+// Each plug-in bundle has its own copy of this code. They share the state
+// through the process's local notification center, as the count of sessions
+// from before a sleep does (vcnsession.c): a trip is posted to every copy, and
+// a copy asks the others once, when it first looks, whether one tripped before
+// it was listening. A failed command status (VCN_WAIT_FAILED) or a driver
+// error code does not trip it: those are the session's own failure.
+//
+// trip says so once in log (the plug-in's own). tripped says, once per
+// plug-in, that a session or frame was refused, when log is not NULL; with
+// NULL it only answers.
+void vcn_breaker_trip(os_log_t log);
+bool vcn_breaker_tripped(os_log_t log);
+#ifdef VCN_TEST_HOOKS
+// Untrips this copy, for tests that need a fresh process state between cases.
+void vcn_breaker_reset(void);
+#endif
+
 // The bitstream pool both codecs use: four buffers of 24 MiB, used in turn.
 enum { VCN_NUM_BS = 4 };
 #define VCN_BS_SIZE 0x1800000u
@@ -207,7 +243,8 @@ bool vcn_session_lost(VcnDriverSession* s);
 // was allocated), DeleteDriver, AVD_DestroyAVDAccelerator, then the service.
 // Every step can block in the kernel while a command is still on the GPU.
 //
-// A lost session (vcn_session_lost) skips the first three. DeleteContexts, and
+// A lost session (vcn_session_lost) skips the first three, and so does every
+// session once the breaker tripped (vcn_breaker_trip). DeleteContexts, and
 // DeleteDriver for a context still open, send the engine a destroy command for
 // the session and wait for it with no time limit (AMDRadeonVADriver2:
 // VADecoder::Terminate -> DestroyDecodeSession -> waitForCurrentEvent), for a
@@ -221,7 +258,8 @@ bool vcn_session_lost(VcnDriverSession* s);
 void vcn_session_close(VcnDriverSession* s);
 
 // Runs close() now, or on a background queue when stuck (a command never
-// finished) or lost (the system slept since the session opened), with a log
+// finished), lost (the system slept since the session opened) or after the
+// breaker tripped, with a log
 // line before and after: the teardown may then wait in the kernel, and the
 // caller (VideoToolbox's invalidate) must not wait with it. what names the
 // session in the log. why is the reason printed after the name; NULL keeps the

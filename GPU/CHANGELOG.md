@@ -2,6 +2,39 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Decoders 0.3.12: one stuck video command turns hardware decoding off for the process (host tests only)
+
+- A tester's RX 6600 (Tahoe 26.7.3, a Chromium browser) froze: one video decode command never
+  finished, macOS restarted the GPU four times in a minute, then the Mac froze. Apple's driver
+  recovers a hung video engine by resetting only its queue; when that reset fails it refuses
+  every later submission and whoever waits on the GPU waits forever (read in IDA, 25G342). The
+  danger is the next submission: the browser closes the broken decoder and opens a new one for
+  the next video, or for AV1 after VP9.
+- Now, when a decode command does not finish in time and no system sleep explains it, hardware
+  decoding stops for the whole process, in every VCN decoder it has loaded (AV1, VP9, MPEG-2,
+  VC-1, MPEG-4): a new decoder is refused as "not available" before the driver is touched, and
+  decoders already open fail their next frame as a malfunction, so the browser or app goes on
+  with its software decoder. It stays off until the process quits (quitting the browser turns
+  it back on); no timer, no retry. Each decoder says so once in its own log subsystem.
+- After the trip, no session of the process sends the engine anything more, its close included:
+  the stuck session and every other one close on a background thread without the driver's own
+  teardown (DeleteContexts and DeleteDriver send the engine a command and wait for it with no
+  limit), as a session from before a sleep does. What that leaves allocated is returned when
+  the process quits.
+- The plug-in bundles are separate images, each with its own copy of the shared code. They
+  share the state through the process's local notification center, which the sleep code
+  already uses to count each other's sessions; a decoder loaded after the trip asks once and
+  finds it.
+- A command that times out because the Mac slept during it still rebuilds the session, as in
+  0.3.8. A failed status query or a driver error code still stops only that session.
+- `tests/sessiontest.c` (both codecs, made-up driver): what trips it and what does not, an open
+  session refused without a command, a new one refused before the driver is loaded, and both
+  closed after the trip without a driver call; `tests/mutants.sh` adds a damaged build that
+  still tears down after a trip.
+  `tests/staletest.c` now loads three copies of the session code: a trip in one stops new
+  sessions in the others, also in one loaded after the trip. The Motion JPEG decoder goes
+  through the VCNJpeg kext, not this wait, and is unchanged.
+
 ## Two OpenCore EFI partitions: the right one is found without --efi
 
 - When more than one EFI partition holds OpenCore and OpenCore does not say which one it
