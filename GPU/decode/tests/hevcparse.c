@@ -241,7 +241,76 @@ static void build_slice_p(BW* w) {
   wf(w, 0, 1);        // not disabled
   wse(w, 2); wse(w, 2);
   wf(w, 1, 1);        // loop filter across slices
+  wue(w, 0);          // num_entry_point_offsets (the PPS has tiles)
   wb(w, 1);          // rbsp stop bit, so the byte is not zero
+}
+
+// The same SPS with no short-term set at all, and a P slice that carries its
+// own: what x265 writes for a 6K file (and every encoder that keeps the sets
+// in the slices). The flag is still in the header, as 0 (7.3.6.1, 7.4.7.1);
+// reading it only when the SPS had sets shifted the rest of the header.
+static void build_sps_no_sets(BW* w) {
+  memset(w, 0, sizeof *w);
+  wnal(w, HEVC_NAL_SPS);
+  wf(w, 0, 4);   // vps id
+  wf(w, 0, 3);   // max sub layers minus1
+  wf(w, 1, 1);   // temporal id nesting
+  wf(w, 0, 2); wf(w, 0, 1); wf(w, 1, 5); wf(w, 0x40000001, 32);
+  wf(w, 1, 1); wf(w, 1, 1); wf(w, 1, 1); wf(w, 1, 1);
+  wf(w, 0, 43);
+  wf(w, 120, 8);
+  wue(w, 0);          // seq id
+  wue(w, 1);          // chroma 4:2:0
+  wue(w, K_W);
+  wue(w, K_H);
+  wf(w, 0, 1);        // no conformance window
+  wue(w, 0); wue(w, 0);   // bit depths 8
+  wue(w, 4);          // poc lsb 9 bits
+  wf(w, 1, 1);        // sub layer ordering present
+  wue(w, 3); wue(w, 1); wue(w, 0);
+  wue(w, 3); wue(w, 0); wue(w, 0); wue(w, 3);
+  wue(w, 2); wue(w, 2);
+  wf(w, 0, 1);        // scaling list off
+  wf(w, 1, 1);        // amp
+  wf(w, 1, 1);        // sao
+  wf(w, 0, 1);        // pcm off
+  wue(w, 0);          // no short term sets
+  wf(w, 0, 1);        // long term refs off
+  wf(w, 1, 1);        // temporal mvp
+  wf(w, 1, 1);        // strong intra smoothing
+  wf(w, 0, 1);        // vui off
+  wf(w, 0, 1);        // extension off
+  wb(w, 1);
+}
+
+static void build_slice_p_no_sets(BW* w) {
+  memset(w, 0, sizeof *w);
+  wnal(w, HEVC_NAL_TRAIL_R);
+  wf(w, 1, 1);        // first slice
+  wue(w, 0);          // pps id
+  wf(w, 0, 2);        // extra bits
+  wue(w, 1);          // P
+  wf(w, 1, 1);        // pic output flag
+  wf(w, 5, 8);        // poc lsb
+  wf(w, 0, 1);        // short_term_ref_pic_set_sps_flag: the set is in the slice
+  wue(w, 1); wue(w, 0);  // one negative, no positive
+  wue(w, 3); wf(w, 1, 1);  // delta -4, used
+  wf(w, 1, 1);        // temporal mvp
+  wf(w, 1, 1);        // sao luma
+  wf(w, 1, 1);        // sao chroma
+  wf(w, 1, 1);        // ref idx override
+  wue(w, 2);          // l0 active 3
+  wf(w, 1, 1);        // cabac init
+  wue(w, 0);          // collocated ref idx
+  wue(w, 4);          // five minus merge
+  wse(w, -2);         // qp delta
+  wse(w, 0); wse(w, 0);  // slice chroma qp offsets
+  wf(w, 1, 1);        // deblocking override
+  wf(w, 0, 1);        // not disabled
+  wse(w, 2); wse(w, 2);
+  wf(w, 1, 1);        // loop filter across slices
+  wue(w, 0);          // num_entry_point_offsets
+  wb(w, 1);
 }
 
 // one Annex B buffer out of the parts, with start codes and emulation
@@ -481,14 +550,46 @@ int main(int argc, char** argv) {
   HEVCNal nals[8];
   static uint8_t arena[4096];
   int n = hevc_split_nals(stream2, size2, nals, 8, arena, sizeof arena);
-  HEVCSps sps2;
-  HEVCVps vps2;
-  HEVCPps pps2;
-  HEVCSlice one;
+  HEVCSps sps2 = {0};
+  HEVCVps vps2 = {0};
+  HEVCPps pps2 = {0};
+  HEVCSlice one = {0};
   CHECK(n == 4);
   CHECK(hevc_parse_sps(&nals[1], &vps2, &sps2) == 0);
   CHECK(hevc_parse_pps(&nals[2], &sps2, &pps2) == 0);
   CHECK(hevc_parse_slice(&nals[3], &sps2, &pps2, NULL, 0, &one) == 0 && one.slice_type == 2);
+
+  // 2b. a stream whose SPS has no set and whose slice carries its own: the flag is
+  // still read, and the header after it lands where the writer put it
+  {
+    static BW v2, s2, p2, sl2;
+    build_vps(&v2);
+    build_sps_no_sets(&s2);
+    build_pps(&p2);
+    build_slice_p_no_sets(&sl2);
+    static uint8_t stream3[4096];
+    BW* parts3[] = {&v2, &s2, &p2, &sl2};
+    size_t size3 = join(stream3, parts3, 4);
+    HEVCNal ns3[8];
+    static uint8_t ar3[4096];
+    int k3 = hevc_split_nals(stream3, size3, ns3, 8, ar3, sizeof ar3);
+    HEVCVps v3 = {0};
+    HEVCSps s3 = {0};
+    HEVCPps pp3 = {0};
+    HEVCSlice q3 = {0};
+    CHECK(k3 == 4);
+    CHECK(hevc_parse_vps(&ns3[0], &v3) == 0);
+    CHECK(hevc_parse_sps(&ns3[1], &v3, &s3) == 0 && s3.num_short_term_ref_pic_sets == 0);
+    CHECK(hevc_parse_pps(&ns3[2], &s3, &pp3) == 0);
+    CHECK(hevc_parse_slice(&ns3[3], &s3, &pp3, NULL, 0, &q3) == 0);
+    CHECK(q3.short_term_ref_pic_set_sps_flag == 0);
+    CHECK(q3.st.num_negative_pics == 1 && q3.st.delta_poc_s0[0] == -4 && q3.st.used_s0[0] == 1);
+    CHECK(q3.num_bits_for_st_ref_pic_set_in_slice == 10);
+    CHECK(q3.slice_pic_order_cnt_lsb == 5);
+    CHECK(q3.slice_qp_delta == -2 && q3.five_minus_max_num_merge_cand == 4);
+    CHECK(q3.num_ref_idx_l0_active_minus1 == 2 && q3.cabac_init_flag == 1);
+    CHECK(q3.num_entry_point_offsets == 0);
+  }
 
   // 3. every prefix, then damaged copies: rejected or parsed, never a crash
   for (size_t cut = 1; cut <= size; cut++)

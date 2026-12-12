@@ -492,8 +492,13 @@ int hevc_parse_slice(const HEVCNal* n, const HEVCSps* sps, const HEVCPps* pps,
   if (!idr) {
     sl->slice_pic_order_cnt_lsb = f(&b, sps->log2_max_pic_order_cnt_lsb_minus4 + 4);
     int have_sets = sps->num_short_term_ref_pic_sets;
-    if (have_sets > 0 && f(&b, 1)) {
+    // The flag is in every non-IDR slice, whether the SPS has sets or not (7.3.6.1);
+    // an encoder with none writes it as 0 and puts the set in the slice (7.4.7.1).
+    // Asking the SPS first shifted the whole header by one bit on such streams:
+    // 6K x265 ones, for one, put every set in the slice.
+    if (f(&b, 1)) {
       sl->short_term_ref_pic_set_sps_flag = 1;
+      if (have_sets == 0) return -1;  // it names a set the SPS does not have
       if (have_sets > 1) {
         sl->short_term_ref_pic_set_idx = ue(&b);
         if (sl->short_term_ref_pic_set_idx >= have_sets) return -1;
