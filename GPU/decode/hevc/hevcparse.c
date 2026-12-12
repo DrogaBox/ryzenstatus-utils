@@ -641,7 +641,8 @@ int hevc_parse_slice(const HEVCNal* n, const HEVCSps* sps, const HEVCPps* pps,
     sl->slice_loop_filter_across_slices_enabled_flag = f(&b, 1);
   if (pps->tiles_enabled_flag || pps->entropy_coding_sync_enabled_flag) {
     sl->num_entry_point_offsets = ue(&b);
-    if (sl->num_entry_point_offsets > 64) return -1;
+    // one per CTB row of a wavefront picture at least: a 6K one (65 rows) carries 129
+    if (sl->num_entry_point_offsets > HEVC_MAX_ENTRY_POINTS) return -1;
     if (sl->num_entry_point_offsets > 0) {
       int len = ue(&b);  // offset_len_minus1
       if (len > 31) return -1;

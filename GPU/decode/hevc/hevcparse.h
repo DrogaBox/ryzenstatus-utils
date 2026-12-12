@@ -9,6 +9,7 @@
 #define HEVC_MAX_STRPS 64             // sps_num_short_term_ref_pic_sets (7.4.3.2.1)
 #define HEVC_MAX_LTRPS 32             // num_long_term_ref_pics_sps
 #define HEVC_MAX_SLICE_RPS 16         // pics a slice may name beyond the SPS sets
+#define HEVC_MAX_ENTRY_POINTS 512     // a wavefront picture has one per CTB row: 271 at CTB 16
 #define HEVC_MAX_TILE_COLS 20         // message carries 19 widths
 #define HEVC_MAX_TILE_ROWS 22         // message carries 21 heights
 #define HEVC_MAX_SUB_LAYERS 8
@@ -147,7 +148,7 @@ typedef struct {
   int deblocking_filter_override_flag, slice_deblocking_filter_disabled_flag;
   int slice_beta_offset_div2, slice_tc_offset_div2;
   int slice_loop_filter_across_slices_enabled_flag;
-  int num_entry_point_offsets, entry_point_offset_minus1[64];
+  int num_entry_point_offsets, entry_point_offset_minus1[HEVC_MAX_ENTRY_POINTS];
   int slice_segment_header_extension_length;
   int nal_unit_type;                          // the slice's own NAL type (refs, isNonRef)
   int num_bits_for_st_ref_pic_set_in_slice;   // bits the slice's own set took
