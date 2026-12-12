@@ -49,7 +49,7 @@ fi
 typeset -A RESULT STATUS OUTPUT
 run() {
   local label=$1 script=$2 out
-  out=$(GPU_CHECK_JSON_TO=${JSON_DIR:+$JSON_DIR/$label.json} /bin/zsh $SELF_DIR/$script check 2>&1)
+  out=$(GPU_CHECK_JSON_TO=${JSON_DIR:+$JSON_DIR/$label.json} /bin/zsh -f $SELF_DIR/$script check 2>&1)
   STATUS[$label]=$?
   OUTPUT[$label]=$out
   RESULT[$label]=$(print -r -- "$out" | sed -n 's/^Result: //p' | tail -1)

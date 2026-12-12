@@ -154,7 +154,7 @@ fi
 for s in $steps; do
   print
   print -r -- "== $s"
-  /bin/zsh $ROOT/${=s} || { print -r -u2 -- "This step failed; the steps after it were not run. The ones before it are done."; exit 1; }
+  /bin/zsh -f $ROOT/${=s} || { print -r -u2 -- "This step failed; the steps after it were not run. The ones before it are done."; exit 1; }
 done
 print
 print -r -- "Done. Reboot to finish: the kexts stay loaded and the decoders stay in use until then."

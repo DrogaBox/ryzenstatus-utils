@@ -90,7 +90,16 @@ macos_build() {
     /usr/bin/sw_vers -buildVersion 2>/dev/null
   fi
 }
-pkg_version() { cat "$PKG/VERSION" 2>/dev/null || echo "?"; }
+# The folder of the package that root takes its files from. Once the package is staged
+# (stage_package, common.zsh) that is the checked copy, owned by root: the package itself
+# stays in a folder a program of the user could change between one check and the next.
+# A check, which runs as the user and stages nothing, reads the package itself.
+pkg_src() {
+  if [[ -n $STAGE_PKG ]]; then print -r -- $STAGE_PKG; else print -r -- $PKG; fi
+}
+pkg_version() { cat "$(pkg_src)/VERSION" 2>/dev/null || echo "?"; }
+# the service's program, from that folder
+pkg_tool() { local d; d=$(pkg_src); print -r -- $d/bin/vcnencodefix; }
 need_root() { # command
   [[ $EUID -eq 0 ]] || { echo "$1 must run as root: sudo install/encoder.sh $1" >&2; exit 1; }
 }
@@ -102,7 +111,11 @@ preflight() {
   CHECK_LINES=()
   CAN_INSTALL=1
 
-  # 0. the package is there, and its files are the ones it was built with
+  # 0. the package is there, and its files are the ones it was built with. As root the checks
+  #    below and an install then work on the checked copy of the package, which root owns:
+  #    nothing of the package runs from its own folder. The checks tell why a package that
+  #    cannot be copied fails, as before.
+  if [[ $EUID -eq 0 && -z $STAGE_PKG ]]; then stage_package "$PKG"; fi
   if [[ ! -x $TOOL || ! -f $PKG/install.sh ]]; then
     add_check enc-bundle "Encoding fix package present" fail "$(pick "no VCNEncodeFix package in $PKG; build it with encode/build.sh" "no VCNEncodeFix package inside RyzenStatus GPU.app; $APP_DAMAGED")"
     CAN_INSTALL=0
@@ -135,10 +148,15 @@ preflight() {
     CAN_INSTALL=0
   fi
 
-  # 2. the exact Apple/AMD files the service patches are present (the tool checks UUIDs and bytes)
-  if [[ -x $TOOL ]]; then
+  # 2. the exact Apple/AMD files the service patches are present (the tool checks UUIDs and bytes).
+  #    As root the program runs from the checked copy only: when there is none, because the
+  #    package could not be copied, nothing of the package runs.
+  if [[ -x $TOOL && $EUID -eq 0 && -z $STAGE_PKG ]]; then
+    add_check enc-files "Encoder files match" fail "the package could not be copied into a folder root owns, so its program was not run"
+    CAN_INSTALL=0
+  elif [[ -x $TOOL ]]; then
     local st
-    st=$("$TOOL" status 2>/dev/null)
+    st=$("$(pkg_tool)" status 2>/dev/null)
     local pre=0 wide=0 h10=0
     print -r -- "$st" | grep -q 'preset  available' && pre=1
     print -r -- "$st" | grep -q 'wide    available' && wide=1
@@ -200,8 +218,9 @@ ENTRY_STATE=""
 efi_entry() { # config.plist
   local out line
   ENTRY_WHY=""
-  [[ -x $TOOL ]] || { ENTRY_STATE=unknown; echo unknown; return; }
-  out=$("$TOOL" efi-check "$1" 2>/dev/null) || { ENTRY_WHY="config.plist could not be read"; ENTRY_STATE=unknown; echo unknown; return; }
+  # as root, only from the checked copy of the package (see preflight)
+  [[ -x $TOOL && ( $EUID -ne 0 || -n $STAGE_PKG ) ]] || { ENTRY_STATE=unknown; echo unknown; return; }
+  out=$("$(pkg_tool)" efi-check "$1" 2>/dev/null) || { ENTRY_WHY="config.plist could not be read"; ENTRY_STATE=unknown; echo unknown; return; }
   if [[ $out == *"VCNEncodeFloor.kext not listed"* ]]; then ENTRY_STATE=no; echo no; return; fi
   line=${${out##*$'\n'}##  entry <->, }
   if [[ $out != *"Lilu.kext enabled;"* ]]; then
@@ -239,7 +258,8 @@ EFI_SEEN=()   # the UUIDs (upper case) of the partitions looked into
 EFI_SCANNED=0
 # The clock-floor kext in the package, and what identifies its build in the install record
 # (common.zsh): the SHA-256 of its program, the file the EFI rows compare.
-PKG_KEXT_BIN=$PKG/Kexts/VCNEncodeFloor.kext/Contents/MacOS/VCNEncodeFloor
+PKG_KEXT=Kexts/VCNEncodeFloor.kext/Contents/MacOS/VCNEncodeFloor
+PKG_KEXT_BIN=$PKG/$PKG_KEXT
 efi_scan() {
   (( EFI_SCANNED )) && return 0
   EFI_SCANNED=1
@@ -416,7 +436,8 @@ do_install() {
   preflight
   [[ $CAN_INSTALL -eq 1 ]] || { echo "the encoding fix cannot be installed on this Mac (see the checks)" >&2; print -rl -u2 -- "${CHECK_LINES[@]}"; exit 2; }
   local rc
-  stage_package "$PKG" || { echo "cannot verify a root-owned copy of the encoding fix package" >&2; exit 1; }
+  # the copy preflight made is the one every step below takes the package's files from
+  [[ -n $STAGE_PKG ]] || { echo "cannot verify a root-owned copy of the encoding fix package" >&2; exit 1; }
   resolve_efi
   if [[ -n "$EFI_ID" ]]; then
     OPEN_ID=$EFI_ID
@@ -428,14 +449,14 @@ do_install() {
       echo "config.plist on $EFI_ID: ${ENTRY_WHY:-cannot be checked}. Fix or remove the VCNEncodeFloor.kext entry by hand (or enable Lilu), then run this again. Nothing was changed." >&2
       exit 3
     fi
-    /bin/zsh "$STAGE_PKG/install.sh" --efi "$EFI_MP" 2>&1
+    /bin/zsh -f "$STAGE_PKG/install.sh" --efi "$EFI_MP" 2>&1
     rc=$?
     # the record of this install, for the checks until the reboot (common.zsh)
     (( rc == 0 )) && record_write VCNEncodeFloor "$(efi_field $EFI_ID 'Disk / Partition UUID')" "$(efi_field $EFI_ID 'Volume Name')" $EFI_ID \
-      com.droga.VCNEncodeFloor "$(pkg_version)" "$(files_hash "$PKG_KEXT_BIN")"
+      com.droga.VCNEncodeFloor "$(pkg_version)" "$(files_hash "$STAGE_PKG/$PKG_KEXT")"
     enc_cleanup
   else
-    /bin/zsh "$STAGE_PKG/install.sh" 2>&1
+    /bin/zsh -f "$STAGE_PKG/install.sh" 2>&1
     rc=$?
   fi
   [[ $rc -eq 0 ]] || { echo "VCNEncodeFix install.sh failed ($rc); see the lines above" >&2; exit $rc; }
@@ -453,11 +474,11 @@ do_uninstall() {
     OPEN_ID=$EFI_ID
     efi_open "$EFI_ID" || { OPEN_ID=""; exit 1; }
     record_remove VCNEncodeFloor
-    /bin/zsh "$STAGE_PKG/uninstall.sh" --efi "$EFI_MP" 2>&1
+    /bin/zsh -f "$STAGE_PKG/uninstall.sh" --efi "$EFI_MP" 2>&1
     rc=$?
     enc_cleanup
   else
-    /bin/zsh "$STAGE_PKG/uninstall.sh" 2>&1
+    /bin/zsh -f "$STAGE_PKG/uninstall.sh" 2>&1
     rc=$?
   fi
   [[ $rc -eq 0 ]] || { echo "VCNEncodeFix uninstall.sh failed ($rc); see the lines above" >&2; exit $rc; }

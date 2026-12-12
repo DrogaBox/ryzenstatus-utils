@@ -663,9 +663,9 @@ final class Engine: ObservableObject {
             "[ \"$listed\" = \"$present\" ] || { echo 'SHA256SUMS does not list exactly the files of the parts'; exit 1; }",
             "[ -z $(/usr/bin/find . -type l -print -quit) ] || { echo 'the parts hold a link'; exit 1; }",
             "export GPU_APP_ROOT=\(Self.shq(root.path))",
-            "/bin/zsh \"$stage/GPU/\(script)\"\(argStr.isEmpty ? "" : " " + argStr) 2>&1",
+            "/bin/zsh -f \"$stage/GPU/\(script)\"\(argStr.isEmpty ? "" : " " + argStr) 2>&1",
         ]
-        return "/bin/zsh -c \(Self.shq(lines.joined(separator: "; ")))"
+        return "/bin/zsh -f -c \(Self.shq(lines.joined(separator: "; ")))"
     }
 
     static func asq(_ s: String) -> String {
