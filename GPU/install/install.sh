@@ -101,7 +101,7 @@ jfield() { # part key
 }
 # The failed checks of a part, one per line, from its text check.
 failed_checks() { # part
-  if [[ -n $FAKE ]]; then cat "$FAKE/$1.txt" 2>/dev/null; else /bin/zsh "$SELF_DIR/$1.sh" check 2>/dev/null; fi |
+  if [[ -n $FAKE ]]; then cat "$FAKE/$1.txt" 2>/dev/null; else /bin/zsh -f "$SELF_DIR/$1.sh" check 2>/dev/null; fi |
     grep -E '^ *(FAIL|fail)|: (FAIL|fail)' | sed 's/^ */    /'
 }
 plan_amfi_off()     { if [[ -n $FAKE ]]; then [[ $(<$FAKE/amfi) == off ]];  else amfi_off; fi; }
@@ -113,7 +113,7 @@ look() { # part
   if [[ -n $FAKE ]]; then
     JSON[$1]=$(cat "$FAKE/$1.json" 2>/dev/null)
   else
-    JSON[$1]=$(/bin/zsh "$SELF_DIR/$1.sh" check --json 2>/dev/null)
+    JSON[$1]=$(/bin/zsh -f "$SELF_DIR/$1.sh" check --json 2>/dev/null)
   fi
   [[ -n ${JSON[$1]} ]]
 }
@@ -362,15 +362,15 @@ for part in $ORDER; do
   print
   print -r -- "== $(step_name $part)"
   case $part in
-    decoders) /bin/zsh "$SELF_DIR/decoders.sh" install ;;
+    decoders) /bin/zsh -f "$SELF_DIR/decoders.sh" install ;;
     # When the decoders are the next step of this run, loader.sh leaves out its note on the
     # plug-ins installed now: they are replaced before the run ends.
     loader)   GPU_INSTALL_DECODERS_NEXT=$(( ${ORDER[(Ie)decoders]} > ${ORDER[(Ie)loader]} ? 1 : 0 )) \
-                /bin/zsh "$SELF_DIR/loader.sh" install --efi "$EFI_ID" ;;
-    encoder)  /bin/zsh "$SELF_DIR/encoder.sh" install --efi "$EFI_ID" ;;
-    sensors)  /bin/zsh "$SELF_DIR/sensors.sh" install --efi "$EFI_ID" ;;
-    jpeg)     /bin/zsh "$SELF_DIR/jpeg.sh" install --efi "$EFI_ID" ;;
-    tools)    /bin/zsh "$SELF_DIR/sensors.sh" tools ;;
+                /bin/zsh -f "$SELF_DIR/loader.sh" install --efi "$EFI_ID" ;;
+    encoder)  /bin/zsh -f "$SELF_DIR/encoder.sh" install --efi "$EFI_ID" ;;
+    sensors)  /bin/zsh -f "$SELF_DIR/sensors.sh" install --efi "$EFI_ID" ;;
+    jpeg)     /bin/zsh -f "$SELF_DIR/jpeg.sh" install --efi "$EFI_ID" ;;
+    tools)    /bin/zsh -f "$SELF_DIR/sensors.sh" tools ;;
   esac
   rc=$?
   if (( rc )); then
@@ -391,7 +391,7 @@ done
 
 print
 print -r -- "== check"
-/bin/zsh "$SELF_DIR/check.sh" || true
+/bin/zsh -f "$SELF_DIR/check.sh" || true
 print
 done_names=()
 for done_p in $DONE; do [[ $done_p == tools ]] && done_p="gpucontrol and gpusensors"; done_names+=($done_p); done
