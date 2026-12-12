@@ -9,6 +9,7 @@ import Foundation
 struct FeatureHubStrings {
     // Page chrome
     let pageTitle: String
+    let searchPlaceholder: String
     let intro: String
     let tabFeatures: String
     let tabPermissions: String
@@ -178,6 +179,7 @@ extension FeatureStrings {
 extension FeatureHubStrings {
     static let ko = FeatureHubStrings(
         pageTitle: "기능",
+        searchPlaceholder: "기능 검색",
         intro: "사용하는 기능만 설치하세요. 제거한 기능은 앱 전체에서 사라지고 더 이상 불러오지 않습니다.",
         tabFeatures: "기능",
         tabPermissions: "권한",
@@ -319,6 +321,7 @@ extension FeatureHubStrings {
 extension FeatureHubStrings {
     static let enUS = FeatureHubStrings(
         pageTitle: "Features",
+        searchPlaceholder: "Search features",
         intro: "Install only what you use. Whatever you uninstall disappears from the whole app and stops loading.",
         tabFeatures: "Features",
         tabPermissions: "Permissions",
@@ -418,10 +421,10 @@ extension FeatureHubStrings {
         uninstallButton: "Uninstall",
         footerNote: "Uninstalling deletes nothing: the feature just leaves the app and stops loading. Install it again anytime and everything returns as it was.",
         restartNote: "Features uninstalled in this session stay loaded until the app restarts. Restart to unload them from memory now.",
-        restartButton: "Restart now",
-        installAllButton: "Install all",
-        uninstallAllButton: "Uninstall all",
-        presetsTitle: "Start with a bundle",
+        restartButton: "Restart Now",
+        installAllButton: "Install All",
+        uninstallAllButton: "Uninstall All",
+        presetsTitle: "Start with a Bundle",
         presetsCaption: "One click sets the app up for how you use your Mac. Everything else stays one click away.",
         presetEssentialName: "Essentials",
         presetEssentialDesc: "Volume mixer, system monitor and keep awake.",
@@ -442,15 +445,15 @@ extension FeatureHubStrings {
         energyHelp: "What the feature keeps alive while it is on. Uninstalled features load nothing at all.",
         experimentalBadge: "Experimental",
         explainAppManagement: "Lets updates replace or remove apps installed by the package manager.",
-        onboardingSelectedPermissionsTitle: "Permissions for your choices",
+        onboardingSelectedPermissionsTitle: "Permissions for Your Choices",
         onboardingNoSelectedPermissions: "You do not need to grant any permission to finish setup.",
-        onboardingOtherPermissionsTitle: "Other permissions",
+        onboardingOtherPermissionsTitle: "Other Permissions",
         onboardingOtherPermissionsCaption: "Optional. Grant these now or later, when a feature needs them.",
         notchUninstallTitle: "Uninstall Dynamic Island",
         notchUninstallMessageFormat: "These extensions only work inside the Dynamic Island: %@. Uninstall them too? Nothing is deleted, and everything comes back with one click.",
         notchUninstallWithExtensions: "Uninstall extensions too",
         notchUninstallKeepExtensions: "Keep extensions",
-        neverUsedTitle: "Never turned on",
+        neverUsedTitle: "Never Turned On",
         neverUsedMessageFormat: "These features are installed but have never been on: %@. Uninstalling them makes the panel and Settings shorter. Nothing is deleted, and each one comes back with one click.",
         neverUsedUninstall: "Uninstall these",
         neverUsedKeep: "Keep them"
@@ -458,6 +461,7 @@ extension FeatureHubStrings {
 
     static let ptBR = FeatureHubStrings(
         pageTitle: "Recursos",
+        searchPlaceholder: "Buscar recursos",
         intro: "Instale só o que você usa. O que você desinstalar some do app inteiro e deixa de carregar.",
         tabFeatures: "Recursos",
         tabPermissions: "Permissões",
@@ -597,6 +601,7 @@ extension FeatureHubStrings {
 
     static let tr = FeatureHubStrings(
         pageTitle: "Özellikler",
+        searchPlaceholder: "Özellikleri ara",
         intro: "Yalnızca kullandıklarınızı yükleyin. Kaldırdıklarınız uygulamanın tamamından kaybolur ve yüklenmeyi bırakır.",
         tabFeatures: "Özellikler",
         tabPermissions: "İzinler",
@@ -736,6 +741,7 @@ extension FeatureHubStrings {
 
     static let ru = FeatureHubStrings(
         pageTitle: "Функции",
+        searchPlaceholder: "Поиск функций",
         intro: "Устанавливайте только то, чем пользуетесь. Всё удалённое исчезает из всего приложения и перестаёт загружаться.",
         tabFeatures: "Функции",
         tabPermissions: "Разрешения",
@@ -875,6 +881,7 @@ extension FeatureHubStrings {
 
     static let es = FeatureHubStrings(
         pageTitle: "Funciones",
+        searchPlaceholder: "Buscar funciones",
         intro: "Instala solo lo que usas. Lo que desinstales desaparece de toda la app y deja de cargarse.",
         tabFeatures: "Funciones",
         tabPermissions: "Permisos",
@@ -907,7 +914,7 @@ extension FeatureHubStrings {
         permNotifications: "Notificaciones",
         permAutomationFinder: "Automatización del Finder",
         permAudioCapture: "Audio de las apps",
-        permFilesAndFolders: "Archivos y Carpetas",
+        permFilesAndFolders: "Archivos y carpetas",
         explainFilesAndFolders: "Permite que el limpiador encuentre archivos y carpetas que requieren permiso.",
         explainAccessibility: "Permite que las funciones reaccionen a clics y teclas y muevan ventanas.",
         explainScreenRecording: "Permite mostrar miniaturas de ventanas y leer texto en pantalla.",
@@ -1014,6 +1021,7 @@ extension FeatureHubStrings {
 
     static let de = FeatureHubStrings(
         pageTitle: "Funktionen",
+        searchPlaceholder: "Funktionen suchen",
         intro: "Installiere nur, was du nutzt. Alles Deinstallierte verschwindet aus der ganzen App und lädt nicht mehr.",
         tabFeatures: "Funktionen",
         tabPermissions: "Berechtigungen",
@@ -1153,6 +1161,7 @@ extension FeatureHubStrings {
 
     static let fr = FeatureHubStrings(
         pageTitle: "Fonctions",
+        searchPlaceholder: "Rechercher une fonction",
         intro: "N'installez que ce que vous utilisez. Tout ce qui est désinstallé disparaît de toute l'app et ne se charge plus.",
         tabFeatures: "Fonctions",
         tabPermissions: "Autorisations",
@@ -1292,6 +1301,7 @@ extension FeatureHubStrings {
 
     static let it = FeatureHubStrings(
         pageTitle: "Funzioni",
+        searchPlaceholder: "Cerca funzioni",
         intro: "Installa solo ciò che usi. Ciò che disinstalli sparisce dall'intera app e smette di caricarsi.",
         tabFeatures: "Funzioni",
         tabPermissions: "Permessi",
@@ -1431,6 +1441,7 @@ extension FeatureHubStrings {
 
     static let ja = FeatureHubStrings(
         pageTitle: "機能",
+        searchPlaceholder: "機能を検索",
         intro: "使う機能だけをインストール。アンインストールしたものはアプリ全体から消え、読み込まれなくなります。",
         tabFeatures: "機能",
         tabPermissions: "権限",
@@ -1570,6 +1581,7 @@ extension FeatureHubStrings {
 
     static let zhHans = FeatureHubStrings(
         pageTitle: "功能",
+        searchPlaceholder: "搜索功能",
         intro: "只安装你会用到的功能。卸载的功能会从整个应用中消失，不再加载。",
         tabFeatures: "功能",
         tabPermissions: "权限",
@@ -1709,6 +1721,7 @@ extension FeatureHubStrings {
 
     static let zhTW = FeatureHubStrings(
         pageTitle: "功能",
+        searchPlaceholder: "搜尋功能",
         intro: "只安裝你會用到的功能。解除安裝的功能會從整個 App 中消失，不再載入。",
         tabFeatures: "功能",
         tabPermissions: "權限",
@@ -1848,6 +1861,7 @@ extension FeatureHubStrings {
 
     static let zhHK = FeatureHubStrings(
         pageTitle: "功能",
+        searchPlaceholder: "搜尋功能",
         intro: "只安裝你會用到的功能。解除安裝的功能會從整個 App 消失，不再載入。",
         tabFeatures: "功能",
         tabPermissions: "權限",
@@ -1987,6 +2001,7 @@ extension FeatureHubStrings {
 
     static let sk = FeatureHubStrings(
         pageTitle: "Funkcie",
+        searchPlaceholder: "Hľadať funkcie",
         intro: "Nainštalujte iba to, čo používate. Čokoľvek odinštalujete, zmizne z celej aplikácie a prestane sa načítavať.",
         tabFeatures: "Funkcie",
         tabPermissions: "Povolenia",
@@ -2126,6 +2141,7 @@ extension FeatureHubStrings {
 
     static let uk = FeatureHubStrings(
         pageTitle: "Функції",
+        searchPlaceholder: "Пошук функцій",
         intro: "Встановлюйте лише те, чим користуєтеся. Усе, що ви видалите, зникає з усієї програми й перестає завантажуватися.",
         tabFeatures: "Функції",
         tabPermissions: "Дозволи",

@@ -61,6 +61,7 @@ final class MenuPanelFocus: ObservableObject {
 /// Content of the menu bar popover: keep-awake controls, the volume mixer and
 /// the system monitor.
 struct MenuPanelView: View {
+    @State private var mediaHost = MediaWorkspaceHost()
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var updates = UpdateService.shared
     @ObservedObject private var panelFocus = MenuPanelFocus.shared
@@ -461,7 +462,7 @@ struct MenuPanelView: View {
         case .disk: if showDisk { DiskSection(collapsible: collapsible) }
         case .power: if showPower { PowerSection(collapsible: collapsible) }
         case .amdPower: if showAmdPower { AmdControlSection(collapsible: collapsible) }
-        case .utilities: UtilitiesSection(collapsible: collapsible, startCleaning: startCleaning)
+        case .utilities: UtilitiesSection(mediaHost: mediaHost, collapsible: collapsible, startCleaning: startCleaning)
         case .controls: QuickControlsSection(collapsible: collapsible)
         case .toggles: QuickTogglesSection(collapsible: collapsible)
         case .wallpaper: if showWallpaper { WallpaperSection(collapsible: collapsible) }
@@ -725,6 +726,7 @@ private enum UtilityPanelItem: String, PanelOrderItem, Identifiable {
 }
 
 struct UtilitiesSection: View {
+    let mediaHost: MediaWorkspaceHost
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var features = FeatureRuntime.shared
@@ -796,7 +798,7 @@ struct UtilitiesSection: View {
                     showHomebrewPanel = false
                 })
             } else if showMediaPanel {
-                PanelMediaView {
+                PanelMediaView(host: mediaHost) {
                     PanelInteractionState.shared.viewKeepsPopoverOpen = false
                     showMediaPanel = false
                 }
@@ -2695,7 +2697,7 @@ struct PanelBetaBadge: View {
 /// content is pinned to the full width and reports its natural height back after
 /// every layout pass, so the popover sizes itself to fit and only scrolls once the
 /// content is taller than the screen.
-private struct OverlayScrollView<Content: View>: NSViewRepresentable {
+struct OverlayScrollView<Content: View>: NSViewRepresentable {
     @Binding var measuredHeight: CGFloat
     let content: Content
 
@@ -2763,7 +2765,7 @@ private struct OverlayScrollView<Content: View>: NSViewRepresentable {
 /// menu panel uses it because collapsing or expanding a section flips state inside
 /// this view's own SwiftUI graph and never re-runs the surrounding `updateNSView`
 /// — so the height has to be read from here, where the change actually lands.
-private final class HeightReportingHostingView<Content: View>: NSHostingView<Content> {
+final class HeightReportingHostingView<Content: View>: NSHostingView<Content> {
     var onLayout: (() -> Void)?
 
     required init(rootView: Content) {

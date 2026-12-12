@@ -38,7 +38,7 @@ extension FeatureStrings {
 
 extension RecentCaptureStrings {
     static let enUS = RecentCaptureStrings(
-        title: "Recent captures",
+        title: "Recent Captures",
         empty: "Take a screenshot or save a recording to find it here.",
         screenshot: "Screenshot",
         recording: "Recording",

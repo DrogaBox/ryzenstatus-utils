@@ -45,6 +45,24 @@ struct AmdPowerSettingsView: View {
         Form {
             AmdLiveTelemetrySection()
 
+            // The saved preset the app put back on its own (kext load, wake)
+            // did not land: said here, in the page, never as an alert.
+            if let failure = presetCtrl.automaticReapplyFailure {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(l10n.dashboard.savedPowerNotApplied, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                        Text(failure)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button(l10n.dashboard.tryAgainButton) {
+                        Task { await presetCtrl.reapplySaved() }
+                    }
+                }
+            }
+
             if isLoading {
                 Section {
                     HStack(spacing: 8) {
@@ -282,8 +300,10 @@ struct AmdPowerSettingsView: View {
                             if let decoded = controls.pmTableDecoded {
                                 Divider()
                                 pmTablePackageRows(decoded.summary)
-                                Divider()
-                                pmTableCoreRows(decoded.cores)
+                                if !decoded.cores.isEmpty {
+                                    Divider()
+                                    pmTableCoreRows(decoded.cores)
+                                }
                                 if !decoded.l3.isEmpty {
                                     Divider()
                                     pmTableL3Rows(decoded.l3)
@@ -599,21 +619,39 @@ struct AmdPowerSettingsView: View {
 
     /// Package-level rows decoded from the PM-table snapshot. Monospace
     /// Technical labels, no localization — same convention as the info
-    /// rows above (version/size render without locale strings).
+    /// rows above (version/size render without locale strings). A field the
+    /// table's layout leaves unmapped shows as "—", never as a number.
     private func pmTablePackageRows(_ s: AMDSmuPMTable.Summary) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            pmTablePair("PPT", String(format: "%6.1f / %.0f W", s.pptValueW, s.pptLimitW))
-            pmTablePair("TDC", String(format: "%6.1f / %.0f A", s.tdcValueA, s.tdcLimitA))
-            pmTablePair("EDC", String(format: "%6.1f / %.0f A", s.edcValueA, s.edcLimitA))
-            pmTablePair("THM", String(format: "%6.1f / %.0f C", s.thmValueC, s.thmLimitC))
-            pmTablePair("Core V", String(format: "%.3f V", s.coreVoltageV))
-            pmTablePair("Socket", String(format: "%6.1f W", s.socketPowerW))
-            pmTablePair("FCLK/UCLK/MEM", String(format: "%.0f / %.0f / %.0f MHz", s.fclkMHz, s.uclkMHz, s.memclkMHz))
-            pmTablePair("Peak temp", String(format: "%.1f C", s.peakTempC))
-            if s.pc6Percent > 0 {
-                pmTablePair("PC6", String(format: "%.1f %%", s.pc6Percent))
+            pmTablePair("PPT", pmValueLimit(s.pptValueW, s.pptLimitW, unit: "W"))
+            pmTablePair("TDC", pmValueLimit(s.tdcValueA, s.tdcLimitA, unit: "A"))
+            pmTablePair("EDC", pmValueLimit(s.edcValueA, s.edcLimitA, unit: "A"))
+            pmTablePair("THM", pmValueLimit(s.thmValueC, s.thmLimitC, unit: "C"))
+            pmTablePair("Core V", pmNumber(s.coreVoltageV, "%.3f V"))
+            if let soc = s.socVoltageV {
+                pmTablePair("SoC V", String(format: "%.3f V", soc))
+            }
+            if let vddp = s.cldoVddpV {
+                pmTablePair("VDDP", String(format: "%.3f V", vddp))
+            }
+            pmTablePair("Socket", pmNumber(s.socketPowerW, "%6.1f W"))
+            pmTablePair("FCLK/UCLK/MEM", [s.fclkMHz, s.uclkMHz, s.memclkMHz]
+                .map { pmNumber($0, "%.0f") }.joined(separator: " / ") + " MHz")
+            if let peak = s.peakTempC {
+                pmTablePair("Peak temp", String(format: "%.1f C", peak))
+            }
+            if let pc6 = s.pc6Percent, pc6 > 0 {
+                pmTablePair("PC6", String(format: "%.1f %%", pc6))
             }
         }
+    }
+
+    private func pmNumber(_ value: Float?, _ format: String) -> String {
+        value.map { String(format: format, $0) } ?? "—"
+    }
+
+    private func pmValueLimit(_ value: Float?, _ limit: Float?, unit: String) -> String {
+        pmNumber(value, "%6.1f") + " / " + pmNumber(limit, "%.0f") + " " + unit
     }
 
     /// Per-core grid — two cores per row to keep the section compact.

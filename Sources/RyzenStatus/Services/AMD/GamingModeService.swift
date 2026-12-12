@@ -76,7 +76,8 @@ final class GamingModeService: ObservableObject {
         // UserDefaults for good.
         AutoEppService.shared.suspend()
 
-        AmdSettingsStore.shared.gamingModeActive = true
+        // `gamingModeActive` is saved only once Extreme has landed (below):
+        // a mode the kext refused must not come back at the next launch.
         isActive = true
 
         if hideMenuBar {
@@ -84,34 +85,62 @@ final class GamingModeService: ObservableObject {
         }
 
         applyExtremePreset(
-            deniedMessage: "The power preset needs root or -amdpnopchk; Keep Awake and the hidden icon are still active.",
-            appliedMessage: "Extreme preset, Keep Awake and hidden icon active.")
+            deniedMessage: "The power preset could not be applied, so Gaming Mode stayed off.",
+            appliedMessage: "Extreme preset, Keep Awake and hidden icon active.",
+            isNewActivation: true)
     }
 
     /// Applies Extreme as a tracked transaction, so deactivate() can wait for
     /// it before deciding what to restore (see activationTask). Used by both
     /// activate() and the relaunch path.
-    private func applyExtremePreset(deniedMessage: String, appliedMessage: String?) {
+    ///
+    /// `isNewActivation`: the user just turned the mode on. Only then is the
+    /// mode saved, and only once Extreme landed; a failure turns it off again
+    /// and resumes Auto EPP. On the relaunch path the saved mode is the
+    /// user's choice and stays, as a refused fan write keeps the saved curve:
+    /// the privilege may only be late, and the kext's load re-applies it.
+    private func applyExtremePreset(deniedMessage: String, appliedMessage: String?,
+                                    isNewActivation: Bool = false) {
         let generation = activationGeneration + 1
         activationGeneration = generation
         activationTask = Task { [weak self] in
             guard let self else { return }
             // Transactional: the key is written before the kext write and rolled
-            // back on privilege denial, so the persisted key always names what
-            // the kext actually applied.
+            // back on any failure, so the persisted key always names what the
+            // kext actually applied.
             let result = await AmdPresetController.shared.withPresetTransaction(.extreme)
             // A newer activate()/deactivate() superseded this one — do not
             // publish status from a stale activation.
             guard self.activationGeneration == generation else { return }
             self.activationTask = nil
-            if result.privilegeDenied {
-                self.statusMessage = result.firstFailureMessage ?? deniedMessage
-                self.statusIsError = true
-            } else {
+            if result.succeeded {
+                if isNewActivation { AmdSettingsStore.shared.gamingModeActive = true }
                 self.statusMessage = appliedMessage
                 self.statusIsError = false
+            } else {
+                if isNewActivation { self.rollBackFailedActivation() }
+                let reason = result.firstFailureMessage
+                self.statusMessage = isNewActivation
+                    ? [deniedMessage, reason].compactMap { $0 }.joined(separator: " ")
+                    : reason ?? deniedMessage
+                self.statusIsError = true
             }
         }
+    }
+
+    /// Undoes what activate() did before Extreme was refused: the mode is
+    /// off, Auto EPP runs again, the Keep Awake session it started ends and
+    /// the icon is back. The transaction already rolled the preset key back
+    /// and wrote the preset saved before to the CPU again.
+    private func rollBackFailedActivation() {
+        isActive = false
+        AmdSettingsStore.shared.gamingModeActive = false
+        AmdSettingsStore.shared.gamingModeRestorePreset = nil
+        StatusItemController.shared?.setForceHidden(false)
+        if !keepAwakeWasActive {
+            KeepAwakeManager.shared.deactivate(reason: .manual)
+        }
+        AutoEppService.shared.resume()
     }
 
     func deactivate() {
@@ -187,9 +216,9 @@ final class GamingModeService: ObservableObject {
                 // back where it belongs (or the restore failed visibly). Only
                 // clear it if no newer activation re-snapshotted meanwhile.
                 AmdSettingsStore.shared.gamingModeRestorePreset = nil
-                if restore.privilegeDenied {
+                if !restore.succeeded {
                     self.statusMessage = restore.firstFailureMessage
-                        ?? "Could not restore your previous profile (privilege)."
+                        ?? "Could not restore your previous profile."
                     self.statusIsError = true
                 } else {
                     self.statusMessage = nil

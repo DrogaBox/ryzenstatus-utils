@@ -404,10 +404,19 @@ enum CommandBarCatalog {
                 id: "action.screenOCR",
                 title: s.ocrName,
                 subtitle: area(.screenOCR, under: s.ocrName),
+                keywords: "OCR recognize text copy text text recognition",
                 icon: .symbol("text.viewfinder"),
                 shortcut: roleShortcut(.screenOCR),
                 trouble: Permissions.shared.screenRecording ? nil : .needsPermission,
                 run: { _ in afterBeat { ScreenTextService.shared.capture() } }))
+            entries.append(CommandBarEntry(
+                id: "action.screenQR",
+                title: s.qrScanName,
+                subtitle: area(.screenOCR, under: s.qrScanName),
+                icon: .symbol("qrcode"),
+                shortcut: roleShortcut(.screenQR),
+                trouble: Permissions.shared.screenRecording ? nil : .needsPermission,
+                run: { _ in afterBeat { ScreenTextService.shared.captureQR() } }))
         }
         if AppFeature.colorPicker.isAvailable {
             entries.append(CommandBarEntry(
@@ -756,6 +765,25 @@ enum CommandBarCatalog {
                     openSettings(at: .appUpdates)
                 }))
         }
+        if AppFeature.fileTranscription.isAvailable {
+            let transcription = FeatureStrings.fileTranscription(language)
+            entries.append(CommandBarEntry(
+                id: "action.fileTranscription",
+                title: transcription.barTranscribe,
+                englishTitle: FileTranscriptionStrings.enUS.barTranscribe,
+                subtitle: area(.fileTranscription),
+                keywords: transcription.barKeywords,
+                icon: .symbol("waveform.badge.plus"),
+                run: { _ in
+                    // The bar closes first, so the open panel gets the keyboard.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        NSApp.activate(ignoringOtherApps: true)
+                        guard let urls = FileTranscriptionPanel.choose(), !urls.isEmpty else { return }
+                        FileTranscriptionQueue.shared.add(urls)
+                        openSettings(at: .fileTranscription)
+                    }
+                }))
+        }
         if AppFeature.cleaner.isAvailable {
             entries.append(CommandBarEntry(
                 id: "action.cleaner",
@@ -814,7 +842,7 @@ enum CommandBarCatalog {
             keywords: bar.kindEmoji,
             icon: .symbol("face.smiling"),
             keepsBarOpen: true,
-            run: { _ in CommandBarService.shared.setCategory(.emoji) }))
+            run: { _ in CommandBarService.shared.openEmojiGrid() }))
         if AppFeature.killProcess.isAvailable,
            UserDefaults.standard.bool(forKey: DefaultsKey.killProcessCommandBarEnabled) {
             let killStrings = FeatureStrings.killProcess(language)
@@ -1841,7 +1869,7 @@ enum CommandBarCatalog {
         return CommandBarEntry(
             id: "clipboard.\(entry.id.uuidString)",
             title: entry.kind == .image
-                ? entry.searchableText(imageLabel: imageLabel)
+                ? entry.contentSearchText(imageLabel: imageLabel)
                 : entry.preview,
             subtitle: bar.kindClipboard,
             keywords: matchingQuery,

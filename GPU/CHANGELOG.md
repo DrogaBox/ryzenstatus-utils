@@ -2,6 +2,79 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Two OpenCore EFI partitions: the right one is found without --efi
+
+- When more than one EFI partition holds OpenCore and OpenCore does not say which one it
+  started from (no bit `0x1` in `ExposeSensitiveData`), the installers that put a kext on
+  the EFI (sensors, loader, encoder, the window's Install) no longer stop and ask for
+  `--efi`. They compare each copy's `Kernel > Add` with the kexts this Mac is running: the
+  copy with the same versions is the one it started from, and an old copy on another disk
+  (older Lilu, WhateverGreen...) loses. Identical copies: the one on the disk macOS runs from,
+  stated as a guess with the other partition named. Only when even that cannot tell does it
+  stop as before. Reported by a tester with OpenCore on two disks.
+- `install/resolve.sh check`: on a Resolve other than 21.2 the message now says the library
+  was made for 21.2 and to update Resolve, instead of "not one the library knows".
+- `tests/efi_tiebreak.sh`: made-up EFI folders (same and older versions, codeless, disabled,
+  not running and out-of-range kexts, identical copies), in `tests/run.sh`.
+
+## Decoder check: a warning when NootRX is loaded
+
+- `install/decoders.sh check` (and the app's decoder window) warns when NootRX is loaded.
+  NootRX loads GPU firmware of its own (SMU, PSP, VCN) in place of Apple's, and the decoders
+  were only ever tested with Apple's. A video-engine freeze reported on an RX 6600 with NootRX
+  (Tahoe 26.7.3, YouTube in a Chromium browser) did not come back on an RX 6800 XT with Apple's
+  firmware: the same two videos in Chrome and Comet, 46 switches, no GPU reset.
+- When Apple's driver supports the card by itself (its device ID is in the `IOPCIMatch` lists
+  of `AMDRadeonX6000.kext` on disk, read at check time), the warning says NootRX is not needed
+  there and to try WhateverGreen if videos freeze the Mac. Nothing is blocked.
+- `tests/nootrx_warning.sh`: six made-up Macs (native and non-native cards, no NootRX, an
+  unreadable driver plist), in `tests/run.sh`.
+
+## Decoders 0.3.11 and VCNJpeg 1.0.1: fixes from Izzy (host tests only)
+
+From Izzy's vcn-video-decoders (c1d32438), ported to this tree.
+
+- AV1: a frame that shows, sizes itself from, or takes its primary reference from an empty
+  reference slot is refused (`missing_ref`, reported as a missing reference) instead of being
+  sent to the GPU with nothing in that slot.
+- AV1 and VP9: when the list of pictures kept across a rebuild after a sleep cannot be
+  allocated, the pictures are put back and the frame fails, instead of losing them
+  (`common/vcnkeep.h`, `tests/keeptest.c`).
+- VCNJpeg: giving the power client back with no accelerator found now clears the flag, so a
+  later request can run again; before, it stayed set for good (`jpeg/tests/power_test.cpp`).
+
+## Decoders 0.3.10: Firefox shows the picture
+
+- Firefox played the sound of a video our decoders took and showed a black picture. Firefox
+  draws in another process: it sends each decoded frame there by IOSurface ID, and that process
+  opens it with `IOSurfaceLookup`, which only finds surfaces made with `kIOSurfaceIsGlobal`.
+  Firefox asks for that flag in its session's destination attributes, but the decoders fill
+  buffers from pools of their own and never carried it over.
+- Every decoder (AV1, VP9, MPEG-2, VC-1, MPEG-4 and Motion JPEG) now reads the destination
+  attributes when a session starts (`VTDecoderSessionGetDestinationPixelBufferAttributes`) and
+  makes global surfaces only when the client asked for them (`common/vtglobal.h`). Safari and
+  Chrome pass surfaces by Mach port and do not ask, so theirs stay private, as before.
+- Checked on the RX 6800 XT with AV1, two processes: with Firefox's attributes another process
+  finds all three surfaces it looks up (none on 0.3.9); without them it finds none, as before.
+  300 frames, 0 errors, same speed.
+## GPU sensors 0.9.4: GPU control on the RX 6900 XT (host tests only, not run on a 6900 XT)
+
+- **The RX 6900 XT (73BF rev C0) may now be written, not only read.** Since 0.8.0 the kext
+  read it exactly like the RX 6800 XT (routes, start-up limit, OD8 table, stock values, power
+  range) but never opened writing on it (`WriteOff` 15, `ReadOnlyCard`), so RyzenStatus showed
+  "This card can only be read". Every limit the control keeps comes from the card itself (the
+  start-up power limit, the OD8 range from escape 0x9f, the stock fan curve and clocks), so
+  `deviceAllowed` now takes revision C0 as well as C1, and the same checks apply. A tester's
+  RX 6900 XT reads through it (RyzenStatus page, 2026-12-05): start-up 289 W, power range
+  260-289 W, and the fan curve preview said the kext would accept it. No write has been run on an
+  RX 6900 XT yet.
+- `ReadOnlyCard` and its paths stay, for a card added to the readable list before its
+  writes are allowed; no card reaches it now. Its text no longer names a card: "this card can
+  only be read: writing never opens on it".
+- The app accepts GPUSensors 0.9.4 (`checkedReleases` gains "094"; `shippedRelease` is
+  "094"). The channel and the curve checks are unchanged from 0.9.3.
+- `controltest`: C0 is allowed, and no readable revision is left read-only.
+
 ## DaVinci Resolve 1.0.0: VP9 in WebM and Matroska on the GPU (checked on Tahoe 26.7.3)
 
 - **New part, `resolve/` and `install/resolve.sh`.** DaVinci Resolve decoded VP9 in MP4

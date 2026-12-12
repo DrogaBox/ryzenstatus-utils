@@ -15,6 +15,9 @@ import QuartzCore
 @main
 struct MetricsTests {
     static func main() {
+        if CommandLine.arguments.contains(UIRefreshCostTests.childFlag) {
+            UIRefreshCostTests.childMain()
+        }
         var failures: [String] = []
         var checks = 0
 
@@ -193,7 +196,7 @@ struct MetricsTests {
         expect(FeatureStrings.clipboard(.tr).clickRowShortcut == "Satıra tıkla",
                "clipboard visual shortcut exposes row click in Turkish")
         let featureTitles: [(AppLanguage, String, String, String, String)] = [
-            (.enUS, "Clipboard", "Window layout", "Utilities", "Alerts"),
+            (.enUS, "Clipboard", "Window Layout", "Utilities", "Alerts"),
             (.ptBR, "Clipboard", "Layout de janelas", "Utilitários", "Alertas"),
             (.tr, "Pano", "Pencere yerleşimi", "Araçlar", "Uyarılar"),
             (.es, "Portapapeles", "Diseño de ventanas", "Utilidades", "Alertas"),
@@ -1250,6 +1253,57 @@ struct MetricsTests {
             platform: .generic
         )
         expectClose(genericCPU ?? -1, 51.6, "generic CPU sensor selection preserves previous hottest behavior")
+
+        // Intel: one TCxC key per core (Apple SMC, VirtualSMC's SMCProcessor).
+#if !arch(arm64)
+        expect(TemperatureSensorSelector.platform(brandString: "Intel(R) Core(TM) i9-9900K CPU @ 3.60GHz") == .intel
+               && TemperatureSensorSelector.platform(brandString: "12th Gen Intel(R) Core(TM) i7-12700KF") == .intel,
+               "an Intel brand string selects the Intel core map")
+        expect(TemperatureSensorSelector.platform(brandString: "AMD Ryzen 9 5900XT 16-Core Processor") == .generic,
+               "an AMD brand string keeps the generic sensor path")
+#endif
+        expect(TemperatureSensorSelector.hasCPUCoreSet(platform: .intel)
+               && TemperatureSensorSelector.isCPUCoreKey("TC0C", platform: .intel)
+               && TemperatureSensorSelector.isCPUCoreKey("TC7C", platform: .intel)
+               && TemperatureSensorSelector.isCPUCoreKey("TCJC", platform: .intel)
+               && !TemperatureSensorSelector.isCPUCoreKey("TC0c", platform: .intel)
+               && !TemperatureSensorSelector.isCPUCoreKey("TCaC", platform: .intel),
+               "Intel cores are TCxC with a digit or capital letter; lowercase twins are not cores")
+        expect(TemperatureSensorSelector.isCPUCoreKey("TC0P", platform: .intel)
+               && TemperatureSensorSelector.isCPUCoreKey("TC0D", platform: .intel),
+               "Intel keeps every key the generic set counted")
+        expect(!TemperatureSensorSelector.isCPUCoreKey("TC1C", platform: .generic)
+               && !TemperatureSensorSelector.isCPUCoreKey("TC7C", platform: .generic),
+               "the generic (AMD) set is unchanged: TC1C is a CCD there, not a listed core key")
+        let intelCPU = TemperatureSensorSelector.displayedCPUTemperature(
+            readings: [("TC0C", 41.0), ("TC5C", 63.0), ("TC0P", 48.0), ("TC0c", 41.0)],
+            platform: .intel
+        )
+        expectClose(intelCPU ?? -1, 63.0, "an Intel CPU shows its hottest core")
+        let intelPackageCPU = TemperatureSensorSelector.displayedCPUTemperature(
+            readings: [("TC0C", 41.0), ("TC3C", 52.0), ("TC0D", 58.0)],
+            platform: .intel
+        )
+        expectClose(intelPackageCPU ?? -1, 58.0, "an Intel CPU never shows less than the package key it showed before")
+        let genericSameReadings = TemperatureSensorSelector.displayedCPUTemperature(
+            readings: [("TC0C", 41.0), ("TC5C", 63.0), ("TC0P", 48.0)],
+            platform: .generic
+        )
+        expectClose(genericSameReadings ?? -1, 48.0, "the generic path still reads only its listed keys")
+        expect(TemperatureSensorSelector.intelIntegratedGPUKey(in: ["TC0C", "TC3C", "TCGC"]) == "TCGC"
+               && TemperatureSensorSelector.intelIntegratedGPUKey(in: ["TC0C", "TCGC", "TCHC"]) == nil
+               && TemperatureSensorSelector.intelIntegratedGPUKey(in: ["TC0C", "TC1C"]) == nil,
+               "TCGC is the integrated GPU only when no core past it exists")
+        expect(TemperatureSensorSelector.cpuUnitIndex(ofKey: "TC0C", platform: .generic) == 0
+               && TemperatureSensorSelector.cpuUnitIndex(ofKey: "TC1c", platform: .generic) == 1
+               && TemperatureSensorSelector.cpuUnitIndex(ofKey: "TCAC", platform: .generic) == 10
+               && TemperatureSensorSelector.cpuUnitIndex(ofKey: "TCGC", platform: .generic) == nil
+               && TemperatureSensorSelector.cpuUnitIndex(ofKey: "TC0P", platform: .generic) == nil,
+               "AMD TCxC keys keep their hex CCD index")
+        expect(TemperatureSensorSelector.cpuUnitIndex(ofKey: "TCGC", platform: .intel) == 16
+               && TemperatureSensorSelector.cpuUnitIndex(ofKey: "TC9C", platform: .intel) == 9
+               && TemperatureSensorSelector.cpuUnitIndex(ofKey: "TCgC", platform: .intel) == nil,
+               "Intel TCxC keys count cores past 16")
 
         // MARK: Uptime formatting
 
@@ -7232,7 +7286,7 @@ struct MetricsTests {
 
         // MARK: Features hub catalog
 
-        expect(AppFeature.allCases.count == 86, "feature catalog has 86 features")
+        expect(AppFeature.allCases.count == 87, "feature catalog has 87 features")
         expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         expect(AppFeature.allCases.map(\.rawValue) == [
@@ -7251,7 +7305,7 @@ struct MetricsTests {
             "quickLauncher", "quickToggles", "quitApps", "colorPicker", "screenOCR", "cleaningMode", "mediaTools",
             "cleaner", "uninstaller", "homebrew", "appUpdates", "whatsAppDownloads", "screenshot", "screenRecorder", "cameraPreview", "radialMenu",
             "scratchpad", "killProcess", "commandBar",
-            "wallpaper", "portManager", "worldClock",
+            "wallpaper", "portManager", "worldClock", "fileTranscription",
             "notch", "notchCalendar", "notchNotifications", "notchGestures", "notchTimer", "notchAccessories", "notchLyrics",
             "notchLiveEqualizer", "notchQueue", "notchDownloads", "notchAgents", "notchWatch", "notchMascot",
             "monitorCPU", "monitorGPU", "monitorMemory", "monitorNetwork", "monitorDisk", "monitorPower",
@@ -9890,6 +9944,16 @@ struct MetricsTests {
             health.recordFailure(at: 105)
             expect(!health.allows(at: 106) && !health.allows(at: 164) && health.allows(at: 165),
                    "Reader health: the third failure in a row rests it for 60 s")
+            for at in [165.0, 166, 167] { health.recordFailure(at: at) }
+            expect(!health.allows(at: 286) && health.allows(at: 287),
+                   "Reader health: a second rest with no success between is twice as long")
+            expect(NowPlayingReaderHealth.rest(after: 2) == 240
+                   && NowPlayingReaderHealth.rest(after: 20) == NowPlayingReaderHealth.longestRest,
+                   "Reader health: rests keep doubling up to half an hour")
+            health.recordSuccess()
+            for at in [300.0, 301, 302] { health.recordFailure(at: at) }
+            expect(!health.allows(at: 361) && health.allows(at: 362),
+                   "Reader health: a success brings the rest back to a minute")
 
             // Cover backoff: a library that cannot load stops covers; other
             // failures rest them and they come back.
@@ -10281,6 +10345,17 @@ struct MetricsTests {
 
         let decLegacyOOB = AMDFanSafety.decodeSelector94(raw: (51 << 8) | 0x00 | 0x01, rawRPM: 65535, kextVersion: "3.34.14")
         expect(decLegacyOOB.rpmValid == false, "legacy kext still rejects implausible RPM > 10500")
+
+        // Bit 2 (kext 3.43.0): channel not wired on the board, left out of the list.
+        expect(AMDFanSafety.isHeaderWired(raw: (127 << 8) | 0x02 | 0x01) == true,
+               "a fan without bit 2 is listed")
+        expect(AMDFanSafety.isHeaderWired(raw: 0x04 | 0x02 | 0x01) == false,
+               "bit 2 marks a channel the board did not wire")
+        expect(AMDFanSafety.isHeaderWired(raw: 0) == true,
+               "an older kext never sets bit 2, so every fan stays listed")
+        let wiredDecode = AMDFanSafety.decodeSelector94(raw: (80 << 8) | 0x04 | 0x02 | 0x01, rawRPM: 0, kextVersion: "3.43.0")
+        expect(wiredDecode.throttle == 80 && wiredDecode.isAuto && wiredDecode.rpmValid,
+               "bit 2 leaves throttle, auto and tach validity decoding unchanged")
 
         // MARK: Pure Thermal Invariants & Frozen Tachometer Tests
         expect(AMDFanSafety.isTempValid(Double.nan) == false, "isTempValid rejects NaN")
@@ -10775,6 +10850,10 @@ struct MetricsTests {
                    "Language \(lang.rawValue) ocFreqPerCcdFormat must keep exactly 1 %u specifier: \(a.ocFreqPerCcdFormat)")
             expect(formatSpecifiers(in: a.ocFreqCacheFormat) == ["u"],
                    "Language \(lang.rawValue) ocFreqCacheFormat must keep exactly 1 %u specifier: \(a.ocFreqCacheFormat)")
+            // S8.3: the heat throttle line carries the MHz held (%u) and the
+            // limit in °C (%d), in that order.
+            expect(formatSpecifiers(in: a.ocThermalNoticeFormat) == ["u", "d"],
+                   "Language \(lang.rawValue) ocThermalNoticeFormat must keep 1 %u then 1 %d: \(a.ocThermalNoticeFormat)")
         }
 
         // MARK: AMDSmuPMTable (0x08 version word — BCD-ish fields)
@@ -10867,25 +10946,29 @@ struct MetricsTests {
                    "\(count) cores must lay out \(perRow) per row at \(diameter) pt, got \(layout.perRow) at \(layout.diameter)")
         }
         if let d = pmDecoded {
-            func near(_ a: Float, _ b: Float, _ eps: Float) -> Bool { abs(a - b) < eps }
+            func near(_ a: Float?, _ b: Float, _ eps: Float) -> Bool { a.map { abs($0 - b) < eps } ?? false }
             let s = d.summary
-            expect(near(s.pptLimitW, 115, 0.5), "PPT limit must decode 115 W, got \(s.pptLimitW)")
-            expect(near(s.pptValueW, 49.28, 0.5), "PPT value must decode ~49.3 W idle, got \(s.pptValueW)")
-            expect(near(s.tdcLimitA, 75, 0.5), "TDC limit must decode 75 A, got \(s.tdcLimitA)")
-            expect(near(s.tdcValueA, 17.12, 0.5), "TDC value must decode ~17.1 A idle, got \(s.tdcValueA)")
-            expect(near(s.edcLimitA, 110, 0.5), "EDC limit must decode 110 A, got \(s.edcLimitA)")
-            expect(near(s.thmLimitC, 80, 0.5), "THM limit must decode 80 C, got \(s.thmLimitC)")
-            expect(near(s.coreVoltageLimitV, 1.5, 0.02), "VID limit must decode ~1.5 V, got \(s.coreVoltageLimitV)")
-            expect(near(s.coreVoltageV, 1.28, 0.02), "VID value must decode ~1.28 V idle, got \(s.coreVoltageV)")
-            expect(near(s.cpuTelemetryV, 1.28, 0.02), "CPU telemetry voltage must decode ~1.28 V, got \(s.cpuTelemetryV)")
-            expect(near(s.socketPowerW, 49.25, 0.5), "socket power must decode ~49.3 W (tracks PPT value), got \(s.socketPowerW)")
-            expect(near(s.fclkMHz, 1667, 2), "FCLK must decode ~1667 MHz, got \(s.fclkMHz)")
-            expect(near(s.uclkMHz, 1667, 2), "UCLK must decode ~1667 MHz, got \(s.uclkMHz)")
-            expect(near(s.memclkMHz, 1667, 2), "MEMCLK must decode ~1667 MHz, got \(s.memclkMHz)")
-            expect(near(s.thmValueC, 43.1, 0.2), "THM value must decode ~43.1 C idle, got \(s.thmValueC)")
-            expect(near(s.peakTempC, 65, 0.5), "peak temp must decode 65 C, got \(s.peakTempC)")
-            expect(s.thmValueC < s.peakTempC && d.cores.allSatisfy { $0.tempC < s.peakTempC },
-                   "PEAK_TEMP reads above every live sensor, so it must not be the package temperature")
+            expect(near(s.pptLimitW, 115, 0.5), "PPT limit must decode 115 W, got \(String(describing: s.pptLimitW))")
+            expect(near(s.pptValueW, 49.28, 0.5), "PPT value must decode ~49.3 W idle, got \(String(describing: s.pptValueW))")
+            expect(near(s.tdcLimitA, 75, 0.5), "TDC limit must decode 75 A, got \(String(describing: s.tdcLimitA))")
+            expect(near(s.tdcValueA, 17.12, 0.5), "TDC value must decode ~17.1 A idle, got \(String(describing: s.tdcValueA))")
+            expect(near(s.edcLimitA, 110, 0.5), "EDC limit must decode 110 A, got \(String(describing: s.edcLimitA))")
+            expect(near(s.thmLimitC, 80, 0.5), "THM limit must decode 80 C, got \(String(describing: s.thmLimitC))")
+            expect(near(s.coreVoltageLimitV, 1.5, 0.02), "VID limit must decode ~1.5 V, got \(String(describing: s.coreVoltageLimitV))")
+            expect(near(s.coreVoltageV, 1.28, 0.02), "VID value must decode ~1.28 V idle, got \(String(describing: s.coreVoltageV))")
+            expect(near(s.cpuTelemetryV, 1.28, 0.02), "CPU telemetry voltage must decode ~1.28 V, got \(String(describing: s.cpuTelemetryV))")
+            expect(near(s.socketPowerW, 49.25, 0.5), "socket power must decode ~49.3 W (tracks PPT value), got \(String(describing: s.socketPowerW))")
+            expect(near(s.fclkMHz, 1667, 2), "FCLK must decode ~1667 MHz, got \(String(describing: s.fclkMHz))")
+            expect(near(s.uclkMHz, 1667, 2), "UCLK must decode ~1667 MHz, got \(String(describing: s.uclkMHz))")
+            expect(near(s.memclkMHz, 1667, 2), "MEMCLK must decode ~1667 MHz, got \(String(describing: s.memclkMHz))")
+            expect(near(s.thmValueC, 43.1, 0.2), "THM value must decode ~43.1 C idle, got \(String(describing: s.thmValueC))")
+            expect(near(s.peakTempC, 65, 0.5), "peak temp must decode 65 C, got \(String(describing: s.peakTempC))")
+            if let thm = s.thmValueC, let peak = s.peakTempC {
+                expect(thm < peak && d.cores.allSatisfy { $0.tempC < peak },
+                       "PEAK_TEMP reads above every live sensor, so it must not be the package temperature")
+            } else {
+                expect(false, "0x380805 must map THM value and PEAK_TEMP")
+            }
             expect(s.pc6Percent == 0, "PC6 must be 0 while the kext keeps deep C6 disabled")
 
             expect(d.cores.count == 16, "0x380805 exposes 16 core slots, got \(d.cores.count)")
@@ -10910,13 +10993,13 @@ struct MetricsTests {
             expect(ldData != pmData, "the two captures must differ (distinct machine states)")
             if let d2 = AMDSmuPMTable.decode(version: 0x380805, data: ldData) {
                 let s2 = d2.summary
-                expect(abs(s2.pptLimitW - 115) < 0.5, "light-load PPT limit must decode 115 W, got \(s2.pptLimitW)")
-                expect(abs(s2.tdcLimitA - 75) < 0.5, "light-load TDC limit must decode 75 A, got \(s2.tdcLimitA)")
-                expect(abs(s2.edcLimitA - 110) < 0.5, "light-load EDC limit must decode 110 A, got \(s2.edcLimitA)")
-                expect(abs(s2.thmLimitC - 80) < 0.5, "light-load THM limit must decode 80 C, got \(s2.thmLimitC)")
-                expect(abs(s2.thmValueC - 50.1) < 0.2, "light-load THM value must decode ~50.1 C, got \(s2.thmValueC)")
-                expect(s2.pptValueW > 40 && s2.pptValueW < 115,
-                       "light-load PPT value must stay plausible, got \(s2.pptValueW)")
+                expect((s2.pptLimitW.map { abs($0 - 115) < 0.5 } ?? false), "light-load PPT limit must decode 115 W, got \(String(describing: s2.pptLimitW))")
+                expect((s2.tdcLimitA.map { abs($0 - 75) < 0.5 } ?? false), "light-load TDC limit must decode 75 A, got \(String(describing: s2.tdcLimitA))")
+                expect((s2.edcLimitA.map { abs($0 - 110) < 0.5 } ?? false), "light-load EDC limit must decode 110 A, got \(String(describing: s2.edcLimitA))")
+                expect((s2.thmLimitC.map { abs($0 - 80) < 0.5 } ?? false), "light-load THM limit must decode 80 C, got \(String(describing: s2.thmLimitC))")
+                expect((s2.thmValueC.map { abs($0 - 50.1) < 0.2 } ?? false), "light-load THM value must decode ~50.1 C, got \(String(describing: s2.thmValueC))")
+                expect(s2.pptValueW.map { $0 > 40 && $0 < 115 } ?? false,
+                       "light-load PPT value must stay plausible, got \(String(describing: s2.pptValueW))")
                 expect(d2.cores.count == 16, "light-load capture must expose 16 core slots, got \(d2.cores.count)")
                 for row in d2.cores {
                     expect(row.tempC > 0 && row.tempC < 120,
@@ -10941,7 +11024,7 @@ struct MetricsTests {
         // size and write known float values at the pm_tables.c elements the
         // decoder must read. Proves the head is shared (limits from the
         // same elements) and each version's core-block deltas are honored.
-        func near(_ a: Float, _ b: Float, _ eps: Float) -> Bool { abs(a - b) < eps }
+        func near(_ a: Float?, _ b: Float, _ eps: Float) -> Bool { a.map { abs($0 - b) < eps } ?? false }
         func syntheticTable(bytes: Int, elements: [Int: Float]) -> Data {
             var d = Data(repeating: 0, count: bytes)
             d.withUnsafeMutableBytes { raw in
@@ -10962,10 +11045,10 @@ struct MetricsTests {
                                           172: 4.25, 180: 123.0, 188: 44.5, 220: 3.9, 228: 12.5, 244: 55.0,
                                           173: 0.75, 189: 31.25, 221: 3.1, 229: 1.5], uniquingKeysWith: { a, _ in a })))
         {
-            expect(near(d905.summary.pptLimitW, 105, 0.01), "0x380905 head PPT limit must decode, got \(d905.summary.pptLimitW)")
-            expect(near(d905.summary.socketPowerW, 52.5, 0.01), "0x380905 socket power must decode, got \(d905.summary.socketPowerW)")
-            expect(near(d905.summary.cpuTelemetryV, 1.19, 0.001), "0x380905 telemetry V must decode from element 40, got \(d905.summary.cpuTelemetryV)")
-            expect(near(d905.summary.pc6Percent, 3.5, 0.001), "0x380905 PC6 must decode from element 155, got \(d905.summary.pc6Percent)")
+            expect(near(d905.summary.pptLimitW, 105, 0.01), "0x380905 head PPT limit must decode, got \(String(describing: d905.summary.pptLimitW))")
+            expect(near(d905.summary.socketPowerW, 52.5, 0.01), "0x380905 socket power must decode, got \(String(describing: d905.summary.socketPowerW))")
+            expect(near(d905.summary.cpuTelemetryV, 1.19, 0.001), "0x380905 telemetry V must decode from element 40, got \(String(describing: d905.summary.cpuTelemetryV))")
+            expect(near(d905.summary.pc6Percent, 3.5, 0.001), "0x380905 PC6 must decode from element 155, got \(String(describing: d905.summary.pc6Percent))")
             expect(d905.cores.count == 8, "0x380905 must expose 8 core slots, got \(d905.cores.count)")
             expect(near(d905.cores[0].powerW, 4.25, 0.01), "0x380905 core0 power from element 172, got \(d905.cores[0].powerW)")
             expect(near(d905.cores[0].tempC, 44.5, 0.01), "0x380905 core0 temp from element 188, got \(d905.cores[0].tempC)")
@@ -10988,9 +11071,9 @@ struct MetricsTests {
                                           169: 3.5, 177: 63.0, 185: 42.5, 217: 3.6, 225: 9.5, 241: 44.0,
                                           170: 0.5, 186: 29.75], uniquingKeysWith: { a, _ in a })))
         {
-            expect(near(d904.summary.pptLimitW, 105, 0.01), "0x380904 head PPT limit must decode, got \(d904.summary.pptLimitW)")
-            expect(near(d904.summary.cpuTelemetryV, 1.17, 0.001), "0x380904 telemetry V must decode from element 41 (older head), got \(d904.summary.cpuTelemetryV)")
-            expect(near(d904.summary.pc6Percent, 2.25, 0.001), "0x380904 PC6 must decode from element 152 (older head), got \(d904.summary.pc6Percent)")
+            expect(near(d904.summary.pptLimitW, 105, 0.01), "0x380904 head PPT limit must decode, got \(String(describing: d904.summary.pptLimitW))")
+            expect(near(d904.summary.cpuTelemetryV, 1.17, 0.001), "0x380904 telemetry V must decode from element 41 (older head), got \(String(describing: d904.summary.cpuTelemetryV))")
+            expect(near(d904.summary.pc6Percent, 2.25, 0.001), "0x380904 PC6 must decode from element 152 (older head), got \(String(describing: d904.summary.pc6Percent))")
             expect(d904.cores.count == 8, "0x380904 must expose 8 core slots, got \(d904.cores.count)")
             expect(near(d904.cores[0].powerW, 3.5, 0.01), "0x380904 core0 power from element 169, got \(d904.cores[0].powerW)")
             expect(near(d904.cores[0].tempC, 42.5, 0.01), "0x380904 core0 temp from element 185, got \(d904.cores[0].tempC)")
@@ -11012,10 +11095,10 @@ struct MetricsTests {
                                           169: 5.75, 185: 81.0, 201: 46.5, 249: 4.2, 265: 18.5, 297: 12.0,
                                           170: 1.25, 202: 33.5], uniquingKeysWith: { a, _ in a })))
         {
-            expect(near(d804.summary.pptLimitW, 105, 0.01), "0x380804 head PPT limit must decode, got \(d804.summary.pptLimitW)")
-            expect(near(d804.summary.socketPowerW, 52.5, 0.01), "0x380804 socket power must decode, got \(d804.summary.socketPowerW)")
-            expect(near(d804.summary.cpuTelemetryV, 1.15, 0.001), "0x380804 telemetry V must decode from element 41 (older head), got \(d804.summary.cpuTelemetryV)")
-            expect(near(d804.summary.pc6Percent, 1.5, 0.001), "0x380804 PC6 must decode from element 152 (older head), got \(d804.summary.pc6Percent)")
+            expect(near(d804.summary.pptLimitW, 105, 0.01), "0x380804 head PPT limit must decode, got \(String(describing: d804.summary.pptLimitW))")
+            expect(near(d804.summary.socketPowerW, 52.5, 0.01), "0x380804 socket power must decode, got \(String(describing: d804.summary.socketPowerW))")
+            expect(near(d804.summary.cpuTelemetryV, 1.15, 0.001), "0x380804 telemetry V must decode from element 41 (older head), got \(String(describing: d804.summary.cpuTelemetryV))")
+            expect(near(d804.summary.pc6Percent, 1.5, 0.001), "0x380804 PC6 must decode from element 152 (older head), got \(String(describing: d804.summary.pc6Percent))")
             expect(d804.cores.count == 16, "0x380804 must expose 16 core slots, got \(d804.cores.count)")
             expect(near(d804.cores[0].powerW, 5.75, 0.01), "0x380804 core0 power from element 169, got \(d804.cores[0].powerW)")
             expect(near(d804.cores[0].tempC, 46.5, 0.01), "0x380804 core0 temp from element 201, got \(d804.cores[0].tempC)")
@@ -11119,6 +11202,117 @@ struct MetricsTests {
         expect(!AMDSmuPMTable.isFresh(ageMs: 6_001), "past the default window must count as stale")
         expect(AMDSmuPMTable.isFresh(ageMs: 4_000, limitMs: 5_000), "custom limit must be honored")
         expect(!AMDSmuPMTable.isFresh(ageMs: 5_001, limitMs: 5_000), "custom limit boundary must go stale")
+
+        // MARK: Raphael (Zen 4) layouts — only the fields the public maps agree on
+
+        // A synthetic 0x540004 capture with a distinct value at every element
+        // any public map uses, agreed or not. The decoder must read the agreed
+        // ones and leave every disputed one nil — never a number from a
+        // candidate offset.
+        let raphaelValues: [Int: Float] = [
+            0: 162,      // PPT limit (agreed)
+            1: 61.5,     // 0x004 PPT value candidate (RyzenAdj generic) — disputed
+            3: 60.25,    // 0x00C PPT value candidate (LibreHardwareMonitor) — disputed
+            8: 160,      // TDC limit (agreed)
+            9: 40.5,     // 0x024 TDC value candidate — disputed
+            10: 95,      // Tctl limit (agreed)
+            11: 55.5,    // Tctl value (agreed)
+            18: 1.35,    // 0x048 core voltage candidate — disputed
+            47: 1.31,    // 0x0BC core voltage candidate — disputed
+            48: 44.5,    // 0x0C0 TDC value candidate — disputed
+            49: 120.5,   // EDC value (agreed)
+            52: 1.25,    // VDDCR_SOC (agreed)
+            54: 20.75,   // 0x0D8 SoC power candidate — disputed
+            55: 99.5,    // 0x0DC package power candidate — disputed
+            70: 2000, 74: 2000, 78: 3000,  // FCLK/UCLK/MCLK (agreed)
+            268: 1.1,    // CLDO_VDDP (agreed)
+            271: 1.29,   // 0x43C core voltage candidate — disputed
+            341: 5.5, 357: 5.6,  // per-core power/frequency candidates — disputed
+        ]
+        if let r = AMDSmuPMTable.decode(version: 0x540004, data: syntheticTable(bytes: 0x8BC, elements: raphaelValues)) {
+            let s = r.summary
+            expect(near(s.pptLimitW, 162, 0.01), "0x540004 PPT limit must decode from 0x000, got \(String(describing: s.pptLimitW))")
+            expect(near(s.tdcLimitA, 160, 0.01), "0x540004 TDC limit must decode from 0x020, got \(String(describing: s.tdcLimitA))")
+            expect(near(s.thmLimitC, 95, 0.01), "0x540004 Tctl limit must decode from 0x028, got \(String(describing: s.thmLimitC))")
+            expect(near(s.thmValueC, 55.5, 0.01), "0x540004 Tctl must decode from 0x02C, got \(String(describing: s.thmValueC))")
+            expect(near(s.edcValueA, 120.5, 0.01), "0x540004 EDC must decode from 0x0C4, got \(String(describing: s.edcValueA))")
+            expect(near(s.socVoltageV, 1.25, 0.001), "0x540004 VDDCR_SOC must decode from 0x0D0, got \(String(describing: s.socVoltageV))")
+            expect(near(s.fclkMHz, 2000, 0.01), "0x540004 FCLK must decode from 0x118, got \(String(describing: s.fclkMHz))")
+            expect(near(s.uclkMHz, 2000, 0.01), "0x540004 UCLK must decode from 0x128, got \(String(describing: s.uclkMHz))")
+            expect(near(s.memclkMHz, 3000, 0.01), "0x540004 MCLK must decode from 0x138, got \(String(describing: s.memclkMHz))")
+            expect(near(s.cldoVddpV, 1.1, 0.001), "0x540004 CLDO_VDDP must decode from 0x430, got \(String(describing: s.cldoVddpV))")
+            expect(s.pptValueW == nil, "0x540004 PPT value is disputed (0x004 vs 0x00C) and must stay unmapped")
+            expect(s.tdcValueA == nil, "0x540004 TDC value is disputed (0x024 vs 0x0C0) and must stay unmapped")
+            expect(s.edcLimitA == nil, "0x540004 EDC limit has no public map and must stay unmapped")
+            expect(s.coreVoltageV == nil && s.coreVoltageLimitV == nil,
+                   "0x540004 core voltage is disputed (0x048 / 0x0BC / 0x43C) and must stay unmapped")
+            expect(s.cpuTelemetryV == nil, "0x540004 has no SVI2 telemetry voltage")
+            expect(s.socketPowerW == nil, "0x540004 socket power is disputed (0x0DC is an SVI3 field in ZenStates) and must stay unmapped")
+            expect(s.peakTempC == nil && s.pc6Percent == nil, "0x540004 PEAK_TEMP/PC6 have no public map")
+            expect(r.cores.isEmpty, "0x540004 per-core arrays are disputed and must not decode, got \(r.cores.count) rows")
+            expect(r.l3.isEmpty, "0x540004 L3 block has a single-source map and must not decode")
+            expect(!r.coversPackageAndCores, "a decode without socket power or cores must not claim the package-and-cores views")
+
+            let line = AMDSmuPMTable.reportLine(r)
+            for piece in ["ppt-limit=162.0 W", "tdc-limit=160.0 A", "edc=120.5 A", "thm=55.5 C",
+                          "thm-limit=95.0 C", "fclk=2000 MHz", "uclk=2000 MHz", "memclk=3000 MHz",
+                          "soc-v=1.250 V", "vddp=1.100 V",
+                          "unmapped=ppt,tdc,edc-limit,core-v,telemetry-v,socket,cores"] {
+                expect(line.contains(piece), "0x540004 report line must contain '\(piece)', got: \(line)")
+            }
+            expect(!line.contains("socket=") && !line.contains("core-v="),
+                   "unmapped fields must be named, never printed with a value, got: \(line)")
+        } else {
+            expect(false, "a full-size 0x540004 capture must decode")
+        }
+        expect(AMDSmuPMTable.decode(version: 0x540004, data: syntheticTable(bytes: 0x8BC - 1, elements: raphaelValues)) == nil,
+               "0x540004 decode must refuse snapshots shorter than its 2236-byte table")
+
+        // The rest of the 0x5400xx/0x5401xx family: system block only.
+        if let r108 = AMDSmuPMTable.decode(version: 0x540108, data: syntheticTable(bytes: 0x6BC, elements: raphaelValues)) {
+            expect(near(r108.summary.fclkMHz, 2000, 0.01) && near(r108.summary.memclkMHz, 3000, 0.01),
+                   "0x540108 clocks must decode from the family's system block")
+            expect(near(r108.summary.socVoltageV, 1.25, 0.001) && near(r108.summary.cldoVddpV, 1.1, 0.001),
+                   "0x540108 SoC/VDDP voltages must decode from the family's system block")
+            expect(r108.summary.pptLimitW == nil && r108.summary.thmValueC == nil && r108.summary.edcValueA == nil,
+                   "0x540108 head fields have no version-specific source and must stay unmapped")
+        } else {
+            expect(false, "a full-size 0x540108 capture must decode its system block")
+        }
+        expect(AMDSmuPMTable.decode(version: 0x540108, data: syntheticTable(bytes: 0x6BC - 1, elements: [:])) == nil,
+               "0x540108 decode must refuse snapshots shorter than its table")
+
+        // 0x540208 (Dragon Range): the same system block one element later.
+        var dragonValues: [Int: Float] = [70: 1, 71: 2133, 75: 2133, 79: 3200, 53: 1.2, 269: 1.15]
+        dragonValues[11] = 61
+        if let r208 = AMDSmuPMTable.decode(version: 0x540208, data: syntheticTable(bytes: 0x8D0, elements: dragonValues)) {
+            expect(near(r208.summary.fclkMHz, 2133, 0.01), "0x540208 FCLK must decode from 0x11C, got \(String(describing: r208.summary.fclkMHz))")
+            expect(near(r208.summary.memclkMHz, 3200, 0.01), "0x540208 MCLK must decode from 0x13C")
+            expect(near(r208.summary.socVoltageV, 1.2, 0.001), "0x540208 VDDCR_SOC must decode from 0x0D4")
+            expect(near(r208.summary.cldoVddpV, 1.15, 0.001), "0x540208 CLDO_VDDP must decode from 0x434")
+            expect(r208.summary.thmValueC == nil, "0x540208 Tctl has a single source and must stay unmapped")
+        } else {
+            expect(false, "a full-size 0x540208 capture must decode its system block")
+        }
+
+        // Zen 3 decodes keep every package view; the SVI3 rails stay unmapped.
+        if let z3 = AMDSmuPMTable.decode(version: 0x380805, data: syntheticTable(bytes: 572 * 4, elements: headValues)) {
+            expect(z3.coversPackageAndCores, "0x380805 must keep the package-and-cores views")
+            expect(z3.summary.socVoltageV == nil && z3.summary.cldoVddpV == nil,
+                   "the Zen 3 layouts do not map the SVI3 SoC/VDDP fields")
+            expect(!AMDSmuPMTable.reportLine(z3).contains("unmapped=ppt,"),
+                   "a Zen 3 report line must not list its mapped PPT value as unmapped")
+        } else {
+            expect(false, "0x380805 synthetic capture must decode")
+        }
+
+        for v: UInt32 in [0x540000, 0x540004, 0x540005, 0x540100, 0x540108, 0x540208] {
+            expect(AMDSmuPMTable.isKnownVersion(v), String(format: "0x%06X must be a known Raphael table version", v))
+            expect(AMDSmuPMTable.hasLayout(v), String(format: "0x%06X must have a layout", v))
+        }
+        expect(!AMDSmuPMTable.isKnownVersion(0x540006) && !AMDSmuPMTable.hasLayout(0x540006),
+               "an unlisted Raphael version must fail closed")
+        expect(!AMDSmuPMTable.hasLayout(0x380705), "0x380705 must have no layout")
 
         // MARK: hardware-pin regression guards (kernel C++ source pins)
 
@@ -11422,6 +11616,19 @@ struct MetricsTests {
         if case .enabled = AMDOcMode.from(code: 1) {} else { expect(false, "code 1 must decode as enabled") }
         if case .disabled = AMDOcMode.from(code: 2) {} else { expect(false, "code 2 must decode as disabled") }
         if case .unknown = AMDOcMode.from(code: 99) {} else { expect(false, "out-of-range codes must decode as unknown") }
+
+        // Selector 49 [4..6], the OC heat throttle: seven slots, [4] = 1 while
+        // the kext holds a lowered fixed clock. Fewer slots are a 1.28.0 kext
+        // and must show nothing, as must a 0 in [4].
+        expect(AMDOcThermal.parse([1, 0, 1, 1]) == nil,
+               "four slots (1.28.0) never report a held clock")
+        expect(AMDOcThermal.parse([1, 0, 1, 1, 0, 95, 4400]) == nil,
+               "slot [4] = 0 means nothing is held")
+        let throttle = AMDOcThermal.parse([1, 0, 1, 1, 1, 91, 4400])
+        expect(throttle?.freqMHz == 4400, "slot [6] is the fixed MHz the kext holds")
+        expect(throttle?.startTempC == 91, "slot [5] is the package °C when it started")
+        expect(AMDOcThermal.parse([1, 0, 1, 1, 1, 91, 4200, 0])?.freqMHz == 4200,
+               "slots beyond the seventh are ignored")
 
         // Request validation: a scalar reset only makes sense when disabling.
         expect(AMDOcMode.validate(enable: true, resetScalar: false), "enable without reset is valid")
@@ -11776,6 +11983,7 @@ struct MetricsTests {
                                                             fanIds: [])]
         snapshot.smuLines = ["smu firmware: 38.49.00", "oc: mode=1 freqSupported=1 allCores=4200 MHz"]
         snapshot.pmTableLine = "0x380805 2288 B valid=1 age=480ms"
+        snapshot.pmTableDecodeLine = "ppt=49.3 W ppt-limit=115.0 W cores=12/16"
         let reportDate = Date(timeIntervalSince1970: 1_760_000_000)
         let report = HardwareValidation.report(snapshot,
                                                samples: ["P2 t0 temp=48.5C pkg=37.2W f0=41/16.1%/1285v"],
@@ -11791,6 +11999,12 @@ struct MetricsTests {
                && report.contains("smu:") && report.contains("pm-table:")
                && report.contains("samples (1):"),
                "every evidence section is present")
+        expect(report.contains("  decoded: ppt=49.3 W ppt-limit=115.0 W cores=12/16"),
+               "the pm-table section carries the decoded values a tester checks against BIOS")
+        var undecoded = snapshot
+        undecoded.pmTableDecodeLine = nil
+        expect(!HardwareValidation.report(undecoded, samples: [], now: reportDate).contains("decoded:"),
+               "no decoded line before the first capture")
         for result in HardwareValidation.gates(snapshot) {
             expect(report.contains(result.gate.rawValue),
                    "the report names the \(result.gate.rawValue) gate")
@@ -11820,6 +12034,74 @@ struct MetricsTests {
                "an empty snapshot renders as explicit absences, never as blank sections")
         expect(emptyReport.contains("kext not connected (expected \(HardwareValidation.expectedKextVersion))"),
                "a missing connection is stated, not rendered as an empty version")
+
+        // MARK: Hardware validation — CPU identity for untested families
+        //
+        // Zen 4/5 testers paste this report; the raw CPUID and the kext's own
+        // decode must both be in it, so a wrong family/model path is visible.
+
+        let raphael = HardwareValidation.decodeCpuSignature(0x00A60F12)
+        expect(raphael.family == 0x19 && raphael.model == 0x61 && raphael.stepping == 2,
+               "CPUID 0x00A60F12 decodes to Raphael, family 19h model 61h stepping 2")
+        let graniteRidge = HardwareValidation.decodeCpuSignature(0x00B40F40)
+        expect(graniteRidge.family == 0x1A && graniteRidge.model == 0x44 && graniteRidge.stepping == 0,
+               "CPUID 0x00B40F40 decodes to Granite Ridge, family 1Ah model 44h")
+        let vermeer = HardwareValidation.decodeCpuSignature(0x00A20F12)
+        expect(vermeer.family == 0x19 && vermeer.model == 0x21,
+               "CPUID 0x00A20F12 decodes to Vermeer, family 19h model 21h")
+
+        var zen4 = snapshot
+        zen4.osVersion = "26.1 (25B78)"
+        zen4.cpuBrand = "AMD Ryzen 9 7950X 16-Core Processor"
+        zen4.cpuSignature = 0x00A60F12
+        zen4.cpuMicrocode = 0x0A601209
+        zen4.kextCpuFamily = 0x19
+        zen4.kextCpuModel = 0x61
+        zen4.kextPhysicalCores = 16
+        zen4.kextProfile = "Zen 4 (Telemetry only, CPPC)"
+        zen4.ccdTempsC = [45.25, 47.5]
+        zen4.coreClocksMHz = [4500, 5100, 3000]
+        zen4.cppcActive = true
+        zen4.cppcEPP = 0x80
+        let zen4Report = HardwareValidation.report(zen4, samples: [], now: reportDate)
+        expect(zen4Report.contains("cpu:") && zen4Report.contains("sensors:"),
+               "the report carries the cpu and sensors sections")
+        expect(zen4Report.contains("\"AMD Ryzen 9 7950X 16-Core Processor\"  macOS 26.1 (25B78)"),
+               "the report names the CPU and the macOS build")
+        expect(zen4Report.contains("cpuid 0x00A60F12 -> family 19h model 61h stepping 2, microcode 0xA601209"),
+               "the report carries the raw CPUID signature and its decode")
+        expect(zen4Report.contains("kext family 19h model 61h, 16 cores, profile Zen 4 (Telemetry only, CPPC)"),
+               "the report carries the kext's own decode and profile")
+        expect(zen4Report.contains("decode: kext matches cpuid"),
+               "matching decodes are stated")
+        expect(zen4Report.contains("ccd temps (2): 45.2 47.5 C") || zen4Report.contains("ccd temps (2): 45.3 47.5 C"),
+               "CCD temperatures ride along")
+        expect(zen4Report.contains("core clocks (3): min=3000 avg=4200 max=5100 MHz")
+               && zen4Report.contains("  4500 5100 3000"),
+               "per-core clocks ride along, summary and list")
+        expect(zen4Report.contains("cppc: active=1 epp=0x80"), "the CPPC/EPP readback rides along")
+        expect(zen4Report.contains("ccd-scheduler: not loaded"), "a missing CCD scheduler is stated")
+
+        var mismatch = zen4
+        mismatch.kextCpuModel = 0x60
+        expect(HardwareValidation.report(mismatch, samples: [], now: reportDate)
+                   .contains("decode: MISMATCH between kext and cpuid"),
+               "a kext decode that disagrees with CPUID is flagged")
+
+        var scheduler = zen4
+        scheduler.ccdSchedulerStat = "state 3 mode 1 psets 2 new 0 kept 0 same 0 nohint 0\n"
+        scheduler.ccdSchedulerLog = "start\nlayout mismatch on 25B78"
+        let schedulerReport = HardwareValidation.report(scheduler, samples: [], now: reportDate)
+        expect(schedulerReport.contains("ccd-scheduler: state 3 mode 1 psets 2 new 0 kept 0 same 0 nohint 0")
+               && schedulerReport.contains("ccd-scheduler log: layout mismatch on 25B78"),
+               "the CCD scheduler state and its last log line ride along")
+
+        expect(emptyReport.contains("cpuid not reported by macOS")
+               && emptyReport.contains("kext did not report family/model")
+               && emptyReport.contains("ccd temps: none reported")
+               && emptyReport.contains("core clocks: none reported")
+               && emptyReport.contains("cppc: active=0 epp=n/a"),
+               "an empty snapshot states every missing CPU field")
 
         let timestamp = HardwareValidation.timestamp(reportDate)
         expect(timestamp.count == 23 && timestamp[timestamp.index(timestamp.startIndex, offsetBy: 10)] == " ",
@@ -12641,11 +12923,11 @@ struct MetricsTests {
                 // The Wonder Boy side: the catalog, the state, the wardrobe, the words.
                 do {
                     let all = NotchMascotSynergyCatalog.all
-                    expect(all.count == 491 && NotchMascotSynergyCatalog.total == 491, "the catalog holds 491 combos")
-                    expect(all.map(\.number) == Array(1...491) && Set(all.map(\.id)).count == 491,
-                           "the combos are numbered 1 to 491 with an id each")
+                    expect(all.count == 546 && NotchMascotSynergyCatalog.total == 546, "the catalog holds 546 combos")
+                    expect(all.map(\.number) == Array(1...546) && Set(all.map(\.id)).count == 546,
+                           "the combos are numbered 1 to 546 with an id each")
                     let sizes = SynergyCategory.allCases.map { NotchMascotSynergyCatalog.synergies(in: $0).count }
-                    expect(sizes == [15, 20, 15, 15, 12, 12, 12, 16, 10, 8, 50, 47, 29, 12, 16, 22, 24, 20, 16, 8, 38, 37, 37],
+                    expect(sizes == [15, 20, 15, 15, 12, 12, 12, 16, 10, 8, 50, 47, 29, 12, 16, 22, 24, 20, 16, 8, 38, 37, 37, 55],
                            "each family holds its share: \(sizes)")
                     expect(NotchMascotSynergyCatalog.synergies(in: .oddities).allSatisfy { synergy in
                         switch synergy.match {
@@ -13630,20 +13912,22 @@ struct MetricsTests {
                            "snacks score in arcade points")
 
                     // The wardrobe: drawn and named in every language.
-                    expect(NotchMascotAccessory.allCases.count == 209 && NotchMascotAccessory.rpgItems.count == 32
+                    expect(NotchMascotAccessory.allCases.count == 225 && NotchMascotAccessory.rpgItems.count == 32
                            && NotchMascotAccessory.shopItems.count == 24 && NotchMascotAccessory.danceItems.count == 7
                            && NotchMascotAccessory.toyItems.count == 12 && NotchMascotAccessory.partyItems.count == 16
                            && NotchMascotAccessory.oddityItems.count == 16 && NotchMascotAccessory.craftItems.count == 8
                            && NotchMascotAccessory.fairItems.count == 24
                            && NotchMascotAccessory.labItems.count == 24 && NotchMascotAccessory.mayhemItems.count == 24
-                           && NotchMascotAccessory.wardrobe.count == 205,
-                           "two hundred and nine accessories, two hundred and five to pick")
+                           && NotchMascotAccessory.theaterItems.count == 16
+                           && NotchMascotAccessory.wardrobe.count == 221,
+                           "two hundred and twenty-five accessories, two hundred and twenty-one to pick")
                     expect(NotchMascotAccessory.rpgItems.allSatisfy { $0.isPurchasable }, "the thirty-two are bought in the shop now")
                     let sample = NotchMascotWearableFrame(outline: CGRect(x: 4, y: 6, width: 20, height: 18), size: 28,
                                                           leftEye: CGPoint(x: 11, y: 14), rightEye: CGPoint(x: 18, y: 14))
                     for item in NotchMascotAccessory.rpgItems + NotchMascotAccessory.danceItems + NotchMascotAccessory.toyItems
                         + NotchMascotAccessory.partyItems + NotchMascotAccessory.oddityItems + NotchMascotAccessory.craftItems
-                        + NotchMascotAccessory.fairItems + NotchMascotAccessory.labItems + NotchMascotAccessory.mayhemItems {
+                        + NotchMascotAccessory.fairItems + NotchMascotAccessory.labItems + NotchMascotAccessory.mayhemItems
+                        + NotchMascotAccessory.theaterItems {
                         let parts = NotchMascotWearableShapes.parts(for: item, in: sample)
                         expect(!parts.isEmpty && parts.allSatisfy { !$0.path.boundingBoxOfPath.isNull }, "\(item) is drawn")
                     }
@@ -13678,6 +13962,7 @@ struct MetricsTests {
                 let purchasable = NotchMascotAccessory.rpgItems + NotchMascotAccessory.shopItems + NotchMascotAccessory.danceItems + NotchMascotAccessory.toyItems
                     + NotchMascotAccessory.partyItems + NotchMascotAccessory.oddityItems + NotchMascotAccessory.craftItems
                     + NotchMascotAccessory.fairItems + NotchMascotAccessory.labItems + NotchMascotAccessory.mayhemItems
+                    + NotchMascotAccessory.theaterItems
                 expect(purchasable.allSatisfy { $0.price > 0 && $0.rarity.priceRange.contains($0.price) },
                        "every thing for sale costs what its rarity costs")
                 expect(NotchMascotAccessory.allCases.filter { !$0.isPurchasable }.allSatisfy { $0.price == 0 },
@@ -13957,7 +14242,7 @@ struct MetricsTests {
                    && NotchMascotAccessory.wardrobe.count == 18 + NotchMascotAccessory.rpgItems.count + NotchMascotAccessory.shopItems.count + NotchMascotAccessory.danceItems.count + NotchMascotAccessory.toyItems.count
                        + NotchMascotAccessory.partyItems.count + NotchMascotAccessory.oddityItems.count + NotchMascotAccessory.craftItems.count
                        + NotchMascotAccessory.fairItems.count + NotchMascotAccessory.labItems.count
-                       + NotchMascotAccessory.mayhemItems.count
+                       + NotchMascotAccessory.mayhemItems.count + NotchMascotAccessory.theaterItems.count
                    && NotchMascotAccessory.wardrobe.prefix(18).allSatisfy { $0.unlockLevel < NotchMascotForm.golden.unlockLevel },
                    "one accessory unlocks at each of the first eighteen levels, all before the first transformation")
             expect(NotchMascotAccessory.monocle.placement == .eyes && NotchMascotAccessory.eyePatch.placement == .eyes
@@ -14503,7 +14788,20 @@ struct MetricsTests {
                 ("NotchMascotRuntimeTests", NotchMascotRuntimeTests.run),
                 ("LeakHistoryTests", LeakHistoryTests.run),
                 ("GPUSensorsTests", GPUSensorsTests.run),
+                ("BoardVoltageTests", BoardVoltageTests.run),
+                ("KextSelectorBoundsTests", KextSelectorBoundsTests.run),
                 ("AwdlActivityTests", AwdlActivityTests.run),
+                ("MixerPanTests", MixerPanTests.run),
+                ("MixerEffectsTests", MixerEffectsTests.run),
+                ("MixerMeterLevelTests", MixerMeterLevelTests.run),
+                ("MixerMeterHoldTests", MixerMeterHoldTests.run),
+                ("MixerOutputProbeTests", MixerOutputProbeTests.run),
+                ("MixerMeterSettingTests", MixerMeterSettingTests.run),
+                ("MixerOutputReadoutTests", MixerOutputReadoutTests.run),
+                ("ParakeetTests", ParakeetTests.run),
+                ("ParakeetLongTests", ParakeetLongTests.run),
+                ("ParakeetStoreTests", ParakeetStoreTests.run),
+                ("FileTranscriptionTests", FileTranscriptionTests.run),
                 ("GPUControlTests", GPUControlTests.run),
                 ("GPUControlChannelTests", GPUControlChannelTests.run),
                 ("GPUControlKext080Tests", GPUControlKext080Tests.run),
@@ -14521,6 +14819,7 @@ struct MetricsTests {
                 ("GPUFolderTests", GPUFolderTests.run),
                 ("GPUInstallerDMGTests", GPUInstallerDMGTests.run),
                 ("MonitorShortcutTests", MonitorShortcutTests.run),
+                ("HotkeyIDTests", HotkeyIDTests.run),
                 ("CppcIdleClockLimitTests", CppcIdleClockLimitTests.run),
                 ("BatteryPowerPolicyTests", BatteryPowerPolicyTests.run),
                 ("IStatsWidgetTests", IStatsWidgetTests.run),
@@ -14530,6 +14829,7 @@ struct MetricsTests {
                 ("NotchMascotFairTests", NotchMascotFairTests.run),
                 ("NotchMascotChainTests", NotchMascotChainTests.run),
                 ("NotchMascotLabTests", NotchMascotLabTests.run),
+                ("NotchMascotTheaterTests", NotchMascotTheaterTests.run),
                 ("NotchMascotWardrobeTests", NotchMascotWardrobeTests.run),
                 ("NotchMascotDisplaysTests", NotchMascotDisplaysTests.run),
                 ("NotchMascotAlarmTests", NotchMascotAlarmTests.run),
@@ -14544,6 +14844,10 @@ struct MetricsTests {
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
                 ("LongHistoryCPUTests", LongHistoryCPUTests.run),
                 ("MonitorCSVTests", MonitorCSVTests.run),
+                ("SystemWideAudioProcessorsTests", SystemWideAudioProcessorsTests.run),
+                ("IntelOnlyCodeTests", IntelOnlyCodeTests.run),
+                ("SystemChecksTests", SystemChecksTests.run),
+                ("UIRefreshCostTests", UIRefreshCostTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks
@@ -14565,8 +14869,8 @@ struct MetricsTests {
 
             if let userClientSrc = try? String(contentsOf: userClientURL, encoding: .utf8) {
                 let selectors = AMDKextSelector.allKnownSelectors
-                expect(selectors.count == 70,
-                       "AMDKextSelector enumerates all 70 app-used IOKit selectors (got \(selectors.count))")
+                expect(selectors.count == 73,
+                       "AMDKextSelector enumerates all 73 app-used IOKit selectors (got \(selectors.count))")
                 expect(AMDKextSelector.corePower.rawValue == 60, "corePower selector is 60")
                 expect(userClientSrc.contains("provider->corePowerW_perCore[i]")
                        && userClientSrc.contains("if (numPhyCores > CPUInfo::MaxCpus) numPhyCores = CPUInfo::MaxCpus;"),

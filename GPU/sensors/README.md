@@ -90,7 +90,7 @@ The properties of `DrogaBoxGPUSensors` are:
 | `ProfileRequests` | `{ Last, Seen, Calls }`: the profile the driver's own clients asked for (before `PP_WorkLoadPolicyMask` replaces it), every bit seen since boot, and how many times |
 | `Power` | the power watch (0.4.0): `watching the power limit, sleep and wake`, `watching in part: see PowerWatch`, `waiting for ...`, or `off...` with the reason |
 | `PowerWatch` | `BootW` (the limit the card booted with, as the framebuffer read it), `LastReadW` and `Reads` (it reads again after each wake), `Sent`, `LastSentW`, `LastSentSource`, `LastSentResult` (limits sent to the power firmware by anyone; result 0 = sent), `Sleeps`, `Wakes`; each only when its function is watched, `BootW` and `LastReadW` once read, `LastSent*` once `Sent` is above 0 |
-| `Write` | the power limit write path (0.5.0): `off until restart: see WriteState`, `read only: this card can only be read (see WriteState)` (0.8.0, an RX 6900 XT), `waiting for ...`, `closed: sudo gpucontrol arm opens it until restart`, or `armed: ...` (nothing held, a program holds a lower limit, a program holds a fan or clock change (see `OD8Write`), a program is setting a limit, going back, between sleep and wake) |
+| `Write` | the power limit write path (0.5.0): `off until restart: see WriteState`, `read only: this card can only be read (see WriteState)` (0.8.0; the RX 6900 XT until 0.9.4, no card since), `waiting for ...`, `closed: sudo gpucontrol arm opens it until restart`, or `armed: ...` (nothing held, a program holds a lower limit, a program holds a fan or clock change (see `OD8Write`), a program is setting a limit, going back, between sleep and wake) |
 | `WriteState` | `WriteOff` and `WriteOffText` (why writing is off, 0 and empty when it is not; 15 = `ReadOnlyCard` since 0.8.0), `Armed`, `Owned`, `HeldW` (the limit now: the start-up one when nothing is held), `Changes` and `Reverts` (confirmed since boot), `LastReply` (the last `set`'s answer, numbered as in `control_logic.hpp`) |
 | `PowerRangeState` | the card's power range (0.8.0): `from the card: start-up limit less its OD8 power percent`, `not known yet: waiting for a clean OD8 read`, `not known: ...` (the start-up limit is not read or not believable, or the OD8 power entry is not as expected), `the card offers no lower power limit: only the start-up limit`, `waiting for the driver's library` or `off...` |
 | `PowerRange` | (0.8.0) `Known` (1 once the floor is known), `FloorW` and `MaxW` (the lowest and highest limit `set` takes, W; only when known; equal when the card offers nothing lower), `CeilW` (0.9.0: the highest limit `set`'s raise form takes; `MaxW` when the card offers nothing higher; 261 on the test card), `StepW` (10), `PercentMin` and `PercentMax` (the card's OD8 power percent, signed 32-bit like the OD8 settings: -6 and 9 on the test RX 6800 XT; once OD8 was read). Published on a read-only card too (its own floor, for reading only: nothing is taken there). See [The power limit](#the-power-limit-050) |
@@ -185,9 +185,12 @@ What the kext lets a program do, and nothing else:
   it expects, and the start-up limit read and between 200 and 300 W (a check of the read,
   not the floor). A second PowerPlay object or hwmgr also turns it off until restart.
   `WriteState` says why.
-- An RX 6900 XT (73BF rev C0, 0.8.0) is read exactly like the RX 6800 XT: the same
-  routes, the start-up limit, the OD8 table and the stock values, and `PowerRange`. Writing
-  never opens on it, whoever asks: `WriteOff` 15 (`ReadOnlyCard`) from the card scan on,
+- The RX 6900 XT (73BF rev C0) is read exactly like the RX 6800 XT since 0.8.0 (the same
+  routes, the start-up limit, the OD8 table and the stock values, and `PowerRange`), and from
+  0.9.4 it is also written like it: every limit comes from the card itself, so the same
+  checks apply. Read on a tester's card (start-up 289 W, power range 260-289 W);
+  no write was run on one before 0.9.4. Until 0.9.4 writing never opened on it, whoever
+  asked: `WriteOff` 15 (`ReadOnlyCard`) from the card scan on,
   `arm`, `set` and `setOd8` answer "off", `gpuprofile` is not applied, every sender (0x2a,
   0x6e, 0xa1) refuses, and the only escapes it can reach are the read-only 0x9f and 0xa0.
   `OD8State` "read" does not mean writable: look at `WriteState`. If something later also

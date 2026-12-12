@@ -83,7 +83,7 @@ extension FeatureStrings {
 
 extension GPUControlOverclockStrings {
     static let enUS = GPUControlOverclockStrings(
-        voltSection: "GFX voltage",
+        voltSection: "GFX Voltage",
         voltFieldLabel: "GFX voltage in mV",
         voltStepperFormat: "GFX voltage, steps of %d mV",
         voltToggle: "Lower the GFX voltage",

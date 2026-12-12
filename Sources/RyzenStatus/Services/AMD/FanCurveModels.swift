@@ -407,6 +407,14 @@ enum FanKextWritePlan {
         return writes
     }
 
+    /// The mappings that run: the saved ones while the curves are on, none
+    /// while they are off. Turning the curves off hands every fan to the
+    /// BIOS but keeps the user's assignments, so turning them back on puts
+    /// each fan on its curve again.
+    static func runningMappings(saved: [Int: Int], curvesEnabled: Bool) -> [Int: Int] {
+        curvesEnabled ? saved : [:]
+    }
+
     /// The curve slot the kext holds for `fan` after `write` succeeded, or
     /// nil when the write does not change it (selector 96 leaves the
     /// mapping alone).
@@ -415,6 +423,74 @@ enum FanKextWritePlan {
         case .mapToCurve(let fan, let curve): return (fan, curve >= 0 ? curve : nil)
         case .biosControl, .manualDuty: return nil
         }
+    }
+}
+
+// MARK: - Saved Fan Settings
+
+/// Reads the fan curves and mappings saved as JSON. A value that is there
+/// but does not decode (a schema change without a migration, a damaged
+/// write) is copied aside before the caller falls back to the defaults: the
+/// controller saves whatever it loaded, so the defaults would otherwise
+/// replace the user's data at once and for good.
+enum FanSettingsBlob {
+    /// Where an unreadable value under `key` is kept.
+    static func unreadableKey(for key: String) -> String { key + ".unreadable" }
+
+    static func decode<T: Decodable>(_ type: T.Type, forKey key: String,
+                                     in defaults: UserDefaults) -> T? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        if let value = try? JSONDecoder().decode(T.self, from: data) { return value }
+        defaults.set(data, forKey: unreadableKey(for: key))
+        return nil
+    }
+}
+
+// MARK: - Saved Fan Mappings
+
+/// The fan mappings the user chose, kept apart from the ones running now.
+///
+/// A write the kext refuses for privileges takes the fan off its curve in
+/// the live state, so the UI shows the BIOS in charge and the thermal guard
+/// stops retrying. The refusal can be passing (the privilege is not there
+/// yet at launch), so it must not reach what is saved: the user's value is
+/// held here and saved in place of the live one until the user changes that
+/// fan or a privileged write succeeds and the value is applied again.
+struct FanMappingRecord: Equatable {
+    /// Fans whose live mapping a refusal changed, with the user's value.
+    private(set) var heldBack: [Int: Int] = [:]
+
+    var isEmpty: Bool { heldBack.isEmpty }
+
+    /// A refused write is moving `fan` off `userValue` in the live state.
+    /// A fan refused twice keeps the first value: that one is the user's.
+    mutating func noteRefusal(fan: Int, userValue: Int) {
+        if heldBack[fan] == nil { heldBack[fan] = userValue }
+    }
+
+    /// The user set these fans themselves: their new value is the one saved.
+    mutating func userChanged<S: Sequence>(fans: S) where S.Element == Int {
+        for fan in fans { heldBack[fan] = nil }
+    }
+
+    /// A curve was deleted: the held values follow the same compaction as
+    /// the live ones.
+    mutating func compactOnDeletion(deletedIndex: Int) {
+        heldBack = FanCurveDefinition.compactMappingsOnDeletion(mappings: heldBack, deletedIndex: deletedIndex)
+    }
+
+    /// What goes to UserDefaults: the live mappings with the user's value in
+    /// place of every refused one.
+    func saved(live: [Int: Int]) -> [Int: Int] {
+        live.merging(heldBack) { _, user in user }
+    }
+
+    /// The live mappings with the user's values back, emptying the record,
+    /// for when the writes can be tried again.
+    mutating func restore(into live: [Int: Int]) -> [Int: Int] {
+        let restored = saved(live: live)
+        heldBack = [:]
+        return restored
     }
 }
 
@@ -481,6 +557,15 @@ public enum AMDFanSafety {
         }
         let rpm = rpmValid ? rawRPM : 0
         return (throttle, isAuto, rpmValid, rpm)
+    }
+
+    /// Selector 94 bit 2 (kext 3.43.0): the chip says this fan channel is not
+    /// wired on the board, neither its tachometer nor its PWM pin. Such a
+    /// channel always reads 0 rpm and is left out of the fan list; the other
+    /// fans keep their indices. Older kexts never set the bit, so every fan
+    /// stays listed with them.
+    public static func isHeaderWired(raw: UInt64) -> Bool {
+        (raw & 0x04) == 0
     }
 
     /// Kernel fallback PWM applied when a curve source sensor is invalid or missing (~62.7% duty).

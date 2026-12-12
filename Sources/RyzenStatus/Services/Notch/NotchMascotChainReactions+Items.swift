@@ -30,6 +30,10 @@ extension NotchMascotChainReactions {
     /// vanishes the flask this often after that, and pulls a wild face the rest.
     static let flaskGrowChance = 1.0 / 3
     static let flaskVanishChance = 1.0 / 3
+    /// A knock on the magic hat lets out a whole flock of doves, not a rabbit, this often.
+    static let doveFlockChance = 0.15
+    /// The phantom's organ chord holds every one of them spellbound this often.
+    static let phantomOrganChance = 0.10
 
     // MARK: Gold of things worn
 
@@ -114,6 +118,31 @@ extension NotchMascotChainReactions {
         case .tickleFeather:
             return NotchMascotChainEmission(.tickle, [(0, .face(.mischievous, 0.7)), (0.3, .symbol("~", .pink, count: 1))])
         default:
+            return theaterEmission(item)
+        }
+    }
+
+    /// What the theater's things throw to start a chain: the spotlight's
+    /// beam, a clack, a tomato, roses, a downbeat, a tick and a cloud of fog.
+    static func theaterEmission(_ item: NotchMascotAccessory) -> NotchMascotChainEmission? {
+        switch item {
+        case .spotlight:
+            return NotchMascotChainEmission(.light, [(0, .react(.ready)), (0.2, .sparks), (0.4, .symbol("✦", .white, count: 1))])
+        case .clapperboard:
+            return NotchMascotChainEmission(.sound, [(0, .face(.determined, 0.6)), (0.3, .marker("CLACK"))])
+        case .tomato:
+            return NotchMascotChainEmission(.goo, [(0, .face(.mischievous, 0.7)), (0.3, .react(.ready))])
+        case .roseBouquet:
+            return NotchMascotChainEmission(.sweet, [(0, .react(.love)), (0.3, .symbol("✿", .pink, count: 1))])
+        case .conductorBaton:
+            return NotchMascotChainEmission(.sound, [(0, .react(.hush)), (0.3, .marker("AND...")), (0.6, .react(.ready))])
+        case .metronome:
+            return NotchMascotChainEmission(.hypno, [(0, .marker("TICK")), (0.5, .marker("TOCK")), (0.7, .face(.dizzy, 0.6))])
+        case .fogMachine:
+            return NotchMascotChainEmission(.wind, [(0, .react(.ready)), (0.2, .marker("PSSHHH")), (0.4, .burst(.smoke))])
+        case .castanets:
+            return NotchMascotChainEmission(.sound, [(0, .react(.groove)), (0.2, .marker("CLACK")), (0.4, .move(.stomp))])
+        default:
             return nil
         }
     }
@@ -129,6 +158,7 @@ extension NotchMascotChainReactions {
         if let lucky = luckyReaction(item, to: stimulus, random: random) { return lucky }
         if let lab = labReaction(item, to: stimulus) { return lab }
         if let mayhem = mayhemReaction(item, to: stimulus) { return mayhem }
+        if let theater = theaterReaction(item, to: stimulus, random: random) { return theater }
         return wardrobeReaction(item, to: stimulus)
     }
 
@@ -392,6 +422,95 @@ extension NotchMascotChainReactions {
         case (.icePop, .frost):
             return Reaction(id, source, [(0, .react(.celebrate)), (0.2, .symbol("❄", .white, count: 2)), (0.4, .grow(4)),
                                          (0.6, .marker("MEGA POP")), (0.8, .face(.love, 1.2))])
+        default:
+            return nil
+        }
+    }
+
+    // swiftlint:disable:next cyclomatic_complexity function_body_length
+    /// The theater's own: what laughs or weeps, conducts, dances on its
+    /// strings, pulls a rabbit, fogs over, thunders, answers back, is
+    /// dazzled, plays louder, falls off or plays the organ at what reaches it.
+    static func theaterReaction(_ item: NotchMascotAccessory, to stimulus: NotchMascotStimulus,
+                                random: () -> Double) -> Reaction? {
+        let id = "\(item.rawValue).\(stimulus.rawValue)"
+        let source = Reaction.Source.item(item)
+        switch (item, stimulus) {
+        case (.dramaMasks, .tickle):
+            // The laughing mask turns out, and the laugh carries.
+            return Reaction(id, source, [(0, .face(.happy, 1.4)), (0.1, .marker("HAHAHA")), (0.3, .move(.spin)),
+                                         (0.6, .symbol("♪", .pink, count: 2))],
+                            emits: .sound)
+        case (.dramaMasks, .water):
+            // The weeping mask turns out, and it has a good long cry.
+            return Reaction(id, source, [(0, .face(.crying, 1.8)), (0.2, .marker("SOB")), (0.4, .symbol("•", .blue, count: 3)),
+                                         (1.4, .emote(.ellipsis))])
+        case (.conductorBaton, .sound):
+            // One note reaches it, and it brings the whole orchestra in.
+            return Reaction(id, source, [(0, .react(.ready)), (0.2, .marker("TUTTI!")), (0.4, .symbol("♪", .gold, count: 3)),
+                                         (0.6, .move(.strut)), (1.6, .face(.determined, 1.0))],
+                            emits: .sound, target: .everyone)
+        case (.marionette, .hypno), (.marionette, .magnet):
+            // The strings pull, the puppet dances, and it hands the strings to someone else.
+            return Reaction(id, source, [(0, .react(.surprised)), (0.2, .move(.shiver)), (0.5, .marker("DANCE")),
+                                         (0.7, .move(.spin)), (1.6, .face(.mischievous, 1.0))],
+                            emits: stimulus, target: .random)
+        case (.magicHat, .impact):
+            // A knock on the hat and out hops a rabbit; once in a while a whole flock of doves.
+            if random() < doveFlockChance {
+                return Reaction(id + ".doves", source, [(0, .react(.surprised)), (0.2, .burst(.magic)), (0.3, .marker("COO COO")),
+                                                        (0.5, .burst(.sparkles)), (0.6, .symbol("~", .white, count: 4)),
+                                                        (1.0, .face(.starstruck, 1.4))],
+                                rare: .fireworks)
+            }
+            return Reaction(id, source, [(0, .react(.surprised)), (0.2, .burst(.magic)), (0.4, .marker("BOING")),
+                                         (0.6, .move(.hop)), (1.4, .face(.smug, 1.2))])
+        case (.fogMachine, .fire):
+            return Reaction(id, source, [(0, .react(.ready)), (0.2, .marker("PSSHHH")), (0.3, .burst(.smoke)),
+                                         (0.6, .symbol("☁", .white, count: 2)), (1.2, .face(.smug, 1.2))])
+        case (.thunderSheet, .impact):
+            // Struck, the sheet thunders for the whole house.
+            return Reaction(id, source, [(0, .move(.shiver)), (0.1, .marker("KRAKOOM")), (0.3, .react(.flash)),
+                                         (0.5, .face(.terrified, 1.2))],
+                            emits: .sound, target: .everyone)
+        case (.thunderSheet, .wind):
+            return Reaction(id, source, [(0, .move(.shiver)), (0.2, .marker("RUMBLE")), (0.5, .symbol("~", .white, count: 2)),
+                                         (1.0, .face(.alert, 1.0))],
+                            emits: .sound)
+        case (.castanets, .sound):
+            // It answers clack for clack, straight back.
+            return Reaction(id, source, [(0, .react(.groove)), (0.1, .marker("CLACK CLACK")), (0.3, .move(.stomp)),
+                                         (0.5, .symbol("♪", .gold, count: 2)), (1.3, .face(.smug, 1.0))],
+                            emits: .sound, target: .back)
+        case (.operaGlasses, .light):
+            return Reaction(id, source, [(0, .react(.flash)), (0.2, .marker("MY EYES")), (0.3, .burst(.sparkles)),
+                                         (0.5, .face(.dizzy, 1.4)), (1.4, .emote(.curse))])
+        case (.gramophone, .sound):
+            // It takes the tune and plays it back, louder, to all of them.
+            return Reaction(id, source, [(0, .react(.groove)), (0.2, .marker("CRANK")), (0.5, .symbol("♫", .gold, count: 3)),
+                                         (0.7, .move(.spin)), (1.8, .face(.happy, 1.0))],
+                            emits: .sound, target: .everyone)
+        case (.unicycle, .wind), (.unicycle, .goo):
+            // Off it goes, and the wheel rolls on into the next one.
+            return Reaction(id, source, [(0, .react(.surprised)), (0.1, .move(.shiver)), (0.6, .move(.slip)),
+                                         (0.8, .marker("WHOOPS")), (1.4, .face(.dizzy, 1.2))],
+                            emits: .impact)
+        case (.phantomMask, .light):
+            // Caught in the light, it is gone.
+            return Reaction(id, source, [(0, .react(.panic)), (0.1, .burst(.smoke)), (0.2, .hide(4)), (0.3, .marker("POOF")),
+                                         (0.8, .emote(.ellipsis))])
+        case (.phantomMask, .sound):
+            // It answers with an organ chord for everyone; now and then the
+            // whole house falls under its spell.
+            if random() < phantomOrganChance {
+                return Reaction(id + ".spell", source, [(0, .face(.mischievous, 1.6)), (0.2, .marker("DUN DUN DUN")),
+                                                        (0.4, .symbol("♫", .purple, count: 3)), (0.6, .burst(.magic)),
+                                                        (0.8, .move(.float))],
+                                emits: .sound, target: .everyone, rare: .zombieConga)
+            }
+            return Reaction(id, source, [(0, .face(.smug, 1.4)), (0.2, .marker("DUN DUN")), (0.4, .symbol("♫", .purple, count: 2)),
+                                         (0.8, .move(.float))],
+                            emits: .sound, target: .everyone)
         default:
             return nil
         }

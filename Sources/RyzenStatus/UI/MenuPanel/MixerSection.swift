@@ -6,8 +6,8 @@ import SwiftUI
 
 /// Per-app volume sliders, the mixer macOS never shipped. Shows every app
 /// holding an audio connection (a green dot marks the ones playing right now).
-/// 100% is untouched passthrough; below it attenuates and above it (up to 200%)
-/// boosts, with the slider and percentage turning amber in the boost range.
+/// The slider attenuates below 100% and boosts up to 200%. An explicit reset
+/// restores direct playback when the app has no output route to enforce.
 struct MixerSection: View {
     @Environment(\.notchPresentation) private var inNotch
     @ObservedObject private var l10n = L10n.shared
@@ -21,6 +21,8 @@ struct MixerSection: View {
     private var arrangementValue = ""
     @AppStorage(DefaultsKey.mixerHideInactiveApps)
     private var hideInactiveApps = false
+    @AppStorage(DefaultsKey.mixerShowLevelMeters) private var showLevelMeters = true
+    @ObservedObject private var outputGain = MixerOutputGain.shared
     @State private var optionsExpanded = false
     @State private var normalSliderTint = Color(nsColor: .controlAccentColor)
     @State private var accentRevision = 0
@@ -174,14 +176,21 @@ struct MixerSection: View {
                     .help(silent ? l10n.s.mixerUnmuteTooltip : l10n.s.mixerMuteTooltip)
                     .accessibilityLabel(silent ? l10n.s.mixerUnmuteTooltip : l10n.s.mixerMuteTooltip)
 
-                    MixerVolumeSlider(value: systemOutputVolumeBinding,
-                                      normalTint: normalSliderTint,
-                                      boostTint: normalSliderTint,
-                                      isBoosting: false,
-                                      accentRevision: accentRevision,
-                                      glassEnabled: glassEnabled,
-                                      maximum: 1,
-                                      accessibilityLabel: l10n.s.mixerSystemOutputTitle)
+                    VStack(spacing: 3) {
+                        MixerVolumeSlider(value: systemOutputVolumeBinding,
+                                          normalTint: normalSliderTint,
+                                          boostTint: normalSliderTint,
+                                          isBoosting: false,
+                                          accentRevision: accentRevision,
+                                          glassEnabled: glassEnabled,
+                                          maximum: 1,
+                                          accessibilityLabel: l10n.s.mixerSystemOutputTitle)
+                        // Everything the Mac plays, after the output's own volume.
+                        if showLevelMeters {
+                            MixerMeterBar(appID: MixerLevelMeters.mainOutputID)
+                                .frame(height: 3)
+                        }
+                    }
 
                     EditableVolumePercent(currentPercent: MixerRoutingSupport.displayPercent(forVolume: volume),
                                           maximumPercent: 100,
@@ -196,6 +205,20 @@ struct MixerSection: View {
                     } onCommit: {
                         setSystemOutputVolume($0)
                     }
+
+                    // What the output's own volume control does, the way a
+                    // desk prints its fader: in decibels, from the device
+                    // when it reports them.
+                    let meterStrings = MixerMeterStrings.localized(l10n.language)
+                    Text("\(outputGain.readout) dB")
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .help(meterStrings.outputLevel)
+                        .accessibilityLabel(meterStrings.outputLevel)
+                        .accessibilityValue("\(outputGain.readout) dB")
                 }
             }
 
@@ -418,6 +441,7 @@ struct MixerSection: View {
         arrangement.ordered(mixer.apps, identity: { $0.persistenceID }).filter { app in
             MixerRoutingSupport.shouldShowApp(isPlaying: app.isPlaying,
                                               volume: app.volume,
+                                              pan: app.pan,
                                               selectedOutputDeviceUID: app.selectedOutputDeviceUID,
                                               hideInactiveApps: hideInactiveApps)
         }
@@ -689,7 +713,8 @@ struct MixerOptionsControls: View {
         var seen = Set<String>()
         var choices = mixer.hiddenApps.map { hidden -> MixerListChoice in
             seen.insert(hidden.id)
-            return MixerListChoice(id: hidden.id, name: hidden.name, isListed: false, canToggle: true)
+            return MixerListChoice(id: hidden.id, name: hidden.displayName(otherAudioName: l10n.s.mixerOtherAudioName),
+                                   isListed: false, canToggle: true)
         }
         for app in mixer.apps {
             let id = app.persistenceID ?? app.id
@@ -896,6 +921,9 @@ struct SoundOutputSwitcherControls: View {
 private struct MixerRow: View {
     @ObservedObject private var mixer = AppVolumeMixer.shared
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var effects = MixerEffects.shared
+    @State private var showsEffects = false
+    @AppStorage(DefaultsKey.mixerShowLevelMeters) private var showLevelMeters = true
     @Environment(\.colorScheme) private var colorScheme
     let app: MixerApp
     let normalTint: Color
@@ -912,10 +940,12 @@ private struct MixerRow: View {
 
     /// Warm accent to flag the boost range, darkened in Light Mode for contrast.
     private var boostColor: Color { PanelMetricColor.orange(for: colorScheme) }
-    /// Tie the visual state to the displayed percentage, so "amber" and ">100%"
-    /// always agree and the reset hides exactly when the row reads 100%.
+    /// Tie the boost color to the displayed percentage.
     private var isBoosting: Bool { (app.volume * 100).rounded() > 100 }
-    private var isAtUnity: Bool { (app.volume * 100).rounded() == 100 }
+    private var canResetVolume: Bool { mixer.canResetVolume(for: app) }
+    private var playsThroughAirPlay: Bool {
+        app.effectiveOutputDeviceUID.map(MixerRoutingSupport.isAirPlaySentinel) == true
+    }
 
     /// SoundSource-sized icon spanning the row's two lines; the
     /// bitmap must be requested at this size or the upscale looks blurry.
@@ -954,6 +984,7 @@ private struct MixerRow: View {
                     }
                     Spacer(minLength: 4)
 
+                    if offersEffects { effectsButton }
                     if app.persistenceID != nil {
                         Menu { arrangementActions } label: {
                             Image(systemName: "ellipsis")
@@ -977,14 +1008,31 @@ private struct MixerRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     HStack(spacing: 8) {
-                        MixerVolumeSlider(value: volumeBinding,
-                                          normalTint: normalTint,
-                                          boostTint: boostColor,
-                                          isBoosting: isBoosting,
-                                          accentRevision: accentRevision,
-                                          glassEnabled: glassEnabled,
-                                          maximum: AppVolumeMixer.maxVolume,
-                                          accessibilityLabel: app.name)
+                        VStack(spacing: 3) {
+                            MixerVolumeSlider(value: volumeBinding,
+                                              normalTint: normalTint,
+                                              boostTint: boostColor,
+                                              isBoosting: isBoosting,
+                                              accentRevision: accentRevision,
+                                              glassEnabled: glassEnabled,
+                                              maximum: AppVolumeMixer.maxVolume,
+                                              accessibilityLabel: app.name)
+                            // The app as it leaves the mixer: after its
+                            // effects, fader and pan.
+                            if showLevelMeters {
+                                MixerMeterBar(appID: app.id)
+                                    .frame(height: 3)
+                            }
+                        }
+
+                        // AirPlay streams are not panned, so the control
+                        // is only offered where it has an effect.
+                        if !playsThroughAirPlay {
+                            MixerPanControl(value: Binding(get: { app.pan }, set: { mixer.setPan($0, for: app) }),
+                                            strings: .localized(l10n.language),
+                                            appName: app.name)
+                                .fixedSize()
+                        }
 
                         EditableVolumePercent(currentPercent: MixerRoutingSupport.displayPercent(forVolume: app.volume),
                                               maximumPercent: Int(AppVolumeMixer.maxVolume * 100),
@@ -1004,11 +1052,11 @@ private struct MixerRow: View {
                                     .foregroundStyle(isBoosting ? boostColor : Color.secondary)
                             }
                         } onCommit: {
-                            mixer.setVolume($0, for: app)
+                            mixer.setVolume($0, for: app, keepingUnityTap: false)
                         }
 
                         Button {
-                            mixer.setVolume(1, for: app)
+                            mixer.resetVolume(for: app)
                         } label: {
                             Image(systemName: "arrow.counterclockwise")
                                 .font(.system(size: 9.5, weight: .semibold))
@@ -1017,8 +1065,8 @@ private struct MixerRow: View {
                         }
                         .buttonStyle(.plain)
                         .help(l10n.s.mixerResetTooltip)
-                        .opacity(isAtUnity ? 0 : 1)
-                        .disabled(isAtUnity)
+                        .opacity(canResetVolume ? 1 : 0)
+                        .disabled(!canResetVolume)
 
                         Button {
                             mixer.toggleMute(app)
@@ -1033,6 +1081,9 @@ private struct MixerRow: View {
                         .buttonStyle(.plain)
                     }
 
+                    if showsEffects && offersEffects {
+                        MixerEffectsList(app: app)
+                    }
                     if app.supportsVolumeOverride {
                         Label(sharingStrings.sharingWarning, systemImage: "exclamationmark.triangle")
                             .font(.system(size: 9.5))
@@ -1061,6 +1112,36 @@ private struct MixerRow: View {
                 }
             }
         }
+    }
+
+    /// Effects run in the app's own engine, which an AirPlay stream does not
+    /// go through, and a bypassed app has no engine at all.
+    private var offersEffects: Bool { !app.isBypassed && !playsThroughAirPlay }
+
+    /// Shows or hides the app's effects under its row. Its symbol takes the
+    /// accent color and the count when the app has effects, so a chain is
+    /// visible while the list is closed.
+    private var effectsButton: some View {
+        let count = effects.count(for: app)
+        let label = MixerEffectsStrings.localized(l10n.language).effects
+        return Button {
+            showsEffects.toggle()
+        } label: {
+            HStack(spacing: 1) {
+                Image(systemName: "fx")
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(count > 0 ? Color.accentColor : Color.secondary)
+        }
+        .buttonStyle(.borderless)
+        .help(label)
+        .accessibilityLabel("\(label): \(app.name)")
+        .accessibilityValue("\(count)")
+        .accessibilityAddTraits(showsEffects ? .isSelected : [])
     }
 
     @ViewBuilder

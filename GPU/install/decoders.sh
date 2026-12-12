@@ -278,6 +278,21 @@ authroot_disabled() { csrutil authenticated-root status 2>/dev/null | grep -qi d
 
 # every graphics card of this Mac, one name per line
 gpu_models() { displays_report | awk -F': ' '/Chipset Model/{print $2}'; }
+# The AMD cards Apple's own driver matches with no help, as "model (0x73ff)": every device ID
+# in the IOPCIMatch lists of AMDRadeonX6000.kext on disk (NootRX widens them only in memory).
+# VCNVT_X6000_PLIST stands in for that Info.plist in a test (tests/nootrx_warning.sh).
+native_amd_cards() {
+  local plist=${VCNVT_X6000_PLIST:-/System/Library/Extensions/AMDRadeonX6000.kext/Contents/Info.plist}
+  local ids=${(L)"$(/usr/bin/plutil -convert json -o - "$plist" 2>/dev/null | grep -o '"IOPCIMatch":"[^"]*"')"}
+  [[ -n $ids ]] || return 0
+  local model id
+  displays_report | awk -F': ' '/Chipset Model/{m=$2} /Vendor: AMD/{a=1} /Device ID/{if (a) print m"\t"$2; a=0}' |
+  while IFS=$'\t' read -r model id; do
+    id=${(L)id}
+    [[ $id =~ '^0x[0-9a-f]{4}$' && $ids == *${id}1002* ]] && print -r -- "$model ($id)"
+  done
+  return 0
+}
 
 # The device mounted at a folder; prints nothing when nothing is mounted there.
 mounted_device() { # folder
@@ -429,6 +444,19 @@ preflight() {
     add_check gpu "Supported AMD GPU" warn "${(j:, :)gpus} — only Navi 21 (RX 6800/6800 XT/6900 XT/6950 XT) is known-good for VCN AV1/VP9"
   else
     add_check gpu "Supported AMD GPU" warn "could not read the GPU model"
+  fi
+
+  # 5b. NootRX (soft). It loads GPU firmware of its own (SMU, PSP, VCN) in place of Apple's,
+  #     and the decoders were only ever tested with Apple's. On a card Apple's driver matches
+  #     by itself it is not needed at all. A video-engine freeze reported on an RX 6600 with
+  #     NootRX (December 2026) could not be reproduced on a card running Apple's firmware.
+  if [[ $(loaded_kexts) == *org.ChefKiss.NootRX* ]]; then
+    local -a native_cards=( ${(f)"$(native_amd_cards)"} )
+    if (( ${#native_cards} )); then
+      add_check nootrx "NootRX" warn "NootRX is loaded, but ${(j:, :)native_cards} is supported by Apple's driver without it. NootRX replaces the card's firmware with its own, and the decoders were not tested that way: a video freeze reported with NootRX could not be reproduced with Apple's firmware. If videos freeze the Mac, start with WhateverGreen instead of NootRX."
+    else
+      add_check nootrx "NootRX" warn "NootRX is loaded. It replaces the card's firmware with its own, and the decoders were not tested that way. If videos freeze the Mac, say that NootRX is loaded when you report it."
+    fi
   fi
 
   # 6. system Plug-Ins folder intact (Apple's own decoders present, nothing loose in it).

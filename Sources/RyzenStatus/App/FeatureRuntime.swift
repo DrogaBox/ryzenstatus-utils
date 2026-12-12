@@ -263,6 +263,8 @@ final class FeatureRuntime: ObservableObject {
         .quitWindowProtection: { QuitProtectionService.shared.syncWithPreferences() },
         .diskImageInstaller: { DiskImageInstallerService.shared.syncWithPreferences() },
         .wallpaper: { WallpaperService.shared.syncWithPreferences() },
+        // Restores the list at launch; uninstalling stops the running job.
+        .fileTranscription: { FileTranscriptionQueue.shared.syncWithPreferences() },
         .clipboardHistory: {
             ClipboardHistoryService.shared.syncWithPreferences()
             ClipboardAutoClearService.shared.syncWithPreferences()

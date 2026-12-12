@@ -14,6 +14,7 @@
 
 #include "avd.h"
 #include "vcndriver.h"
+#include "vtglobal.h"
 
 int vcnlegacy_debug = 0;
 int vcnlegacy_gpu_armed = 0;
@@ -643,6 +644,12 @@ CVPixelBufferRef vcnlegacy_new_target(VcnLegacy* d) {
     CFDictionaryRef a =
         vcnlegacy_copy_pixel_buffer_attributes(d->cfg.width, d->cfg.height);
     if (!a) return NULL;
+    if (d->cfg.globalSurfaces) {  // the client asked for them (vtglobal.h)
+      CFDictionaryRef g = vcn_copy_attrs_global(a);
+      CFRelease(a);
+      a = g;
+      if (!a) return NULL;
+    }
     CVReturn r = CVPixelBufferPoolCreate(NULL, NULL, a, &d->pool);
     CFRelease(a);
     if (r) {

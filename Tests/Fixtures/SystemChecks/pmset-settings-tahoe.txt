@@ -1,0 +1,13 @@
+System-wide power settings:
+Currently in use:
+ hibernatemode        0
+ powernap             0
+ womp                 0
+ networkoversleep     0
+ sleep                10 (sleep prevented by Editor, coreaudiod, coreaudiod, Studio, runningboardd, runningboardd, runningboardd)
+ Sleep On Power Button 1
+ ttyskeepawake        1
+ hibernatefile        /var/vm/sleepimage
+ disksleep            10
+ gpuswitch            2
+ displaysleep         0 (display sleep prevented by Safari Technology Preview)

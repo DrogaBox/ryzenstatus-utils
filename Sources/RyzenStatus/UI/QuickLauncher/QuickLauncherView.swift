@@ -4,6 +4,7 @@
 import SwiftUI
 
 struct QuickLauncherView: View {
+    @State private var mediaHost = MediaWorkspaceHost()
     var notchSize: CGSize? = nil
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var l10n = L10n.shared
@@ -95,7 +96,7 @@ struct QuickLauncherView: View {
                 case .homebrew:
                     PackageManagerView(onClose: { launcher.closeUtility() })
                 case .media:
-                    PanelMediaView { launcher.closeUtility() }
+                    PanelMediaView(host: mediaHost) { launcher.closeUtility() }
                 case .urlCleaner:
                     PanelURLCleanerView { launcher.closeUtility() }
                 case .uninstaller:

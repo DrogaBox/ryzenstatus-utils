@@ -12,6 +12,9 @@ struct AmdPowerControlsValidationSection: View {
     @State private var report: AMDAcpiCppcReport?
     @State private var probe: [UInt64]?
     @State private var probeFailed = false
+    /// Runs once this section's first kext read is in: the page's report is
+    /// built on appear, before the kext has answered.
+    var onSynced: () -> Void = {}
 
     private static let capabilityNames: [(AMDPowerCapabilities, String)] = [
         (.pptTdcEdcLimits, "PPT / TDC / EDC"), (.apuPowerLimit, "STAPM / fast / slow"),
@@ -66,6 +69,7 @@ struct AmdPowerControlsValidationSection: View {
         }
         .task {
             await controls.syncFromKext()
+            onSynced()
             report = await Task.detached { ProcessorModel.shared.getAcpiCppcReport() }.value
         }
     }

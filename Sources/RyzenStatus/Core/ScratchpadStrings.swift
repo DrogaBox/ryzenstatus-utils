@@ -85,7 +85,7 @@ extension ScratchpadFeatureStrings {
         pageTitle: "Scratchpad",
         hubDescription: "Floating pads for short-lived notes",
         panelCaption: "Quick notes in separate tabs",
-        openButton: "Open scratchpad",
+        openButton: "Open Scratchpad",
         placeholder: "Type anything. It saves by itself.",
         copyAll: "Copy all",
         copied: "Copied",

@@ -58,7 +58,7 @@ extension AwdlStrings {
         ledSteady: "Steady",
         notifyToggle: "AWDL / AirDrop becomes active",
         notifyHint: "Notifies when a nearby device starts exchanging data over AWDL (AirDrop, Sidecar, Continuity). Available with Wi-Fi drivers that report AWDL activity.",
-        notificationTitle: "AWDL / AirDrop active"
+        notificationTitle: "AWDL / AirDrop Active"
     )
 
     static let ptBR = AwdlStrings(

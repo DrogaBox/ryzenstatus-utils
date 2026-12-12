@@ -21,6 +21,7 @@ struct AmdValidationSettingsView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var controls = AmdPowerControlsModel.shared
     @ObservedObject private var fans = FanCurveController.shared
+    @ObservedObject private var systemChecks = SystemChecksModel.shared
 
     @State private var snapshot: HardwareValidation.Snapshot?
     @State private var record = HardwareValidation.Record.decode(
@@ -35,13 +36,20 @@ struct AmdValidationSettingsView: View {
     var body: some View {
         Form {
             preconditionsSection
-            AmdPowerControlsValidationSection()
+            AmdPowerControlsValidationSection(onSynced: { refreshSnapshot() })
+            SystemChecksSections(model: systemChecks)
             probesSection
             samplesSection
             reportSection
+            IntelOnlyAppsSection()
         }
         .formStyle(.grouped)
         .onAppear { refreshSnapshot() }
+        // The USB, audio and sleep checks read only while the page is on
+        // screen in a visible window; leaving stops the power-log read.
+        .settingsPageActivity(.amdValidation,
+                              activate: { systemChecks.pageAppeared() },
+                              deactivate: { systemChecks.pageDisappeared() })
         // Fan count is the one precondition a topology change (kext reload, a
         // different board) shows up in without any user action.
         .onChange(of: fans.fans.count) { _, _ in refreshSnapshot() }
@@ -346,7 +354,10 @@ struct AmdValidationSettingsView: View {
         snapshot = current
     }
 
+    /// Copies what the kext holds now, not what the page showed when it
+    /// opened: on a first visit the snapshot predates the first kext read.
     private func copyReport() {
+        refreshSnapshot()
         GeneralPasteboardAccess.shared.copyString(currentReport, ownCopy: false)
         withAnimation { showCopiedToast = true }
         Task {
@@ -384,6 +395,36 @@ extension HardwareValidation {
         snapshot.hasTelemetryPacket = packet != nil
         snapshot.packageTempC = packet.map { Double($0.packageTempC) } ?? 0
         snapshot.packagePowerW = packet.map { Double($0.packagePowerW) } ?? 0
+        if let packet {
+            let ccds = min(Int(packet.ccdCount), CPUSensorPacket.maxCCDs)
+            snapshot.ccdTempsC = packet.ccdTemperatures.prefix(ccds).map(Double.init)
+            snapshot.coreClocksMHz = packet.activeFrequenciesMHz.map(Double.init)
+        }
+        let kextCores = Int(controls.kextPhysicalCores)
+        snapshot.coreHighestPerf = AMDCCDTopology.perPhysicalCore(
+            ProcessorModel.shared.favoriteThreadsCache.scores,
+            physicalCount: kextCores > 0 ? kextCores : SystemMonitor.shared.snapshot.numPhysicalCores)
+
+        // CPU identity: sysctl reads plus values the sync already cached.
+        // Nothing here sends an SMU command or touches an MSR.
+        let osVersion = ProcessorModel.sysctlString(key: "kern.osproductversion")
+        let osBuild = ProcessorModel.sysctlString(key: "kern.osversion")
+        snapshot.osVersion = osBuild.isEmpty ? osVersion : "\(osVersion) (\(osBuild))"
+        snapshot.cpuBrand = ProcessorModel.sysctlString(key: "machdep.cpu.brand_string")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        snapshot.cpuSignature = UInt32(truncatingIfNeeded: ProcessorModel.sysctlInt64(key: "machdep.cpu.signature"))
+        snapshot.cpuMicrocode = ProcessorModel.sysctlInt64(key: "machdep.cpu.microcode_version")
+        snapshot.kextCpuFamily = controls.kextCpuFamily
+        snapshot.kextCpuModel = controls.kextCpuModel
+        snapshot.kextPhysicalCores = controls.kextPhysicalCores
+        let profile = controls.kextCpuProfile
+        if !profile.archName.isEmpty {
+            snapshot.kextProfile = "\(profile.archName) (\(profile.availableFeatures.joined(separator: ", ")))"
+        }
+        snapshot.cppcActive = controls.cppcActiveMode
+        snapshot.cppcEPP = controls.cppcCurrentEPP
+        snapshot.ccdSchedulerStat = CCDSchedulerService.readStat()
+        snapshot.ccdSchedulerLog = CCDSchedulerService.readLog()
 
         snapshot.privilegeChecked = controls.smuDiagnostics != nil || controls.smuDiagnosticsDenied
         snapshot.privilegeReported = controls.smuDiagnostics != nil
@@ -425,7 +466,7 @@ extension HardwareValidation {
         }
 
         let controller = FanCurveController.shared
-        let mappings = controller.fanMappings
+        let mappings = controller.runningMappings
         snapshot.curves = controller.customCurves.prefix(4).enumerated().map { slot, curve in
             CurveEvidence(name: curve.name,
                           sourceSensor: curve.sourceSensor == .gpu ? "gpu" : "cpu",
@@ -434,6 +475,7 @@ extension HardwareValidation {
 
         snapshot.smuLines = controls.smuStateLines()
         snapshot.pmTableLine = controls.pmTableSummaryLine()
+        snapshot.pmTableDecodeLine = controls.pmTableDecodeLine()
         snapshot.foreignSmuClients = AMDSmuCoexistence.foreignDriverNames()
         let gpuSensors = GPUSensorsService.shared
         let gpuControl = gpuSensors.currentControl()

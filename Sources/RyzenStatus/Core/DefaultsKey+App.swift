@@ -99,7 +99,10 @@ extension DefaultsKey {
     static let appVolumes = "appVolumes"                  // [bundle id: 0...2]
     static let appVolumesArePositions = "appVolumesArePositions" // appVolumes hold slider positions, not gains; travels with them so an older backup converts on restore
     static let appOutputDevices = "appOutputDevices"      // [bundle id: audio device UID]
+    static let appPans = "appPans"                        // [bundle id: pan, -1 (left) to 1 (right)]
+    static let appEffectChains = "appEffectChains"        // [bundle id: Audio Unit effects in order, each with its saved state]
     static let mixerShowFinder = "mixerShowFinder"
+    static let mixerShowLevelMeters = "mixerShowLevelMeters" // a level meter under each playing app and the output
     static let mixerLowerVolumeOnHeadphonesDisconnect = "mixerLowerVolumeOnHeadphonesDisconnect"
     static let mixerHeadphonesDisconnectVolumePercent = "mixerHeadphonesDisconnectVolumePercent"
     static let mixerHeadphonesDisconnectSilenceAllowed = "mixerHeadphonesDisconnectSilenceAllowed" // one-time: volumes below 10% were rewritten before silence became a choice
@@ -121,6 +124,7 @@ extension DefaultsKey {
     static let shelfShortcutEnabled = "shelfShortcutEnabled"
     static let shelfShortcut = "shelfShortcut"            // GlobalShortcut storage value
     static let shelfShakeToOpen = "shelfShakeToOpen"
+    static let shelfShiftToOpen = "shelfShiftToOpen"
     static let shelfDropZoneEnabled = "shelfDropZoneEnabled"
     static let shelfCloseAfterDrop = "shelfCloseAfterDrop"
     static let shelfRemoveAfterDrop = "shelfRemoveAfterDrop"
@@ -309,6 +313,8 @@ extension DefaultsKey {
     static let colorPickerBareHex = "colorPickerBareHex"     // copy HEX without the leading #
     static let screenOCRShortcutEnabled = "screenOCRShortcutEnabled"
     static let screenOCRShortcut = "screenOCRShortcut"
+    static let screenQRShortcutEnabled = "screenQRShortcutEnabled"
+    static let screenQRShortcut = "screenQRShortcut"
     static let screenOCRDetectQRCodes = "screenOCRDetectQRCodes" // QR content wins over OCR text
     static let micMuteShortcutEnabled = "micMuteShortcutEnabled"
     static let micMuteShortcut = "micMuteShortcut"
@@ -526,6 +532,7 @@ extension DefaultsKey {
     static let pboLastScalarTenths = "pboLastScalarTenths"       // Double, last applied PBO scalar ×10
     static let showPreciseTemperature = "showPreciseTemperature" // Bool, Sensors page shows one decimal
     static let showRawSMCSensors = "showRawSMCSensors"           // Bool, Sensors page lists every SMC key
+    static let boardVoltageProfile = "boardVoltageProfile"       // String, Voltages board: "" automatic, "raw" chip inputs, else a BoardVoltageProfile id
     static let fanCurvesEditorEnabled = "fanCurvesEditorEnabled"   // Bool, Fans & Cooling curve editor toggle (persisted)
     static let customCurvesV2 = "customCurves_v2"                 // Data: [FanCurveDefinition] JSON
     static let fanMappingsV2 = "fanMappings_v2"                   // Data: [Int: Int] JSON (fanId -> curveSlot, -1 = auto)
@@ -558,6 +565,7 @@ extension DefaultsKey {
     static let screenshotShowCaptureMenuOnShortcut = "screenshotShowCaptureMenuOnShortcut"
     static let recorderShowCaptureMenuOnShortcut = "recorderShowCaptureMenuOnShortcut"
     static let screenOCRShowCaptureMenuOnShortcut = "screenOCRShowCaptureMenuOnShortcut"
+    static let screenQRShowCaptureMenuOnShortcut = "screenQRShowCaptureMenuOnShortcut"
     static let colorPickerShowCaptureMenuOnShortcut = "colorPickerShowCaptureMenuOnShortcut"
     static let screenshotHideRyzenStatusWindows = "screenshotHideRyzenStatusWindows"
     static let screenshotPreviewPosition = "screenshotPreviewPosition"
@@ -661,6 +669,7 @@ extension DefaultsKey {
     static let notchProgressiveBlur = "notchProgressiveBlur"
     static let notchCalendarCountdown = "notchCalendarCountdown"
     static let notchCalendarTimeLeft = "notchCalendarTimeLeft"
+    static let notchCalendarJoinButton = "notchCalendarJoinButton" // Join on the closed island for a meeting link
     static let notchCalendarWeekNumbers = "notchCalendarWeekNumbers"
     static let notchCalendarHidesAllDay = "notchCalendarHidesAllDay" // all-day events stay out of the island
     static let notchCalendarExcluded = "notchCalendarExcluded"
@@ -761,6 +770,10 @@ extension DefaultsKey {
     static let notchPreferredPlayer = "notchPreferredPlayer"
     static let notchIncludeOtherPlayers = "notchIncludeOtherPlayers"
     static let notchTranslucentBackground = "notchTranslucentBackground"
+    // Glass in place of the closed island's solid black, with its tint and blur.
+    static let notchRestingGlass = "notchRestingGlass"
+    static let notchRestingGlassTint = "notchRestingGlassTint"
+    static let notchRestingGlassFrost = "notchRestingGlassFrost"
     static let notchLiquidGlassEnabled = "notchLiquidGlassEnabled"
     static let notchDefaultProfileInitialized = "notchDefaultProfileInitialized"
     static let notchInitialExtensionsInstalled = "notchInitialExtensionsInstalled"
@@ -797,6 +810,10 @@ extension DefaultsKey {
     static let commandBarRowShortcuts = "commandBarRowShortcuts" // {row key: shortcut}
     static let commandBarPositionOffset = "commandBarPositionOffset" // "dx,dy" from the default spot
     static let commandBarEmojiSkinTone = "commandBarEmojiSkinTone" // "" is the yellow default
+    static let commandBarEmojiTileSize = "commandBarEmojiTileSize" // small | medium | large tiles in the grid
+    static let commandBarEmojiShortcutEnabled = "commandBarEmojiShortcutEnabled" // the emoji grid's own global key
+    static let commandBarEmojiShortcut = "commandBarEmojiShortcut" // the combination the grid answers
+    static let commandBarEmojiApprovedShortcut = "commandBarEmojiApprovedShortcut"
     /// The folders a file search looks in, one per line, written with a tilde
     /// so an exported list still points somewhere on another Mac. Empty means
     /// the bar looks for no files at all, which is the setting out of the box.
@@ -870,6 +887,7 @@ extension DefaultsKey {
     static let keyboardBrightnessShortcutsEnabled = "keyboardBrightnessShortcutsEnabled"
     static let keyboardBrightnessDecreaseShortcut = "keyboardBrightnessDecreaseShortcut"
     static let keyboardBrightnessIncreaseShortcut = "keyboardBrightnessIncreaseShortcut"
+    static let brightnessDisplayNames = "brightnessDisplayNames"
     // Per-monitor connection paths that accept brightness writes but never
     // answer reads. Kept local so wake handling does not repeatedly probe a
     // sensitive display path.
@@ -1044,6 +1062,7 @@ extension DefaultsKey {
     static let notchAgentsDailyBudget = "notchAgentsDailyBudget"
     static let notchAgentsPriceUpdates = "notchAgentsPriceUpdates"
     static let notchInputSource = "notchInputSource"
+    static let notchLevelBelow = "notchLevelBelow" // the open island shows volume, brightness and keyboard light readings in a row along its bottom
     static let radialMenuActivationMode = "radialMenuActivationMode" // RadialMenuActivationMode.rawValue
     static let radialMenuProfiles = "radialMenuProfiles"  // Data: [RadialMenuProfile] JSON
     static let simulateBetaUI = "simulateBetaUI"

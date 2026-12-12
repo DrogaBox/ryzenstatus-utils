@@ -595,16 +595,22 @@ static bool powerAsk() {
 static void powerGiveBack(const char* why) {
   if (!gPowerCreated) return;
   IOService* accel = powerCopyAccelerator();
-  if (accel == nullptr) return;
-  jw::ActivateIn off = jw::activate(gPowerContext, false);
-  uint64_t none = 0;
-  uint32_t rc = powerSend(accel, &off, sizeof(off), nullptr, &none);
-  accel->release();
-  if (rc != 0) {
-    say("%s: ActivateClient(0) returned 0x%x", why, rc);
-    return;
+  const bool haveAccel = accel != nullptr;
+  uint32_t rc = 0;
+  if (haveAccel) {
+    jw::ActivateIn off = jw::activate(gPowerContext, false);
+    uint64_t none = 0;
+    rc = powerSend(accel, &off, sizeof(off), nullptr, &none);
+    accel->release();
   }
-  gPowerCreated = false;
+  const jw::GiveBack g = jw::giveBack(true, haveAccel, rc == 0);
+  if (g == jw::GiveBack::ClearedNoAccel)
+    say("%s: no accelerator to give the JPEG power client back; clearing the "
+        "flag so a later powerAsk can run",
+        why);
+  else if (g == jw::GiveBack::DeactivateFailed)
+    say("%s: ActivateClient(0) returned 0x%x", why, rc);
+  if (jw::giveBackClears(g)) gPowerCreated = false;
 }
 
 // ---- the block on and off

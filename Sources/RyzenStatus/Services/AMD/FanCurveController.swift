@@ -67,6 +67,19 @@ final class FanCurveController: ObservableObject {
     /// say; a fan absent here is not on a kext curve. Emptied whenever the
     /// connection is reopened: closing the old one unmapped every fan.
     private var kextMappings: [Int: Int] = [:]
+    /// The user's value for each fan a refused write took off its curve in
+    /// the live state; saved in place of the live one (see `FanMappingRecord`).
+    private var refusedMappings = FanMappingRecord()
+    /// The curves switch in Settings › Fans. The view writes it; the
+    /// controller only reads it.
+    private var curvesEnabled: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.fanCurvesEditorEnabled)
+    }
+    /// The mappings that run now: `fanMappings` keeps the user's
+    /// assignments while the curves are off, and none of them runs.
+    var runningMappings: [Int: Int] {
+        FanKextWritePlan.runningMappings(saved: fanMappings, curvesEnabled: curvesEnabled)
+    }
     /// Package temperature from the last poll, for the thermal-guard hints
     /// the views show. Nil while the poll is not running, so it never shows
     /// a reading from before a sleep or an unload.
@@ -138,10 +151,15 @@ final class FanCurveController: ObservableObject {
 
     // MARK: - State Loading & Defaults
 
+    /// Called from `init`, but through a method, so the property observers
+    /// run: what is loaded here is saved and uploaded right away. A saved
+    /// value that does not decode is therefore kept aside first
+    /// (`FanSettingsBlob`), before the defaults replace it.
     private func loadPersistedState() {
+        let defaults = UserDefaults.standard
         // Load custom curves (v2 key first, then fallback to defaults)
-        if let data = UserDefaults.standard.data(forKey: DefaultsKey.customCurvesV2),
-           let decoded = try? JSONDecoder().decode([FanCurveDefinition].self, from: data),
+        if let decoded = FanSettingsBlob.decode([FanCurveDefinition].self,
+                                                forKey: DefaultsKey.customCurvesV2, in: defaults),
            !decoded.isEmpty {
             self.customCurves = Array(decoded.prefix(4))
         } else {
@@ -176,8 +194,8 @@ final class FanCurveController: ObservableObject {
         }
 
         // Load fan mappings
-        if let data = UserDefaults.standard.data(forKey: DefaultsKey.fanMappingsV2),
-           let decoded = try? JSONDecoder().decode([Int: Int].self, from: data) {
+        if let decoded = FanSettingsBlob.decode([Int: Int].self,
+                                                forKey: DefaultsKey.fanMappingsV2, in: defaults) {
             self.fanMappings = decoded
         } else {
             self.fanMappings = [:]
@@ -275,7 +293,8 @@ final class FanCurveController: ObservableObject {
     }
 
     private func persistMappings() {
-        let mappingsToSave = fanMappings
+        // A refusal only changes the live state: the user's value is saved.
+        let mappingsToSave = refusedMappings.saved(live: fanMappings)
         persistMappingsTask?.cancel()
         persistMappingsTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 150_000_000)
@@ -405,7 +424,7 @@ final class FanCurveController: ObservableObject {
                 controller.lastUploadedCurvesFingerprint = fingerprint
                 controller.lastWriteStatus = nil
             } else {
-                controller.privilegeError = ProcessorModel.privilegeHint(for: status)
+                controller.privilegeError = FanCurveController.writeHint(for: status)
                 controller.lastWriteStatus = status
             }
         }
@@ -469,7 +488,7 @@ final class FanCurveController: ObservableObject {
             if let pwm = fan.manualPWM { manualPWMs[fan.id] = pwm }
         }
         return FanKextWritePlan.writes(
-            mappings: fanMappings.filter { present.contains($0.key) },
+            mappings: runningMappings.filter { present.contains($0.key) },
             manualPWMs: manualPWMs,
             kextMappings: kextMappings.filter { present.contains($0.key) },
             curveCount: customCurves.count,
@@ -487,23 +506,63 @@ final class FanCurveController: ObservableObject {
             FanCurveController.send(writes, packageTemp: packageTemp, fallbackTemp: fallbackTemp)
         }.value
         var firstFailure = KERN_SUCCESS
+        var anySucceeded = false
         for (write, status) in zip(writes, statuses) {
             guard status == KERN_SUCCESS else {
                 if firstFailure == KERN_SUCCESS { firstFailure = status }
-                // Refused for good: drop the state the thermal guard would
-                // retry forever. A passing failure keeps the user's choice.
+                // Refused for privileges: drop the live state the thermal
+                // guard would retry forever. The saved choice stays (the
+                // privilege may only be late); other failures keep both.
                 if status == kIOReturnNotPrivileged { revertFailedWrite(write) }
                 continue
             }
+            anySucceeded = true
             if let held = FanKextWritePlan.heldCurve(after: write) {
                 kextMappings[held.fan] = held.curve
             }
         }
         if firstFailure != KERN_SUCCESS {
-            privilegeError = ProcessorModel.privilegeHint(for: firstFailure)
+            privilegeError = Self.writeHint(for: firstFailure)
             lastWriteStatus = firstFailure
         } else {
             lastWriteStatus = nil
+        }
+        // The kext checks the privilege per connection, not per fan: a write
+        // that landed means the refused ones can be tried again.
+        if anySucceeded { restoreRefusedMappings() }
+    }
+
+    /// The message for a refused fan write. kIOReturnUnsupported means the
+    /// board's chip is read-only in the kext (the NCT6687D), not a missing
+    /// privilege.
+    static func writeHint(for status: kern_return_t) -> String? {
+        if status == kIOReturnUnsupported {
+            return FeatureStrings.superIOFanReadOnly(L10n.shared.language)
+        }
+        // "not ready" is the driver itself, unless the kexts are older than
+        // this app (then the general text says so).
+        if status == kIOReturnNotReady, AmdKextVersionCheck.loadedMismatch() == nil {
+            return FeatureStrings.dashboard(L10n.shared.language).statusDriverNotReady
+        }
+        return ProcessorModel.privilegeHint(for: status)
+    }
+
+    /// Puts the user's values back in the live mappings after a refusal;
+    /// the mapping's didSet queues the writes. A new refusal holds them back
+    /// again, so this costs one try per call.
+    private func restoreRefusedMappings() {
+        guard !refusedMappings.isEmpty else { return }
+        let restored = refusedMappings.restore(into: fanMappings)
+        guard restored != fanMappings else { return }
+        let changed = restored.keys.filter { restored[$0] != fanMappings[$0] }
+        fanMappings = restored
+        // The fan cards follow, as they did when the refusal moved them.
+        for fan in changed {
+            if curvesEnabled, let idx = restored[fan], customCurves.indices.contains(idx) {
+                updateFanLocalState(fanId: fan, mode: .curve, curveIdx: idx, manualPWM: nil)
+            } else {
+                updateFanLocalState(fanId: fan, mode: .auto, curveIdx: nil, manualPWM: nil)
+            }
         }
     }
 
@@ -515,10 +574,16 @@ final class FanCurveController: ObservableObject {
         }
         let held = kextMappings[fan]
         if let held, held >= 0 && held < customCurves.count {
-            if fanMappings[fan] != held { fanMappings[fan] = held }
+            if fanMappings[fan] != held {
+                refusedMappings.noteRefusal(fan: fan, userValue: fanMappings[fan] ?? -1)
+                fanMappings[fan] = held
+            }
             updateFanLocalState(fanId: fan, mode: .curve, curveIdx: held, manualPWM: nil)
         } else {
-            if fanMappings[fan] != -1 { fanMappings[fan] = -1 }
+            if fanMappings[fan] != -1 {
+                refusedMappings.noteRefusal(fan: fan, userValue: fanMappings[fan] ?? -1)
+                fanMappings[fan] = -1
+            }
             let isAuto = fans.first(where: { $0.id == fan })?.isKextAuto ?? true
             let currentPWM = fans.first(where: { $0.id == fan })?.throttlePWM
             updateFanLocalState(fanId: fan,
@@ -556,7 +621,7 @@ final class FanCurveController: ObservableObject {
     /// True while some fan follows a curve that reads the GPU temperature,
     /// which only the app can feed to the kext.
     private var hasActiveGPUCurve: Bool {
-        fanMappings.values.contains { idx in
+        runningMappings.values.contains { idx in
             idx >= 0 && idx < customCurves.count && customCurves[idx].sourceSensor == .gpu
         }
     }
@@ -692,6 +757,7 @@ final class FanCurveController: ObservableObject {
 
     func deleteCurve(id: UUID) {
         guard let idx = customCurves.firstIndex(where: { $0.id == id }) else { return }
+        refusedMappings.compactOnDeletion(deletedIndex: idx)
         var updated = customCurves
         updated.remove(at: idx)
         for i in 0..<updated.count {
@@ -707,6 +773,10 @@ final class FanCurveController: ObservableObject {
     // kext writes follow through the ordered chain.
 
     func setFanMode(fanId: Int, mode: FanControlMode, curveIndex: Int? = nil, manualPWM: UInt8? = nil) {
+        // The user's pick is the one saved from now on (a curve that does
+        // not exist changes nothing, below).
+        let changesMapping = mode != .curve || customCurves.indices.contains(curveIndex ?? 0)
+        if changesMapping { refusedMappings.userChanged(fans: [fanId]) }
         switch mode {
         case .auto:
             var updated = fanMappings
@@ -718,6 +788,9 @@ final class FanCurveController: ObservableObject {
         case .curve:
             let targetIdx = curveIndex ?? 0
             guard targetIdx >= 0 && targetIdx < customCurves.count else { return }
+            // Picking a curve turns the curves on. The Fans page observes the
+            // switch and calls enableCurves(), which brings back the other
+            // fans' saved assignments; it is the only caller of this method.
             UserDefaults.standard.set(true, forKey: DefaultsKey.fanCurvesEditorEnabled)
             // The mapping's didSet queues the curve upload and then the
             // mapping write, so the fan only follows a slot already uploaded.
@@ -761,6 +834,7 @@ final class FanCurveController: ObservableObject {
     }
 
     func setAllAuto() {
+        refusedMappings.userChanged(fans: fans.map(\.id))
         var updated = fanMappings
         var writes: [FanKextWrite] = []
         for f in fans {
@@ -773,6 +847,7 @@ final class FanCurveController: ObservableObject {
     }
 
     func setAllMaxSpeed() {
+        refusedMappings.userChanged(fans: fans.map(\.id))
         var updated = fanMappings
         for f in fans {
             updated[f.id] = -1
@@ -831,20 +906,34 @@ final class FanCurveController: ObservableObject {
         }
     }
 
-    /// Turning the curves off: every header back to the BIOS, the mappings
-    /// cleared and the fan list showing Auto right away. The reset joins the
+    /// Turning the curves off: every header back to the BIOS and the fan
+    /// list showing Auto right away. The saved assignments stay (no curve
+    /// runs while the switch is off, see `runningMappings`), so turning the
+    /// curves back on puts each fan on its curve again. The reset joins the
     /// write chain, so a manual write queued before it cannot land after it.
     func disableCurves() {
         for fan in fans {
             updateFanLocalState(fanId: fan.id, mode: .auto, curveIdx: nil, manualPWM: nil)
         }
-        fanMappings = [:]
         enqueueKextWrite { controller in
             await Task.detached(priority: .userInitiated) {
                 FanCurveController.resetAllHeadersToAuto()
             }.value
             controller.kextMappings = [:]
         }
+    }
+
+    /// Turning the curves back on: the fans with a saved assignment show
+    /// their curve again, and the curves and mappings are uploaded. A fan
+    /// the user left in manual mode keeps its duty.
+    func enableCurves() {
+        let running = runningMappings
+        for fan in fans {
+            guard let idx = running[fan.id], customCurves.indices.contains(idx) else { continue }
+            updateFanLocalState(fanId: fan.id, mode: .curve, curveIdx: idx, manualPWM: nil)
+        }
+        syncCurvesToKext(force: true)
+        syncMappingsToKext()
     }
 
     // MARK: - Telemetry & Hardware Polling
@@ -879,6 +968,10 @@ final class FanCurveController: ObservableObject {
             for fan in self.fans where fan.controlMode == .manual {
                 if let pwm = fan.manualPWM { manualBefore[fan.id] = pwm }
             }
+            // A fresh full read is a new chance for writes a refusal held
+            // back (the privilege may be there now): the fans come back on
+            // the user's curves and the forced sync below writes them.
+            self.restoreRefusedMappings()
             self.rebuildFans(from: snapshots, keepingManual: manualBefore)
             let keptManual = Set(self.fans.filter { manualBefore[$0.id] != nil && $0.controlMode == .manual }.map(\.id))
             self.syncCurvesToKext(force: true)
@@ -889,8 +982,9 @@ final class FanCurveController: ObservableObject {
     private func rebuildFans(from snapshots: [FanSnapshot], keepingManual manualBefore: [Int: UInt8] = [:]) {
         let defaults = UserDefaults.standard
         let savedHidden = Set((defaults.array(forKey: "HiddenFanIDs") as? [Int]) ?? [])
+        let running = runningMappings
         fans = snapshots.map { snap in
-            let mappedIdx = fanMappings[snap.id]
+            let mappedIdx = running[snap.id]
             let mode: FanControlMode
             if let mappedIdx, mappedIdx >= 0 && mappedIdx < customCurves.count {
                 mode = .curve

@@ -121,7 +121,8 @@ struct NotchMascotLifeStrings {
                 ?? FeatureStrings.notchMascotOddities(language).name(of: accessory)
                 ?? FeatureStrings.notchMascotCraft(language).name(of: accessory)
                 ?? FeatureStrings.notchMascotFair(language).name(of: accessory)
-                ?? FeatureStrings.notchMascotLab(language).name(of: accessory) ?? ""
+                ?? FeatureStrings.notchMascotLab(language).name(of: accessory)
+                ?? FeatureStrings.notchMascotTheater(language).name(of: accessory) ?? ""
         }
     }
 }
@@ -130,7 +131,7 @@ extension FeatureStrings {
     static func notchMascotLife(_ language: AppLanguage) -> NotchMascotLifeStrings {
         switch language {
         case .enUS: return NotchMascotLifeStrings(
-            bondTitle: "Your story",
+            bondTitle: "Your Story",
             bondHint: "It grows closer the more time you spend together: pats, days side by side and the moments it reacts to. Each level unlocks something new to wear.",
             name: "Name",
             namePlaceholder: "Give it a name",

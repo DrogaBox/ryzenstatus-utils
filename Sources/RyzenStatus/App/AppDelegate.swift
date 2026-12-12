@@ -295,19 +295,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// or they are left typing on the borrowed one after quit.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if inputSourceRestorationPending { return .terminateLater }
+        // An audio-only recording is finished and saved before the process
+        // goes. The recorder is asked only when it is installed: quitting must
+        // not build a feature just to learn it has nothing to finish.
+        let audioPending = AppFeature.screenRecorder.isAvailable
+            && ScreenRecorderService.shared.beginTermination()
         // The borrowed layout is the neutral owner's, not the bar's: quitting
         // must not build a feature that is not installed just to give a
         // keyboard layout back.
-        guard InputSourceBorrow.restoreTo != nil else { return .terminateNow }
+        guard audioPending || InputSourceBorrow.restoreTo != nil else { return .terminateNow }
         inputSourceRestorationPending = true
         // Terminate-later runs a modal loop, which may be nested inside a
-        // main-queue callback. Schedule in both modes before approving quit.
-        RunLoop.main.perform(inModes: [.default, .modalPanel]) { [weak self] in
-            MainActor.assumeIsolated {
-                InputSourceBorrow.restoreAll()
-                self?.inputSourceRestorationPending = false
-                sender.reply(toApplicationShouldTerminate: true)
+        // main-queue callback. Both steps are delivered on the main run loop
+        // in its ordinary and modal modes.
+        let restoreAndReply: () -> Void = { [weak self] in
+            RunLoop.main.perform(inModes: [.default, .modalPanel]) { [weak self] in
+                MainActor.assumeIsolated {
+                    InputSourceBorrow.restoreAll()
+                    self?.inputSourceRestorationPending = false
+                    sender.reply(toApplicationShouldTerminate: true)
+                }
             }
+        }
+        if audioPending {
+            ScreenRecorderService.shared.finishAudioBeforeTermination(restoreAndReply)
+        } else {
+            restoreAndReply()
         }
         return .terminateLater
     }
@@ -315,6 +328,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
         InputSourceBorrow.restoreAll()
+        // Plugin settings changed in the last two seconds are still waiting.
+        MixerEffects.shared.saveAll()
         // Takes the island down without replaying a capture it was holding:
         // the process is going, so there is nowhere left to hand it back to.
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
@@ -1716,7 +1731,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if popover.isShown { closePopover(preservingNotch: true) }
         let createdWindow = settingsWindow == nil
         if settingsWindow == nil {
-            let host = NSHostingController(rootView: SettingsView())
+            SettingsWindowContent.shared.set(true)
+            let host = NSHostingController(rootView: SettingsWindowRoot())
             let window = SettingsWindow(contentViewController: host)
             window.isMouseButtonCaptureActive = { MouseButtonShortcutService.isCaptureActive }
             // .miniaturizable so the Window menu's Minimize (Cmd+M) actually works.
@@ -1746,13 +1762,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         settingsWindow?.title = L10n.shared.s.settingsTitle
         if let window = settingsWindow {
+            // A closed window let its pages go: load them again and lay them
+            // out before the window is shown, so it never shows empty.
+            if !SettingsWindowContent.shared.isLoaded {
+                SettingsWindowContent.shared.set(true)
+                window.contentView?.layoutSubtreeIfNeeded()
+            }
             positionSettingsWindow(window, force: createdWindow)
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
-        // Reopening on the very page that was showing at close never runs
-        // that page's own onAppear, since its view was never removed from
-        // the hierarchy; the window itself is the only reliable signal here.
+        // The window is the signal pages go by: one shown again on its last
+        // page does not always run that page's own onAppear.
         SecureInputMonitor.shared.setSettingsWindowOpen(true)
         SettingsWindowVisibility.shared.set(true)
         DispatchQueue.main.async { [weak self] in
@@ -2586,6 +2607,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             // moment the window reopens, on this page or any other.
             SecureInputMonitor.shared.setSettingsWindowOpen(false)
             SettingsWindowVisibility.shared.set(false)
+            // Let the pages go once the window is off screen: kept, they
+            // re-evaluated on every system monitor tick for nobody.
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window, window === self.settingsWindow, !window.isVisible else { return }
+                SettingsWindowContent.shared.set(false)
+            }
             return
         }
         if window === onboardingWindow {

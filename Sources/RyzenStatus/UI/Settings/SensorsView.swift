@@ -10,13 +10,22 @@ struct SensorsView: View {
     @AppStorage(DefaultsKey.showPreciseTemperature) private var showPreciseTemperature = true
     @AppStorage(DefaultsKey.showRawSMCSensors) private var showRawSMCSensors = false
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnitRaw = TemperatureUnit.celsius.rawValue
-    @AppStorage(DefaultsKey.gpuTemperatureSource) private var gpuTemperatureSource = GPUTemperatureSource.hotspot.rawValue
-    @ObservedObject private var monitor = SystemMonitor.shared
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject private var gpuSensorsService = GPUSensorsService.shared
+    /// The page lists SMC readings, which change once a second with its own
+    /// sweep. It does not observe the monitor: the rows that show monitor
+    /// readings are views of their own, and the list needs only these two
+    /// facts to drop duplicate rows, which rarely change.
+    @StateObject private var monitorFlags = SystemMonitorSlice { SensorsMonitorFlags($0) }
 
     private var strings: SensorStrings { FeatureStrings.sensors(l10n.language) }
-    
+    /// TCxC keys are one CCD each on AMD and one core each on Intel.
+    static let cpuPlatform = TemperatureSensorSelector.currentPlatform()
+    /// An Intel integrated GPU publishes TCGC, which would read as core 17.
+    private var intelIntegratedGPUKey: String? {
+        guard Self.cpuPlatform == .intel else { return nil }
+        return TemperatureSensorSelector.intelIntegratedGPUKey(in: Set(smcDump.readings.map(\.key)))
+    }
+
     @State private var showingCPUDetails = false
     
     var body: some View {
@@ -92,7 +101,7 @@ struct SensorsView: View {
                 
                 let cpuSensors = buildCPUSensors(from: filteredReadings)
                 
-                let hasKextGpu = !monitor.snapshot.gpuDevices.isEmpty
+                let hasKextGpu = monitorFlags.value.hasKextGPU
                 let rawGpuSensors = filteredReadings.filter { $0.key.hasPrefix("TG") && $0.value > 0 }
                 // When kext GPU devices exist, filter out duplicate primary die temperature keys (TG0D/TG0P),
                 // but preserve supplemental sensors such as Hotspot (TG0H) and VRAM (TG0M/TG0V).
@@ -105,17 +114,6 @@ struct SensorsView: View {
                     }
                     return true
                 }
-                // Extra readings from the optional GPUSensors.kext; empty without it.
-                let gpuExtraRows = gpuSensorsService.reading?.rows(strings) ?? []
-                // Without kext GPU devices the generic GPU temperature is
-                // PerformanceStatistics' Temperature(C) or the hottest SMC TG
-                // key, which this platform's SMC plug-in fills from that same
-                // value. GPUSensors names it: its hotspot takes the row's place,
-                // labelled so, and the SMC keys keep their own rows below.
-                let gpuHotspotRow = hasKextGpu ? nil : gpuExtraRows.first { $0.id == GPUSensorsRow.hotspotID }
-                let gpuExtraShown = gpuHotspotRow == nil
-                    ? gpuExtraRows
-                    : gpuExtraRows.filter { $0.id != GPUSensorsRow.hotspotID }
                 let diskSensors = filteredReadings.filter { $0.key.hasPrefix("TH") && $0.value > 0 }
                 let ramSensors = filteredReadings.filter { $0.key.hasPrefix("TM") && $0.value > 0 }
                 let airSensors = filteredReadings.filter { ($0.key.hasPrefix("TA") || $0.key.hasPrefix("Te") || $0.key.hasPrefix("TW")) && $0.value > 0 }
@@ -130,7 +128,7 @@ struct SensorsView: View {
                 // show the same voltage twice.
                 let voltageSensors = filteredReadings.filter {
                     $0.key.hasPrefix("V") && $0.value > 0
-                        && !($0.key == "VC0C" && monitor.snapshot.cpuCoreVoltage != nil)
+                        && !($0.key == "VC0C" && monitorFlags.value.hasCoreVoltage)
                 }
                 let powerSensors = filteredReadings.filter { $0.key.hasPrefix("P") && $0.value > 0 }
                 let currentSensors = filteredReadings.filter { $0.key.hasPrefix("I") && $0.value > 0 }
@@ -153,21 +151,15 @@ struct SensorsView: View {
                         }
                         .buttonStyle(.plain)
                         
-                        // A missing reading shows a dash, never 0 °C or 0 W.
-                        SensorRow(name: strings.cpuPackageTemp, value: monitor.snapshot.cpuTemperature.map(formatTemp) ?? "—", icon: "thermometer")
-                        SensorRow(name: strings.cpuPackagePower, value: monitor.snapshot.cpuPower.map { MetricFormat.fixed($0, decimals: 1, unit: "W") } ?? "—", icon: "bolt.fill")
-                        // SVI2 planes read by the kext (selector 59); Zen 4/5 report none.
-                        if let coreVolts = monitor.snapshot.cpuCoreVoltage {
-                            SensorRow(name: strings.cpuCoreVoltageSVI2, value: MetricFormat.fixed(coreVolts, decimals: 3, unit: "V"), icon: "bolt.horizontal")
-                        }
-                        if let socVolts = monitor.snapshot.cpuSocVoltage {
-                            SensorRow(name: strings.socVoltageSVI2, value: MetricFormat.fixed(socVolts, decimals: 3, unit: "V"), icon: "bolt.horizontal.circle")
-                        }
+                        // Package temperature and power, and the SVI2 voltages.
+                        SensorsCPUMonitorRows(strings: strings)
                         
                         Divider()
                             .padding(.vertical, 4)
                         
-                        Text(String(format: strings.ccdTemperaturesFormat, cpuSensors.count))
+                        Text(String(format: Self.cpuPlatform == .intel
+                                        ? strings.coreTemperaturesFormat : strings.ccdTemperaturesFormat,
+                                    cpuSensors.count))
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .padding(.bottom, 2)
@@ -175,16 +167,25 @@ struct SensorsView: View {
                         // 2-column Grid for CPU Cores to save vertical space
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
                             ForEach(cpuSensors) { sensor in
-                                HStack {
-                                    Image(systemName: "cpu")
-                                        .foregroundColor(.blue)
-                                        .font(.caption)
-                                    Text(sensorDisplayName(for: sensor.key))
-                                        .font(.subheadline)
-                                    Spacer(minLength: 4)
-                                    Text(formatValue(sensor))
-                                        .font(.system(.subheadline, design: .monospaced, weight: .semibold))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack {
+                                        Image(systemName: "cpu")
+                                            .foregroundColor(.blue)
+                                            .font(.caption)
+                                        Text(sensorDisplayName(for: sensor.key))
+                                            .font(.subheadline)
+                                        Spacer(minLength: 4)
+                                        Text(formatValue(sensor))
+                                            .font(.system(.subheadline, design: .monospaced, weight: .semibold))
+                                    }
+                                    // The CCD's clocks (and its 3D V-Cache)
+                                    // under its temperature.
+                                    if let unit = TemperatureSensorSelector.cpuUnitIndex(ofKey: sensor.key, platform: Self.cpuPlatform) {
+                                        SensorsCCDCaption(ccd: unit, ccdSensorCount: cpuSensors.count,
+                                                          clockFormat: strings.ccdClockFormat)
+                                    }
                                 }
+                                .accessibilityElement(children: .combine)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 6)
                                 .background(Color.primary.opacity(0.04))
@@ -195,32 +196,7 @@ struct SensorsView: View {
 
                         // Per-core power from the kext's CORE_ENERGY_STAT
                         // counters (selector 60); absent on older kexts.
-                        let corePowers = monitor.snapshot.cpuCorePowers
-                        if !corePowers.isEmpty {
-                            Text(String(format: strings.corePowerFormat, corePowers.count,
-                                        MetricFormat.fixed(corePowers.reduce(0, +), decimals: 1, unit: "W")))
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .padding(.top, 4)
-                                .padding(.bottom, 2)
-
-                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
-                                ForEach(Array(corePowers.enumerated()), id: \.offset) { index, watts in
-                                    HStack {
-                                        Text(String(format: strings.coreFormat, index))
-                                            .font(.subheadline)
-                                        Spacer(minLength: 4)
-                                        Text(MetricFormat.fixed(watts, decimals: 2, unit: "W"))
-                                            .font(.system(.subheadline, design: .monospaced, weight: .semibold))
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 6)
-                                    .background(Color.primary.opacity(0.04))
-                                    .cornerRadius(6)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
+                        SensorsCorePowerGrid(strings: strings)
                     } label: {
                         HStack {
                             Image(systemName: "cpu")
@@ -237,112 +213,13 @@ struct SensorsView: View {
                 }
                 
                 // 2. GPU Section
-                Section {
-                    DisclosureGroup(isExpanded: $gpuExpanded) {
-                        if !monitor.snapshot.gpuDevices.isEmpty {
-                            // Kext GPU devices (selectors 27-30)
-                            ForEach(monitor.snapshot.gpuDevices) { gpu in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack {
-                                        Image(systemName: "display")
-                                            .foregroundColor(.orange)
-                                            .frame(width: 24)
-                                        Text(String(format: strings.gpuDeviceFormat, gpu.id))
-                                            .font(.subheadline)
-                                        Spacer()
-                                    }
-                                    HStack {
-                                        Image(systemName: "thermometer.snowflake")
-                                            .frame(width: 24)
-                                            .foregroundColor(.secondary)
-                                        Text(strings.temperature)
-                                        Spacer()
-                                        // The kext reports 0 for a reading it does not have.
-                                        Text(gpu.temperature > 0 ? formatTemp(gpu.temperature) : "—")
-                                            .font(.system(.body, design: .monospaced))
-                                    }
-                                    if gpu.supportsPower {
-                                        HStack {
-                                            Image(systemName: "bolt")
-                                                .frame(width: 24)
-                                                .foregroundColor(.secondary)
-                                            Text(strings.power)
-                                            Spacer()
-                                            Text(gpu.power > 0 ? MetricFormat.fixed(gpu.power, decimals: 1, unit: "W") : "—")
-                                                .font(.system(.body, design: .monospaced))
-                                        }
-                                    }
-                                }
-                                .padding(.vertical, 2)
-                            }
-                        } else {
-                            // Fallback: show monitor snapshot GPU data ONLY when no discrete kext devices detected
-                            if let hotspot = gpuHotspotRow {
-                                SensorRow(name: hotspot.label, value: gpuExtraText(hotspot), icon: gpuExtraIcon(hotspot.value))
-                            } else if let temp = monitor.snapshot.gpuTemperature, temp > 0 {
-                                SensorRow(name: strings.gpuTemperature, value: formatTemp(temp), icon: "thermometer.snowflake")
-                            }
-                            if let power = monitor.snapshot.gpuPower, power > 0 {
-                                SensorRow(name: strings.gpuPower, value: MetricFormat.fixed(power, decimals: 1, unit: "W"), icon: "bolt")
-                            }
-                        }
-                        ForEach(gpuExtraShown) { row in
-                            SensorRow(name: row.label, value: gpuExtraText(row), icon: gpuExtraIcon(row.value))
-                        }
-                        // The card's own fan, as its driver reports it; it cannot be set from macOS.
-                        if let fan = monitor.snapshot.gpuFan, fan > 0 {
-                            SensorRow(name: FeatureStrings.notchCapsuleCenter(L10n.shared.language).fanSpeed,
-                                      value: String(format: "%.0f RPM", fan), icon: "fanblades")
-                        }
-
-                        // Supplemental SMC TGxx sensors (Hotspot, VRAM, or fallback die)
-                        ForEach(gpuSensors) { sensor in
-                            SensorRow(name: sensorDisplayName(for: sensor.key), value: formatValue(sensor), icon: "thermometer.snowflake")
-                        }
-                        if !gpuExtraRows.isEmpty {
-                            Text(strings.gpuSensorsSource)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        // The menu bar, the island and the panel card follow
-                        // this choice; it only exists with GPUSensors.kext.
-                        if gpuSensorsService.isPresent || gpuTemperatureSource != GPUTemperatureSource.hotspot.rawValue {
-                            Picker(strings.gpuTemperatureSource, selection: $gpuTemperatureSource) {
-                                Text(strings.gpuSourceHotspot).tag(GPUTemperatureSource.hotspot.rawValue)
-                                Text(strings.gpuSourceEdge).tag(GPUTemperatureSource.edge.rawValue)
-                                Text(strings.gpuSourceMemory).tag(GPUTemperatureSource.memory.rawValue)
-                            }
-                            .pickerStyle(.segmented)
-                            .padding(.top, 4)
-                            Text(strings.gpuTemperatureSourceHelp)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    } label: {
-                        HStack {
-                            Image(systemName: "display")
-                                .foregroundColor(.orange)
-                            Text(strings.gpuSection)
-                                .font(.headline)
-                            Spacer()
-                            let kextCount = monitor.snapshot.gpuDevices.count
-                            let fanCount = (monitor.snapshot.gpuFan ?? 0) > 0 ? 1 : 0
-                            let fallbackTemperatureCount = (gpuHotspotRow != nil || monitor.snapshot.gpuTemperature != nil) ? 1 : 0
-                            let totalGpuCount = fanCount + gpuExtraShown.count + (kextCount > 0 ? (kextCount + gpuSensors.count) : (gpuSensors.count + fallbackTemperatureCount))
-                            Text(strings.sensorCount(totalGpuCount))
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        .disclosureHeader(isExpanded: $gpuExpanded)
-                    }
-                }
+                SensorsGPUSection(smcRows: gpuSensors.map {
+                                      SensorsTextRow(id: $0.id, name: sensorDisplayName(for: $0.key), value: formatValue($0))
+                                  },
+                                  strings: strings, isExpanded: $gpuExpanded)
                 
                 // 2b. What GPUSensors.kext's GPU control reports (0.3.0+), read only.
-                if let control = gpuSensorsService.control {
-                    GPUControlSection(status: control,
-                                      strings: FeatureStrings.gpuControl(l10n.language),
-                                      isExpanded: $gpuControlExpanded)
-                }
+                SensorsGPUControlSection(language: l10n.language, isExpanded: $gpuControlExpanded)
                 // 3. Storage / Disks Section
                 if !diskSensors.isEmpty {
                     Section {
@@ -441,6 +318,13 @@ struct SensorsView: View {
                     }
                 }
                 
+                // 6b. The motherboard's voltages from its Super I/O chip
+                // (kext 3.44.0); absent without one.
+                // Its own view, so the readings changing each second redraw
+                // only this group, not the whole page.
+                SensorsBoardVoltagesGroup(language: l10n.language,
+                                          isExpanded: $boardVoltagesExpanded)
+
                 // 7. System & Airflow Section
                 if !airSensors.isEmpty || !batterySensors.isEmpty {
                     Section {
@@ -495,13 +379,15 @@ struct SensorsView: View {
         // cannot wipe these needs) and the 1 s SMC sweep run only while the
         // page is on screen in a visible Settings window.
         .settingsPageActivity(.sensors, activate: {
-            gpuSensorsService.start()
+            GPUSensorsService.shared.start()
             smcDump.rediscoverKeys()
             smcDump.refresh()
+            BoardVoltageService.shared.refresh()
             loadTimer?.invalidate()
             let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
                 Task { @MainActor in
                     smcDump.refresh()
+                    BoardVoltageService.shared.refresh()
                 }
             }
             timer.tolerance = 0.2
@@ -509,7 +395,7 @@ struct SensorsView: View {
         }, deactivate: {
             loadTimer?.invalidate()
             loadTimer = nil
-            gpuSensorsService.stop()
+            GPUSensorsService.shared.stop()
         })
         .sheet(isPresented: $showingCPUDetails) {
             VStack {
@@ -533,32 +419,21 @@ struct SensorsView: View {
     @State private var ramExpanded = false
     @State private var fansExpanded = false
     @State private var powerExpanded = false
+    @State private var boardVoltagesExpanded = false
     @State private var systemExpanded = false
     
     /// Follows the app's temperature unit; the precise option adds one decimal.
     private func formatTemp(_ value: Double) -> String {
-        let unit = TemperatureUnit(rawValue: temperatureUnitRaw) ?? .celsius
-        return showPreciseTemperature
+        Self.formatTemp(value, unitRaw: temperatureUnitRaw, precise: showPreciseTemperature)
+    }
+
+    static func formatTemp(_ value: Double, unitRaw: String, precise: Bool) -> String {
+        let unit = TemperatureUnit(rawValue: unitRaw) ?? .celsius
+        return precise
             ? MetricFormat.temperaturePrecise(value, unit: unit)
             : MetricFormat.temperature(value, unit: unit)
     }
     
-    private func gpuExtraText(_ row: GPUSensorsRow) -> String {
-        if case .temperature(let celsius) = row.value { return formatTemp(celsius) }
-        return GPUSensorsRow.text(row.value, strings: strings) ?? "—"
-    }
-
-    private func gpuExtraIcon(_ value: GPUSensorsRow.Value) -> String {
-        switch value {
-        case .temperature: return "thermometer.snowflake"
-        case .volts: return "bolt.horizontal"
-        case .percent: return "memorychip"
-        case .megahertz: return "speedometer"
-        case .throttle: return "gauge.with.dots.needle.33percent"
-        case .pcie: return "point.3.connected.trianglepath.dotted"
-        }
-    }
-
     private func formatValue(_ sensor: SMCSensorReading) -> String {
         let key = sensor.key
         if key.hasPrefix("T") {
@@ -577,13 +452,11 @@ struct SensorsView: View {
     
     private func sensorDisplayName(for key: String) -> String {
         let s = strings
-        // TC<Hex>C and TC<Hex>c are one CCD each (TC0C = CCD 1), not one core.
-        if key.hasPrefix("TC") && key.count == 4 {
-            let idx = key.index(key.startIndex, offsetBy: 2)
-            let lastChar = key.last!
-            if lastChar == "C" || lastChar == "c", let ccd = Int(String(key[idx]), radix: 16) {
-                return String(format: s.ccdTempFormat, ccd + 1)
-            }
+        if key == intelIntegratedGPUKey { return s.gpuTemperature }
+        // TC<x>C and TC<x>c are one CCD each on AMD (TC0C = CCD 1) and one
+        // core each on Intel (TC0C = core 1).
+        if let unit = TemperatureSensorSelector.cpuUnitIndex(ofKey: key, platform: Self.cpuPlatform) {
+            return String(format: Self.cpuPlatform == .intel ? s.coreFormat : s.ccdTempFormat, unit + 1)
         }
 
         switch key {
@@ -657,18 +530,345 @@ struct SensorsView: View {
     /// never fills in rows for keys that do not exist.
     private func buildCPUSensors(from filteredReadings: [SMCSensorReading]) -> [SMCSensorReading] {
         var perCCD: [Int: SMCSensorReading] = [:]
-        for sensor in filteredReadings {
+        let igpu = intelIntegratedGPUKey
+        for sensor in filteredReadings where sensor.key != igpu {
             let key = sensor.key
-            if key.hasPrefix("TC") && key.count == 4 {
-                let idx = key.index(key.startIndex, offsetBy: 2)
-                let lastChar = key.last!
-                if (lastChar == "C" || lastChar == "c"), let ccd = Int(String(key[idx]), radix: 16),
-                   perCCD[ccd] == nil || lastChar == "C" {
-                    perCCD[ccd] = sensor
-                }
+            if let unit = TemperatureSensorSelector.cpuUnitIndex(ofKey: key, platform: Self.cpuPlatform),
+               perCCD[unit] == nil || key.last == "C" {
+                perCCD[unit] = sensor
             }
         }
         return perCCD.keys.sorted().compactMap { perCCD[$0] }
+    }
+}
+
+/// The two monitor facts the sensor list filters by.
+struct SensorsMonitorFlags: Equatable {
+    /// The kext reports GPU devices, so its readings replace the duplicate
+    /// SMC die keys.
+    var hasKextGPU: Bool
+    /// The CPU section shows the kext's SVI2 core voltage, so VC0C would
+    /// list it twice.
+    var hasCoreVoltage: Bool
+
+    init(_ snapshot: SystemSnapshot) {
+        hasKextGPU = !snapshot.gpuDevices.isEmpty
+        hasCoreVoltage = snapshot.cpuCoreVoltage != nil
+    }
+}
+
+/// A sensor row the page has already named and formatted.
+struct SensorsTextRow: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let value: String
+}
+
+/// Package temperature and power, and the SVI2 voltages, from the monitor.
+private struct SensorsCPUMonitorRows: View {
+    @ObservedObject private var monitor = SystemMonitor.shared
+    @AppStorage(DefaultsKey.showPreciseTemperature) private var showPreciseTemperature = true
+    @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnitRaw = TemperatureUnit.celsius.rawValue
+    let strings: SensorStrings
+
+    var body: some View {
+        // A missing reading shows a dash, never 0 °C or 0 W.
+        SensorRow(name: strings.cpuPackageTemp, value: monitor.snapshot.cpuTemperature.map(formatTemp) ?? "—", icon: "thermometer")
+        SensorRow(name: strings.cpuPackagePower, value: monitor.snapshot.cpuPower.map { MetricFormat.fixed($0, decimals: 1, unit: "W") } ?? "—", icon: "bolt.fill")
+        // SVI2 planes read by the kext (selector 59); Zen 4/5 report none.
+        if let coreVolts = monitor.snapshot.cpuCoreVoltage {
+            SensorRow(name: strings.cpuCoreVoltageSVI2, value: MetricFormat.fixed(coreVolts, decimals: 3, unit: "V"), icon: "bolt.horizontal")
+        }
+        if let socVolts = monitor.snapshot.cpuSocVoltage {
+            SensorRow(name: strings.socVoltageSVI2, value: MetricFormat.fixed(socVolts, decimals: 3, unit: "V"), icon: "bolt.horizontal.circle")
+        }
+    }
+
+    private func formatTemp(_ value: Double) -> String {
+        SensorsView.formatTemp(value, unitRaw: temperatureUnitRaw, precise: showPreciseTemperature)
+    }
+}
+
+/// The line under one CCD temperature: the average and highest clock of the
+/// CCD's own cores, and "3D V-Cache" on the cache CCD of a two-CCD X3D part.
+/// Nothing on Intel, or when the cores cannot be mapped to CCDs.
+private struct SensorsCCDCaption: View {
+    @ObservedObject private var monitor = SystemMonitor.shared
+    let ccd: Int
+    let ccdSensorCount: Int
+    let clockFormat: String
+
+    private static let cpuBrand = ProcessorModel.sysctlString(key: "machdep.cpu.brand_string")
+
+    var body: some View {
+        if let caption {
+            Text(caption)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+
+    private var caption: String? {
+        guard SensorsView.cpuPlatform != .intel else { return nil }
+        let snapshot = monitor.snapshot
+        let ccdCount = snapshot.ccdTemperatures.isEmpty ? ccdSensorCount : snapshot.ccdTemperatures.count
+        let physical = snapshot.numPhysicalCores
+        guard ccdCount > 0, physical > 0, ccd < ccdCount else { return nil }
+        let clocks = AMDCCDTopology.clocks(
+            physicalMHz: AMDCCDTopology.perPhysicalCore(snapshot.cores.map { Double($0.freqMHz) }, physicalCount: physical),
+            ccdCount: ccdCount)
+        let cache = AMDCCDTopology.cacheCCDs(
+            brand: Self.cpuBrand,
+            highestPerf: AMDCCDTopology.perPhysicalCore(ProcessorModel.shared.favoriteThreadsCache.scores, physicalCount: physical),
+            ccdCount: ccdCount)
+        return AMDCCDTopology.caption(for: ccd, clocks: clocks, cacheCCDs: cache, clockFormat: clockFormat)
+    }
+}
+
+/// Per-core power from the kext's CORE_ENERGY_STAT counters (selector 60);
+/// nothing on older kexts.
+private struct SensorsCorePowerGrid: View {
+    @ObservedObject private var monitor = SystemMonitor.shared
+    let strings: SensorStrings
+
+    var body: some View {
+        let corePowers = monitor.snapshot.cpuCorePowers
+        if !corePowers.isEmpty {
+            Text(String(format: strings.corePowerFormat, corePowers.count,
+                        MetricFormat.fixed(corePowers.reduce(0, +), decimals: 1, unit: "W")))
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .padding(.top, 4)
+                .padding(.bottom, 2)
+
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                ForEach(Array(corePowers.enumerated()), id: \.offset) { index, watts in
+                    HStack {
+                        Text(String(format: strings.coreFormat, index))
+                            .font(.subheadline)
+                        Spacer(minLength: 4)
+                        Text(MetricFormat.fixed(watts, decimals: 2, unit: "W"))
+                            .font(.system(.subheadline, design: .monospaced, weight: .semibold))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(Color.primary.opacity(0.04))
+                    .cornerRadius(6)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+}
+
+/// The GPU section of the sensor list. It reads the monitor and
+/// GPUSensors.kext itself, so their updates redraw this section alone and
+/// not the whole SMC list around it.
+private struct SensorsGPUSection: View {
+    @ObservedObject private var monitor = SystemMonitor.shared
+    @ObservedObject private var gpuSensorsService = GPUSensorsService.shared
+    @AppStorage(DefaultsKey.showPreciseTemperature) private var showPreciseTemperature = true
+    @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnitRaw = TemperatureUnit.celsius.rawValue
+    @AppStorage(DefaultsKey.gpuTemperatureSource) private var gpuTemperatureSource = GPUTemperatureSource.hotspot.rawValue
+    /// The SMC TGxx rows, named and formatted by the page.
+    let smcRows: [SensorsTextRow]
+    let strings: SensorStrings
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        let hasKextGpu = !monitor.snapshot.gpuDevices.isEmpty
+        // Extra readings from the optional GPUSensors.kext; empty without it.
+        let gpuExtraRows = gpuSensorsService.reading?.rows(strings) ?? []
+        // Without kext GPU devices the generic GPU temperature is
+        // PerformanceStatistics' Temperature(C) or the hottest SMC TG
+        // key, which this platform's SMC plug-in fills from that same
+        // value. GPUSensors names it: its hotspot takes the row's place,
+        // labelled so, and the SMC keys keep their own rows below.
+        let gpuHotspotRow = hasKextGpu ? nil : gpuExtraRows.first { $0.id == GPUSensorsRow.hotspotID }
+        let gpuExtraShown = gpuHotspotRow == nil
+            ? gpuExtraRows
+            : gpuExtraRows.filter { $0.id != GPUSensorsRow.hotspotID }
+        Section {
+            DisclosureGroup(isExpanded: $isExpanded) {
+                if !monitor.snapshot.gpuDevices.isEmpty {
+                    // Kext GPU devices (selectors 27-30)
+                    ForEach(monitor.snapshot.gpuDevices) { gpu in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Image(systemName: "display")
+                                    .foregroundColor(.orange)
+                                    .frame(width: 24)
+                                Text(String(format: strings.gpuDeviceFormat, gpu.id))
+                                    .font(.subheadline)
+                                Spacer()
+                            }
+                            HStack {
+                                Image(systemName: "thermometer.snowflake")
+                                    .frame(width: 24)
+                                    .foregroundColor(.secondary)
+                                Text(strings.temperature)
+                                Spacer()
+                                // The kext reports 0 for a reading it does not have.
+                                Text(gpu.temperature > 0 ? formatTemp(gpu.temperature) : "—")
+                                    .font(.system(.body, design: .monospaced))
+                            }
+                            if gpu.supportsPower {
+                                HStack {
+                                    Image(systemName: "bolt")
+                                        .frame(width: 24)
+                                        .foregroundColor(.secondary)
+                                    Text(strings.power)
+                                    Spacer()
+                                    Text(gpu.power > 0 ? MetricFormat.fixed(gpu.power, decimals: 1, unit: "W") : "—")
+                                        .font(.system(.body, design: .monospaced))
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } else {
+                    // Fallback: show monitor snapshot GPU data ONLY when no discrete kext devices detected
+                    if let hotspot = gpuHotspotRow {
+                        SensorRow(name: hotspot.label, value: gpuExtraText(hotspot), icon: gpuExtraIcon(hotspot.value))
+                    } else if let temp = monitor.snapshot.gpuTemperature, temp > 0 {
+                        SensorRow(name: strings.gpuTemperature, value: formatTemp(temp), icon: "thermometer.snowflake")
+                    }
+                    if let power = monitor.snapshot.gpuPower, power > 0 {
+                        SensorRow(name: strings.gpuPower, value: MetricFormat.fixed(power, decimals: 1, unit: "W"), icon: "bolt")
+                    }
+                }
+                ForEach(gpuExtraShown) { row in
+                    SensorRow(name: row.label, value: gpuExtraText(row), icon: gpuExtraIcon(row.value))
+                }
+                // The card's own fan, as its driver reports it; it cannot be set from macOS.
+                if let fan = monitor.snapshot.gpuFan, fan > 0 {
+                    SensorRow(name: FeatureStrings.notchCapsuleCenter(L10n.shared.language).fanSpeed,
+                              value: String(format: "%.0f RPM", fan), icon: "fanblades")
+                }
+
+                // Supplemental SMC TGxx sensors (Hotspot, VRAM, or fallback die)
+                ForEach(smcRows) { row in
+                    SensorRow(name: row.name, value: row.value, icon: "thermometer.snowflake")
+                }
+                if !gpuExtraRows.isEmpty {
+                    Text(strings.gpuSensorsSource)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                // The menu bar, the island and the panel card follow
+                // this choice; it only exists with GPUSensors.kext.
+                if gpuSensorsService.isPresent || gpuTemperatureSource != GPUTemperatureSource.hotspot.rawValue {
+                    SensorsGPUSourcePicker(title: strings.gpuTemperatureSource,
+                                           hotspot: strings.gpuSourceHotspot,
+                                           edge: strings.gpuSourceEdge,
+                                           memory: strings.gpuSourceMemory)
+                        .equatable()
+                        .padding(.top, 4)
+                    Text(strings.gpuTemperatureSourceHelp)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            } label: {
+                HStack {
+                    Image(systemName: "display")
+                        .foregroundColor(.orange)
+                    Text(strings.gpuSection)
+                        .font(.headline)
+                    Spacer()
+                    let kextCount = monitor.snapshot.gpuDevices.count
+                    let fanCount = (monitor.snapshot.gpuFan ?? 0) > 0 ? 1 : 0
+                    let fallbackTemperatureCount = (gpuHotspotRow != nil || monitor.snapshot.gpuTemperature != nil) ? 1 : 0
+                    let totalGpuCount = fanCount + gpuExtraShown.count + (kextCount > 0 ? (kextCount + smcRows.count) : (smcRows.count + fallbackTemperatureCount))
+                    Text(strings.sensorCount(totalGpuCount))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .disclosureHeader(isExpanded: $isExpanded)
+            }
+        }
+    }
+
+    private func formatTemp(_ value: Double) -> String {
+        SensorsView.formatTemp(value, unitRaw: temperatureUnitRaw, precise: showPreciseTemperature)
+    }
+
+    private func gpuExtraText(_ row: GPUSensorsRow) -> String {
+        if case .temperature(let celsius) = row.value { return formatTemp(celsius) }
+        return GPUSensorsRow.text(row.value, strings: strings) ?? "—"
+    }
+
+    private func gpuExtraIcon(_ value: GPUSensorsRow.Value) -> String {
+        switch value {
+        case .temperature: return "thermometer.snowflake"
+        case .volts: return "bolt.horizontal"
+        case .percent: return "memorychip"
+        case .megahertz: return "speedometer"
+        case .throttle: return "gauge.with.dots.needle.33percent"
+        case .pcie: return "point.3.connected.trianglepath.dotted"
+        }
+    }
+}
+
+/// What GPUSensors.kext's GPU control reports (0.3.0+), read only.
+/// The GPU temperature source choice, apart from the live rows around it.
+/// Its inputs are fixed text and the stored choice, so a tick that changes
+/// the GPU readings leaves it alone. The segmented control asks SwiftUI for
+/// its baseline on each layout; at its ideal size it is measured once
+/// instead of against every width the row proposes.
+/// Settings > Sensors: the motherboard's voltages group. It observes the
+/// voltage service itself, so a new reading redraws only this group.
+private struct SensorsBoardVoltagesGroup: View {
+    let language: AppLanguage
+    @Binding var isExpanded: Bool
+    @ObservedObject private var boardVoltages = BoardVoltageService.shared
+    @AppStorage(DefaultsKey.boardVoltageProfile) private var choice = BoardVoltageChoice.automatic
+
+    var body: some View {
+        if let reading = boardVoltages.reading, !reading.inputs.isEmpty {
+            BoardVoltagesSection(reading: reading,
+                                 strings: FeatureStrings.boardVoltages(language),
+                                 sensorCount: FeatureStrings.sensors(language).sensorCount,
+                                 choice: $choice,
+                                 isExpanded: $isExpanded)
+        }
+    }
+}
+
+private struct SensorsGPUSourcePicker: View, Equatable {
+    let title: String
+    let hotspot: String
+    let edge: String
+    let memory: String
+    @AppStorage(DefaultsKey.gpuTemperatureSource) private var source = GPUTemperatureSource.hotspot.rawValue
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.title == rhs.title && lhs.hotspot == rhs.hotspot && lhs.edge == rhs.edge && lhs.memory == rhs.memory
+    }
+
+    var body: some View {
+        Picker(title, selection: $source) {
+            Text(hotspot).tag(GPUTemperatureSource.hotspot.rawValue)
+            Text(edge).tag(GPUTemperatureSource.edge.rawValue)
+            Text(memory).tag(GPUTemperatureSource.memory.rawValue)
+        }
+        .pickerStyle(.segmented)
+        .fixedSize()
+    }
+}
+
+private struct SensorsGPUControlSection: View {
+    @ObservedObject private var gpuSensorsService = GPUSensorsService.shared
+    let language: AppLanguage
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        if let control = gpuSensorsService.control {
+            GPUControlSection(status: control,
+                              strings: FeatureStrings.gpuControl(language),
+                              isExpanded: $isExpanded)
+        }
     }
 }
 

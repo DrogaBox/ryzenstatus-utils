@@ -937,11 +937,7 @@ enum WindowEnumerator {
             // Accessibility may list only the owner's visible-Space windows.
             // A sibling in that list says nothing about this window's existence.
             let hiddenSpaceSurfaceIsWitnessed = isOnHiddenSpace(CGWindowID(windowID))
-            let witness = axSnapshot.map {
-                SwitcherSupport.accessibilityWitness(
-                    isDescribed: axWindow != nil,
-                    isUnanswered: $0.everyWindowUnanswered || $0.unansweredIDs.contains(CGWindowID(windowID)))
-            }
+            let witness = axSnapshot?.witness(for: CGWindowID(windowID))
             // With no Accessibility witness, the owner was too busy to answer
             // or is shutting down. That used to wave every one of its surfaces
             // through, closed windows included, so the window
@@ -1229,12 +1225,19 @@ enum WindowEnumerator {
         /// Nonstandard windows whose AX role, subrole and WindowServer ID
         /// were available when they were classified as ineligible.
         var rejectedWindowIDs: Set<CGWindowID> = []
+        var overlayWindowIDs: Set<CGWindowID> = []
         /// Windows the app listed but never described because their reads
         /// timed out. The app's answer cannot vouch for these either way.
         var unansweredIDs: Set<CGWindowID> = []
         /// Set when a timed-out window has no window server id, so every
         /// surface of the app counts as timed out.
         var everyWindowUnanswered = false
+
+        func witness(for id: CGWindowID) -> SwitcherSupport.AccessibilityWitness {
+            SwitcherSupport.accessibilityWitness(isDescribed: byID[id] != nil,
+                                                isUnanswered: everyWindowUnanswered || unansweredIDs.contains(id),
+                                                isOverlay: overlayWindowIDs.contains(id))
+        }
     }
 
     /// One remote read supplies both the visibility decision and the snapshot.
@@ -1242,7 +1245,8 @@ enum WindowEnumerator {
     /// window, and repeated timeouts kept the panel behind busy apps.
     private struct AccessibilityWindowAttributes {
         enum Attribute: Int, CaseIterable {
-            case role, subrole, fullscreen, minimized, position, size, title, main, closeButton
+            case role, subrole, fullscreen, minimized, position, size, title
+            case main, closeButton, minimizeButton, zoomButton
 
             var name: String {
                 switch self {
@@ -1255,6 +1259,8 @@ enum WindowEnumerator {
                 case .title: return kAXTitleAttribute as String
                 case .main: return kAXMainAttribute as String
                 case .closeButton: return kAXCloseButtonAttribute as String
+                case .minimizeButton: return kAXMinimizeButtonAttribute as String
+                case .zoomButton: return kAXZoomButtonAttribute as String
                 }
             }
         }
@@ -1262,12 +1268,17 @@ enum WindowEnumerator {
         let values: [Any]
         let result: AXError
 
-        init(_ window: AXUIElement) {
+        let readsWatermarkControls: Bool
+
+        init(_ window: AXUIElement, readsWatermarkControls: Bool) {
+            self.readsWatermarkControls = readsWatermarkControls
+            let fields = Attribute.allCases
+            let requested = readsWatermarkControls ? fields[...] : fields[..<Attribute.main.rawValue]
             var values: CFArray?
             // Keep supported values even when an optional attribute (commonly
             // AXFullScreen) is absent. StopOnError would discard those values.
             result = AXUIElementCopyMultipleAttributeValues(
-                window, Attribute.allCases.map(\.name) as CFArray, [], &values)
+                window, requested.map(\.name) as CFArray, [], &values)
             self.values = values as? [Any] ?? []
         }
 
@@ -1317,36 +1328,27 @@ enum WindowEnumerator {
             bool(.fullscreen) || string(.subrole) == "AXFullScreenWindow"
         }
 
-        /// A window's own `AXMain` flag. A painted overlay is never the main
-        /// window of its process, while a borderless main window is.
-        var isMain: Bool {
-            bool(.main)
-        }
-
-        /// Whether the window exposes a close button. The attribute is part of
-        /// the same batch; a window without one reports an error value there
-        /// instead of a value of its own.
-        var hasCloseButton: Bool {
-            error(for: .closeButton) == .success
-        }
-
-        /// Whether a field that tells a borderless window from a painted
-        /// overlay went unanswered. A timed-out title, main flag or close
-        /// button leaves no value, which must not read as a "no".
-        var hasUnansweredOverlayEvidence: Bool {
-            [Attribute.title, .main, .closeButton].contains {
-                SwitcherSupport.isUnansweredAccessibilityRead(error(for: $0))
-            }
+        /// Feishu names its watermark even when it covers only the work area.
+        /// A title or control that timed out cannot confirm an overlay.
+        func watermarkReading(for id: CGWindowID) -> WindowReading {
+            let titleTimedOut = SwitcherSupport.isUnansweredAccessibilityRead(error(for: .title))
+            guard titleTimedOut || string(.title) == "WatermarkWidget" else { return .userFacing }
+            let controls = [Attribute.closeButton, .minimizeButton, .zoomButton].map { error(for: $0) }
+            if bool(.main) || controls.contains(.success) { return .userFacing }
+            if titleTimedOut || SwitcherSupport.isUnansweredAccessibilityRead(error(for: .main))
+                || controls.contains(where: SwitcherSupport.isUnansweredAccessibilityRead) { return .unanswered }
+            guard value(.main) as? Bool == false,
+                  controls.allSatisfy({ $0 == .noValue || $0 == .attributeUnsupported })
+            else { return .userFacing }
+            return .overlayCandidate(id)
         }
     }
 
     /// How Accessibility judged one window of an app.
     private enum WindowReading: Equatable {
         case userFacing
-        /// A screen-filling undescribed surface with no interactive signal.
-        /// It stays out only while the app has another switchable window,
-        /// which the app's whole snapshot decides.
-        case overlayCandidate(CGWindowID?)
+        /// The sibling, main and focused window checks still have to confirm it.
+        case overlayCandidate(CGWindowID)
         case notUserFacing
         case unanswered
     }
@@ -1491,8 +1493,9 @@ enum WindowEnumerator {
         var byID: [CGWindowID: AccessibilityWindowSnapshot] = [:]
         var ordered: [(id: CGWindowID, snapshot: AccessibilityWindowSnapshot)] = []
         var rejectedWindowIDs = Set<CGWindowID>()
+        let readsWatermarkControls = SwitcherSupport.isFeishuOrLark(bundleIdentifier)
         var overlayCandidates: [(window: AXUIElement,
-                                 id: CGWindowID?,
+                                 id: CGWindowID,
                                  attributes: AccessibilityWindowAttributes)] = []
         func record(_ window: AXUIElement,
                     _ attributes: AccessibilityWindowAttributes,
@@ -1513,7 +1516,7 @@ enum WindowEnumerator {
             guard !contains(window, in: readWindows) else { return .notUserFacing }
             readWindows.append(window)
             AXUIElementSetMessagingTimeout(window, 0.35)
-            let attributes = AccessibilityWindowAttributes(window)
+            let attributes = AccessibilityWindowAttributes(window, readsWatermarkControls: readsWatermarkControls)
             let reading = userFacingReading(of: window,
                                             attributes: attributes,
                                             bundleIdentifier: bundleIdentifier,
@@ -1562,23 +1565,18 @@ enum WindowEnumerator {
             }
         }
 
-        // An undescribed screen-filling surface is an overlay only while its
-        // app keeps another switchable window. A borderless game or player can
-        // look exactly the same and be the app's only surface; hiding it would
-        // take the whole app out of the switcher. The sibling
-        // check uses the snapshot already assembled above, so no window is
-        // asked a second time. The app's own main or focused window is a real
-        // window even when it has no title, buttons or per-window main flag.
-        let allCandidates = axWindows.isEmpty
+        // Keep a window identified as the app's main or focused surface, or
+        // the only window with a switchable ID.
+        let hasSwitchableSibling = !ordered.isEmpty
+        var overlayWindowIDs = Set<CGWindowID>()
         for candidate in overlayCandidates {
             guard !isCancelled() else { return nil }
-            guard allCandidates || contains(candidate.window, in: appNamedWindows) else {
-                if let id = candidate.id { rejectedWindowIDs.insert(id) }
-                continue
+            if hasSwitchableSibling && !contains(candidate.window, in: appNamedWindows) {
+                overlayWindowIDs.insert(candidate.id)
+            } else {
+                record(candidate.window, candidate.attributes, id: candidate.id)
+                appendUnique(candidate.window, to: &axWindows)
             }
-            guard let id = candidate.id else { continue }
-            record(candidate.window, candidate.attributes, id: id)
-            appendUnique(candidate.window, to: &axWindows)
         }
 
         guard !isCancelled() else { return nil }
@@ -1593,7 +1591,8 @@ enum WindowEnumerator {
         let unansweredIDs = Set(unansweredWindows.compactMap(AXWindowResolver.windowID(for:)))
         var answer = AccessibilityWindowSnapshotList(ordered: ordered, byID: byID,
                                                      focusedWindowID: focusedWindowID,
-                                                     rejectedWindowIDs: rejectedWindowIDs,
+                                                     rejectedWindowIDs: rejectedWindowIDs.union(overlayWindowIDs),
+                                                     overlayWindowIDs: overlayWindowIDs,
                                                      unansweredIDs: unansweredIDs)
         // An app that answers with zero user-facing windows normally vetoes
         // its CG surfaces as stale ghosts. Windows that timed out escape that
@@ -1751,6 +1750,10 @@ enum WindowEnumerator {
             let canMinimize = subrole == "AXDialog" && hasNormalWindowLevel
                 && !isCancelled()
                 && hasWorkingMinimizeButton(window)
+            if attributes.readsWatermarkControls, subrole == "AXUnknown", hasNormalWindowLevel,
+               !isExcludedFromWindowCycle, !acceptsUndescribedSubroles, let windowID {
+                return attributes.watermarkReading(for: windowID)
+            }
             if SwitcherSupport.isSwitchableNonstandardWindow(
                 role: role,
                 subrole: subrole,
@@ -1758,32 +1761,7 @@ enum WindowEnumerator {
                 hasNormalWindowLevel: hasNormalWindowLevel,
                 acceptsUndescribedSubroles: acceptsUndescribedSubroles,
                 canMinimize: canMinimize,
-                // A borderless helper stays in the app's window list even when
-                // the app asks the window server to keep it out of cycling.
-                isExcludedFromWindowCycle: isExcludedFromWindowCycle,
-                isMain: attributes.isMain,
-                hasWindowButtons: attributes.hasCloseButton,
-                title: attributes.string(.title) ?? "") { return .userFacing }
-            // The overlay verdict waits for the app's whole answer: a lone
-            // borderless window keeps the app switchable. An
-            // excluded surface never becomes a candidate, and a timed-out
-            // field does not count as a "no" either: a slow window joins the
-            // app's unanswered windows instead of disappearing beside a
-            // sibling.
-            if role == (kAXWindowRole as String),
-               subrole == "AXUnknown",
-               !acceptsUndescribedSubroles,
-               fillsScreen {
-                if attributes.hasUnansweredOverlayEvidence { return .unanswered }
-                if !isExcludedFromWindowCycle,
-                   SwitcherSupport.isUndescribedScreenOverlay(
-                       fillsScreen: fillsScreen,
-                       isMain: attributes.isMain,
-                       hasWindowButtons: attributes.hasCloseButton,
-                       title: attributes.string(.title) ?? "") {
-                    return .overlayCandidate(windowID)
-                }
-            }
+                isExcludedFromWindowCycle: isExcludedFromWindowCycle) { return .userFacing }
             if let windowID { rejectedWindowIDs.insert(windowID) }
             return .notUserFacing
         }

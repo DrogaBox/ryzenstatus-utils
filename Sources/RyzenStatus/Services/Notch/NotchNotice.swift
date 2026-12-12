@@ -21,6 +21,8 @@ struct NotchNotice: Equatable {
     /// A banner that replaces one still on screen keeps at least its wings,
     /// so a burst of messages does not resize the island with each one.
     var minimumWings = NotchNoticeWings.zero
+    /// A centered preview must still cover the point on the banner that opened it.
+    var minimumPreviewWidth: CGFloat = 0
 
     enum ClickTarget: Hashable {
         case event(NotchEvent, title: String, detail: String?)

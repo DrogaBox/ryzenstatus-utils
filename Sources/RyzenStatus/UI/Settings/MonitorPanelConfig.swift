@@ -44,6 +44,7 @@ struct MonitorPanelConfig: View {
 
     @AppStorage(DefaultsKey.monitorShowMixer) private var showMixer = true
     @AppStorage(DefaultsKey.mixerShowFinder) private var showFinder = true
+    @AppStorage(DefaultsKey.mixerShowLevelMeters) private var showLevelMeters = true
     @AppStorage(DefaultsKey.soundOutputSwitcherEnabled) private var soundOutputSwitcherEnabled = false
     @AppStorage(DefaultsKey.mixerLowerVolumeOnHeadphonesDisconnect) private var lowerOnHeadphonesDisconnect = false
 
@@ -104,6 +105,9 @@ struct MonitorPanelConfig: View {
         if AppFeature.mixer.isAvailable {
             block(.mixer, title: l10n.s.mixerSection, master: $showMixer) {
                 Toggle(l10n.s.mixerShowFinder, isOn: $showFinder)
+                Toggle(MixerMeterStrings.localized(l10n.language).showLevelMeters, isOn: $showLevelMeters)
+                    .help(MixerMeterStrings.localized(l10n.language).levelMetersHelp)
+                    .onChange(of: showLevelMeters) { MixerLevelMeters.shared.sync() }
                 if AppFeature.soundOutputSwitcher.isAvailable {
                     Toggle(l10n.s.soundOutputSwitcherEnable, isOn: $soundOutputSwitcherEnabled)
                 }
@@ -128,11 +132,7 @@ struct MonitorPanelConfig: View {
                 Text(title)
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                toggle(id)
-            }
+            .disclosureHeader(isExpanded: expansionBinding(for: id))
         }
     }
 
@@ -147,14 +147,6 @@ struct MonitorPanelConfig: View {
                 }
             }
         )
-    }
-
-    private func toggle(_ id: PanelConfigBlock) {
-        if expandedBlocks.contains(id) {
-            expandedBlocks.remove(id)
-        } else {
-            expandedBlocks.insert(id)
-        }
     }
 }
 

@@ -140,10 +140,12 @@ enum ReleaseChangeAliases {
         case .wallpaper: return [.exact("Wallpaper"), "wallpaper gallery", "wallpapers"]
         case .killProcess: return ["kill process", "force kill", "process tree"]
         case .portManager: return ["port manager"]
+        case .fileTranscription: return ["file transcription", "transcription"]
         case .notch: return ["dynamic island", "island", "islands", "notch", "volume keys", "volume key",
             "mute key", "volume feedback", "volume indicator", "volume notice", "new track indicator",
             "displays without a notch", "displays without a camera cutout"]
         case .notchCalendar: return [.island("calendar"), "event countdown", "event countdowns", "week numbers",
+            "join meeting", "join button", "zoom", "teams", "google meet",
             "calendar indicator", .island("appointment"), .island("appointments"), .island("next event"),
             .island("upcoming event")]
         case .notchNotifications: return [.island("notifications"), .island("notification"), "notification banners",

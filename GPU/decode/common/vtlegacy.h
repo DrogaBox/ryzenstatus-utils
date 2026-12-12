@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "vcnlegacy.h"
+#include "vtglobal.h"
 
 // ---- private CoreMedia / VideoToolbox plugin SPI
 // -------------------------------------------
@@ -80,6 +81,10 @@ extern CMBaseClassID VTVideoDecoderGetClassID(void);
 extern CMBaseObjectRef VTVideoDecoderGetCMBaseObject(VTVideoDecoderRef);
 extern OSStatus VTDecoderSessionSetPixelBufferAttributes(VTVideoDecoderSession,
                                                          CFDictionaryRef);
+// The destination pixel buffer attributes the client gave its session (not
+// retained).
+extern CFDictionaryRef VTDecoderSessionGetDestinationPixelBufferAttributes(
+    VTVideoDecoderSession);
 extern OSStatus VTDecoderSessionEmitDecodedFrame(VTVideoDecoderSession,
                                                  VTVideoDecoderFrame, OSStatus,
                                                  VTDecodeInfoFlags,
@@ -382,10 +387,21 @@ static OSStatus start_session(State* s, VTVideoDecoderSession session,
   // published below, neither invalidate nor a decode can reach it.
   CFDictionaryRef attrs =
       vcnlegacy_copy_pixel_buffer_attributes((uint32_t)width, (uint32_t)height);
+  // Firefox asks for IOSurfaces its GPU process can look up by ID: without
+  // them it shows a black picture (vtglobal.h).
+  bool global = vcn_attrs_want_global(
+      VTDecoderSessionGetDestinationPixelBufferAttributes(session));
+  if (attrs && global) {
+    CFDictionaryRef g = vcn_copy_attrs_global(attrs);
+    CFRelease(attrs);
+    attrs = g;
+  }
   if (!attrs) {  // out of memory: no session rather than one with no attributes
     LEGACY_CODEC->destroy(dec);
     return kVTAllocationFailedErr;
   }
+  if (LEGACY_CODEC->set_global_surfaces)
+    LEGACY_CODEC->set_global_surfaces(dec, global);
   VTDecoderSessionSetPixelBufferAttributes(session, attrs);
   CFRelease(attrs);
   pthread_mutex_lock(&s->lock);

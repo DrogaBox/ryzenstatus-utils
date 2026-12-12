@@ -61,9 +61,11 @@ final class ProcessorFeed: ObservableObject {
     private func update(table: AMDSmuPMTable.Decoded?, power: [Double], temperature: [Double],
                         snapshot: SystemSnapshot) {
         let next: Slice
-        if let table {
+        if let table, table.coversPackageAndCores {
             // With a table the kernel's view is not shown: its cores are not
-            // even read, and its 1 Hz changes never reach the views.
+            // even read, and its 1 Hz changes never reach the views. A layout
+            // without socket power or per-core rows (Raphael, for now) keeps
+            // the kernel view, which has both.
             next = Slice(table: table, powerHistory: power, temperatureHistory: temperature)
         } else {
             next = Slice(fallback: Fallback(
@@ -122,21 +124,24 @@ struct ProcessorSection: View {
         let strings = MonitorWindowStrings.localized(l10n.language)
         let present = table.cores.filter(\.isPresent)
         let hottest = present.map { Double($0.tempC) }.max()
-        let powerCeiling = TrendChart.niceCeiling(max(60, Double(table.summary.pptLimitW) * 1.05))
+        let powerCeiling = TrendChart.niceCeiling(max(60, Double(table.summary.pptLimitW ?? 0) * 1.05))
 
         // One row per SMU reading, each with its history at the end, then
         // the fabric clocks: rows, not cards (the approved plan).
         GroupBox {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
                 telemetryRow(amd.packagePowerLabel, systemImage: "bolt",
-                             value: MetricFormat.fixed(Double(table.summary.socketPowerW), decimals: 1, unit: "W"),
-                             detail: String(format: strings.pptLimitFormat,
-                                            MetricFormat.fixed(Double(table.summary.pptLimitW), decimals: 0, unit: "W")),
+                             value: table.summary.socketPowerW
+                                .map { MetricFormat.fixed(Double($0), decimals: 1, unit: "W") } ?? "—",
+                             detail: table.summary.pptLimitW
+                                .map { String(format: strings.pptLimitFormat,
+                                              MetricFormat.fixed(Double($0), decimals: 0, unit: "W")) } ?? "",
                              history: feed.slice.powerHistory, color: MonitorPalette.cpu, ceiling: powerCeiling,
                              format: { MetricFormat.fixed($0, decimals: 0, unit: "W") })
                 Divider()
                 telemetryRow(amd.packageTempLabel, systemImage: "thermometer.medium",
-                             value: MetricFormat.temperatureCompact(Double(table.summary.thmValueC), unit: temperatureUnit),
+                             value: table.summary.thmValueC
+                                .map { MetricFormat.temperatureCompact(Double($0), unit: temperatureUnit) } ?? "—",
                              detail: hottest.map { String(format: dash.hottestCoreFormat,
                                                           MetricFormat.temperatureCompact($0, unit: temperatureUnit)) } ?? "",
                              history: feed.slice.temperatureHistory, color: MonitorPalette.temperature, ceiling: 100,
@@ -218,7 +223,9 @@ struct ProcessorSection: View {
             Label("FCLK · UCLK · MEMCLK", systemImage: "memorychip")
                 .foregroundStyle(.secondary)
             Text([summary.fclkMHz, summary.uclkMHz, summary.memclkMHz]
-                .map { MetricFormat.fixed(Double($0), decimals: 0, unit: "").trimmingCharacters(in: .whitespaces) }
+                .map { clock in
+                    clock.map { MetricFormat.fixed(Double($0), decimals: 0, unit: "").trimmingCharacters(in: .whitespaces) } ?? "—"
+                }
                 .joined(separator: " · ") + " MHz")
                 .monospacedDigit()
                 .gridColumnAlignment(.trailing)

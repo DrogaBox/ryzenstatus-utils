@@ -148,10 +148,10 @@ final class NowPlayingService: ObservableObject {
     private var marqueeHoldWork: DispatchWorkItem?
     private var automationCheckGeneration = UUID()
 
-    /// Free ids in the app's shared Carbon hotkey table: 25 popover,
-    /// 26 detached window.
-    private let popupHotkey = QuickToolHotkey(id: 25)
-    private let detachedHotkey = QuickToolHotkey(id: 26)
+    /// Free ids in the app's shared Carbon hotkey table: 83 popover,
+    /// 84 detached window. The capture tools own 25 and up.
+    private let popupHotkey = QuickToolHotkey(id: 83)
+    private let detachedHotkey = QuickToolHotkey(id: 84)
 
     private init() {
         popupHotkey.onPress = { [weak self] in self?.onTogglePopupHotkey?() }

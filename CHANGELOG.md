@@ -1,5 +1,306 @@
 # Changelog
 
+## [1.95.7] — 2026-12-11 — kexts 3.46.0
+
+This release carries the 3.46.0 AMD kexts, and the app now reads 1.95.7.
+
+The Voltages group now reads the ROG Crosshair X670E Hero's rails right, and the Gene's and the ROG Strix X670E-A, E and F's too: the 2/2 divider LibreHardwareMonitor puts on Vcore belongs on CPU Termination (VTT), so Vcore read about twice its real value and VTT half of it. The Sensors page lists the wired fan once: SMCSuperIO and SMCAMDProcessor publish the same fan keys, and the duplicate is dropped. The seventh fan channel is labelled AUXFAN4, not PECI: PECI is a temperature input, not a fan. The SMC Fan Control page still lists every wired channel, including the ones at 0 RPM, because that page is for control and a fan parked at 0 % would have nothing to turn it back on with.
+
+The Hero also shows VMISC, CPU SOC and the CMOS battery, and the kext now turns on the chip's battery monitor when firmware left it off, as Linux does.
+
+## [1.95.6] — 2026-12-10 — kexts 3.45.0
+
+This release carries the 3.45.0 AMD kexts, and the app now reads 1.95.6.
+
+The kext no longer refuses power changes above 75 °C. It blocked PPT/TDC/EDC, cHTC, the boost limit and Curve Optimizer whenever the package was over 75, and since 1.95.4 that made the saved preset fail after sleep on any loaded machine. It made no sense: those limits are there to cut heat, and AMD rates these chips for 90 °C under load. The "not ready" message no longer mentions temperature, in any language.
+
+In OC mode, if the package stays over your cHTC (or 90 °C), the kext now drops the fixed clock 200 MHz at a time and leaves the voltage alone, so an undervolt keeps working. It puts your clocks back once it cools down. AMD Overclocking says so while it lasts: one line under the clock controls with the clock in use and the limit it works to. Older kexts send four values and the line stays away.
+
+## [1.95.5] — 2026-12-10 — kexts 3.44.0 + AMDCCDScheduler 0.3.1
+
+**The disk image now really carries the 3.44.0 kexts, and an AMDCCDScheduler built from its current source.** The 1.95.x disk images shipped `AMDRyzenCPUPowerManagement.kext` and `SMCAMDProcessor.kext` 3.42.0 by mistake, although the notes for 1.94.4 and 1.95.0 announced 3.43.0 and 3.44.0. If you took your kexts from RyzenStatus 1.95.3, replace both kexts in your EFI with the ones in this image and restart. If you use AMDCCDScheduler, replace it too: every disk image since 1.83.1 carried the 0.3.0 build of 2026-11-15, without the fixes made to its source on 2026-11-27.
+
+### Kexts
+
+- **What you were missing**: with 3.42.0 the NCT6799D fan channels the board does not wire still showed up, the CPU kext did not publish the `TCAD` and `PCPT` SMC keys, the Voltages group in Settings › Sensors did not appear, and MSI boards with the NCT6687D had no fan speeds. The app itself was current, so nothing broke, but those features stayed off.
+- **How to check**: after the restart, `kmutil showloaded | grep -E "AMDRyzenCPU|SMCAMDProcessor"` should show `(3.44.0)` on both lines, and Hardware Validation's kext version row should pass.
+- **The binaries**: both kexts are built from the 3.44.0 source. They are the same build that has run on the reference machine since 2026-12-09.
+
+### AMDCCDScheduler 0.3.1
+
+- **Hook install**: 0.3.0 stored the address of the original scheduler function only after its hook was already live, so a CPU that entered the hook in that moment would call a null pointer and panic the Mac at boot. It never happened on our boots, but nothing ruled it out. 0.3.1 stores it first, the way Lilu intends, and treats a route that Lilu reports as done but with its error code set as failed, staying off instead.
+- **Processor hint**: when the scheduler keeps a thread on its home CCD, it clears the processor hint the kernel picked inside the other CCD, which does not apply there.
+- The tests now cover the install path (156 checks, AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer), and `check_layout.py` still matches the macOS 26.7.2-26.7.3 kernel. 0.3.1 booted on macOS 26.7.3 with a Ryzen 9 5900XT: the hook installs with the 26.7.2-26.7.3 table and its counters move, no panic. It has not been booted on Sonoma or Sequoia.
+
+### Packaging
+
+- The disk image build now stops when a kext it is about to ship is not the version its source declares, or was not built from the current source. Before, it only checked that each zip held the reviewed binaries, so a version bump, or a fix, that never reached the zip went through.
+- The RyzenStatus GPU installer carried `GPU/README.md` and `GPU/docs/status.md` from before the last GPU change. Its package is rebuilt with the same build date, so every decoder, kext and tool in it is byte for byte the one 1.95.3 shipped; only those two documents change. The disk image build now also stops when a script or document in that package differs from the repository.
+
+## [1.95.4] — 2026-12-08 — kexts 3.44.0 (No kext changes)
+
+**Opening Settings > AMD Ryzen Power no longer pops up an alert with a cryptic system error.** This version does not change the AMD processor kexts.
+
+### AMD Ryzen Power
+
+- **Saved power settings**: RyzenStatus puts your saved preset or custom profile back when the processor kext starts and after sleep. The kext refuses power limit changes while the processor is above 75 °C, or while it is still starting, and that refusal used to wait as an alert reading "(iokit/common) not ready" until you opened AMD Ryzen Power. RyzenStatus now tries again a few times over about two seconds, and if the settings still do not apply, the page says so in place, with the reason and a Try Again button. Nothing pops up.
+- **Clear reasons**: when a preset, a custom profile, Gaming Mode or a fan write is refused, the message gives the reason in your language (too hot or not ready, not supported on this processor, an SMU timeout, and so on) instead of a system error string.
+- **Kexts older than the app**: when the AMD kexts that are running are older than the ones this version ships with, for example after you updated the EFI but before you restarted, a refused change now says to restart your Mac or update the kexts.
+
+## [1.95.3] — 2026-12-08 — kexts 3.44.0 (No kext changes)
+
+**Fans & Cooling lays out its fan names and curve editor cleanly, and the README shows the current app.** The AMD processor kexts stay at 3.44.0, so your EFI's CPU kexts need no change.
+
+### Fans
+
+- **Curve name**: the curve editor showed "Curve Name" twice, once as the label and again beside the name field. It now shows once.
+- **Fan names**: each fan's name sits next to its icon, and the pump badge right after the name, instead of both drifting toward the middle of the row.
+- **Curve plot**: a point at 0 or 100 %, or at either end of the temperature range, is drawn whole instead of cut by the plot's frame.
+
+### Documentation
+
+- New README screenshots in English and dark mode: the menu bar panel's System and AMD Ryzen Power tabs, the Features, Menu bar and Dynamic Island pages, and Fans & Cooling with the curve editor.
+
+## [1.95.2] — 2026-12-08 — kexts 3.44.0 (No kext changes)
+
+**Interface text reads the same way everywhere, in English and in Spanish.** The AMD processor kexts stay at 3.44.0, so your EFI's CPU kexts need no change.
+
+### Interface text
+
+- **English**: buttons, menu items, window and section titles use title-style capitalization, as macOS does ("Add an App…", "Custom Profiles", "Export Settings…"), while control labels such as "Idle threshold" or "Package power" use sentence case, like System Settings. The CPU Profile footer now says what a kext is, and the OC mode footer what the SMU is.
+- **Spanish**: titles and labels capitalize only their first word ("Control de ventiladores y refrigeración", "Umbral de inactividad"), as Apple does in Spanish. Every text now uses the same "tú" form; a few still used the Argentine "vos" form ("relanzá", "Agregá"). "Bypass" becomes "Omitir privilegios de root", "En batería" becomes "Con batería", the SMU diagnostics button no longer talks about a "buzón", and the Keep Awake mentions use its Spanish name, «Mantener activo».
+- **Other languages**: "Loading AMD power controls…" and a few CPPC, SPPT and clock labels that still showed in English are now translated.
+
+## [1.95.1] — 2026-12-08 — kexts 3.44.0 (No kext changes)
+
+**Settings > Sensors uses less processor time while it is open.** Every reading and every section stays as it was.
+
+### Performance
+
+- **Sensors page**: the page used to rebuild all of its sections each time the system monitor, the SMC sweep or the GPU sensors refreshed, about three times a second. Now each part follows only its own source: the CPU, CCD, core power and GPU rows follow the system monitor, the Voltages group follows the Super I/O readings, and the rest of the page follows the SMC sweep, which redraws nothing when no value changed.
+- **GPU temperature source**: the source picker in the GPU section is laid out on its own, so the GPU readings updating around it no longer lay it out again each second.
+
+## [1.95.0] — 2026-12-08 — kexts 3.44.0
+
+**Settings > Sensors gets a Voltages group with the motherboard's own voltages, read from its Super I/O chip: CPU core, SoC, +12 V, +5 V, +3.3 V, standby, the CMOS battery, memory and the rest your board wires.** The AMD processor kexts move to 3.44.0: replace both kexts in your EFI together, as always.
+
+### Sensors
+
+- **Voltages**: the kext now reads the analog inputs of the Super I/O chip it already uses for the fans (Nuvoton NCT6779D to NCT6799D and NCT6701D, NCT6681, NCT6683 and NCT6687D, ITE IT8665E, IT8686E, IT8688E and IT8689E), in the same once-a-second pass and only while the Sensors page is open.
+- **Pick your motherboard**: a chip does not know what each input is wired to on your board or how far the board divides it, so the group has a Motherboard menu with 112 AMD boards. Choosing yours names each rail and applies the board's dividers. The rail names and dividers come from LibreHardwareMonitor's board table, and for five boards from lm-sensors.
+- **Automatic**: when OpenCore passes your real board name to macOS, the board is picked by itself. On most hackintoshes macOS sees the Mac model OpenCore reports instead, so you pick it once.
+- **Without a board**: every input the chip has enabled is listed as IN0, IN1 and so on, at the chip's own scale and with the chip's name for it (such as 3VSB or VBAT). No rail name is made up. Rails above 2 V read low there, because the board's dividers are not applied.
+- **MSI boards with the Nuvoton NCT6687D** (MAG B550 TOMAHAWK, B550-A PRO, B450/X570/B650 TOMAHAWK and the other MSI boards built on it) are now detected: their fan speeds and duty show in RyzenStatus, and their voltages in the new group, with rail names for the MAG B550 TOMAHAWK and the B550-A PRO. Fan control stays with the BIOS on this chip for now: the speed menus refuse a manual duty or a curve and say so. MSI's B840, B850 and X870 boards wire their system fans to other inputs; the kext picks that layout from the board name OpenCore passes.
+- An input that reads 0 shows "—", never 0 V, and an input the chip has switched off is not listed. The VBAT input is listed only while the board's firmware has its monitor turned on.
+
+### Fixes
+
+- The processor kext now rejects an out-of-range manual fan duty, fan number, Curve Optimizer core or Curve Optimizer offset instead of wrapping it into a valid one. A duty of 256 used to become 0, and an offset of 200 used to become −56. RyzenStatus never sent such values; other tools talking to the kext could.
+
+## [1.94.6] — 2026-12-08 — kexts 3.43.0 (No kext changes)
+
+**Hardware Validation now checks the USB port map, the audio path and sleep, the three things most often behind a hackintosh that freezes on wake, stays silent or never sleeps.** Nothing is installed or changed: the checks only read what macOS is using. The AMD processor kexts stay at 3.43.0, so your EFI's CPU kexts need no change.
+
+### Hardware Validation
+
+- **USB Port Map**: reads the map macOS actually applied on each USB controller and says whether it is good, worth a look or a problem, with the reason in one line. It counts the mapped ports against the limit of 15 per controller, checks that every connected device sits on a mapped port (matched by port name, since the map's port numbers differ from the ones ioreg shows), names the map kext (USBToolBox, UTBMap, USBMap or USBPorts) and shows the USB power limits. On macOS 26 it flags map entries without `usb-port-number`: macOS 26 does not create those ports, so a map made for an earlier version leaves them dead. A map kext that is loaded but matches no controller (often a map made for another SMBIOS model) is called out too. Each controller opens to list its ports, their connector type and what is plugged in.
+- **Audio**: shows the analog driver that is loaded (AppleHDA, AppleALC, HDAUniversal, SimpleHDA or VoodooHDA) with its version, the layout from `alcid=` and the controller's properties, the codec, the built-in outputs and every other output that works (USB, DisplayPort, HDMI, Bluetooth). With no analog driver but a USB interface or a monitor playing, it says so, for example "Built-in audio: no driver loaded. Using: AudioBox USB (USB)". Only when nothing can play does it list the usual ways to get built-in audio on your macOS version.
+- **Sleep and Wake**: reads the last seven days of the power log and shows sleeps, wakes, dark wakes, sleeps under a minute, failed attempts and the most common wake reason. When the Mac has not slept at all, it says so and names what held it awake. The log is read only while the page is open, and reading stops when you leave it.
+
+## [1.94.5] — 2026-12-08 — kexts 3.43.0 (No kext changes)
+
+**Zen 4 desktop processors (Ryzen 7000) get their SMU power table read in the app, and every CCD shows its own clocks next to its temperature, with the 3D V-Cache CCD named on two-CCD X3D processors.** The AMD processor kexts stay at 3.43.0, so your EFI's CPU kexts need no change.
+
+### Processor
+
+- **Zen 4 power table**: the kext already captured the power table of Ryzen 7000 desktop processors, but the app had no map for it and showed nothing. For table 0x540004 (Ryzen 9 7950X, 7900X and 7950X3D) the app now reads the package temperature and its limit, the PPT and TDC limits, the EDC current, the FCLK, UCLK and memory clocks, and the SoC and VDDP voltages. The other Ryzen 7000 tables get the clocks and the two voltages.
+- Only values that the public maps of this table agree on are shown. Package power, per-core clocks, temperatures and power, and the core voltage are left out for now because those maps disagree; they show as "—" in Settings > Power, and the menu bar panel and the Dashboard keep their usual readings for them.
+- **Hardware Validation**: the PM table section of the report now lists every decoded value and names the ones that are not mapped, so a report can be checked against the BIOS.
+- **Clocks per CCD**: in Settings > Sensors, each CCD temperature now has the average and highest clock of that CCD's own cores under it (CCD 1 is cores 1–8 on a 16-core part, 1–6 on a 12-core part). A CCD with no clock reading shows none rather than 0.
+- **3D V-Cache CCD**: on a two-CCD X3D processor (Ryzen 9 7950X3D, 7900X3D, 9950X3D, 9900X3D), the CCD with the stacked cache is labeled "3D V-Cache". It is found from the processor's own per-core performance ceilings: the cache CCD runs a lower clock ceiling, so every one of its cores reports a lower ceiling than every core of the other CCD. Without that clean split nothing is labeled. This only shows which CCD is which: nothing is moved to the cache CCD. The optional CCD scheduler keeps each process on one CCD but does not pick which one. The Hardware Validation report lists each CCD's ceiling range and which CCD was labeled.
+
+## [1.94.4] — 2026-12-08 — kexts 3.43.0
+
+**On boards with a Nuvoton NCT6799D, fan channels the board does not wire are no longer listed as fans.** The AMD processor kexts move to 3.43.0: replace both kexts in your EFI together, as always.
+
+### Fans
+
+- **NCT6799D**: the kext reads the chip's pin configuration at startup, the way the Linux `nct6775` driver does, and a fan channel whose tachometer and PWM pins are both given to other functions is left out of the fan list. The other fans keep their numbers, so curves, names and hidden fans stay on the same headers. If a left-out channel ever reads a turning fan, it is listed again.
+- A fan header that exists on the board but has nothing plugged in still reads 0 rpm: the chip cannot tell it from a stopped fan. Hide it from the fan list if you do not want to see it.
+- A stopped fan, for example in a zero-RPM fan mode, keeps showing a trusted 0 rpm.
+- Other Super I/O chips are unchanged.
+
+### Sensors
+
+- The processor kext also publishes the CPU package temperature as `TCAD` and the package power as `PCPT`, two names that monitoring apps such as Stats look for.
+
+## [1.94.3] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+
+**RyzenStatus uses less processor time in the background after Settings has been opened.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Performance
+
+- **Closed Settings window**: closing Settings now lets its pages go, and opening it again loads them, on the page you left. Before, the last page stayed loaded in the closed window and redrew on every reading. With a metric pinned to the menu bar, and the Sensors page as the last one shown, that cost one to three percent of a core all the time; now a closed Settings window costs nothing.
+- **Now Playing**: where the system refuses the media session reader, it is tried less and less often (from once a minute up to once every half hour) instead of three times a minute for as long as the app runs. A successful reading brings it back to normal at once.
+
+## [1.94.2] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+
+**Settings are saved only when the hardware takes them, and turning fan curves off no longer forgets which fan follows which curve.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Fans
+
+- **Curves switch**: turning dynamic fan curves off hands every fan to the BIOS but keeps the curve you assigned to each one. Turning the switch back on, or picking a curve for any fan, puts every fan back on its curve. Before, turning the switch off erased all the assignments.
+- **Saved curves are never lost to a bad read**: if the saved curves or assignments cannot be read (for example after a format change), the app falls back to its default curves as before, but now keeps a copy of the unreadable data instead of writing over it.
+
+### Power
+
+- **Presets and custom profiles**: a preset or profile the kext does not fully apply (a timeout, an unsupported or out-of-range value, not only missing privileges) is no longer saved as the one in use. The previous preset, profile and EPP stay saved and are written to the processor again, so the settings that did land do not stay in force under the old name. The reason is shown, with a second one if writing the previous choice back fails too, and Auto EPP is switched back on if applying the preset had turned it off.
+- **Gaming Mode**: if the Extreme preset cannot be applied, Gaming Mode stays off, Auto EPP resumes and the menu bar icon and Keep Awake are restored, with the reason shown. Before, the mode stayed on and Auto EPP stayed paused at every launch after, while the processor ran your usual profile.
+- **Adaptive power limit**: the target temperature is kept inside its 60–95 °C range even when it comes from an imported or hand-edited setting.
+
+## [1.94.1] — 2026-12-08 — kexts 3.42.0 (No kext changes)
+
+**The mixer becomes a small desk with per-app pan, Audio Unit effects, level meters and the output in decibels, a new File Transcription tool turns audio and video files into text on your Mac, and fan curves you assigned stay assigned.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Mixer
+
+- **Pan**: each app gets a small round pan control beside its volume slider. Twelve o'clock is centre, a double-click recentres it, and no position makes an app louder. Pans are saved per app and travel with settings backups.
+- **Effects**: an **fx** button on each app's row opens its effect chain right under the row. Add any installed Audio Unit effect, turn each one on or off, reorder them, and open a plugin's own window, or plain controls for a plugin that has none. Effects run before the app's fader and pan, as on a mixing desk, and adding or removing one does not click.
+- **Level meters**: a thin meter under each playing app and under the output shows the level after effects, fader and pan, green to yellow to red where the limiter starts. Metering only listens: it never changes what an app plays. A setting in the panel turns the meters off.
+- **Output in decibels**: the output row shows its volume in dB beside the percentage, from the device's own reading when it reports one.
+- **System-wide equalizers left alone**: the daemon of a system-wide equalizer no longer shows up under Other Audio, where adjusting it could mute every app, and recording system audio no longer hears it on top of the apps it carries.
+
+### File Transcription
+
+- **A new tool**: drop audio or video files, or a folder, and get a transcript as Markdown, plain text or SRT subtitles, saved next to each file or in a folder of your choice. Speech recognition runs entirely on this Mac with the Parakeet speech model, in 25 European languages, detected on its own or set by you.
+- The model is downloaded only when you ask, checked file by file, and can be removed from the same page.
+- Files wait in a queue with progress, cancel and retry. A reading view searches the transcript and copies it as text or Markdown.
+
+### Sensors
+
+- **Intel processors** show the temperature of their hottest core, and Settings > Sensors lists each core by number. AMD readings are unchanged.
+
+### Fans
+
+- A fan write refused for missing privileges (for example at login, before the privilege is in place) no longer erases the curve you assigned to that fan. The fan shows as BIOS-controlled until the write can be made, and your choice is applied again on the next successful write, on the next kext connection or at the next launch. Only a change you make yourself replaces it.
+- If a fan you had put on a curve shows as BIOS-controlled after updating, assign the curve once more: the setting was lost before this fix.
+
+### Fixes
+
+- **Hardware Validation**: the report now waits for the kext's answer before it is shown or copied. Before, copying it without opening Settings > Power first gave an empty processor section.
+- The app is 3.9 MB smaller: release builds leave out code that nothing uses.
+
+## [1.93.0] — 2026-12-07 — kexts 3.42.0 (No kext changes)
+
+**The companions get a theater, the Dynamic Island swipes between pages and joins your calls, the clipboard's card layout becomes a shelf over the Dock, and the Command Bar gains an emoji grid.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Companions
+
+- **The theater**: sixteen new things in the shop, from a spotlight and a clapperboard to a marionette, a magic hat, a gramophone, a unicycle and a mask for the phantom of the house. Each shows while it is worn, puts on a little show of its own, and plays its part in chain reactions: the spotlight throws light, the tomato throws what tomatoes throw, the thunder sheet turns a bonk into thunder for everyone, and the gramophone makes any sound louder.
+- **New combos**: Fifty-five new combos between the theater's things and the ones the companions already had, under "The theater" in the combo list. Nine figures take one of the new things their own way, and some of the new things bring rare visitors in.
+
+### Dynamic Island
+
+- **Swipe between pages**: with the island open, a sideways swipe on its top row, or anywhere on a page that is not the player, moves to the next or previous page. The first and last page give a little and stop, like Spaces. Over the music the swipe still changes tracks.
+- **Join a call from the calendar**: an event with a Zoom, Teams or Google Meet link shows a Join button in the island's calendar, with a setting to turn it off.
+- **Glass for the closed island**: a new option draws the closed island as tinted glass over the desktop instead of black, with its own tint and frost, darkening while the pointer is on it.
+- **Level readings below the page**: a new option shows the volume, brightness and keyboard light readings in a row below the open island instead of over its top row.
+- **Close after a click**: the option that closes a click-opened island when the pointer leaves now also counts a drag that began inside the island, and it waits the island's close delay.
+- A mirrored notification that makes no sound now expires on its own while the pointer rests on it, and its preview opens wide enough to stay under the pointer.
+- Banners hidden by the system are restored before a notification is opened from the island.
+- The resting island no longer takes clicks meant for menu bar items next to it.
+
+### Clipboard
+
+- **A shelf over the Dock**: the card layout of the clipboard panel is now a row of cards along the bottom of the screen, with each card's actions under the pointer.
+- **Descriptions**: a history entry can carry a short description of your own, which search also finds.
+- Image files copied in Finder can be edited from the history.
+
+### Command Bar
+
+- **Emoji grid**: emoji results show as a grid with a choice of tile sizes, and the emoji search has a global shortcut of its own.
+- **Drag files out**: a file found in the bar can be dragged straight to another app.
+
+### Capture and recording
+
+- **Screen text and QR codes from their own shortcuts**: the shortcuts for reading text and QR codes can copy the result at once instead of opening the capture menu first.
+- **Audio only**: the recorder can record sound without recording the screen.
+- The Copy button stays available on screenshot previews, and a capture set to copy on its own is no longer copied twice.
+
+### Sound and display
+
+- The mixer shows audio from processes that belong to no regular app in one "Other / System audio" row, and keeps a playing app's volume when its slider passes 100%.
+- **Monitor names**: an external display can be given a name of your own, used wherever its brightness is shown.
+- After a wake, brightness asks the system again when it has gone quiet for a display, and the brightness overlay stays out of native screen captures.
+
+### Shelf, files and tools
+
+- **Shift opens the shelf**: pressing Shift during a drag opens the shelf.
+- The shelf resolves a file once for a drag and for its actions.
+- **Uninstaller**: the app picker shows each app's size and when it was last used, and can be sorted.
+- **Port Manager** lists UDP listeners too.
+- **Features page**: a search field finds a feature by its name or description.
+- Thumbnails across the app come from one cache with fixed memory limits.
+
+### Fixes
+
+- Keep Awake ends its session when macOS refuses the sleep assertion, instead of showing a session that does nothing.
+- Calendar permission is checked off the main thread, so opening Settings or the island's calendar no longer waits on it.
+- The Switcher keeps its search chip inside the panel and skips the Feishu and Lark watermark overlay.
+- Window Layout reads its history faster.
+- A running media conversion keeps its inputs when its page is left and opened again.
+- The Now Playing shortcuts no longer share their slot with the screenshot and recording shortcuts: with both turned on, one key could open the other tool or stop answering.
+
+## [1.92.0] — 2026-12-06 — kexts 3.42.0 (No kext changes)
+
+**RyzenStatus finds apps with Intel-only code, Dynamic Island alerts follow your limits, the hardware report is ready for Ryzen 7000/9000 testers, and the GPU installer finds the right EFI on its own.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change.
+
+### Hardware Validation
+
+- **Apps with Intel-only code**: a new section in Settings › Hardware Validation finds apps whose bundled Intel code can make features fail or the app crash on AMD processors: the Intel MKL processor check (Discord's and Krisp's noise suppression, MATLAB, Waves and others built with MKL 2023 or older) and the Intel compiler's processor-dispatching memory routines. It looks in Applications, the modules Discord downloads and audio plug-ins, only when you press Scan Apps, and can be cancelled. Each app can be revealed in Finder, and the section links the fixes that apply: IntelMKLFixup for the MKL check (or says it is already loaded) and FriendlyAMD. RyzenStatus only reads the files; it never patches, re-signs or changes another app.
+- **Report for Ryzen 7000 and 9000**: the copied report now says which processor it came from (name, macOS build, the CPUID family, model and stepping, microcode) next to what the kext decoded, and flags a mismatch. It also lists CCD temperatures, per-core clocks, CPPC and EPP, and the CCD scheduler's state. Building it sends nothing to the processor. RyzenStatus has not run on Zen 4 or Zen 5 yet; these reports are how it gets there.
+
+### Dynamic Island
+
+- **Heat and power alerts follow your limits**: the island's CPU temperature alert used a fixed 85 °C and its power alert a fixed 140 W. Both now use the limits in Settings › Monitor › Alerts (CPU temperature, CPU power), whether or not those notifications are on, and clear 7 °C / 10 W below the limit. With the default power limit the island's power alert now starts at 120 W.
+
+### GPU installer
+
+- **Two OpenCore EFI partitions**: when OpenCore is on more than one disk and does not say which one it started from, the installers that put a kext on the EFI no longer stop and ask for `--efi`. They pick the copy whose kexts match the ones this Mac is running; for identical copies, the one on macOS's own disk, stated as a guess. The decoder plug-ins and kexts are the same code as in 1.91.2, so the GPU package needs no update unless the installer stopped and asked for `--efi`.
+- `install/resolve.sh check`: on a Resolve other than 21.2 the message now says the library was made for 21.2 and to update Resolve.
+
+## [1.91.2] — 2026-12-06 — kexts 3.42.0 (No kext changes)
+
+**The GPU installer now warns when NootRX is loaded.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change. Only the GPU package's installer changed: the decoder plug-ins are byte-for-byte the same as in 1.91.1, and the kexts are the same code rebuilt (only their build date changed), so there is nothing to update in the GPU package unless you want the new check.
+
+### GPU installer
+
+- **NootRX warning**: the decoder check (in the RyzenStatus GPU installer and in `install/decoders.sh check`) shows a warning when NootRX is loaded. NootRX replaces the card's firmware with its own, and the decoders were only tested with Apple's. A video freeze reported on an RX 6600 with NootRX could not be reproduced on a card with Apple's firmware.
+- When Apple's own driver already supports the card (RX 6800, 6800 XT, 6900 XT, RX 6600, 6600 XT), the warning says NootRX is not needed there and to use WhateverGreen if videos freeze the Mac. The list of supported cards is read from Apple's driver on the Mac, not written into the installer. Nothing is blocked.
+
+## [1.91.1] — 2026-12-05 — kexts 3.42.0 (No kext changes)
+
+**Firefox shows hardware-decoded video, GPU control opens on the RX 6900 XT, the encoding fix reaches 1.5.0, and VP9 WebM clips decode on the GPU in DaVinci Resolve.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change. Everything below is in the GPU package: open the RyzenStatus GPU installer in the disk image's "GPU RX 6000" folder to update it, then restart.
+
+### Video decoders (0.3.11)
+
+- **Firefox**: video decoded on the GPU now shows its picture in Firefox. Before, it played the sound over a black picture, because Firefox opens each frame from another process and the decoders made frames only their own process could open. They now make shareable frames when an app asks for them, as Firefox does. Safari and Chrome are unchanged.
+- **DaVinci Resolve**: the decoders stay available in apps that also encode, and VP9 clips in WebM and Matroska can decode on the GPU in Resolve with an optional library, installed from Terminal with `install/resolve.sh` in the GPU package (not from the installer window).
+- Fixes from Izzy's vcn-video-decoders: an AV1 frame that points at an empty reference is refused instead of being sent to the GPU, and a rebuild after a sleep keeps its pictures when memory runs short.
+
+### GPU control and sensors (GPUSensors 0.9.4)
+
+- **RX 6900 XT**: GPU control (power limit, fan curve, clocks) opens on the RX 6900 XT, with the same checks as on the RX 6800 XT; every limit comes from the card itself. Not yet tried on a 6900 XT.
+
+### Encoding fix (1.5.0)
+
+- **Low-latency H.264 for call apps** (new, off by default): the GPU encodes video calls with low latency for the apps it lists. Turn it on from Terminal with `install.sh --llrc` in the encoding fix folder of the GPU package; the installer window leaves it off.
+- HEVC takes the next frame while the GPU encodes the previous one, Main 10 HEVC works on macOS 15.8.2 and 15.8.3, and AirPlay works on a MacPro7,1 board ID.
+
+### JPEG (VCNJpeg 1.0.1)
+
+- The JPEG block's power request can be made again after the GPU was not found once (from Izzy).
+
 ## [1.91.0] — 2026-12-01 — kexts 3.42.0 (No kext changes)
 
 **A calculator in the Command Bar, Cursor in the AI Agents island, a faster window switcher, a Mic Mute that checks its work, and many fixes across monitor speakers, the clipboard, the shelf, screenshots and the cleaner.** The AMD processor kexts stay at 3.42.0, so your EFI's CPU kexts need no change. If you use FaceTime and Continuity Camera on the GPU, open the RyzenStatus GPU installer in the disk image's "GPU RX 6000" folder to update the encoding fix to 1.3.1.

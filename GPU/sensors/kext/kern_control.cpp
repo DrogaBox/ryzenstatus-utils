@@ -85,9 +85,10 @@
 //  7. 0.8.0. disarm (any program) closes writing again without a restart
 //     (refused while anything is applied). The power floor is the card's own
 //     (PowerRange in control_logic.hpp, from the first clean 0x9f): until it is
-//     known no lower limit is taken. An RX 6900 XT (73BF revision C0) is read
-//     exactly like the RX 6800 XT (routes, start-up limit, OD8 reads) and
-//     writing never opens on it (WriteOff::ReadOnlyCard): set, setOd8 and arm
+//     known no lower limit is taken. The RX 6900 XT (73BF revision C0) is
+//     read and, from 0.9.4, written exactly like the RX 6800 XT. A card that is
+//     read but not allowed (none since 0.9.4) never opens writing
+//     (WriteOff::ReadOnlyCard): set, setOd8 and arm
 //     answer "off", and the only escapes it can reach are the read-only 0x9f
 //     and 0xa0 (0x2a and 0x6e are sent only by runSet and runRevert, 0xa1 only
 //     by od8Commit, and none of them can run; each sender checks again).

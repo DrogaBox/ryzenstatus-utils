@@ -103,7 +103,7 @@ look() {
     if probe=$($BUILD/resolveprobe "$EXE" 2>&1); then
       add_check resolve-known "Resolve version known" ok "$probe"
     else
-      add_check resolve-known "Resolve version known" fail "this Resolve is not one the library knows (${probe}); it would leave Resolve unchanged"
+      add_check resolve-known "Resolve version known" fail "the library was made for Resolve 21.2 and does not find its pieces in Resolve $(app_version) (${probe}), so it would leave Resolve unchanged. Update Resolve to 21.2 and run install again"
       CAN_INSTALL=0
     fi
   fi

@@ -203,7 +203,7 @@ final class FakeGPUControlKext: @unchecked Sendable {
 
     // MARK: The test's hands
 
-    /// The card is the read-only one (0.8.0, RX 6900 XT rev C0): set once at
+    /// The card is a read-only one (0.8.0; the RX 6900 XT until 0.9.4): set once at
     /// start, before anything can arm. The reads go on; writing never opens.
     func makeReadOnlyCard() {
         locked {

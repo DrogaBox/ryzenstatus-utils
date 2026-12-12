@@ -1,0 +1,13 @@
+Index Refs Address            Size       Wired      Name (Version) UUID <Linked Against>
+   38   15 0xffffff8002df9000 0x73bb0    0x73bb0    com.apple.iokit.IOUSBHostFamily (1.2) 49D040EF-5AFB-3A4F-8E1D-812910633277 <37 36 35 27 18 17 9 8 7 6 3 1>
+   56   15 0xffffff8004179000 0x30000    0x30000    as.vit9696.Lilu (1.7.3) 38ACFA46-F60C-3795-B868-EF32F98C78ED <9 7 6 3 2 1>
+   61    0 0xffffff8004316000 0x83000    0x83000    as.vit9696.WhateverGreen (1.7.2) 80702A1A-BA50-3583-AA77-7957C5FFC7FC <56 19 9 7 6 3 2 1>
+   63    0 0xffffff80043a4000 0xd000     0xd000     as.vit9696.RestrictEvents (1.1.7) A708639D-FD60-3173-8B5C-9B536E7A8191 <56 9 7 6 3 2 1>
+   79    1 0xffffff80042a6000 0x19000    0x19000    as.vit9696.VirtualSMC (1.3.9) FF5A572E-92BF-3E3C-B1EC-08490161216A <56 17 9 7 6 3 1>
+   86    1 0xffffff8002f15000 0x3ab60    0x3ab60    com.apple.driver.usb.AppleUSBXHCI (1.2) 1ADBC3DE-4402-393B-A42C-0F58C5750698 <38 36 17 9 8 7 6 3 1>
+   87    0 0xffffff8002f5b000 0x21465    0x21465    com.apple.driver.usb.AppleUSBXHCIPCI (1.2) 3F9002D2-86BA-3A61-85EB-1D52692A973D <86 38 36 19 17 9 8 7 6 3 1>
+   88    0 0xffffff80043fb000 0xa000     0xa000     com.dhinakg.USBToolBox.kext (1.2.0) DF8F0CD3-4C6C-33AA-8A16-C7DEB1410F96 <37 19 6 3>
+  128    3 0xffffff7f958d3000 0x1df20    0x1df20    com.apple.iokit.IOAudioFamily (740.1) C928AE67-9C17-398A-BF87-D215EE75130B <7 6 3 1>
+  130    0 0xffffff7f96d25000 0x14e228   0x14e228   org.olarila.driver.HDAUniversal (1.0.46) B92A8C3B-7B3D-3BAB-B118-F50B286995CF <129 128 19 7 6 3>
+  162    1 0xffffff7f94924000 0xcfb      0xcfb      com.apple.driver.AppleAudioClockLibs (540.3) B91C07E2-1571-36A0-B0B0-39DAEF96A356 <9 7 6 3 1>
+  163    0 0xffffff7f95683000 0x51790    0x51790    com.apple.driver.AppleUSBAudio (860.2) 97F47819-C481-3ACB-84CF-E75B423EAE3C <162 128 116 38 37 19 8 7 6 3 1>

@@ -80,6 +80,11 @@ enum CCDSchedulerService {
         readString(statName).flatMap(CCDSchedulerStatus.parse)
     }
 
+    /// The raw `debug.ccd_stat` line, for reports; nil when the kext is not loaded.
+    static func readStat() -> String? {
+        readString(statName)
+    }
+
     static func readLog() -> String? {
         readString(logName)?.trimmingCharacters(in: .whitespacesAndNewlines)
     }

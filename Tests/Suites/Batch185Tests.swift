@@ -228,20 +228,24 @@ enum Batch185Tests {
     // MARK: Displays: routes, virtual displays and capture detection
 
     private static func displayRouteChecks(_ suite: TestSuite) {
-        suite.expect(BrightnessSupport.systemRouteRecheckDelay(attempt: 1) == 2
-                        && BrightnessSupport.systemRouteRecheckDelay(attempt: 2) == 5
-                        && BrightnessSupport.systemRouteRecheckDelay(attempt: 3) == 15,
-                     "a display the system stopped answering for is asked about again three times")
-        suite.expect(BrightnessSupport.systemRouteRecheckDelay(attempt: 0) == nil
-                        && BrightnessSupport.systemRouteRecheckDelay(attempt: 4) == nil,
-                     "after the third attempt the display is left to its own control")
+        var rechecks = BrightnessSupport.SystemRouteRechecks()
+        suite.expect(rechecks.record(online: [7], fingerprints: [7: "a"], responses: [7: false], now: 0) == nil,
+                     "a display the system never answered for is left to its own control")
+        _ = rechecks.record(online: [7], fingerprints: [7: "a"], responses: [7: true], now: 0)
+        suite.expect(rechecks.record(online: [7], fingerprints: [7: "a"], responses: [7: false], now: 1) == 2,
+                     "a display the system stopped answering for is asked about again")
+        suite.expect(rechecks.record(online: [7], fingerprints: [7: "a"], responses: [7: false], now: 2) == 1,
+                     "a scan before the deadline waits for the same recheck")
+        suite.expect(rechecks.record(online: [7], fingerprints: [7: "b"], responses: [7: false], now: 3) == nil,
+                     "a replaced monitor does not inherit the retry budget")
 
-        suite.expect(ExtraBrightnessSupport.isNativeCaptureProcess("screencapture")
-                        && ExtraBrightnessSupport.isNativeCaptureProcess("screencaptureui"),
+        suite.expect(ExtraBrightnessSupport.isNativeCaptureWindow("screencapture", 1498)
+                        && ExtraBrightnessSupport.isNativeCaptureWindow("screencaptureui", 1498),
                      "the system capture tools count as a capture in progress")
-        suite.expect(!ExtraBrightnessSupport.isNativeCaptureProcess("ScreenshotControls")
-                        && !ExtraBrightnessSupport.isNativeCaptureProcess("RyzenStatus"),
-                     "capture detection ignores the persistent Screenshot controls extension")
+        suite.expect(!ExtraBrightnessSupport.isNativeCaptureWindow("ScreenshotControls", 1498)
+                        && !ExtraBrightnessSupport.isNativeCaptureWindow("RyzenStatus", 1498)
+                        && !ExtraBrightnessSupport.isNativeCaptureWindow("screencapture", 0),
+                     "capture detection ignores other processes and other window layers")
 
         // A dock's virtual monitor can report the same identity as a real
         // monitor of the same model connected beside it.
@@ -547,13 +551,14 @@ enum Batch185Tests {
     private static func captureAndMediaChecks(_ suite: TestSuite) {
         let captureTools = ScreenCaptureTool.allCases
         let withoutText = captureTools.filter { $0 != .text }
-        suite.expect(captureTools.compactMap { $0.shortcutKey(in: captureTools) } == ["1", "2", "3", "4", "5"],
+        suite.expect(captureTools.compactMap { $0.shortcutKey(in: captureTools) } == ["1", "2", "3", "4", "5", "6"],
                      "number keys follow the capture tools in order")
-        suite.expect(withoutText.compactMap { $0.shortcutKey(in: withoutText) } == ["1", "2", "3", "4"],
+        suite.expect(withoutText.compactMap { $0.shortcutKey(in: withoutText) } == ["1", "2", "3", "4", "5"],
                      "number keys follow available capture tools without gaps")
         suite.expect(ScreenCaptureTool.matchingShortcut("3", in: withoutText) == .color
                         && ScreenCaptureTool.matchingShortcut("4", in: withoutText) == .scrolling
-                        && ScreenCaptureTool.matchingShortcut("5", in: withoutText) == nil,
+                        && ScreenCaptureTool.matchingShortcut("5", in: withoutText) == .qr
+                        && ScreenCaptureTool.matchingShortcut("6", in: withoutText) == nil,
                      "a number key picks the tool shown under that number")
 
         let small = MediaImageResizeMode.exact(width: 144, height: 144)

@@ -171,9 +171,13 @@ enum MixerRoutingSupport {
 
     static let systemDefaultSelectionID = "__system_default__"
     static let finderBundleIdentifier = "com.apple.finder"
-    static let otherAudioName = "Other / System audio"
-    static let otherAudioRowIdentity = MixerRowIdentity(rowID: otherAudioName,
-                                                        persistenceID: otherAudioName)
+    /// Row for audio whose process has no regular-app owner, such as an iOS
+    /// Simulator running under launchd_sim. The id is fixed so a
+    /// saved volume, route or hidden state survives a language change; the
+    /// label shown comes from `mixerOtherAudioName`.
+    static let otherAudioPersistenceID = "__other_audio__"
+    static let otherAudioRowIdentity = MixerRowIdentity(rowID: otherAudioPersistenceID,
+                                                        persistenceID: otherAudioPersistenceID)
 
     private static let forbiddenScalars = CharacterSet.controlCharacters.union(.newlines)
 
@@ -366,14 +370,15 @@ enum MixerRoutingSupport {
         volume < 0.005
     }
 
-    /// Inactive apps with a custom volume or output remain visible so hiding
-    /// idle rows can never conceal a setting the user may want to undo.
+    /// Inactive apps with a custom volume, pan or output remain visible so
+    /// hiding idle rows can never conceal a setting the user may want to undo.
     static func shouldShowApp(isPlaying: Bool,
                               volume: Double,
+                              pan: Double = 0,
                               selectedOutputDeviceUID: String?,
                               hideInactiveApps: Bool) -> Bool {
         guard hideInactiveApps else { return true }
-        return isPlaying || !isUnity(volume) || selectedOutputDeviceUID != nil
+        return isPlaying || !isUnity(volume) || !MixerBalance.isCentred(pan) || selectedOutputDeviceUID != nil
     }
 
     /// Turns the text entered beside a mixer slider into its level. The field
@@ -559,9 +564,9 @@ enum MixerRoutingSupport {
     /// The tapped copy runs about 28 ms behind the app's own output, and the
     /// system switches between the two without a ramp, so dropping the tap
     /// while the app plays cuts the sound for a moment every time a slider
-    /// passes through 100%. At unity the tap plays the app
-    /// untouched, so keeping it changes nothing audible; once the app goes
-    /// quiet the next pass removes it, where the switch cannot be heard.
+    /// passes through 100%. While retained at unity, the tap
+    /// still adds its latency and peak limiting. An explicit reset releases it,
+    /// as does the next reconcile pass after the app goes quiet.
     static func keepsTapAtUnity(volume: Double, isPlaying: Bool, engineMatchesRoute: Bool) -> Bool {
         isUnity(volume) && isPlaying && engineMatchesRoute
     }

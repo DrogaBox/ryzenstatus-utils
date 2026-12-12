@@ -60,8 +60,9 @@ enum NotchMascotLabTests {
         suite.expect(NotchMascotWearables.behindBody(.batteryPack) && NotchMascotWearables.behindBody(.raincoat)
                      && NotchMascotWearables.coversHead(.lightningRod),
                      "the battery and the raincoat go behind the body, the rod covers the head")
-        suite.expect(Array(NotchMascotAccessory.wardrobe.suffix(items.count)) == items,
-                     "the lab and then mayhem come last in the wardrobe")
+        let after = NotchMascotAccessory.theaterItems
+        suite.expect(Array(NotchMascotAccessory.wardrobe.suffix(items.count + after.count)) == items + after,
+                     "the lab and then mayhem come after the fair, and the theater after them")
         suite.expect(Set(items.map(\.rawValue)).count == 48
                      && items.allSatisfy { NotchMascotAccessory(rawValue: $0.rawValue) == $0 },
                      "each is kept by a name of its own, so what is bought is saved and read back")

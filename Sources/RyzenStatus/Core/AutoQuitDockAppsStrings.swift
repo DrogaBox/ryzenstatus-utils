@@ -35,9 +35,9 @@ extension FeatureStrings {
 
 extension AutoQuitDockAppsStrings {
     static let enUS = AutoQuitDockAppsStrings(
-        listTitle: "Menu bar apps to quit",
+        listTitle: "Menu Bar Apps to Quit",
         caption: "Menu bar apps stay open by default. Apps you select here can quit after their last window closes while they are in the Dock. Exceptions still keep them open.",
-        addButton: "Add an app…",
+        addButton: "Add an App…",
         removeButton: "Remove",
         emptyNote: "No menu bar apps available to add."
     )

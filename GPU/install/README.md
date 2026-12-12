@@ -126,6 +126,7 @@ The checks run in this order. `install` runs the same checks and stops if one fa
 | Authenticated-root disabled | macOS normally refuses to boot from a system volume that was changed. `csrutil authenticated-root status` must say `disabled`. You turn it off from Recovery with `csrutil authenticated-root disable` |
 | macOS accepts the plug-ins | Safari decodes video in protected Apple programs that refuse plug-ins not signed by Apple. One of the four options below must allow these exact plug-ins; `check` verifies them before anything is installed |
 | Supported AMD GPU | A warning only. Radeon RX 6800, 6800 XT and 6900 XT (Navi 21), plus RX 6950 XT and RX 6900 XT XTXH when OpenCore presents them as `0x73BF` (never run); see [docs/hardware.md](../docs/hardware.md) |
+| NootRX | A warning only, shown when NootRX is loaded. NootRX loads GPU firmware of its own in place of Apple's, and the decoders were only tested with Apple's. When Apple's driver supports the card by itself (its device ID is in `AMDRadeonX6000.kext`'s `IOPCIMatch`, such as the RX 6600 at `0x73FF`), it says NootRX is not needed there and to try WhateverGreen if videos freeze the Mac |
 | System video plug-ins intact | Apple's own plug-ins must all be in `/System/Library/Video/Plug-Ins`. If some are missing, `repair` puts them back |
 | Decoder bundles present | `decode/build` must hold both plug-ins. Run `./build.sh decode` |
 | No macOS update staged | A warning only. Software Update has staged a macOS update (a `com.apple.os.update-MSUPrepareUpdate` snapshot), or it downloads updates by itself (`AutomaticDownload`). A staged update sets the system volume back at the next boot and undoes an install; see [Why a change can be undone at the next boot](#why-a-change-can-be-undone-at-the-next-boot). `install` and `repair` refuse while an update is staged |
@@ -376,7 +377,11 @@ reboot.
 
 Without `--efi` the script takes the EFI partition OpenCore says it started from. OpenCore
 only says so when `Misc > Security > ExposeSensitiveData` has bit `0x1`; otherwise the
-script takes the only partition that holds OpenCore. When there are several and it cannot
+script takes the only partition that holds OpenCore. When there are several, it compares
+each copy's `Kernel > Add` with the kexts this Mac is running: the copy with the same
+versions is the one this Mac started from (an old copy on another disk holds older versions
+of some of them). When the copies are identical it takes the one on the disk macOS runs
+from and says that this is a guess, naming the other partition. When even that cannot
 tell, it lists them and stops: run it again with `--efi diskNsM`. `--efi-folder DIR` works
 on a folder that holds `EFI/OC` instead, such as a USB stick that is already mounted, or a
 copy. `check` says so before any install, when it can tell without mounting anything: a

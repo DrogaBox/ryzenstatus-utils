@@ -9,7 +9,7 @@ import SwiftUI
 /// The families the wardrobe keeps its things in: what the levels bring,
 /// then every batch the shop has sold, in the order they came to it.
 enum NotchMascotWardrobeFamily: Int, CaseIterable, Identifiable {
-    case levels, wonderBoy, curiosities, dance, toys, party, oddities, workshop, fair, lab, mayhem
+    case levels, wonderBoy, curiosities, dance, toys, party, oddities, workshop, fair, lab, mayhem, theater
 
     var id: Int { rawValue }
 
@@ -26,6 +26,7 @@ enum NotchMascotWardrobeFamily: Int, CaseIterable, Identifiable {
         case .fair: return NotchMascotAccessory.fairItems
         case .lab: return NotchMascotAccessory.labItems
         case .mayhem: return NotchMascotAccessory.mayhemItems
+        case .theater: return NotchMascotAccessory.theaterItems
         }
     }
 
@@ -40,8 +41,8 @@ enum NotchMascotWardrobeFamily: Int, CaseIterable, Identifiable {
 
     static func of(_ item: NotchMascotAccessory) -> NotchMascotWardrobeFamily? { byItem[item] }
 
-    /// The two newest batches, marked so they are found among the rest.
-    var isNew: Bool { self == .lab || self == .mayhem }
+    /// The newest batch, marked so it is found among the rest.
+    var isNew: Bool { self == .theater }
 
     var symbol: String {
         switch self {
@@ -56,6 +57,7 @@ enum NotchMascotWardrobeFamily: Int, CaseIterable, Identifiable {
         case .fair: return "tent.fill"
         case .lab: return "flask.fill"
         case .mayhem: return "burst.fill"
+        case .theater: return "theatermasks.fill"
         }
     }
 }
@@ -447,13 +449,12 @@ struct NotchMascotWardrobeBrowser: View {
     }
 
     /// Opens what matters at first: in families, the one worn now and the
-    /// two newest; sorted any other way, the first shelf.
+    /// newest; sorted any other way, the first shelf.
     private func seed() {
         closedWhileFiltering = []
         switch sort {
         case .family:
-            var open: Set<String> = ["family-\(NotchMascotWardrobeFamily.lab.rawValue)",
-                                     "family-\(NotchMascotWardrobeFamily.mayhem.rawValue)"]
+            var open: Set<String> = ["family-\(NotchMascotWardrobeFamily.theater.rawValue)"]
             if let worn = wornItem, let family = NotchMascotWardrobeFamily.of(worn) { open.insert("family-\(family.rawValue)") }
             opened = open
         case .rarity, .price, .name:
@@ -543,7 +544,7 @@ struct NotchMascotWardrobeBrowser: View {
         let canWear = wearable(item)
         return NotchMascotWardrobeTile(accessory: item, worn: wornItem == item, inspected: inspected == item,
                                        unlocked: canWear, rarity: item.isPurchasable ? item.rarity : nil,
-                                       isNew: item.isLabItem || item.isMayhemItem, title: tileTitle(item, canWear: canWear)) {
+                                       isNew: item.isTheaterItem, title: tileTitle(item, canWear: canWear)) {
             if canWear { wear(item) }
             withAnimation(animation) { inspected = item }
         }

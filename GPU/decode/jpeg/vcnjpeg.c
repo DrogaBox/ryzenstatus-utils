@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "jpegprep.h"
+#include "vtglobal.h"
 
 int vcnjpeg_gpu_armed = 0;
 
@@ -43,6 +44,7 @@ struct VcnJpeg {
                      // ja_picture)
   size_t surfaceCap;
   CVPixelBufferPoolRef pool;
+  bool globalSurfaces;  // vcnjpeg_set_global_surfaces
   uint32_t poolW, poolH;
   OSType poolFormat;
   int failure;
@@ -183,6 +185,15 @@ void vcnjpeg_destroy(VcnJpeg* d) {
   free(d);
 }
 
+void vcnjpeg_set_global_surfaces(VcnJpeg* d, bool on) {
+  if (d->globalSurfaces == on) return;
+  d->globalSurfaces = on;
+  if (d->pool) {  // made without the flag: the next frame makes a new one
+    CVPixelBufferPoolRelease(d->pool);
+    d->pool = NULL;
+  }
+}
+
 static CVPixelBufferRef new_target(VcnJpeg* d, uint32_t w, uint32_t h,
                                    OSType format) {
   if (d->pool && (d->poolW != w || d->poolH != h || d->poolFormat != format)) {
@@ -192,6 +203,12 @@ static CVPixelBufferRef new_target(VcnJpeg* d, uint32_t w, uint32_t h,
   if (!d->pool) {
     CFDictionaryRef a = attributes(w, h, format);
     if (!a) return NULL;
+    if (d->globalSurfaces) {  // the client asked for them (vtglobal.h)
+      CFDictionaryRef g = vcn_copy_attrs_global(a);
+      CFRelease(a);
+      a = g;
+      if (!a) return NULL;
+    }
     CVReturn r = CVPixelBufferPoolCreate(NULL, NULL, a, &d->pool);
     CFRelease(a);
     if (r) {

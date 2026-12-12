@@ -6,7 +6,7 @@ Before you reach out, the [documentation](#documentation) below answers most of 
 
 ## Report a bug
 
-Open the bug report form from the [new issue](https://github.com/DrogaBox/ryzenstatus-utils/issues/new/choose) page. Please bring your RyzenStatus version from Settings under About, your macOS version, and clear steps to reproduce. The notes on [reporting a useful bug](docs/TROUBLESHOOTING.md#reporting-a-useful-bug) spell out what helps.
+Open the bug report form from the [new issue](https://github.com/DrogaBox/ryzenstatus-utils/issues/new/choose) page. Please bring your RyzenStatus version from Settings under About, your macOS version, and clear steps to reproduce. For anything on the AMD pages, attach the report from **Copy Validation Report** in Settings › AMD Ryzen › Hardware Validation; it lists your processor, the kext versions and what the driver found. The notes on [reporting a useful bug](docs/TROUBLESHOOTING.md#reporting-a-useful-bug) spell out what helps.
 
 ## Request a feature
 
@@ -22,6 +22,10 @@ Please keep security vulnerabilities out of public issues. The [security policy]
 - [Privacy](docs/PRIVACY.md), what does and does not leave your Mac
 - [Permissions](docs/PERMISSIONS.md), every macOS permission explained
 - [Troubleshooting](docs/TROUBLESHOOTING.md), the common fixes
+- [Installing and updating the AMD kexts](docs/KEXTS.md), adding or replacing the pair in your EFI safely
+- [Glossary](docs/GLOSSARY.md), the AMD terms used in the app
+- [One CCD per app](docs/CCD_SCHEDULER.md), the optional scheduler kext
+- [GPU control](docs/GPU_CONTROL.md) and [AMD Radeon RX 6000](GPU/README.md), the GPU parts
 - [Contributing](CONTRIBUTING.md), building and contributing
 
 ## Supporting the project

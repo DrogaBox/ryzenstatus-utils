@@ -33,7 +33,7 @@ final class NotchMascotWearables {
         case .topHat, .beanie, .crown, .witchHat, .santaHat, .partyHat, .headphones,
              .cap, .cowboyHat, .chefHat, .halo, .knightHelm, .vikingHelm,
              .trafficCone, .tinfoilHat, .unicornHorn, .jesterHat, .crackerCrown, .ufoHat, .beeHalo,
-             .hardHat, .astronautHelmet, .graduationCap, .flowerCrown, .lightningRod: return true
+             .hardHat, .astronautHelmet, .graduationCap, .flowerCrown, .lightningRod, .magicHat: return true
         default: return false
         }
     }
