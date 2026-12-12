@@ -102,6 +102,8 @@ if [[ ${1:-} == tests ]]; then
     vc1/vc1parse.c vc1/vcnvc1.c mpeg4/mpeg4parse.c mpeg4/vcnmpeg4.c common/vcnlegacy.c common/vcndriver.c \
     common/vcnsession.c -framework CoreFoundation -framework CoreVideo -framework IOKit -framework IOSurface \
     -o $T/legacyparse
+  # The HEVC parser and the VCN message built from it (VCN HEVC plan, batches A and B).
+  xcrun clang $TFLAGS -Ihevc tests/hevcparse.c hevc/hevcparse.c hevc/vcnhevc.c -o $T/hevcparse
   # The MPEG-2, VC-1 and MPEG-4 codec layers on a stand-in for the session: what each stream sends to the
   # firmware and which picture comes back.
   xcrun clang $TFLAGS -Icommon -Impeg2 -Ivc1 -Impeg4 tests/layertest.c mpeg2/mpeg2parse.c mpeg2/vcnmpeg2.c \
