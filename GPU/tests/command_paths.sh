@@ -25,8 +25,9 @@ ROOT=${0:A:h:h}
 # writes to, a log, a device - and not this test's business.
 BINS=(/bin /sbin /usr/bin /usr/sbin /usr/libexec)
 alt=${(j:|:)BINS}
-# The installer creates these folders itself, so naming them is not a mistake.
-CREATED=(/usr/local/bin /usr/local/libexec /Library/Video/Plug-Ins)
+# The installer creates these folders itself, so naming them is not a mistake. The GPU commands
+# go to /Library/PrivilegedHelperTools and are linked in /usr/local/bin.
+CREATED=(/usr/local/bin /usr/local/libexec /Library/PrivilegedHelperTools /Library/Video/Plug-Ins)
 
 if (( $# )); then
   files=($@)
@@ -46,8 +47,9 @@ for f in $files; do
     failed=1
     continue
   fi
-  # "line:path", one per match: /usr/local/bin/gpucontrol is skipped by the boundary, since the
-  # installer fills that folder and the file is not a command anyone runs.
+  # "line:path", one per match: /usr/local/bin/gpucontrol and
+  # /Library/PrivilegedHelperTools/gpucontrol are skipped by the boundary, since the installer
+  # writes those files and neither is a command anyone runs from a fixed system folder.
   hits=$(grep -noE "(^|[^-A-Za-z0-9_./])($alt)/[A-Za-z0-9_+.-]+" "$f" 2>/dev/null || true)
   for hit in ${(f)hits}; do
     line=${hit%%:*}

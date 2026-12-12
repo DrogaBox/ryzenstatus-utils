@@ -30,12 +30,12 @@ enum GPUControlBootArmTests {
                      "a system daemon, root's folder")
 
         let script = GPUControlBootArm.script()
-        suite.expect(script.contains("tool='/usr/local/bin/gpucontrol'") && script.contains("\"$tool\" arm"),
+        suite.expect(script.contains("tool='/Library/PrivilegedHelperTools/gpucontrol'") && script.contains("\"$tool\" arm"),
                      "the same fixed command as the button")
         suite.expect(script.contains("identifier \"com.droga.gpucontrol\"") && script.contains("-perm +022")
                         && script.contains("-perm +6000") && script.contains("-user 0"),
                      "the button's checks: signature, no group or other write, no setuid, root's")
-        suite.expect(script.contains("'/usr/local/bin' '/usr/local' '/usr' '/'"), "every folder up to /")
+        suite.expect(script.contains("'/Library/PrivilegedHelperTools' '/Library' '/'"), "every folder up to /")
         suite.expect(script.contains("-lt 120") && script.contains("/bin/sleep 5"), "10 min of tries, 5 s apart")
 
         // The install command carries the list as base64 and nothing else to quote.
@@ -152,7 +152,7 @@ enum GPUControlBootArmTests {
         input.isChangingBootArm = true
         suite.expect(!GPUControlPageContent.bootArmEnabled(input), "dimmed while the dialog is up")
         input.isChangingBootArm = false
-        input.armTool = .unsafe(.writable, path: "/usr/local/bin")
+        input.armTool = .unsafe(.writable, path: "/Library/PrivilegedHelperTools")
         input.bootArm = true
         suite.expect(GPUControlPageContent.showsBootArm(input) && GPUControlPageContent.bootArmEnabled(input),
                      "installed: can always be turned off, even when the tool is no longer sound")
