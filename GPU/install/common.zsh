@@ -5,6 +5,7 @@
 #   checks      add_check collects the result of each check, as text and as JSON
 #   loading     what lets the decoder plug-ins into Safari's media processes
 #   EFI         finding, mounting and unmounting the OpenCore EFI partition
+#   staging     a package or a part's build folder, copied and checked before root uses it
 
 # ---- quarantine ------------------------------------------------------------------------------
 # sudo keeps the caller's PATH on macOS: only the system's own tools, whatever is in it
@@ -106,45 +107,122 @@ gpu_dir_unsafe() { # folder
 }
 
 # Copies a package into a new root-only folder, makes the copy root-owned and checks every
-# file against its SHA256SUMS. Sets STAGE_PKG to the copy; stage_cleanup removes it.
+# file against its SHA256SUMS. Sets STAGE_PKG to the copy; stage_cleanup removes every copy
+# made in the run. With "listed", the folder is the build folder of a part, which holds what
+# no installer takes from it as well (object files, test programs): only the files its
+# SHA256SUMS names stay in the copy, and the reason of a refusal goes into STAGE_WHY for the
+# script that asked to show, instead of to stderr.
 STAGE_PKG=""
-stage_package() { # package folder
-  local src=$1 dst listed present
+STAGE_DIRS=()
+STAGE_WHY=""
+# stage_package's way of refusing: the reason in STAGE_WHY, and on stderr as well unless the
+# caller shows it itself. It returns 1, and so does the line that calls it.
+stage_refuse() { # listed|package reason
+  STAGE_WHY=$2
+  [[ $1 == listed ]] || print -r -u2 -- "$2"
+  return 1
+}
+stage_package() { # package folder [listed]
+  local src=$1 keep=${2:-package} dst listed present
   STAGE_PKG=""
-  [[ $EUID -eq 0 ]] || { print -r -u2 -- "only root can stage a package"; return 1; }
-  [[ -f $src/SHA256SUMS && ! -L $src/SHA256SUMS ]] ||
-    { print -r -u2 -- "$src has no SHA256SUMS"; return 1; }
-  dst=$(/usr/bin/mktemp -d /private/tmp/ryzenstatus-pkg.XXXXXX) || return 1
-  /bin/chmod 700 "$dst" || { /bin/rm -rf "$dst"; return 1; }
+  STAGE_WHY=""
+  [[ $EUID -eq 0 ]] || { stage_refuse $keep "only root can stage a package"; return 1; }
+  [[ -f $src/SHA256SUMS && ! -L $src/SHA256SUMS ]] || { stage_refuse $keep "$src has no SHA256SUMS"; return 1; }
+  dst=$(/usr/bin/mktemp -d /private/tmp/ryzenstatus-pkg.XXXXXX 2>/dev/null) ||
+    { stage_refuse $keep "could not make a folder in /private/tmp for a copy of $src"; return 1; }
+  if ! /bin/chmod 700 "$dst"; then
+    /bin/rm -rf "$dst"
+    stage_refuse $keep "could not make the folder of the copy of $src root-only"
+    return 1
+  fi
   if ! /usr/bin/ditto --norsrc --noextattr "$src" "$dst/pkg"; then
     /bin/rm -rf "$dst"
-    print -r -u2 -- "could not copy $src"
+    stage_refuse $keep "could not copy $src"
     return 1
   fi
   if ! /usr/sbin/chown -R root:wheel "$dst/pkg" || ! /bin/chmod -R go-w "$dst/pkg" ||
      ! /bin/chmod -R -N "$dst/pkg" 2>/dev/null; then
     /bin/rm -rf "$dst"
-    print -r -u2 -- "could not make the copy of $src root-owned"
+    stage_refuse $keep "could not make the copy of $src root-owned"
+    return 1
+  fi
+  if [[ $keep == listed ]] && ! stage_keep_listed "$dst/pkg"; then
+    /bin/rm -rf "$dst"
+    stage_refuse $keep "the copy of $src could not be reduced to the files of its SHA256SUMS"
     return 1
   fi
   if ! (cd "$dst/pkg" && /usr/bin/shasum -a 256 -c -s SHA256SUMS) ||
      [[ -n $(/usr/bin/find "$dst/pkg" -type l -print -quit) ]]; then
     /bin/rm -rf "$dst"
-    print -r -u2 -- "the copy of $src does not match its SHA256SUMS"
+    stage_refuse $keep "the copy of $src does not match its SHA256SUMS"
     return 1
   fi
   listed=$(cd "$dst/pkg" && /usr/bin/awk '{ sub(/^[0-9a-f]+  /, ""); print }' SHA256SUMS | LC_ALL=C /usr/bin/sort)
   present=$(cd "$dst/pkg" && /usr/bin/find . -type f ! -path ./SHA256SUMS -print | LC_ALL=C /usr/bin/sort)
   if [[ $listed != "$present" ]]; then
     /bin/rm -rf "$dst"
-    print -r -u2 -- "SHA256SUMS does not list exactly the files of $src"
+    stage_refuse $keep "SHA256SUMS does not list exactly the files of $src"
     return 1
   fi
+  STAGE_DIRS+=($dst)
   STAGE_PKG=$dst/pkg
 }
+# Leaves in a copy only the regular files its SHA256SUMS names, and the folders they are in:
+# what the list does not name goes, and so does every link and anything that is not a file.
+stage_keep_listed() { # copy
+  local f
+  local -A named
+  while IFS= read -r f; do named[$f]=1; done < <(cd "$1" && /usr/bin/awk '{ sub(/^[0-9a-f]+  /, ""); print }' SHA256SUMS)
+  while IFS= read -r -d '' f; do
+    [[ -n ${named[$f]:-} && -f "$1/$f" && ! -L "$1/$f" ]] && continue
+    /bin/rm -f -- "$1/$f" || return 1
+  done < <(cd "$1" && /usr/bin/find . ! -type d ! -path ./SHA256SUMS -print0)
+  (cd "$1" && /usr/bin/find . -depth -type d -empty ! -name . -exec /bin/rmdir {} \;)
+}
 stage_cleanup() {
-  [[ -n $STAGE_PKG ]] && /bin/rm -rf "${STAGE_PKG:h}"
+  local d
+  for d in $STAGE_DIRS; do /bin/rm -rf -- "$d"; done
+  STAGE_DIRS=()
+  STAGE_OF=()
   STAGE_PKG=""
+  STAGE_DIR=""
+}
+
+# The folder a script takes the built files of a part from (decode/build, jpeg/build,
+# resolve/build). The folder itself belongs to the user. So as root, outside the app, a
+# script takes them from a checked copy: stage_package copies the folder into one of root's
+# and checks it against the SHA256SUMS the part's build wrote (tools/sums.sh). One copy per
+# folder and run. Inside the app the folder is in the copy the app made and checked before
+# the script ran, and as the user nothing runs as root from anywhere: both take the folder
+# itself.
+# Sets STAGE_DIR to the folder to use. Returns 1, with STAGE_WHY set, when root has no
+# checked copy: then nothing of the part may run or be installed.
+typeset -gA STAGE_OF
+STAGE_OF=()
+STAGE_DIR=""
+stage_build() { # folder
+  local src=${1:A}
+  STAGE_WHY=""
+  STAGE_DIR=$src
+  (( IN_APP || EUID != 0 )) && return 0
+  if [[ -z ${STAGE_OF[$src]:-} ]]; then
+    stage_package "$src" listed || return 1
+    STAGE_OF[$src]=$STAGE_PKG
+  fi
+  STAGE_DIR=${STAGE_OF[$src]}
+}
+# A built file (a kext, a helper) as root uses it: the one in the copy stage_build made of its
+# folder, or the file itself where no copy is needed. Sets STAGE_DIR to the file. Returns 1,
+# with STAGE_WHY set, when root has no checked copy of it: then it may neither run nor be
+# installed.
+stage_file() { # file
+  local f=${1:A}
+  stage_build "${f:h}" || return 1
+  if [[ $STAGE_DIR != ${f:h} && ! -e $STAGE_DIR/${f:t} ]]; then
+    STAGE_WHY="$f is not named in the SHA256SUMS of ${f:h}"
+    return 1
+  fi
+  STAGE_DIR=$STAGE_DIR/${f:t}
 }
 
 # ---- the GPU sensors' commands in /usr/local/bin ---------------------------------------------
@@ -264,12 +342,19 @@ kext_lists() { # kext-dir bundle
 # Does macOS accept these Mach-O files in a protected program right now? Asked with lvprobe
 # (decode/build/lvprobe), which loads nothing. Returns 0 yes, 1 no, 2 could not ask, and
 # sets PROBE_WHY to the kernel's reason when the answer is not yes.
+# As root, outside the app, lvprobe runs from a checked copy of its folder (stage_build),
+# never from the folder itself.
 PROBE_WHY=""
 lv_accepts() { # probe file...
-  local probe=$1 out rc
+  local probe=$1 out rc had=${#STAGE_OF}
   shift
+  stage_build "${probe:h}" || { PROBE_WHY="lvprobe was not run: ${STAGE_WHY}"; return 2; }
+  probe=$STAGE_DIR/${probe:t}
   out=$("$probe" "$@" 2>&1)
   rc=$?
+  # A copy made only to ask this is removed with the question. One a script made for its whole
+  # run, to install from as well (loader.sh), stays until the script removes it.
+  (( had )) || stage_cleanup
   PROBE_WHY=$(print -r -- "$out" | sed -n 's/^refused [^:]*: //p; s/^error   [^:]*: //p' | head -1)
   return $rc
 }
