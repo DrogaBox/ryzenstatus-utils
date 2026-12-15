@@ -65,15 +65,36 @@ static int gFails;
     }                      \
   } while (0)
 
-// Where IDA has the pieces on 26.7.3 (unslid), and the header slack there.
-static const struct {
+// Where the pieces are in each build (unslid; 26.7.3 read in IDA, 26.7.4 mapped
+// from it instruction by instruction), and the header slack there. Keyed by
+// the VideoToolbox UUID.
+typedef struct {
+  const char* vt;
   uint64_t client[kLlrcClientSites];
   uint32_t textA, textB;  // __text's offset in AppleGVA's / the driver's __TEXT
-} kWhere = {{0x7FF8158438D4, 0x7FF912F7F985}, 0xF40, 0x9E0};
+} Where;
+static const Where kWheres[] = {
+    {"4D2D150C-A1D1-32EC-A6A8-13644471BE15",
+     {0x7FF8158438D4, 0x7FF912F7F985},
+     0xF40,
+     0x9E0},  // 26.7.3 (25G342)
+    {"77355447-71A9-3825-BC86-616EC46C91EC",
+     {0x7FF8158468D4, 0x7FF912F89985},
+     0xF40,
+     0x9E0},  // 26.7.4 (25G429)
+};
+static const Where* where_for(const LlrcBuild* b) {
+  for (size_t i = 0; i < sizeof(kWheres) / sizeof(kWheres[0]); i++)
+    if (!strcmp(kWheres[i].vt, b->uuid[0])) return &kWheres[i];
+  return NULL;
+}
 
 // ---- 1, 2: table and bytes ----
 
 static void test_table(const LlrcBuild* b) {
+  const Where* w = where_for(b);
+  CHECK(w != NULL, "%s: no site addresses for this build", b->macos);
+  if (!w) return;
   for (int k = 0; k < kLlrcClientSites; k++) {
     const LlrcClientSite* s = &b->client[k];
     CHECK(s->off + 2 <= kLlrcFindLen && s->repl[0] == 0xeb &&
@@ -94,11 +115,10 @@ static void test_table(const LlrcBuild* b) {
         "setupHwRateControlParam does not start with push rbp");
   CHECK(b->ownerOff < 0 && b->ownerName && b->ownerName[0],
         "bad owner class entry");
-  CHECK(b->caveA + kLlrcCaveALen <= kWhere.textA &&
-            b->caveB + kLlrcCaveBLen <= kWhere.textB,
+  CHECK(b->caveA + kLlrcCaveALen <= w->textA &&
+            b->caveB + kLlrcCaveBLen <= w->textB,
         "a cave runs into __text (A ends at 0x%x of 0x%x, B at 0x%x of 0x%x)",
-        b->caveA + kLlrcCaveALen, kWhere.textA, b->caveB + kLlrcCaveBLen,
-        kWhere.textB);
+        b->caveA + kLlrcCaveALen, w->textA, b->caveB + kLlrcCaveBLen, w->textB);
   // llrc_build: all four UUIDs or nothing
   const char* u[kLlrcImages];
   for (int k = 0; k < kLlrcImages; k++) u[k] = b->uuid[k];
@@ -460,11 +480,14 @@ static void test_this_mac(void) {
       llrc_locate(b, img, slide, alter_map, &none, &s, why, sizeof(why));
   CHECK(r == b, "this Mac (%s): llrc_locate refused: %s", b->macos, why);
   if (!r) return;
+  const Where* w = where_for(b);
+  CHECK(w != NULL, "this Mac (%s): no site addresses for this build", b->macos);
+  if (!w) return;
   for (int k = 0; k < kLlrcClientSites; k++)
-    CHECK(s.client[k] == kWhere.client[k] + slide,
-          "client site %d at 0x%llx, IDA has 0x%llx", k,
+    CHECK(s.client[k] == w->client[k] + slide,
+          "client site %d at 0x%llx, the table of sites has 0x%llx", k,
           (unsigned long long)(s.client[k] - slide),
-          (unsigned long long)kWhere.client[k]);
+          (unsigned long long)w->client[k]);
   CHECK(s.fill == b->fillVm + slide && s.setup == b->setupVm + slide &&
             s.slot == b->vtVm + kLlrcSlotOff + slide &&
             s.caveA == img[2] + b->caveA && s.caveB == img[3] + b->caveB,
@@ -532,8 +555,8 @@ static void test_this_mac(void) {
       {"setupHwRateControlParam", s.setup, kLlrcSetupLen},
       {"vtable slot", s.slot, 8},
       {"SetConfigParam slot", s.scpSlot, 8},
-      {"AppleGVA header slack", s.caveA, kWhere.textA - b->caveA},
-      {"driver header slack", s.caveB, kWhere.textB - b->caveB},
+      {"AppleGVA header slack", s.caveA, w->textA - b->caveA},
+      {"driver header slack", s.caveB, w->textB - b->caveB},
   };
   int tried = 0, refused = 0;
   for (size_t p = 0; p < sizeof(pieces) / sizeof(pieces[0]); p++) {

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.5.1: macOS 26.7.4 final (25G429)
+
+- Kext: the HWLibs of 25G429 are the ones of 25G422 (`X6000HWLibs` `F8070234`, `X6800HWLibs`
+  `C3C1D191`), already in `kX6000Builds` and `kX6800Builds`; only their labels name 25G429.
+- Service: 25G429 added to `kPresetBuilds` and `kHevc10Builds` (`AMDRadeonVADriver2`
+  `888CDD0A-D948-3FA0-94F4-46D6B4CB01CA`, same code as 25G422 and 26.7.3; each site found once at
+  the same offsets), `kWideBuilds` (`AppleGVAHEVCEncoder` `E64B9957-1F58-3134-94D3-A16B74AB2C03`,
+  every section identical to 25G422, site `0x13601`, cave `0xE78`) and `kAsyncBuilds`.
+- cc and llrc: 25G429 added to `kCcBuilds` (VideoProcessing `01B6EC84-BB79-3897-94A3-DB6D8773A402`)
+  and `kLlrcBuilds`. None of the 5 functions that changed in VideoProcessing or the 3 blocks of
+  AppleGVA is a site; every site is the same code as on 26.7.3, instruction for instruction,
+  with only rel32 and rip displacements different, each pointing at the same symbol, stub or
+  string. `cc_locate` and `llrc_locate` find every piece once in the installer's cache. Until
+  now cc and llrc stayed off on any 26.7.4, the release candidate included. `llrc_test` keeps
+  its site addresses per build.
+- Checked from the 26.7.4 installer only; not run on a card on 26.7.4.
+
 ## 1.5.0
 
 - New service fix, *llrc* (off by default; `--llrc` or `--llrc=<apps>` turns it on, `--no-llrc` or an install

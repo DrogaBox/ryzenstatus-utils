@@ -10,7 +10,7 @@
 #
 #   --with-jpeg             the JPEG decoder: VCNJpeg.kext on the EFI and the JPEG plug-in with
 #                           the decoders (the same as VCNVT_JPEG_DECODER=1 for decoders.sh).
-#                           Off by default; macOS 26.7.3 (25G342) only.
+#                           Off by default; macOS 26.7.3 (25G342) and 26.7.4 (25G429) only.
 #   --with-legacy-decoders  the MPEG-2, VC-1 and MPEG-4 plug-ins too, with AV1 and VP9 (the
 #                           same as VCNVT_LEGACY_DECODERS=1). Off by default: they have not
 #                           run through VideoToolbox on a GPU yet. Without it, the three

@@ -222,7 +222,7 @@ bool async_make(const AsyncBuild* b, uint64_t image, uint64_t cave,
 //           of rate control "none", and send the rate control setup again when
 //           the target changes. Two caves in header slack, one 5-byte jump and
 //           one vtable slot.
-// Only one validated build: macOS 26.7.3 (all four images must match).
+// Validated builds: macOS 26.7.3 and 26.7.4 (all four images must match).
 enum { kLlrcImages = 4 };  // VideoToolbox, VideoProcessing, AppleGVA, driver
 extern const char* const kLlrcImage[kLlrcImages];
 enum { kLlrcClientSites = 2, kLlrcFindLen = 24, kLlrcTgtLen = 5 };
