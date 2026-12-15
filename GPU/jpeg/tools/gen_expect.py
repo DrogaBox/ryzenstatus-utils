@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
-"""gen_expect.py <KDK AMDRadeonX6000HWLibs> <out hwlibs_expect.hpp> <KDK AMDRadeonX6000>
+"""gen_expect.py <out hwlibs_expect.hpp> --build <name> <source> [--build <name> <source> ...]
 
-Writes the table the kext checks at load: for every function it needs, the
-symbol, its offset from the image header and its first 16 bytes, all read from
-the KDK binary of the studied build. Run by hand when a build is added; its
-output is committed as jpeg/kext/hwlibs_expect.hpp. GPU/tests/run.sh compares
-the first bytes with this Mac's kernel collection when it runs that build."""
+Writes the tables the kext checks at load: for every function it needs, the symbol, its
+offset from the image header and its first 16 bytes, for each studied macOS build. Run by
+hand when a build is added; its output is committed as jpeg/kext/hwlibs_expect.hpp.
+
+<name> is the macOS version and build, "26.7.3 (25G342)". <source> is either
+  kdk=<KDK AMDRadeonX6000HWLibs>,<KDK AMDRadeonX6000>   the two binaries of that build's KDK
+  kc=<SystemKernelExtensions.kc>                        that build's kernel collection (from
+                                                        the installer, see docs/macos-updates.md)
+Both give the same values: the collection keeps each kext's symbols and image layout.
+
+Builds that share one AMDRadeonX6000HWLibs binary (the same LC_UUID) share its table;
+AMDRadeonX6000 has one table per build. GPU/tests/run.sh compares the first bytes with this
+Mac's kernel collection when it runs a build of the table."""
 import struct, subprocess, sys, uuid
 
-BUILD = "26.7.3 (25G342)"
 # (enum name, symbol)
 FUNCS = [
     ("kStartMM", "__ZN14AmdTtlServices19startMMEngineQueuesEv"),
@@ -42,104 +49,174 @@ APPS_FUNCS = [
     ("kVideoSendPM", "__ZN35AMDRadeonX6000_AMDAccelVideoContext13sendPMCommandEPvS0_yPy"),
 ]
 HEAD = 16
+HWLIBS_ID = "com.apple.kext.AMDRadeonX6000HWLibs"
+X6000_ID = "com.apple.kext.AMDRadeonX6000"
 
 
-def macho_info(path):
-    """(uuid bytes, __TEXT vmaddr, [(vmaddr, vmsize, fileoff)]) of a thin x86_64 Mach-O."""
-    d = open(path, "rb").read()
-    magic, _, _, _, ncmds, _, _, _ = struct.unpack_from("<IiiIIIII", d, 0)
-    assert magic == 0xFEEDFACF, "not a 64-bit Mach-O"
-    p, uid, segs, text = 32, None, [], None
-    for _ in range(ncmds):
-        cmd, size = struct.unpack_from("<II", d, p)
-        if cmd == 0x1B:
-            uid = d[p + 8:p + 24]
-        elif cmd == 0x19:
-            name = d[p + 8:p + 24].split(b"\0")[0].decode()
-            vmaddr, vmsize, fileoff, _ = struct.unpack_from("<QQQQ", d, p + 24)
-            segs.append((vmaddr, vmsize, fileoff))
-            if name == "__TEXT":
-                text = vmaddr
-        p += size
-    return d, uid, text, segs
+class Image:
+    """One kext image: its LC_UUID, __TEXT address, segments and defined symbols."""
+
+    def __init__(self, data, at, symbols=None):
+        self.d = data
+        magic, _, _, _, ncmds, _, _, _ = struct.unpack_from("<IiiIIIII", data, at)
+        assert magic == 0xFEEDFACF, "not a 64-bit Mach-O"
+        p, self.uuid, self.segs, self.text, symtab = at + 32, None, [], None, None
+        for _ in range(ncmds):
+            cmd, size = struct.unpack_from("<II", data, p)
+            if cmd == 0x1B:
+                self.uuid = data[p + 8:p + 24]
+            elif cmd == 0x19:
+                name = data[p + 8:p + 24].split(b"\0")[0].decode()
+                vmaddr, vmsize, fileoff, filesize = struct.unpack_from("<QQQQ", data, p + 24)
+                self.segs.append((vmaddr, min(vmsize, filesize), fileoff))
+                if name == "__TEXT":
+                    self.text = vmaddr
+            elif cmd == 0x2:
+                symtab = struct.unpack_from("<4I", data, p + 8)
+            p += size
+        self.syms = symbols if symbols is not None else self._symtab(symtab)
+
+    def _symtab(self, symtab):
+        symoff, nsyms, stroff, strsize = symtab
+        out = {}
+        for i in range(nsyms):
+            strx, ntype, sect, _, value = struct.unpack_from("<IBBHQ", self.d, symoff + 16 * i)
+            if ntype & 0xE0 or sect == 0 or strx >= strsize:
+                continue
+            start = stroff + strx
+            out[self.d[start:self.d.index(b"\0", start)].decode("latin1")] = value
+        return out
+
+    def read(self, addr, n):
+        for vmaddr, size, fileoff in self.segs:
+            if vmaddr <= addr < vmaddr + size:
+                return self.d[fileoff + addr - vmaddr:fileoff + addr - vmaddr + n]
+        raise SystemExit("address 0x%x is in no segment" % addr)
+
+    def rows(self, funcs, where):
+        rows = []
+        for enum, sym in funcs:
+            if sym not in self.syms:
+                raise SystemExit("symbol missing in %s: %s" % (where, sym))
+            rows.append((enum, sym, self.syms[sym] - self.text, self.read(self.syms[sym], HEAD)))
+        return rows
 
 
-def symbols(path):
-    out = {}
+def kdk_image(path):
+    """A thin x86_64 KDK binary; its symbols come from nm."""
+    syms = {}
     for line in subprocess.run(["nm", path], capture_output=True, text=True).stdout.splitlines():
         parts = line.split()
         if len(parts) == 3 and parts[1] in "tTsSdD":
-            out[parts[2]] = int(parts[0], 16)
-    return out
+            syms[parts[2]] = int(parts[0], 16)
+    return Image(open(path, "rb").read(), 0, syms)
 
 
-def read_at(d, segs, addr, n):
-    for vmaddr, vmsize, fileoff in segs:
-        if vmaddr <= addr < vmaddr + vmsize:
-            return d[fileoff + addr - vmaddr:fileoff + addr - vmaddr + n]
-    raise SystemExit("address 0x%x is in no segment" % addr)
+def kc_image(path, bundle):
+    """One kext of a kernel collection (MH_FILESET), found by its LC_FILESET_ENTRY."""
+    d = open(path, "rb").read()
+    _, _, _, filetype, ncmds, _, _, _ = struct.unpack_from("<IiiIIIII", d, 0)
+    assert filetype == 0xC, "%s is not a kernel collection" % path
+    p = 32
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from("<II", d, p)
+        if cmd == 0x80000035:
+            _, fileoff, name_off, _ = struct.unpack_from("<2Q2I", d, p + 8)
+            if d[p + name_off:p + size].split(b"\0", 1)[0].decode() == bundle:
+                return Image(d, fileoff)
+        p += size
+    raise SystemExit("no %s in %s" % (bundle, path))
 
 
-def table(path, funcs=None):
-    d, uid, text, segs = macho_info(path)
-    syms = symbols(path)
-    rows = []
-    for enum, sym in (FUNCS if funcs is None else funcs):
-        if sym not in syms:
-            raise SystemExit("symbol missing in %s: %s" % (path, sym))
-        rows.append((enum, sym, syms[sym] - text, read_at(d, segs, syms[sym], HEAD)))
-    return uid, rows
+def images(source):
+    kind, _, rest = source.partition("=")
+    if kind == "kdk":
+        hw, x6 = rest.split(",")
+        return kdk_image(hw), kdk_image(x6)
+    if kind == "kc":
+        return kc_image(rest, HWLIBS_ID), kc_image(rest, X6000_ID)
+    raise SystemExit("source must be kdk=<hwlibs>,<x6000> or kc=<collection>: " + source)
+
+
+def u(b):
+    return str(uuid.UUID(bytes=b)).upper()
+
+
+def bytes_c(b):
+    return ", ".join("0x%02x" % x for x in b)
+
+
+def functions_c(rows, indent):
+    return "\n".join('%s{"%s",\n%s 0x%x,\n%s {%s}},' % (indent, sym, indent, off, indent, bytes_c(head))
+                     for _, sym, off, head in rows)
+
+
+def enum_c(name, rows, count):
+    return "enum %s : size_t {\n%s\n  %s\n};\n" % (name, "\n".join("  %s," % r[0] for r in rows), count)
+
+
+def main(argv):
+    if len(argv) < 5 or (len(argv) - 2) % 3 or any(argv[i] != "--build" for i in range(2, len(argv), 3)):
+        print(__doc__, file=sys.stderr)
+        return 1
+    out = argv[1]
+    builds = [(argv[i + 1], argv[i + 2]) for i in range(2, len(argv), 3)]
+    hwlibs = []  # ([names], uuid, rows, decode rows)
+    x6000 = []   # (name, uuid, hwlibs index, power rows, apps rows)
+    for name, source in builds:
+        hw, x6 = images(source)
+        rows, drows = hw.rows(FUNCS, name), hw.rows(DECODE_FUNCS, name)
+        prows, arows = x6.rows(POWER_FUNCS, name), x6.rows(APPS_FUNCS, name)
+        for index, h in enumerate(hwlibs):
+            if h[1] == hw.uuid:
+                if (h[2], h[3]) != (rows, drows):
+                    raise SystemExit("one HWLibs UUID, two different tables: " + name)
+                h[0].append(name)
+                break
+        else:
+            hwlibs.append(([name], hw.uuid, rows, drows))
+            index = len(hwlibs) - 1
+        x6000.append((name, x6.uuid, index, prows, arows))
+    rows, drows = hwlibs[0][2], hwlibs[0][3]
+    prows, arows = x6000[0][3], x6000[0][4]
+    o = ["// Generated by tools/gen_expect.py for %s. Do not edit." % ", ".join(n for n, _ in builds),
+         "#pragma once\n#include <stddef.h>\n#include <stdint.h>\n\nnamespace hwx {\n",
+         enum_c("Index", rows, "kCount"),
+         "// the decode job",
+         enum_c("DecodeIndex", drows, "kDecodeCount"),
+         "// the power request: in AMDRadeonX6000",
+         enum_c("PowerIndex", prows, "kPowerCount"),
+         "// the door for apps: also in AMDRadeonX6000",
+         enum_c("AppsIndex", arows, "kAppsCount"),
+         "struct Function {\n  const char* symbol;\n  size_t offset;     // from the image header\n"
+         "  uint8_t head[%d];  // the function's first bytes\n};\n" % HEAD,
+         "// AMDRadeonX6000HWLibs, one entry per binary (LC_UUID), named by the builds that ship it.",
+         "struct HWLibsBuild {\n  const char* builds;\n  uint8_t uuid[16];\n  Function functions[kCount];\n"
+         "  Function decodeFunctions[kDecodeCount];\n};",
+         "constexpr HWLibsBuild kHWLibsBuilds[]{"]
+    for names, uid, r, dr in hwlibs:
+        o.append("    // == hwlibs %s %s" % (u(uid), ", ".join(names)))
+        o.append('    {"%s",\n     {%s},\n     {\n%s\n     },\n     {\n%s\n     }},' % (
+            ", ".join(names), bytes_c(uid), functions_c(r, "      "), functions_c(dr, "      ")))
+    o.append("};\n")
+    o.append("// AMDRadeonX6000 of each macOS build, with the index of that build's HWLibs entry.")
+    o.append("struct X6000Build {\n  const char* build;\n  uint8_t uuid[16];\n  size_t hwlibs;  // in kHWLibsBuilds\n"
+             "  Function powerFunctions[kPowerCount];\n  Function appsFunctions[kAppsCount];\n};")
+    o.append("constexpr X6000Build kX6000Builds[]{")
+    for name, uid, index, pr, ar in x6000:
+        o.append("    // == x6000 %s %s hwlibs %d" % (u(uid), name, index))
+        o.append('    {"%s",\n     {%s},\n     %d,\n     {\n%s\n     },\n     {\n%s\n     }},' % (
+            name, bytes_c(uid), index, functions_c(pr, "      "), functions_c(ar, "      ")))
+    o.append("};\n")
+    o.append("constexpr size_t kHWLibsBuildCount = sizeof(kHWLibsBuilds) / sizeof(kHWLibsBuilds[0]);")
+    o.append("constexpr size_t kX6000BuildCount = sizeof(kX6000Builds) / sizeof(kX6000Builds[0]);\n")
+    o.append("}  // namespace hwx")
+    open(out, "w").write("\n".join(o) + "\n")
+    for name, uid, index, _, _ in x6000:
+        print("%s: AMDRadeonX6000 %s, AMDRadeonX6000HWLibs %s" % (name, u(uid), u(hwlibs[index][1])))
+    print("wrote %s: %d HWLibs binaries, %d builds" % (out, len(hwlibs), len(x6000)))
+    return 0
 
 
 if __name__ == "__main__":
-    uid, rows = table(sys.argv[1])
-    o = []
-    o.append("// Generated by tools/gen_expect.py from the KDK AMDRadeonX6000HWLibs of %s. Do not edit." % BUILD)
-    o.append("#pragma once\n#include <stddef.h>\n#include <stdint.h>\n\nnamespace hwx {\n")
-    o.append('constexpr const char* kBuild = "%s";' % BUILD)
-    o.append("// LC_UUID %s" % str(uuid.UUID(bytes=uid)).upper())
-    o.append("constexpr uint8_t kUuid[16]{%s};\n" % ", ".join("0x%02x" % b for b in uid))
-    o.append("enum Index : size_t {")
-    for enum, _, _, _ in rows:
-        o.append("  %s," % enum)
-    o.append("  kCount\n};\n")
-    o.append("struct Function {\n  const char* symbol;\n  size_t offset;     // from the image header\n"
-             "  uint8_t head[%d];  // the function's first bytes\n};" % HEAD)
-    o.append("constexpr Function kFunctions[kCount]{")
-    for enum, sym, off, head in rows:
-        o.append('    {"%s",\n     0x%x,\n     {%s}},' % (sym, off, ", ".join("0x%02x" % b for b in head)))
-    o.append("};\n")
-    _, drows = table(sys.argv[1], DECODE_FUNCS)
-    o.append("// the decode job")
-    o.append("enum DecodeIndex : size_t {")
-    for enum, _, _, _ in drows:
-        o.append("  %s," % enum)
-    o.append("  kDecodeCount\n};\n")
-    o.append("constexpr Function kDecodeFunctions[kDecodeCount]{")
-    for enum, sym, off, head in drows:
-        o.append('    {"%s",\n     0x%x,\n     {%s}},' % (sym, off, ", ".join("0x%02x" % b for b in head)))
-    o.append("};\n")
-    xuid, xrows = table(sys.argv[3], POWER_FUNCS)
-    o.append("// the power request: AMDRadeonX6000 of the same macOS build")
-    o.append("// LC_UUID %s" % str(uuid.UUID(bytes=xuid)).upper())
-    o.append("constexpr uint8_t kX6000Uuid[16]{%s};\n" % ", ".join("0x%02x" % b for b in xuid))
-    o.append("enum PowerIndex : size_t {")
-    for enum, _, _, _ in xrows:
-        o.append("  %s," % enum)
-    o.append("  kPowerCount\n};\n")
-    o.append("constexpr Function kPowerFunctions[kPowerCount]{")
-    for enum, sym, off, head in xrows:
-        o.append('    {"%s",\n     0x%x,\n     {%s}},' % (sym, off, ", ".join("0x%02x" % b for b in head)))
-    o.append("};\n")
-    _, arows = table(sys.argv[3], APPS_FUNCS)
-    o.append("// the door for apps: also in AMDRadeonX6000")
-    o.append("enum AppsIndex : size_t {")
-    for enum, _, _, _ in arows:
-        o.append("  %s," % enum)
-    o.append("  kAppsCount\n};\n")
-    o.append("constexpr Function kAppsFunctions[kAppsCount]{")
-    for enum, sym, off, head in arows:
-        o.append('    {"%s",\n     0x%x,\n     {%s}},' % (sym, off, ", ".join("0x%02x" % b for b in head)))
-    o.append("};\n\n}  // namespace hwx")
-    open(sys.argv[2], "w").write("\n".join(o) + "\n")
-    print("wrote %s: %d + %d functions, UUID %s" % (sys.argv[2], len(rows), len(drows), str(uuid.UUID(bytes=uid)).upper()))
+    sys.exit(main(sys.argv))

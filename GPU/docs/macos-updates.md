@@ -276,15 +276,28 @@ as macOS for the readings both publish (see [testing.md](testing.md)).
 
 ### VCNJpeg
 
-The kext knows one build: `jpeg/kext/hwlibs_expect.hpp` holds the LC_UUID of
-`AMDRadeonX6000HWLibs` and `AMDRadeonX6000` of 26.7.3, and the offset and first 16 bytes of
-the 20 functions it calls or routes. `jpeg/kext/jpeg_layout.hpp` holds the offsets it reads
+The kext knows the builds of its table: `jpeg/kext/hwlibs_expect.hpp` holds, for each one,
+the LC_UUID of `AMDRadeonX6000HWLibs` and `AMDRadeonX6000`, and the offset and first 16 bytes
+of the 20 functions it calls or routes. Each `AMDRadeonX6000` entry names the HWLibs entry of
+its own build, and the kext refuses a mix (`off: AMDRadeonX6000 and HWLibs come from different
+builds`). Today: 26.7.3 (25G342), read in IDA, and 26.7.4 (25G429), whose HWLibs has all
+11923 symbols at the same offsets with the same code as 26.7.3's (only pointers in the data
+differ) and whose two `AMDRadeonX6000` functions are the same code, the video context's moved
+by 12 bytes. `jpeg/kext/jpeg_layout.hpp` holds the offsets it reads
 inside the driver's objects. On another build it stays off (`off: AMDRadeonX6000HWLibs
 build not validated`), and the JPEG plug-in finds no decoder, so VideoToolbox uses Apple's.
 
 Adding a build means reading the code that uses each function and offset again in that
 build's KDK (or kernel collection), regenerating the table with `jpeg/tools/gen_expect.py`,
-and a run of `decode/tests/gpu/vtjpegtest` on a card. Until then its `jpeg` value in
+and a run of `decode/tests/gpu/vtjpegtest` on a card. The table is regenerated in one go:
+
+```sh
+python3 jpeg/tools/gen_expect.py jpeg/kext/hwlibs_expect.hpp \
+  --build "26.7.3 (25G342)" kc=<SystemKernelExtensions.kc of 25G342> \
+  --build "26.7.4 (25G429)" kc=<SystemKernelExtensions.kc of 25G429>
+```
+
+Until a build is in the table its `jpeg` value in
 `install/validated-builds.json` stays `false` (`install/check_lists.sh` refuses anything
 else for a build the table does not name).
 

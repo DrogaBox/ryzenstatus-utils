@@ -2,6 +2,26 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Decoders 0.3.13, loader 1.1.1, VCNJpeg 1.0.2 and encoding fix 1.5.1: macOS 26.7.4 final (25G429)
+
+Checked from the installer before updating (its cryptex rebuilt with `rawpatch`, the kernel
+collections read from the payload); nothing here ran on a card on 26.7.4 yet.
+
+- Decoders: `AMDRadeonVADriver2` of 25G429 has a new UUID, `888CDD0AD9483FA094F446D6B4CB01CA`,
+  with all 2760 functions identical to 25G422 and 26.7.3. It is added to `kValidatedDrivers`
+  in `decode/av1/vcnav1.c`, `decode/vp9/vcnvp9.c` and `decode/common/vcnlegacy.c`, and 25G429
+  to `install/validated-builds.json` with `av1`, `vp9`, `legacy` and `jpeg` set to
+  `"untested-on-gpu"`.
+- VCNJpeg 1.0.2 knows more than one build. `jpeg/kext/hwlibs_expect.hpp` now holds a table:
+  one entry per `AMDRadeonX6000HWLibs` and one per `AMDRadeonX6000`, which names the HWLibs
+  entry of its own build. The kext picks both by LC_UUID and stays off when they come from
+  different builds. The table has 26.7.3 (25G342) and 26.7.4 (25G429): 25G429's HWLibs has
+  all 11923 symbols at the same offsets with the same code as 26.7.3's, so the offsets of
+  `jpeg_layout.hpp` hold, and its two `AMDRadeonX6000` functions are the same code (the video
+  context's moved by 12 bytes). `jpeg/tools/gen_expect.py` takes several builds, from a KDK or
+  from the system kernel collection; `install/check_lists.sh` and the test against this Mac's
+  driver in `tests/run.sh` read the table's builds.
+
 ## Decoders 0.3.12: one stuck video command turns hardware decoding off for the process (host tests only)
 
 - A tester's RX 6600 (Tahoe 26.7.3, a Chromium browser) froze: one video decode command never

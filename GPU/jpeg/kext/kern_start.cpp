@@ -7,12 +7,16 @@
 //  JRBC, and the queue code) but never creates its queue. This plugin does, and
 //  lets any process decode through it:
 //
-//  1. When AMDRadeonX6000HWLibs loads it checks the image's LC_UUID against the
-//     one build that was read in IDA (macOS 26.7.3, 25G342), resolves the
-//     functions it needs by symbol and compares each one's place in the image
-//     and its first 16 bytes with the values of that build (hwlibs_expect.hpp,
-//     generated from the KDK by tools/gen_expect.py). The same for the two
-//     functions of AMDRadeonX6000 it uses. Anything different: it does nothing.
+//  1. When AMDRadeonX6000HWLibs loads it looks for the image's LC_UUID in the
+//     table of checked builds (macOS 26.7.3 25G342, read in IDA, and 26.7.4
+//     25G429, whose functions are the same code at the same places), resolves
+//     the functions it needs by symbol and compares each one's place in the
+//     image and its first 16 bytes with the values of that build
+//     (hwlibs_expect.hpp, generated from the KDK or the system kernel
+//     collection by tools/gen_expect.py). The same for the two functions of
+//     AMDRadeonX6000 it uses, whose entry also names the HWLibs build it ships
+//     with: a mix of two builds is refused. Anything different: it does
+//     nothing.
 //
 //  2. It routes AmdTtlServices::startMMEngineQueues(), where the driver creates
 //     its VCN queues while it starts. After the original it creates the JPEG
@@ -168,6 +172,12 @@ static bool gStarted = false;  // the queue is started (notifyEngine start)
 static bool gGone = false;     // the driver went away while the lock was held:
                                // never touch it again
 static const char* gStateText = "starting";
+// The macOS build whose libraries were found (hwlibs_expect.hpp), and the
+// entries chosen; kNone until the kext loads.
+constexpr size_t kNone = ~static_cast<size_t>(0);
+static const char* gBuildText = "not seen yet";
+static size_t gHWLibsBuild = kNone;
+static size_t gX6000Build = kNone;
 static uint32_t gPowerOns = 0, gFailures = 0;
 static int gLogs = 0;
 static constexpr int kMaxLogs = 64;  // lines about failed jobs, so that a
@@ -245,7 +255,7 @@ static void publish(const char* state) {
   };
   str("State", gStateText);
   str("Version", xStringify(MODULE_VERSION));
-  str("Build", hwx::kBuild);
+  str("Build", gBuildText);
   num("PoolBytes", gPool != nullptr ? gP.bytes : 0);
   d->setObject("Powered", gIdle.on ? kOSBooleanTrue : kOSBooleanFalse);
   d->setObject("Stuck", gStuck ? kOSBooleanTrue : kOSBooleanFalse);
@@ -846,6 +856,15 @@ static KernelPatcher::KextInfo kKexts[]{
      KernelPatcher::KextInfo::Unloaded},
 };
 
+// The index of the build whose LC_UUID the image has, or kNone.
+template <typename T, size_t N>
+static size_t findBuild(const T (&builds)[N], mach_vm_address_t address,
+                        size_t size) {
+  for (size_t i = 0; i < N; i++)
+    if (imageHasUuid(address, size, builds[i].uuid)) return i;
+  return kNone;
+}
+
 // Finds one function by symbol and checks it against the studied build.
 static mach_vm_address_t resolve(KernelPatcher& patcher, size_t index,
                                  mach_vm_address_t address, size_t size,
@@ -873,14 +892,24 @@ static mach_vm_address_t resolve(KernelPatcher& patcher, size_t index,
 
 static void onX6000Load(KernelPatcher& patcher, size_t index,
                         mach_vm_address_t address, size_t size) {
-  if (!imageHasUuid(address, size, hwx::kX6000Uuid)) {
+  size_t x = findBuild(hwx::kX6000Builds, address, size);
+  if (x == kNone) {
     publish("off: AMDRadeonX6000 build not validated");
     return;
   }
+  const hwx::X6000Build& build = hwx::kX6000Builds[x];
+  if (gHWLibsBuild != kNone && build.hwlibs != gHWLibsBuild) {
+    say("AMDRadeonX6000 of %s with the HWLibs of %s", build.build,
+        hwx::kHWLibsBuilds[gHWLibsBuild].builds);
+    publish("off: AMDRadeonX6000 and HWLibs come from different builds");
+    return;
+  }
+  gX6000Build = x;
+  gBuildText = build.build;
   mach_vm_address_t send = resolve(patcher, index, address, size,
-                                   hwx::kPowerFunctions[hwx::kSendPMCommand]);
+                                   build.powerFunctions[hwx::kSendPMCommand]);
   mach_vm_address_t door = resolve(patcher, index, address, size,
-                                   hwx::kAppsFunctions[hwx::kVideoSendPM]);
+                                   build.appsFunctions[hwx::kVideoSendPM]);
   if (send == 0 || door == 0) {
     publish("off: an AMDRadeonX6000 function did not match the studied build");
     return;
@@ -889,7 +918,7 @@ static void onX6000Load(KernelPatcher& patcher, size_t index,
   gPowerContext = reinterpret_cast<uint64_t>(&gPowerContext);
   gPowerResolved = true;
   KernelPatcher::RouteRequest requests[]{
-      {hwx::kAppsFunctions[hwx::kVideoSendPM].symbol, wrapVideoPM, orgVideoPM}};
+      {build.appsFunctions[hwx::kVideoSendPM].symbol, wrapVideoPM, orgVideoPM}};
   if (patcher.routeMultiple(index, requests, address, size) &&
       orgVideoPM != nullptr) {
     gDoorRouted = true;
@@ -903,13 +932,23 @@ static void onX6000Load(KernelPatcher& patcher, size_t index,
 
 static void onHWLibsLoad(KernelPatcher& patcher, size_t index,
                          mach_vm_address_t address, size_t size) {
-  if (!imageHasUuid(address, size, hwx::kUuid)) {
+  size_t h = findBuild(hwx::kHWLibsBuilds, address, size);
+  if (h == kNone) {
     publish("off: AMDRadeonX6000HWLibs build not validated");
     return;
   }
+  const hwx::HWLibsBuild& build = hwx::kHWLibsBuilds[h];
+  if (gX6000Build != kNone && hwx::kX6000Builds[gX6000Build].hwlibs != h) {
+    say("HWLibs of %s with the AMDRadeonX6000 of %s", build.builds,
+        hwx::kX6000Builds[gX6000Build].build);
+    publish("off: AMDRadeonX6000 and HWLibs come from different builds");
+    return;
+  }
+  gHWLibsBuild = h;
+  if (gX6000Build == kNone) gBuildText = build.builds;
   mach_vm_address_t a[hwx::kCount]{};
   for (size_t i = 0; i < hwx::kCount; i++) {
-    a[i] = resolve(patcher, index, address, size, hwx::kFunctions[i]);
+    a[i] = resolve(patcher, index, address, size, build.functions[i]);
     if (a[i] == 0) {
       publish("off: a HWLibs function did not match the studied build");
       return;
@@ -917,7 +956,7 @@ static void onHWLibsLoad(KernelPatcher& patcher, size_t index,
   }
   mach_vm_address_t b[hwx::kDecodeCount]{};
   for (size_t i = 0; i < hwx::kDecodeCount; i++) {
-    b[i] = resolve(patcher, index, address, size, hwx::kDecodeFunctions[i]);
+    b[i] = resolve(patcher, index, address, size, build.decodeFunctions[i]);
     if (b[i] == 0) {
       publish("off: a HWLibs function did not match the studied build");
       return;
@@ -943,8 +982,8 @@ static void onHWLibsLoad(KernelPatcher& patcher, size_t index,
   gResolved = gDecodeResolved = true;
 
   KernelPatcher::RouteRequest requests[]{
-      {hwx::kFunctions[hwx::kStartMM].symbol, wrapStartMM, orgStartMM},
-      {hwx::kFunctions[hwx::kStopMM].symbol, wrapStopMM, orgStopMM},
+      {build.functions[hwx::kStartMM].symbol, wrapStartMM, orgStartMM},
+      {build.functions[hwx::kStopMM].symbol, wrapStopMM, orgStopMM},
   };
   if (patcher.routeMultiple(index, requests, address, size)) {
     publish("waiting for the driver to create its video queues");
@@ -970,18 +1009,12 @@ static const char* bootargDebug[]{"-vcnjpegdbg"};
 static const char* bootargBeta[]{"-vcnjpegbeta"};
 
 PluginConfiguration ADDPR(config){
-    xStringify(PRODUCT_NAME),
-    parseModuleVersion(xStringify(MODULE_VERSION)),
-    LiluAPI::AllowNormal,
-    bootargOff,
-    arrsize(bootargOff),
-    bootargDebug,
-    arrsize(bootargDebug),
-    bootargBeta,
-    arrsize(bootargBeta),
-    KernelVersion::Tahoe,  // libraries checked: 26.7.3 only
-    KernelVersion::Tahoe,
-    []() {
+    xStringify(PRODUCT_NAME), parseModuleVersion(xStringify(MODULE_VERSION)),
+    LiluAPI::AllowNormal, bootargOff, arrsize(bootargOff), bootargDebug,
+    arrsize(bootargDebug), bootargBeta, arrsize(bootargBeta),
+    KernelVersion::Tahoe,  // libraries checked: 26.7.3 (25G342), 26.7.4
+                           // (25G429)
+    KernelVersion::Tahoe, []() {
       uint32_t mib = kPoolDefaultMiB;
       if (!PE_parse_boot_argn("vcnjpegpool", &mib, sizeof(mib)) || mib == 0)
         mib = kPoolDefaultMiB;

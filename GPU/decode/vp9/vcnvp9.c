@@ -120,6 +120,9 @@ static const char* const kValidatedDrivers[] = {
     "F7D8F5849EC139DB857C769697294957",  // macOS 26.7.4 (25G422): same code
                                          // as 26.7.3 (2760/2760 functions
                                          // identical, only a build path)
+    "888CDD0AD9483FA094F446D6B4CB01CA",  // macOS 26.7.4 (25G429): same code
+                                         // as 25G422 (2760/2760 functions
+                                         // identical)
 };
 static bool being_traced(void) {
   struct kinfo_proc info;

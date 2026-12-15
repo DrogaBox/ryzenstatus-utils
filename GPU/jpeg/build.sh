@@ -9,8 +9,9 @@
 # tools/bootstrap.sh fetches pinned copies into deps/; to use your own, export LILU_KEXT and
 # MACKERNELSDK. The tests only need the Command Line Tools.
 #
-# kext/hwlibs_expect.hpp (the functions the kext checks at load) is generated from the KDK of
-# the studied macOS build by tools/gen_expect.py and committed; the build does not need the KDK.
+# kext/hwlibs_expect.hpp (the functions the kext checks at load, one entry per macOS build) is
+# generated from the KDK or the kernel collection of each studied build by tools/gen_expect.py
+# and committed; the build needs neither.
 #
 # The kext carries its build date (Lilu's version string), taken from SOURCE_DATE_EPOCH,
 # which defaults to the date of the last commit: the same commit gives the same kext.

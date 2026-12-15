@@ -364,7 +364,7 @@ preflight() {
       add_check legacy "MPEG-2, VC-1 and MPEG-4 on this driver" ok "$name ($build)"
     fi
   fi
-  # The JPEG plug-in works through the VCNJpeg kext, which was checked on one build ("jpeg").
+  # The JPEG plug-in works through the VCNJpeg kext, which was checked on the builds of its table ("jpeg").
   if jpeg_on && [[ $hit -eq 1 ]]; then
     local jpv=$(plx validated.$i.jpeg)
     if [[ $jpv == false || -z $jpv ]]; then

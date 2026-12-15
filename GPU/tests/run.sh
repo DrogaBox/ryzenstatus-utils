@@ -305,15 +305,23 @@ if [[ -f deps/Lilu.kext/Contents/Resources/Library/plugin_start.cpp || -n ${LILU
   jpeg_host() { jpeg/tests/run.sh > decode/build/tests/jpeg-host.txt || { cat decode/build/tests/jpeg-host.txt; return 1; }; }
   check "the JPEG kext's commands, door and power rule (jpeg/tests/run.sh)" jpeg_host
   grep '^skip ' decode/build/tests/jpeg-host.txt 2>/dev/null | while read -r _ why; do skip "part of jpeg/tests/run.sh" "$why"; done
-  if [[ -f $SKC && $(/usr/bin/sw_vers -buildVersion) == 25G342 ]]; then
-    # every function of jpeg/kext/hwlibs_expect.hpp starts in this Mac's driver as the table says
+  if [[ -f $SKC ]] && grep -q "== x6000 .*($(/usr/bin/sw_vers -buildVersion)) hwlibs" jpeg/kext/hwlibs_expect.hpp; then
+    # every function of this Mac's entries in jpeg/kext/hwlibs_expect.hpp starts in its driver as the table says
     jpeg_this_mac() {
-      /usr/bin/python3 -I - $SKC <<'PY'
+      /usr/bin/python3 -I - $SKC "$(/usr/bin/sw_vers -buildVersion)" <<'PY'
 import re, subprocess, sys
 hpp = open("jpeg/kext/hwlibs_expect.hpp").read()
+# the entries, each from its "// == hwlibs|x6000 ..." marker to the next marker or the end
+parts = re.split(r"^\s*// == ", hpp, flags=re.M)[1:]
+hwlibs = [p for p in parts if p.startswith("hwlibs ")]
+x6000 = [p for p in parts if p.startswith("x6000 ") and "(%s) hwlibs" % sys.argv[2] in p.splitlines()[0]]
+if len(x6000) != 1:
+    print("no single AMDRadeonX6000 entry for %s" % sys.argv[2])
+    sys.exit(1)
+n = int(x6000[0].splitlines()[0].split()[-1])
 want = {}
-for block, kext in ((hpp.split("kX6000Uuid")[0], "com.apple.kext.AMDRadeonX6000HWLibs"),
-                    (hpp.split("kX6000Uuid")[1], "com.apple.kext.AMDRadeonX6000")):
+for block, kext in ((hwlibs[n], "com.apple.kext.AMDRadeonX6000HWLibs"),
+                    (x6000[0], "com.apple.kext.AMDRadeonX6000")):
     for sym, head in re.findall(r'\{"(\w+)",\s+0x[0-9a-f]+,\s+\{([^}]*)\}\}', block):
         want.setdefault(kext, {})[sym] = bytes(int(x, 16) for x in head.split(","))
 bad = 0
@@ -331,7 +339,7 @@ PY
     }
     check "the JPEG kext's functions start in this Mac's driver as its table says" jpeg_this_mac
   else
-    skip "the JPEG kext against this Mac's driver" "not macOS 25G342, or no system kernel collection"
+    skip "the JPEG kext against this Mac's driver" "this macOS build is not in its table, or no system kernel collection"
   fi
 else
   print "SKIP: no kext SDK (run tools/bootstrap.sh)"
