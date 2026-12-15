@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.95.9] — 2026-12-15 — kexts 3.46.0
+
+The app now reads 1.95.9 and is ready for macOS Tahoe 26.7.4 (25G429). The AMD processor kexts stay at 3.46.0, so the CPU kexts on your EFI need no change.
+
+I checked every GPU part against the 26.7.4 installer. Apple's video driver, its HEVC encoder and the video pieces FaceTime and Continuity Camera use come with new identifiers but the same code, so the decoders (now 0.3.13), the encoding fix (now 1.5.1) and the JPEG kext (now 1.0.2) accept 26.7.4 as well as 26.7.3. Older versions stay off on 26.7.4: video decodes on the CPU and the encoding fix does nothing.
+
+The JPEG kext now knows more than one macOS build. It picks Apple's driver pieces by their identifiers and stays off if they come from two different builds.
+
+The loader kext is now 1.1.1, because it carries the new decoders' signatures. After updating macOS, install the decoders again: the update writes a new system volume without them.
+
+None of this has run on a card under 26.7.4 yet, so the installer still marks the 26.7.4 decoders and the JPEG kext as not tested on a GPU.
+
 ## [1.95.8] — 2026-12-12 — kexts 3.46.0
 
 The app now reads 1.95.8. The AMD processor kexts stay at 3.46.0; they are rebuilt only for a quieter log, so your EFI's CPU kexts need no change.
