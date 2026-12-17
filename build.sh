@@ -43,6 +43,20 @@ ENTITLEMENTS="Resources/ZenStatus.entitlements"
 LEGACY_IDENTITY="${RYZENSTATUS_SIGN_IDENTITY:-$(git config --get ryzenstatus.signIdentity 2>/dev/null || true)}"
 LEGACY_IDENTITY="${LEGACY_IDENTITY:-RyzenStatus Utils Signing}"
 
+# Optional command run once before anything is signed, for example to unlock the
+# keychain that holds the identity above (a keychain outside the login one starts
+# locked after a restart, and codesign then asks for its password in a dialog).
+# Set RYZENSTATUS_PRE_SIGN_HOOK or `git config ryzenstatus.preSignHook "<path>"`.
+# A failing hook only prints a warning: signing then behaves as without it.
+PRE_SIGN_HOOK="${RYZENSTATUS_PRE_SIGN_HOOK:-$(git config --get ryzenstatus.preSignHook 2>/dev/null || true)}"
+if (( ! TEST )) && [[ -n "$PRE_SIGN_HOOK" ]]; then
+    if [[ -x "$PRE_SIGN_HOOK" ]]; then
+        "$PRE_SIGN_HOOK" || echo "warning: pre-sign hook failed: $PRE_SIGN_HOOK" >&2
+    else
+        echo "warning: pre-sign hook is not an executable file: $PRE_SIGN_HOOK" >&2
+    fi
+fi
+
 developer_id_identity() {
     security find-identity -v -p codesigning 2>/dev/null \
         | grep 'Developer ID Application' \
