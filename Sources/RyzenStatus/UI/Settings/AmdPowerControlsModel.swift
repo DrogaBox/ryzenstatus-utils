@@ -339,6 +339,24 @@ final class AmdPowerControlsModel: ObservableObject {
         }
     }
 
+    /// Turns OC mode on or off (selector 50) and reads back what the kext
+    /// holds right after, so the state row shows the result at once instead
+    /// of on the next poll. With `resetScalar` the kext also writes the PBO
+    /// scalar back to 1.0x; its selector-37 cache says whether that landed.
+    func setOcMode(enable: Bool, resetScalar: Bool) async -> AMDOcMode.Outcome {
+        userWriteGeneration &+= 1
+        let status = await perform {
+            ProcessorModel.shared.setOcMode(enable: enable, resetScalar: resetScalar)
+        }
+        let (cap, scalar) = await Task.detached(priority: .userInitiated) {
+            (ProcessorModel.shared.getOcCapability(), ProcessorModel.shared.getPBOScalar())
+        }.value
+        if let cap { ocModeCode = cap.modeCode }
+        if status != KERN_SUCCESS { lastWriteStatus = status }
+        return AMDOcMode.outcome(enable: enable, status: status, codeAfter: cap?.modeCode,
+                                 resetScalar: resetScalar, scalarAfterX100: scalar.map { Int($0) })
+    }
+
     /// Boost frequency ceiling in MHz (selector 67).
     func setBoostLimit(mhz: UInt32) {
         Task {
@@ -579,13 +597,15 @@ final class AmdPowerControlsModel: ObservableObject {
             activeScalarRaw = 0
         }
 
-        // Publish the OC capability + mode cache.
+        // Publish the OC capability + mode cache. A press of Activar or
+        // Desactivar made while this sync was reading already published the
+        // newer code; the one read here would put the old state back.
         if let ocCap {
             ocSupported = ocCap.supported
-            ocModeCode = ocCap.modeCode
+            if !userWroteMeanwhile { ocModeCode = ocCap.modeCode }
         } else {
             ocSupported = false
-            ocModeCode = 0
+            if !userWroteMeanwhile { ocModeCode = 0 }
         }
         // The heat throttle's three slots: nothing on older kexts.
         if ocThermal != ocCap?.thermal { ocThermal = ocCap?.thermal }
