@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 RyzenStatus
 
+import IOKit
 import SwiftUI
 
 /// Dedicated AMD Overclocking & PBO Tuning Settings Page.
@@ -157,22 +158,19 @@ struct AmdOverclockingSettingsView: View {
                                             value: $pboPPTWatts,
                                             range: 5...500,
                                             step: 1,
-                                            unit: l10n.amdPower.pboUnitWatts,
-                                            format: "%0.0f")
+                                            valueText: String(format: "%0.0f", pboPPTWatts) + " \(l10n.amdPower.pboUnitWatts)")
                             }
                             if caps.contains(.pptTdcEdcLimits) {
                                 pboLimitRow(title: l10n.amdPower.pboTDCLabel,
                                             value: $pboTDCAmps,
                                             range: 5...500,
                                             step: 1,
-                                            unit: l10n.amdPower.pboUnitAmps,
-                                            format: "%0.0f")
+                                            valueText: String(format: "%0.0f", pboTDCAmps) + " \(l10n.amdPower.pboUnitAmps)")
                                 pboLimitRow(title: l10n.amdPower.pboEDCLabel,
                                             value: $pboEDCAmps,
                                             range: 5...500,
                                             step: 1,
-                                            unit: l10n.amdPower.pboUnitAmps,
-                                            format: "%0.0f")
+                                            valueText: String(format: "%0.0f", pboEDCAmps) + " \(l10n.amdPower.pboUnitAmps)")
                             } else if caps.contains(.apuPowerLimit) {
                                 Text(l10n.amdPower.apuPowerLimitNote)
                                     .font(.caption2)
@@ -180,12 +178,12 @@ struct AmdOverclockingSettingsView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             if caps.contains(.pboScalar) {
+                                // The slider runs in tenths (10 = 1.0x … 100 = 10.0x).
                                 pboLimitRow(title: l10n.amdPower.pboScalarLabel,
                                             value: $pboScalarTenths,
                                             range: 10...100,
                                             step: 1,
-                                            unit: l10n.amdPower.pboUnitScalar,
-                                            format: "%0.1f")
+                                            valueText: AMDPBOLimits.formatScalar(Int((pboScalarTenths * 10).rounded())))
                             }
                         }
                         .padding(.vertical, 2)
@@ -221,7 +219,7 @@ struct AmdOverclockingSettingsView: View {
                             }
                         }
 
-                        if let cache = pboCacheMilli {
+                        if let cache = activePBOLimitsMilli {
                             Text(String(format: l10n.amdPower.pboActiveLimitsFormat,
                                         AMDPBOLimits.formatLimit(cache.ppt,
                                                                  unitMilli: l10n.amdPower.pboUnitMilliwatts,
@@ -235,7 +233,7 @@ struct AmdOverclockingSettingsView: View {
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
                         }
-                        if let scalar = pboScalarCacheX100 {
+                        if let scalar = pboScalarCacheX100, scalar >= AMDPBOLimits.minScalarPercentX100 {
                             Text(String(format: l10n.amdPower.pboActiveScalarFormat,
                                         AMDPBOLimits.formatScalar(scalar)))
                                 .font(.caption2)
@@ -612,10 +610,14 @@ struct AmdOverclockingSettingsView: View {
             await reloadCurveOffsets()
             await refreshPBOReadback()
 
-            pboPPTWatts = pboCacheMilli.map { Double($0.ppt / 1000) } ?? pboLastPPTWatts
-            pboTDCAmps = pboCacheMilli.map { Double($0.tdc / 1000) } ?? pboLastTDCAmps
-            pboEDCAmps = pboCacheMilli.map { Double($0.edc / 1000) } ?? pboLastEDCAmps
-            pboScalarTenths = pboScalarCacheX100.map { Double($0) / 10.0 } ?? pboLastScalarTenths
+            let activeLimits = activePBOLimitsMilli
+            pboPPTWatts = activeLimits.map { Double($0.ppt / 1000) } ?? pboLastPPTWatts
+            pboTDCAmps = activeLimits.map { Double($0.tdc / 1000) } ?? pboLastTDCAmps
+            pboEDCAmps = activeLimits.map { Double($0.edc / 1000) } ?? pboLastEDCAmps
+            // 0 = the kext never wrote the scalar this boot: keep the saved one.
+            pboScalarTenths = pboScalarCacheX100.flatMap {
+                $0 >= AMDPBOLimits.minScalarPercentX100 ? Double($0) / 10.0 : nil
+            } ?? pboLastScalarTenths
 
             if !chtcSeeded {
                 if let cached = controls.chtcLimitCelsius, cached > 0 {
@@ -897,12 +899,12 @@ struct AmdOverclockingSettingsView: View {
     // MARK: - PBO Controls
 
     private func pboLimitRow(title: String, value: Binding<Double>, range: ClosedRange<Double>,
-                             step: Double, unit: String, format: String) -> some View {
+                             step: Double, valueText: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(title).font(.caption)
                 Spacer()
-                Text(String(format: format, value.wrappedValue) + " \(unit)")
+                Text(valueText)
                     .font(.system(size: 12, weight: .medium, design: .monospaced))
                     .foregroundColor(.secondary)
             }
@@ -937,6 +939,20 @@ struct AmdOverclockingSettingsView: View {
             pboLastScalarTenths = pboScalarTenths
             await refreshPBOReadback()
         }
+    }
+
+    /// PPT/TDC/EDC in force: the SMU's PM table when it is live (it also
+    /// holds limits set by a power profile, the BIOS or another tool),
+    /// otherwise the kext's cache of the last write this boot.
+    private var activePBOLimitsMilli: (ppt: Int, tdc: Int, edc: Int)? {
+        if let summary = controls.pmTableDecoded?.summary,
+           let limits = AMDPBOLimits.milliLimits(pptW: summary.pptLimitW,
+                                                 tdcA: summary.tdcLimitA,
+                                                 edcA: summary.edcLimitA) {
+            return limits
+        }
+        guard let cache = pboCacheMilli, cache.ppt > 0, cache.tdc > 0, cache.edc > 0 else { return nil }
+        return cache
     }
 
     private func refreshPBOReadback() async {
@@ -995,16 +1011,37 @@ struct AmdOverclockingSettingsView: View {
 
     private func applyOcMode(enable: Bool) async {
         let resetScalar = !enable && ocResetScalarDraft
-        let status = await controls.perform {
-            ProcessorModel.shared.setOcMode(enable: enable, resetScalar: resetScalar)
-        }
-        if status == KERN_SUCCESS {
+        let outcome = await controls.setOcMode(enable: enable, resetScalar: resetScalar)
+        switch outcome {
+        case .enabled:
             ocStatusIsError = false
-            ocStatusMessage = nil
-        } else {
+            ocStatusMessage = l10n.amdPower.ocResultEnabled
+        case .disabled:
+            ocStatusIsError = false
+            ocStatusMessage = l10n.amdPower.ocResultDisabled
+        case .disabledScalarNotReset:
             ocStatusIsError = true
-            ocStatusMessage = AmdWriteStatus.text(status, strings: l10n.dashboard,
-                                                  badArgument: l10n.dashboard.statusInvalidOcMode)
+            ocStatusMessage = l10n.amdPower.ocResultScalarNotReset
+        case .unconfirmed:
+            ocStatusIsError = true
+            ocStatusMessage = l10n.amdPower.ocResultUnconfirmed
+        case .refused(let status):
+            ocStatusIsError = true
+            // Selector 50 answers kIOReturnError only when the SMU itself
+            // returned an error code for 0x5A/0x5B.
+            ocStatusMessage = status == kIOReturnError
+                ? l10n.dashboard.statusSmuRejected
+                : AmdWriteStatus.text(status, strings: l10n.dashboard,
+                                      badArgument: l10n.dashboard.statusInvalidOcMode)
+        }
+        // The disable may have written the scalar back to 1.0x: the PBO rows
+        // and the scalar slider show what the kext holds now.
+        if !enable {
+            await refreshPBOReadback()
+            if outcome == .disabled, resetScalar {
+                pboScalarTenths = 10
+                pboLastScalarTenths = 10
+            }
         }
     }
 
