@@ -26,28 +26,33 @@ static void card() {
   check(deviceAllowed(0x1002, 0x73BF, 0xC1),
         "the RX 6800 XT (73BF rev C1) is allowed");
   check(deviceAllowed(0x1002, 0x73BF, 0xC0),
-        "an RX 6900 XT (73BF rev C0) is allowed (0.9.4)");
-  check(!deviceAllowed(0x1002, 0x73BF, 0xC3),
-        "an RX 6800 (73BF rev C3) is not");
-  check(!deviceAllowed(0x1002, 0x73AF, 0xC0),
-        "an RX 6900 XT XTXH (73AF) is not");
+        "an RX 6900 XT (73BF rev C0) is allowed");
+  check(deviceAllowed(0x1002, 0x73BF, 0xC3),
+        "an RX 6800 (73BF rev C3) is allowed");
+  check(deviceAllowed(0x1002, 0x73AF, 0xC0),
+        "an RX 6900 XT XTXH (73AF rev C0) is allowed");
+  check(deviceAllowed(0x1002, 0x73A5, 0xC0),
+        "an RX 6950 XT (73A5 rev C0) is allowed");
+  check(!deviceAllowed(0x1002, 0x73BF, 0xC2),
+        "an unknown 73BF revision is not");
   check(!deviceAllowed(0x1002, 0x73FF, 0xC1), "a Navi 23 card is not");
   check(!deviceAllowed(0x10DE, 0x73BF, 0xC1),
         "the same ids from another vendor are not");
 }
 
 static void profiles() {
-  check(profileAllowed(0) && profileAllowed(2) && profileAllowed(16),
-        "automatic, power saving and compute are allowed");
-  check(!profileAllowed(1) && !profileAllowed(4),
-        "3D and video wait until the first three are measured");
+  check(profileAllowed(0) && profileAllowed(1) && profileAllowed(2) &&
+            profileAllowed(4) && profileAllowed(16),
+        "automatic, 3D full screen, power saving, video and compute are allowed");
   check(!profileAllowed(8) && !profileAllowed(32),
         "VR and custom are never allowed");
   check(!profileAllowed(3) && !profileAllowed(18),
         "mixes of bits are not profiles");
   uint32_t p = 99;
   check(parseProfileArg("0", &p) && p == 0, "gpuprofile=0 is automatic");
+  check(parseProfileArg("1", &p) && p == 1, "gpuprofile=1 is 3D full screen");
   check(parseProfileArg("2", &p) && p == 2, "gpuprofile=2 is power saving");
+  check(parseProfileArg("4", &p) && p == 4, "gpuprofile=4 is video");
   check(parseProfileArg("16", &p) && p == 16, "gpuprofile=16 is compute");
   check(parseProfileArg("002", &p) && p == 2,
         "leading zeros within 3 digits are fine");
@@ -64,8 +69,8 @@ static void profiles() {
                        "016x",
                        "0016",
                        "2.0",
-                       "4",
-                       "1",
+                       "3",
+                       "5",
                        "16\n",
                        "\xff",
                        "\xb2",
@@ -92,8 +97,8 @@ static void power() {
         "a start-up value off the 10 W grid is taken");
   check(checkPower(264, 248, 260) == PowerCheck::Ok,
         "260 W under 264 W is taken");
-  check(checkPower(300, 282, 300) == PowerCheck::Ok,
-        "300 W is the highest believable start-up value");
+  check(checkPower(350, 329, 350) == PowerCheck::Ok,
+        "350 W is the highest believable start-up value");
   check(checkPower(240, 225, 250) == PowerCheck::AboveBoot,
         "above the start-up value is refused");
   check(checkPower(240, 225, 241) == PowerCheck::AboveBoot,
@@ -126,14 +131,16 @@ static void power() {
         "nothing is taken before the start-up value is read");
   check(checkPower(0, 0, 0) == PowerCheck::NoBootValue,
         "an unread start-up value is never matched by 0");
-  check(checkPower(199, 190, 199) == PowerCheck::NoBootValue,
-        "a start-up value under 200 W is not believed");
-  check(checkPower(301, 280, 250) == PowerCheck::NoBootValue,
-        "a start-up value over 300 W is not believed");
+  check(checkPower(149, 140, 149) == PowerCheck::NoBootValue,
+        "a start-up value under 150 W is not believed");
+  check(checkPower(351, 330, 300) == PowerCheck::NoBootValue,
+        "a start-up value over 350 W is not believed");
   check(checkPower(380, 350, 350) == PowerCheck::NoBootValue,
         "a corrupt high start-up value is not believed");
   check(checkPower(240000, 225, 230) == PowerCheck::NoBootValue,
         "a start-up value in milliwatts is not believed");
+  check(checkPower(150, 141, 150) == PowerCheck::Ok,
+        "a 150 W start-up allows going back");
   check(checkPower(200, 188, 200) == PowerCheck::Ok,
         "a 200 W start-up allows going back");
   check(checkPower(200, 188, 190) == PowerCheck::Ok &&
@@ -372,6 +379,13 @@ static void routing() {
   idle.arm();
   check(idle.release(7) == 0 && !idle.isChanged() && idle.owner() == 0,
         "set(start-up value) with nothing held sends nothing, owns nothing");
+  check(bytesMatch(kSetLimitEntry, kSetLimitBytes, kSetLimitEntry,
+                   kSetLimitBytes) &&
+            bytesMatch(kSetLimitEntryX6800, kSetLimitBytes, kSetLimitEntryX6800,
+                       kSetLimitBytes) &&
+            !bytesMatch(kSetLimitEntryX6800, kSetLimitBytes, kSetLimitEntry,
+                        kSetLimitBytes),
+        "smu_11_0_7_set_power_limit X6000 and X6800 entries match distinctly");
 }
 
 static void asking() {
@@ -1111,16 +1125,22 @@ static void od8Scalars(uint64_t in[kOd8WireCount], uint64_t flags,
 }
 static void readOnlyCard() {
   check(deviceReadable(0x1002, 0x73BF, 0xC0) &&
-            deviceReadable(0x1002, 0x73BF, 0xC1),
-        "the RX 6900 XT (C0) and the RX 6800 XT (C1) are read");
-  check(!deviceReadable(0x1002, 0x73BF, 0xC3) &&
-            !deviceReadable(0x1002, 0x73AF, 0xC0) &&
+            deviceReadable(0x1002, 0x73BF, 0xC1) &&
+            deviceReadable(0x1002, 0x73BF, 0xC3) &&
+            deviceReadable(0x1002, 0x73AF, 0xC0) &&
+            deviceReadable(0x1002, 0x73A5, 0xC0),
+        "all desktop Navi 21 SKUs (6900 XT, 6800 XT, 6800, 6900 XT XTXH, 6950 "
+        "XT) are read");
+  check(!deviceReadable(0x1002, 0x73BF, 0xC2) &&
             !deviceReadable(0x1002, 0x73FF, 0xC1) &&
             !deviceReadable(0x10DE, 0x73BF, 0xC0),
-        "an RX 6800, a 73AF, a Navi 23 and another vendor are not");
+        "unknown revisions, Navi 23 and other vendors are not");
   check(deviceAllowed(0x1002, 0x73BF, 0xC1) &&
-            deviceAllowed(0x1002, 0x73BF, 0xC0),
-        "both readable cards may write (0.9.4)");
+            deviceAllowed(0x1002, 0x73BF, 0xC0) &&
+            deviceAllowed(0x1002, 0x73BF, 0xC3) &&
+            deviceAllowed(0x1002, 0x73AF, 0xC0) &&
+            deviceAllowed(0x1002, 0x73A5, 0xC0),
+        "every readable Navi 21 card may write");
   for (uint32_t rev = 0; rev <= 0xFF; rev++)
     check(!deviceReadable(0x1002, 0x73BF, rev) ||
               deviceAllowed(0x1002, 0x73BF, rev),
@@ -1359,7 +1379,7 @@ static void floors() {
   check(none.state == FloorState::NoBootValue && none.floorW == 0 &&
             none.maxW == 0,
         "no start-up limit: no floor");
-  check(powerRange(301, true, false, t).floorW == 0,
+  check(powerRange(351, true, false, t).floorW == 0,
         "an unbelievable start-up limit: no floor");
   PowerRange unread = powerRange(240, false, false, Od8InitialOut{});
   check(unread.state == FloorState::NotRead && unread.floorW == 0 &&

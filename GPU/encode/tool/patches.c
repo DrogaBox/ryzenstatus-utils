@@ -1429,6 +1429,72 @@ static const LlrcBuild kLlrcBuilds[] = {
      0x7FFB41BE8E30,
      0x7FFB10B50FB4,
      0x968},  // load commands end at 0x968, __text starts at 0x9E0
+    {"15.8.2 (24H232), 15.8.3 (24H241)",
+     {"BDE8B3B5-A5DD-309C-A9BC-CD116D0D6DF6",   // VideoToolbox
+      "7B6360AC-5775-3F01-B253-5F199DD57F7C",   // VideoProcessing
+      "BCB9A0BE-8EB3-361A-B5B1-24767FFC1774",   // AppleGVA
+      "5D90FED3-BCBF-3475-9F4B-8FC00026D3AB"},  // AMDRadeonVADriver2
+     {
+         // VideoToolbox sub_7FF812CD5B50 (reads the encoder specification's
+         // low-latency keys) at 0x7FF812CD5B95
+         {{0x41, 0x89, 0xc6,                    // mov r14d, eax (Required..)
+           0xeb, 0x03,                          // jmp +3
+           0x45, 0x31, 0xf6,                    // xor r14d, r14d
+           0x48, 0x8d, 0x05, 0xb4, 0x24, 0x94,  // lea rax, EnableLowLatency..
+           0x2e,                                //   RateControl
+           0x48, 0x8b, 0x30,                    // mov rsi, [rax]
+           0x4c, 0x89, 0xff,                    // mov rdi, r15
+           0xe8, 0x71, 0xc8},                   // call CFDictionaryGetValue
+          8,
+          {0xeb, 0x43},
+          0x4d,
+          {0x44, 0x88, 0x33,  // mov [rbx], r14b (the flag's store)
+           0x5b, 0x41}},      // pop rbx; pop r12
+
+         // VideoProcessing VCPRateControlSessionCreate at 0x7FF90E423538
+         {{0x4c, 0x89, 0xfe,              // mov rsi, r15 (the key)
+           0xe8, 0x72, 0x20, 0x27, 0x00,  // call CFDictionaryContainsKey
+           0x84, 0xc0,                    // test al, al
+           0x74, 0x1f,                    // jz +1Fh (no key: flag off)
+           0x4c, 0x89, 0xf7,              // mov rdi, r14
+           0x4c, 0x89, 0xfe,              // mov rsi, r15
+           0xe8, 0x8d, 0x20, 0x27, 0x00,  // call CFDictionaryGetValue
+           0x48},
+          10,
+          {0xeb, 0x1f},
+          0x2b,
+          {0x31, 0xdb,          // xor ebx, ebx (the flag off)
+           0x48, 0x8b, 0x05}},  // mov rax, [next key]
+     },
+     0x7FFA067224F0,
+     {0x55,                                      // push rbp
+      0x48, 0x89, 0xe5,                          // mov rbp, rsp
+      0x8b, 0x46, 0x08,                          // mov eax, [rsi+8] (frame QP)
+      0x89, 0x47, 0x10,                          // mov [rdi+10h], eax
+      0x89, 0x57, 0x04,                          // mov [rdi+4], edx
+      0xc7, 0x07, 0x00, 0x00, 0x00, 0x00,        // mov dword [rdi], 0 (none)
+      0xc7, 0x47, 0x08, 0x0e, 0x00, 0x00, 0x00,  // mov dword [rdi+8], 14
+      0xff, 0xc9,                                // dec ecx
+      0x89, 0x4f, 0x3c,                          // mov [rdi+3Ch], ecx
+      0x5d, 0xc3},                               // pop rbp; ret
+     0x7FFA06722B73,  // the builder's per-frame setup: call qword [rbx+118h]
+     0x7FFA40A26C28,  // Branch_Encoder1_AMD2 (ctor at 0x7FFA0670474F)
+     "20Branch_Encoder1_AMD2",
+     -0x1EF490,  // its builder: sub_7FFA06722458(this + 0x1EF490, 0)
+     0xEB0,      // load commands end at 0xEB0, __text starts at 0xF40
+     0x7FFB0864A7E2,
+     {0x55,                                // push rbp
+      0x48, 0x89, 0xe5,                    // mov rbp, rsp
+      0x41, 0x57, 0x41, 0x56, 0x41, 0x54,  // push r15; push r14; push r12
+      0x53,                                // push rbx
+      0x48, 0x89, 0xfb,                    // mov rbx, rdi
+      0x4c, 0x8b, 0x66, 0x20,              // mov r12, [rsi+20h]
+      0x85, 0xc9,                          // test ecx, ecx
+      0x74, 0x20,                          // jz
+      0x49, 0x8b, 0x94, 0x24, 0x28},       // mov rdx, [r12+328h]
+     0x7FFB412B1E08,
+     0x7FFB08653F20,
+     0x968},  // load commands end at 0x968, __text starts at 0x9E0
 };
 const LlrcBuild* llrc_build(const char* const uuid[kLlrcImages]) {
   for (size_t i = 0; i < sizeof(kLlrcBuilds) / sizeof(kLlrcBuilds[0]); i++) {

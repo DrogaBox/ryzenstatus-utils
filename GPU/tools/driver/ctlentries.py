@@ -50,7 +50,7 @@ def constants(text):
         r'constexpr\s+size_t\s+(k\w+Bytes)\s*=\s*(\w+)\s*;', text)}
     arrays = {}
     for name, body in re.findall(
-            r'constexpr\s+uint8_t\s+(k\w+Entry)\s*\[[^\]]*\]\s*=\s*\{([^}]*)\}', text):
+            r'constexpr\s+uint8_t\s+(k\w+Entry\w*)\s*\[[^\]]*\]\s*=\s*\{([^}]*)\}', text):
         tokens = [t.strip() for t in body.split(',') if t.strip()]
         arrays[name] = bytes(int(t, 0) for t in tokens).hex()
     return symbols, sizes, arrays
@@ -103,8 +103,11 @@ def main():
             bad += 1
         if optional_present:
             other = first_bytes(OPTIONAL, symbol, kc)
+            alt_want = arrays.get(PAIRS[checks.index((symbol, want))][1] + 'X6800')
             if other is not None and other.startswith(want):
                 print('       X6800HWLibs: same')
+            elif other is not None and alt_want and other.startswith(alt_want):
+                print('       X6800HWLibs: same (X6800 entry)')
             else:
                 print('       X6800HWLibs: differs, the kext leaves it out there')
     return 1 if bad else 0

@@ -44,8 +44,8 @@ Safari can also run them inside `com.apple.WebKit.GPU`. The plug-in code is the 
 
 Not tested at all: 0.3.3 on any GPU (its release of the accelerator, the new teardown
 order, the background close of a stuck session and the new error codes are checked only
-against a made-up driver; `AVD_DestroyAVDAccelerator` was read in the 25G342 driver only,
-not in Sequoia's); 0.3.2 in Safari; the one-second limit on a real stuck command; 0.3.0 to
+against a made-up driver; `AVD_DestroyAVDAccelerator` was also verified identical in Sequoia
+15.8.3 / 24H241); 0.3.2 in Safari; the one-second limit on a real stuck command; 0.3.0 to
 0.3.3 on any card other than the RX 6800 XT; Sonoma; any card other than the two above; a
 Chrome stall reported by a user on Sequoia 15.8.3 (videos that sometimes do not start until
 Chrome restarts; a log was asked for). 0.3.3 fixes the most likely cause found in the code

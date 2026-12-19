@@ -82,6 +82,10 @@ static const Where kWheres[] = {
      {0x7FF8158468D4, 0x7FF912F89985},
      0xF40,
      0x9E0},  // 26.7.4 (25G429)
+    {"BDE8B3B5-A5DD-309C-A9BC-CD116D0D6DF6",
+     {0x7FF812CD5B95, 0x7FF90E423538},
+     0xF40,
+     0x9E0},  // 15.8.2 (24H232), 15.8.3 (24H241)
 };
 static const Where* where_for(const LlrcBuild* b) {
   for (size_t i = 0; i < sizeof(kWheres) / sizeof(kWheres[0]); i++)

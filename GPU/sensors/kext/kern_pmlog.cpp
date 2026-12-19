@@ -195,7 +195,7 @@ static void findGpus(void*, KernelPatcher&) {
     uint32_t device = 0;
     if (gpu.video == nullptr || gpu.vendor != WIOKit::VendorID::ATIAMD ||
         !WIOKit::getOSDataValue(gpu.video, "device-id", device) ||
-        !gpusens::isNavi21(device))
+        !gpusens::isNavi2x(device))
       continue;
     // A value from the OpenCore DeviceProperties is left as it is.
     uint32_t value = 0;
@@ -222,7 +222,7 @@ static void findGpus(void*, KernelPatcher&) {
   }
   gAllSensors = off  ? "off: set to 0 in the OpenCore DeviceProperties"
                 : on ? "already set (OpenCore DeviceProperties)"
-                     : "not set: no Navi 21 card found";
+                     : "not set: no Navi 21/22/23 card found";
   SYSLOG("gpusens", "all sensors: %s", gAllSensors);
 }
 

@@ -109,6 +109,12 @@ enum GPUControlTests {
         p["ProfileSet"] = NSNumber(value: 0)
         suite.expect(row(GPUControlStatus.parse(p)?.rows(en) ?? [], "Profile")?.value == "Set at boot: chosen by the driver",
                      "profile 0 lets the driver choose")
+        p["ProfileSet"] = NSNumber(value: 1)
+        suite.expect(row(GPUControlStatus.parse(p)?.rows(en) ?? [], "Profile")?.value == "Set at boot: 3D full screen",
+                     "profile 1 is 3D full screen")
+        p["ProfileSet"] = NSNumber(value: 4)
+        suite.expect(row(GPUControlStatus.parse(p)?.rows(en) ?? [], "Profile")?.value == "Set at boot: video",
+                     "profile 4 is video")
         p["ProfileSet"] = nil
         suite.expect(row(GPUControlStatus.parse(p)?.rows(en) ?? [], "Profile")?.value == "Set at boot",
                      "set without a published value")
@@ -340,8 +346,8 @@ enum GPUControlTests {
                           s.lastLimitSent, s.sleepsWakes]
             let values = [s.watching, s.waiting, s.off, s.watchingProfileRequests, s.watchingPowerLimit,
                           s.watchingInPart, s.waitingForDriver, s.profileMacOSDefault, s.profileSetAtBoot,
-                          s.profileWaiting, s.refused, s.notSet, s.profileDriverChooses, s.profilePowerSaving,
-                          s.profileCompute, s.footer]
+                          s.profileWaiting, s.refused, s.notSet, s.profileDriverChooses, s.profileFullscreen3D,
+                          s.profilePowerSaving, s.profileVideo, s.profileCompute, s.footer]
             suite.expect(Set(labels).count == labels.count && labels.allSatisfy { !$0.isEmpty },
                          "\(language): the GPU control labels are filled and distinct")
             suite.expect(Set(values).count == values.count && values.allSatisfy { !$0.isEmpty },

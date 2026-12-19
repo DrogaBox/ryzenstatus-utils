@@ -227,6 +227,7 @@ semaphore_t gSem{nullptr};  // wakes the worker; signalled lock-free
 uint32_t gSignalled{0};
 mach_vm_address_t gCwdde{0};
 bool gX6000{false};
+bool gSupportedLib{false};
 
 // Under gStateLock (a leaf lock):
 IOLock* gStateLock{nullptr};
@@ -1608,7 +1609,7 @@ void startWriting(const char* library) {
       false,
       static_cast<uint32_t>(gGpuCount),
       gAmdGpus,
-      gX6000,
+      gSupportedLib,
       gPPInitRouted && gWatchGet && gWatchSet && gWatchSleep && gWatchWake,
       gCwdde != 0,
       gReadOnlyCard};
@@ -1747,12 +1748,13 @@ void GPUControl::onLibrary(KernelPatcher& patcher, size_t index,
     return;
   }
   if (gGpuCount == 0) {
-    gStatus = "off: no RX 6800 XT or RX 6900 XT (73BF rev C1 or C0) found";
+    gStatus = "off: no supported Navi 21 GPU (73BF/73AF/73A5) found";
     SYSLOG("gpuctl", "%s", gStatus);
     offFor(gpuctl::WriteOff::NotOneCard);
     return;
   }
   gX6000 = strcmp(name, "AMDRadeonX6000HWLibs") == 0;
+  gSupportedLib = gX6000 || strcmp(name, "AMDRadeonX6800HWLibs") == 0;
   gWatching = routeOne(patcher, index, address, size, gpuctl::kPolicySymbol,
                        gpuctl::kPolicyEntry, gpuctl::kPolicyBytes,
                        reinterpret_cast<void*>(wrapPolicy), orgPolicy, name);
@@ -1767,10 +1769,18 @@ void GPUControl::onLibrary(KernelPatcher& patcher, size_t index,
       routeOne(patcher, index, address, size, gpuctl::kGetLimitSymbol,
                gpuctl::kGetLimitEntry, gpuctl::kGetLimitBytes,
                reinterpret_cast<void*>(wrapGetLimit), orgGetLimit, name);
+  const uint8_t* setLimitEntry =
+      gX6000 ? gpuctl::kSetLimitEntry : gpuctl::kSetLimitEntryX6800;
   gWatchSet =
       routeOne(patcher, index, address, size, gpuctl::kSetLimitSymbol,
-               gpuctl::kSetLimitEntry, gpuctl::kSetLimitBytes,
+               setLimitEntry, gpuctl::kSetLimitBytes,
                reinterpret_cast<void*>(wrapSetLimit), orgSetLimit, name);
+  if (!gWatchSet && !gX6000) {
+    gWatchSet =
+        routeOne(patcher, index, address, size, gpuctl::kSetLimitSymbol,
+                 gpuctl::kSetLimitEntry, gpuctl::kSetLimitBytes,
+                 reinterpret_cast<void*>(wrapSetLimit), orgSetLimit, name);
+  }
   gWatchSleep = routeOne(patcher, index, address, size, gpuctl::kSleepSymbol,
                          gpuctl::kSleepWakeEntry, gpuctl::kSleepWakeBytes,
                          reinterpret_cast<void*>(wrapSleep), orgSleep, name);
@@ -1797,7 +1807,7 @@ const char* GPUControl::powerText() {
   if (!gTried) return "waiting for the driver's library";
   if (gMissedScan) return "off: the library loaded before the card scan";
   if (gScanFailed) return "off: no list of devices";
-  if (gGpuCount == 0) return "off: no RX 6800 XT or RX 6900 XT";
+  if (gGpuCount == 0) return "off: no supported Navi 21 GPU";
   int n = gWatchGet + gWatchSet + gWatchSleep + gWatchWake;
   if (n == 4) return "watching the power limit, sleep and wake";
   if (n == 0) return "off: none of its functions could be routed";
@@ -1828,12 +1838,12 @@ bool GPUControl::power(PowerWatch* out) {
 
 const char* GPUControl::profileText() {
   if (gOff) return "off";
-  if (gRefused) return "refused: gpuprofile must be 0, 2 or 16";
+  if (gRefused) return "refused: gpuprofile must be 0, 1, 2, 4 or 16";
   if (!gAsked) return "not asked: macOS keeps its 16 (compute)";
   if (!gTried) return "asked: waiting for the driver's library";
   if (gMissedScan) return "not set: the library loaded before the card scan";
   if (gScanFailed) return "not set: no list of devices";
-  if (gGpuCount == 0) return "not set: no RX 6800 XT or RX 6900 XT found";
+  if (gGpuCount == 0) return "not set: no supported Navi 21 GPU found";
   if (gReadOnlyCard) return "not set: a card here can only be read";
   if (!gWatching) return "not set: the profile function could not be routed";
   if (!gPPInitRouted)
@@ -2428,6 +2438,6 @@ bool GPUControl::powerRange(gpuctl::PowerRange* out) {
 const char* GPUControl::powerRangeText() {
   if (gOff) return "off";
   if (!gTried) return "waiting for the driver's library";
-  if (gGpuCount == 0) return "off: no RX 6800 XT or RX 6900 XT";
+  if (gGpuCount == 0) return "off: no supported Navi 21 GPU";
   return gpuctl::floorStateText(rangeNow().state);
 }

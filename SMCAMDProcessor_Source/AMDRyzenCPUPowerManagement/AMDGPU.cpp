@@ -159,6 +159,8 @@ bool AMDGPUDevice::initFromDevice(IOPCIDevice *device) {
         break;
 
     case 0x7310 ... 0x73FF:   // Navi 10/12/14, Navi 21/22/23
+    case 0x7420 ... 0x7424:   // Navi 24 (Beige Goby: same THM_BASE 0x16600)
+    case 0x743F:              // Navi 24 (RX 6400 / RX 6500 XT)
         family = Family::Navi;
         break;
 

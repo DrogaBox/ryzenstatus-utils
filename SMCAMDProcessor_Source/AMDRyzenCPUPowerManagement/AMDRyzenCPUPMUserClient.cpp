@@ -1730,6 +1730,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (!provider->superIOLock)
                 return kIOReturnNoDevice;
 
+            if (arguments->scalarInput[0] >= AMDRyzenCPUPowerManagement::kMAX_FANS)
+                return kIOReturnBadArgument;
             int fanSel = (int)arguments->scalarInput[0];
 
             IOLockLock(provider->superIOLock);

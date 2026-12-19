@@ -32,6 +32,20 @@
 #define CHIP_NCT6799D 0xD802
 #define CHIP_NCT6701D 0xD806
 
+// Linux drivers/hwmon/nct6775-platform.c masks chip IDs with SIO_ID_MASK
+// (0xFFF8) so every silicon stepping of a supported Nuvoton family probes
+// cleanly instead of failing on minor revision increments.
+#define CHIP_SIO_ID_MASK 0xFFF8
+#define CHIP_NCT6779_BASE 0xC560
+#define CHIP_NCT6791_BASE 0xC800
+#define CHIP_NCT6792_BASE 0xC910
+#define CHIP_NCT6793_BASE 0xD120
+#define CHIP_NCT6795_BASE 0xD350
+#define CHIP_NCT6796_BASE 0xD420
+#define CHIP_NCT6797_BASE 0xD450
+#define CHIP_NCT6798_BASE 0xD428
+#define CHIP_NCT6799_BASE 0xD800
+
 #define NCT67XX_MAX_NUMFAN 7
 
 #define CHIP_SIO_OPEN 0x87
@@ -166,12 +180,18 @@ public:
     // nct6775_init_device(). It has no NCT6771F or NCT6701D, so those two
     // are not turned on here either.
     static bool linuxVBATMonitor(uint16_t chipIntel) {
-        switch (chipIntel) {
-            case CHIP_NCT6776F: case CHIP_NCT6779D: case CHIP_NCT6791D:
-            case CHIP_NCT6792D: case CHIP_NCT6792DA: case CHIP_NCT6793D:
-            case CHIP_NCT6795D: case CHIP_NCT6796D: case CHIP_NCT6796D_ALT:
-            case CHIP_NCT6796DR: case CHIP_NCT6797D: case CHIP_NCT6798D:
-            case CHIP_NCT6799D:
+        if (chipIntel == CHIP_NCT6701D) return false;
+        switch (chipIntel & CHIP_SIO_ID_MASK) {
+            case CHIP_NCT6776F:
+            case CHIP_NCT6779_BASE:
+            case CHIP_NCT6791_BASE:
+            case CHIP_NCT6792_BASE:
+            case CHIP_NCT6793_BASE:
+            case CHIP_NCT6795_BASE:
+            case CHIP_NCT6796_BASE:
+            case CHIP_NCT6797_BASE:
+            case CHIP_NCT6798_BASE:
+            case CHIP_NCT6799_BASE:
                 return true;
             default:
                 return false;

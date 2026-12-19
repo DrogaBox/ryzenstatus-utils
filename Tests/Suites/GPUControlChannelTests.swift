@@ -874,7 +874,7 @@ enum GPUControlChannelTests {
         // No start-up limit the kext believes: the kext opens nothing, so a
         // power value equal to what `status` shows as `bootW` is not taken as
         // the way back; it ends as "closed", never "not confirmed".
-        for boot: UInt32 in [0, 350] {
+        for boot: UInt32 in [0, 351] {
             let h = Harness { $0.bootW = boot }
             h.engine.choose(.power(watts: boot == 0 ? 240 : boot))
             h.run(ms: 0)

@@ -13,18 +13,14 @@ ISSuperIONCT67XXFamily::ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t
     chipAddr = addr;
     fanPresentMask = presentMask;
 
-    switch (chipIntel) {
-        case CHIP_NCT6779D:
+    switch (chipIntel & CHIP_SIO_ID_MASK) {
+        case CHIP_NCT6779_BASE:
             activeFansOnSystem = 5;
             break;
 
-        case CHIP_NCT6797D:
-        case CHIP_NCT6798D:
-            activeFansOnSystem = 7;
-            break;
-
-        case CHIP_NCT6799D:
-        case CHIP_NCT6701D:
+        case CHIP_NCT6797_BASE:
+        case CHIP_NCT6798_BASE:
+        case CHIP_NCT6799_BASE:
             activeFansOnSystem = 7;
             break;
 
@@ -67,7 +63,7 @@ ISSuperIONCT67XXFamily::ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t
     // comes from, and the 13-bit count LibreHardwareMonitor reads instead.
     // A stopped fan reads 0 in the first and a saturated 0x1FFF in the
     // second; a fan turning while the RPM register says 0 would show here.
-    if (chipIntel == CHIP_NCT6799D) {
+    if (isNCT6799Class(chipIntel) && chipIntel != CHIP_NCT6701D) {
         for (int i = 0; i < activeFansOnSystem; i++) {
             const uint16_t rpm = readWord(kFAN_RPM_REGS[i]);
             const uint8_t cntHi = readByte(kFAN_COUNT_REGS[i]);
@@ -145,20 +141,16 @@ ISSuperIONCT67XXFamily* ISSuperIONCT67XXFamily::getDevice(uint16_t *chipIntel, b
         revision = ISLPCPort::readByte(portSel, ISLPCPort::kCHIP_REVISION_REG);
         found = false;
 
-        switch ((deviceID << 8) | revision) {
-            case CHIP_NCT6779D:
-            case CHIP_NCT6791D:
-            case CHIP_NCT6792D:
-            case CHIP_NCT6792DA:
-            case CHIP_NCT6793D:
-            case CHIP_NCT6795D:
-            case CHIP_NCT6796D:
-            case CHIP_NCT6796D_ALT:
-            case CHIP_NCT6796DR:
-            case CHIP_NCT6797D:
-            case CHIP_NCT6798D:
-            case CHIP_NCT6799D:
-            case CHIP_NCT6701D:
+        switch (((deviceID << 8) | revision) & CHIP_SIO_ID_MASK) {
+            case CHIP_NCT6779_BASE:
+            case CHIP_NCT6791_BASE:
+            case CHIP_NCT6792_BASE:
+            case CHIP_NCT6793_BASE:
+            case CHIP_NCT6795_BASE:
+            case CHIP_NCT6796_BASE:
+            case CHIP_NCT6797_BASE:
+            case CHIP_NCT6798_BASE:
+            case CHIP_NCT6799_BASE:
                 found = true;
                 IOLog("NCT67XX chip identified\n");
                 break;
@@ -200,20 +192,16 @@ ISSuperIONCT67XXFamily* ISSuperIONCT67XXFamily::getDevice(uint16_t *chipIntel, b
     // (LibreHardwareMonitor does the same for NCT6791D and later).
     uint8_t conf = 0;
     bool unlockRequested = false;
-    switch (*chipIntel) {
-        // In short, these are all the chips we currently support.
-        case CHIP_NCT6791D:
-        case CHIP_NCT6792D:
-        case CHIP_NCT6792DA:
-        case CHIP_NCT6793D:
-        case CHIP_NCT6795D:
-        case CHIP_NCT6796D:
-        case CHIP_NCT6796D_ALT:
-        case CHIP_NCT6796DR:
-        case CHIP_NCT6797D:
-        case CHIP_NCT6798D:
-        case CHIP_NCT6799D:
-        case CHIP_NCT6701D:
+    switch (*chipIntel & CHIP_SIO_ID_MASK) {
+        // NCT6791D and later, matching Linux nct6775_find().
+        case CHIP_NCT6791_BASE:
+        case CHIP_NCT6792_BASE:
+        case CHIP_NCT6793_BASE:
+        case CHIP_NCT6795_BASE:
+        case CHIP_NCT6796_BASE:
+        case CHIP_NCT6797_BASE:
+        case CHIP_NCT6798_BASE:
+        case CHIP_NCT6799_BASE:
             conf = ISLPCPort::readByte(portSel, CHIP_IO_SPACE_LOCK);
             // Clearing the I/O-space lock is a firmware protection
             // change. Only privileged callers (root / -amdpnopchk) — the ones
@@ -234,7 +222,7 @@ ISSuperIONCT67XXFamily* ISSuperIONCT67XXFamily::getDevice(uint16_t *chipIntel, b
     // close. A channel counts as wired when its tachometer input or its PWM
     // output is: a fan run without a tachometer stays controllable.
     uint8_t presentMask = 0x7F;
-    if (*chipIntel == CHIP_NCT6799D) {
+    if (isNCT6799Class(*chipIntel) && *chipIntel != CHIP_NCT6701D) {
         NCT6799PinConfig pins{};
         // The hardware monitor (LDN 0x0B) is still selected: CRE6 is its
         // register, CR1x/CR2x are global.
@@ -351,7 +339,9 @@ bool ISSuperIONCT67XXFamily::isFanPresent(int fan){
 
 bool ISSuperIONCT67XXFamily::getFanAutoControlMode(int fan){
     if(fan < 0 || fan >= activeFansOnSystem) return 0;
-    return fanControlMode[fan] != 0;
+    // Mode is in bits [7:4] (0 = manual, non-zero = SmartFan/Cruise auto);
+    // bits [3:0] hold tolerance configuration (Linux nct6775-core.c).
+    return (fanControlMode[fan] & 0xF0) != 0;
 }
 
 uint8_t ISSuperIONCT67XXFamily::getFanThrottle(int fan){
@@ -432,7 +422,10 @@ void ISSuperIONCT67XXFamily::updateFanControl(){
 
 void ISSuperIONCT67XXFamily::overrideFanControl(int fan, uint8_t thr){
     if(fan < 0 || fan >= activeFansOnSystem) return;
-    writeByte(kFAN_CTRL_MODE_REGS[fan], 0);
+    // Clear mode bits [7:4] for manual control while preserving tolerance bits [3:0]
+    // (Linux nct6775-core.c store_pwm_enable).
+    const uint8_t curMode = readByte(kFAN_CTRL_MODE_REGS[fan]);
+    writeByte(kFAN_CTRL_MODE_REGS[fan], static_cast<uint8_t>(curMode & 0x0F));
     writeByte(kFAN_PWMCMD_REGS[fan], thr);
 }
 

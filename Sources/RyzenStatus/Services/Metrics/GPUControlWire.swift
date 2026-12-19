@@ -97,8 +97,8 @@ enum GPUControlWire {
     static let powerStepW = 10
     /// `kMinBootW` and `kMaxBootW`: a start-up value outside these is not
     /// believed as read. A check of the read only, never a floor for requests.
-    static let minBootW = 200
-    static let maxBootW = 300
+    static let minBootW = 150
+    static let maxBootW = 350
     /// The GFX maximum clock is never taken below this (`kOd8GfxFloorMHz`).
     static let gfxFloorMHz = 1_500
     /// The fan watchdog takes the curve back after this long hot

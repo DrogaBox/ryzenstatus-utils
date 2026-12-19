@@ -1012,8 +1012,8 @@ PluginConfiguration ADDPR(config){
     xStringify(PRODUCT_NAME), parseModuleVersion(xStringify(MODULE_VERSION)),
     LiluAPI::AllowNormal, bootargOff, arrsize(bootargOff), bootargDebug,
     arrsize(bootargDebug), bootargBeta, arrsize(bootargBeta),
-    KernelVersion::Tahoe,  // libraries checked: 26.7.3 (25G342), 26.7.4
-                           // (25G429)
+    KernelVersion::Sequoia,  // libraries checked: 15.8.3 (24H241), 26.7.3
+                             // (25G342), 26.7.4 (25G429)
     KernelVersion::Tahoe, []() {
       uint32_t mib = kPoolDefaultMiB;
       if (!PE_parse_boot_argn("vcnjpegpool", &mib, sizeof(mib)) || mib == 0)

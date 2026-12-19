@@ -1,6 +1,6 @@
 //
-//  jpeg_layout.hpp - offsets inside AMDRadeonX6000HWLibs' objects (25G342;
-//  25G429 has the same code at the same places).
+//  jpeg_layout.hpp - offsets inside AMDRadeonX6000HWLibs' objects (15.8.3
+//  24H241, 26.7.3 25G342, and 26.7.4 25G429 all share the same struct layouts).
 //
 //  Each offset names the function whose Hex-Rays output shows it; addresses are
 //  those of the KDK binary. The maintainer's static check compares this file

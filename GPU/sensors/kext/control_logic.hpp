@@ -18,10 +18,11 @@
 //       library replaces the clients' choice with PP_WorkLoadPolicyMask when
 //       that is not 0, and it reads the setting once, when power management
 //       starts (PhwNavi21_Initialize, Phw_SwSmu_WorkLoadPolicyManager).
+//    1  3D full screen
 //    2  power saving
+//    4  video
 //    16 compute (what macOS sets)
-//  Video (4) and 3D full screen (1) wait until 0, 2 and 16 are measured; VR (8)
-//  and custom (32) are never accepted.
+//  VR (8) and custom (32) are never accepted.
 //
 #ifndef GPUSENSORS_CONTROL_LOGIC_HPP
 #define GPUSENSORS_CONTROL_LOGIC_HPP
@@ -35,29 +36,27 @@ namespace gpuctl {
 
 constexpr uint32_t kVendorAMD = 0x1002;
 
-// The cards the control may act on: the RX 6800 XT (0xC1, the owner's card,
-// 0x73BF rev 0xC1 in ioreg) and, from 0.9.4, the RX 6900 XT (0xC0). Any other
-// card keeps the sensors and no control. Navi 21 shares device 0x73BF between
-// the RX 6900 XT (revision 0xC0), RX 6800 XT (0xC1) and RX 6800 (0xC3), so the
-// revision decides. Every limit the control keeps comes from the card itself
-// (the start-up power limit, the OD8 range from 0x9f, the stock fan curve and
-// clocks), so the same checks hold on both. A tester's RX 6900 XT reads through
-// it (start-up 289 W, OD8 power range 260-289 W); no write was run on one
-// before 0.9.4.
+// The cards the control may act on: desktop Navi 21 SKUs that share SMU 11.0.7,
+// the OD8 table layout, and AMDRadeonX6000HWLibs / AMDRadeonX6800HWLibs:
+//   - 0x73BF rev 0xC0 (RX 6900 XT), rev 0xC1 (RX 6800 XT), rev 0xC3 (RX 6800)
+//   - 0x73AF rev 0xC0 (RX 6900 XT XTXH / Liquid Cooled)
+//   - 0x73A5 rev 0xC0 (RX 6950 XT)
+// Any other card keeps the sensors and no control. Every limit the control
+// enforces comes dynamically from the card itself (its start-up power limit,
+// OD8 0x9f ranges, and stock fan curve / clocks).
 inline bool deviceAllowed(uint32_t vendor, uint32_t device, uint32_t revision) {
-  return vendor == kVendorAMD && device == 0x73BF &&
-         (revision == 0xC0 || revision == 0xC1);
+  if (vendor != kVendorAMD) return false;
+  if (device == 0x73BF)
+    return revision == 0xC0 || revision == 0xC1 || revision == 0xC3;
+  if (device == 0x73AF || device == 0x73A5) return revision == 0xC0;
+  return false;
 }
-// The cards the control reads (0.8.0): the RX 6800 XT and the RX 6900 XT
-// (73BF rev 0xC0). On a card that is readable but not allowed the kext routes
-// and reads exactly as on the RX 6800 XT (the OD8 table, the start-up limit,
-// the stock values) and writing never opens: WriteOff::ReadOnlyCard. From
-// 0.9.4 both readable cards are allowed, so no card is read-only; the state
-// stays for a card added here before its writes are allowed.
+// The cards the control reads (0.8.0): same Navi 21 desktop set. On a card that
+// is readable but not allowed the kext routes and reads without opening writes
+// (WriteOff::ReadOnlyCard).
 inline bool deviceReadable(uint32_t vendor, uint32_t device,
                            uint32_t revision) {
-  return vendor == kVendorAMD && device == 0x73BF &&
-         (revision == 0xC0 || revision == 0xC1);
+  return deviceAllowed(vendor, device, revision);
 }
 
 // ---------------------------------------------------------- driver entries --
@@ -120,12 +119,19 @@ constexpr uint32_t kPPResultOK = 1;
 // smu_11_0_7_set_power_limit(smu*, const SetLimit*) -> 0 when sent. Every
 // limit sent to the power firmware passes here, whoever asks (a CWDDE escape,
 // the power source, the BIOS, ppAdjustPowerTune).
-//   push rbp; mov rbp, rsp; push r15; push r14; push r12; push rbx;
-//   cmp qword [rdi+0x3f0], 0
+//   AMDRadeonX6000HWLibs:
+//     push rbp; mov rbp, rsp; push r15; push r14; push r12; push rbx;
+//     cmp qword [rdi+0x3f0], 0
+//   AMDRadeonX6800HWLibs (same body and SetLimit layout; smu field at +0x380):
+//     push rbp; mov rbp, rsp; push r15; push r14; push r12; push rbx;
+//     cmp qword [rdi+0x380], 0
 constexpr size_t kSetLimitBytes = 19;
 constexpr uint8_t kSetLimitEntry[kSetLimitBytes] = {
     0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54,
     0x53, 0x48, 0x83, 0xbf, 0xf0, 0x03, 0x00, 0x00, 0x00};
+constexpr uint8_t kSetLimitEntryX6800[kSetLimitBytes] = {
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54,
+    0x53, 0x48, 0x83, 0xbf, 0x80, 0x03, 0x00, 0x00, 0x00};
 constexpr const char* kSetLimitSymbol = "_smu_11_0_7_set_power_limit";
 struct SetLimit {   // what the second argument points at
   uint32_t source;  // 0 AC ... 5; DC sources get 0x10000 added
@@ -163,12 +169,15 @@ constexpr const char* kCwddeSymbol =
 
 enum Profile : uint32_t {
   kProfileAutomatic = 0,
+  kProfileFullscreen3D = 1,
   kProfilePowerSaving = 2,
+  kProfileVideo = 4,
   kProfileCompute = 16,
 };
 
 inline bool profileAllowed(uint32_t value) {
-  return value == kProfileAutomatic || value == kProfilePowerSaving ||
+  return value == kProfileAutomatic || value == kProfileFullscreen3D ||
+         value == kProfilePowerSaving || value == kProfileVideo ||
          value == kProfileCompute;
 }
 
@@ -194,11 +203,10 @@ inline bool parseProfileArg(const char* text, uint32_t* out) {
 
 constexpr uint32_t kStepW = 10;
 // A start-up value is believed only between these (a read check, not a floor
-// for requests). Above 300 no RX 6800 XT or 6900 XT start-up value is
-// believable (reference boards 300 W total board power, 255 W chip; the
-// owner's stock table 264 W); below 200 the read went wrong.
-constexpr uint32_t kMinBootW = 200;
-constexpr uint32_t kMaxBootW = 300;
+// for requests). Covers desktop Navi 21 SKUs from RX 6800 (~180-203 W chip
+// limit) up through RX 6900 XT XTXH / RX 6950 XT (~300-332 W chip limit).
+constexpr uint32_t kMinBootW = 150;
+constexpr uint32_t kMaxBootW = 350;
 
 enum class PowerCheck : uint32_t {
   Ok = 0,

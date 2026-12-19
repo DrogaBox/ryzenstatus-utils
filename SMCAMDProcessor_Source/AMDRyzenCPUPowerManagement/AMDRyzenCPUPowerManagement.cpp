@@ -2252,7 +2252,7 @@ void AMDRyzenCPUPowerManagement::selectSmuCommandSet(const char *cpuName) {
         } else if (cpuModel == 0x61) {
             set = &kSmuAM5; r = &kRsmuAM4V2; m = &kMp1AM4V2;
         }
-    } else if (cpuFamily == 0x1A && cpuModel == 0x44) {
+    } else if (cpuFamily == 0x1A && cpuModel >= 0x40 && cpuModel <= 0x4F) {
         set = &kSmuAM5; r = &kRsmuAM4V2; m = &kMp1AM4V2;
     }
 

@@ -170,9 +170,30 @@ inline bool published(size_t id) {
 // driver copies every second anyway.
 constexpr const char* kEnableAllKey = "PP_EnableAllPMLogSensors";
 
-// Navi 21 device ids: 0x73a0 to 0x73af and 0x73bf (the cards the kext is for).
+// Navi 21 device ids: 0x73a0 to 0x73af and 0x73bf (Sienna Cichlid).
 inline bool isNavi21(uint32_t deviceId) {
   return (deviceId & 0xfff0) == 0x73a0 || deviceId == 0x73bf;
+}
+
+// Navi 22 device ids: 0x73c0, 0x73c1, 0x73c3 and 0x73da to 0x73df
+// (Navy Flounder, Linux amdgpu_drv.c pciidlist). Uses smu_11_0_11_query_pm_log
+// with the same 2052-byte ADL_PMLOG layout and PP_EnableAllPMLogSensors key.
+inline bool isNavi22(uint32_t deviceId) {
+  return deviceId == 0x73c0 || deviceId == 0x73c1 || deviceId == 0x73c3 ||
+         (deviceId >= 0x73da && deviceId <= 0x73df);
+}
+
+// Navi 23 device ids: 0x73e0 to 0x73ef and 0x73ff (Dimgrey Cavefish,
+// Linux amdgpu_drv.c pciidlist). Shares smu_11_0_11 PMLog and
+// PP_EnableAllPMLogSensors in AMDRadeonX6000HWLibs.
+inline bool isNavi23(uint32_t deviceId) {
+  return (deviceId & 0xfff0) == 0x73e0 || deviceId == 0x73ff;
+}
+
+// All RDNA 2 cards whose AMDRadeonX6000HWLibs PMLog backend shares the
+// common_pmlog.c filler and PP_EnableAllPMLogSensors setting.
+inline bool isNavi2x(uint32_t deviceId) {
+  return isNavi21(deviceId) || isNavi22(deviceId) || isNavi23(deviceId);
 }
 
 inline const char* unitName(Unit u) {

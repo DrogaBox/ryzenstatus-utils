@@ -93,6 +93,11 @@ static bool mapped(const void* p, size_t n, vm_prot_t prot);
 // offsets and the ring command the context buffer turns into were read in this
 // build only; the three codecs decoded on the GPU with it (2026-11-23).
 static const char* const kValidatedDrivers[] = {
+    "5D90FED3BCBF34759F4B8FC00026D3AB",  // macOS 15.8.2 (24H232) and 15.8.3
+                                         // (24H241, same binary): DecodeData-
+                                         // Processor, SetDecodeFeedbackFields
+                                         // (+0x170) and VAVendorTexture offsets
+                                         // match 26.7.3
     "1181E2CA31B33DF090E23AE70552D753",  // macOS 26.7.2 (25G332) and 26.7.3
                                          // (25G342, same binary)
     "F7D8F5849EC139DB857C769697294957",  // macOS 26.7.4 (25G422): same code

@@ -110,6 +110,13 @@ int main(int argc, char** argv) {
   check(!isNavi21(0x73df) && !isNavi21(0x73ff) && !isNavi21(0x731f) &&
             !isNavi21(0x73b0),
         "Navi 22, 23 and 10 are not");
+  check(isNavi22(0x73df) && isNavi22(0x73c3) && !isNavi22(0x73bf),
+        "Navi 22 ids are recognised");
+  check(isNavi23(0x73ff) && isNavi23(0x73ef) && !isNavi23(0x73f0),
+        "Navi 23 ids are recognised (and 0x73f0 Navi 33 is not)");
+  check(isNavi2x(0x73bf) && isNavi2x(0x73df) && isNavi2x(0x73ff) &&
+            !isNavi2x(0x731f) && !isNavi2x(0x73b0),
+        "Navi 21, 22 and 23 are all enabled for PMLog sensors");
   check(!strcmp(kEnableAllKey, "PP_EnableAllPMLogSensors"),
         "the driver setting is spelled as in the library");
 
