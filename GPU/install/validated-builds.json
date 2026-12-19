@@ -84,8 +84,8 @@
       "product": "26.7.4",
       "name": "Tahoe 26.7.4",
       "driverUUID": "888CDD0AD9483FA094F446D6B4CB01CA",
-      "av1": "untested-on-gpu",
-      "vp9": "untested-on-gpu",
+      "av1": true,
+      "vp9": true,
       "legacy": "untested-on-gpu",
       "jpeg": "untested-on-gpu",
       "encode": true

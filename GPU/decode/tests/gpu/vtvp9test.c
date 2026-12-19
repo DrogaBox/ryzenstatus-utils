@@ -132,14 +132,15 @@ typedef struct {
   double *fed, *lat;
 } Ctx;
 
-// Next frame line of a FATE reference: "stream, dts, pts, duration, size, md5".
+// Next frame line of a reference: FATE's "stream, dts, pts, duration, size,
+// md5", or the .md5 file of a libvpx test vector, "md5  name-WxH-NNNN.i420".
 static bool next_ref(Ctx* c, char out[33]) {
   char line[512];
   while (c->ref && fgets(line, sizeof(line), c->ref)) {
     if (line[0] == '#') continue;
     char* h = strrchr(line, ',');
-    if (!h) continue;
-    return sscanf(h + 1, " %32s", out) == 1;
+    if (h) return sscanf(h + 1, " %32s", out) == 1;
+    if (sscanf(line, "%32[0-9a-f]", out) == 1 && strlen(out) == 32) return true;
   }
   return false;
 }
@@ -378,7 +379,13 @@ int main(int argc, char** argv) {
   if (f.problem) {
     fprintf(stderr, "%s: stopped after chunk %zu: %s\n", argv[1], cnt,
             f.problem);
-    return 1;
+    // libvpx's fuzz vectors end in a cut block, and its reference lists the
+    // frames before it. With a reference those are decoded: a frame the
+    // reference has and the file lost is still reported missing.
+    if (!c.ref || !cnt || strcmp(f.problem, "the file ends inside an element"))
+      return 1;
+    fprintf(stderr, "decoding the %zu complete chunks against the reference\n",
+            cnt);
   }
   if (!cnt) {
     fprintf(stderr, "no frames in %s\n", argv[1]);

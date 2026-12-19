@@ -2,6 +2,41 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Decoders 0.3.14 and loader 1.1.2: AV1 and VP9 pass the libaom and libvpx test vectors
+
+The decoders were run against the official test vectors of libaom and libvpx, 244 AV1 and 318
+VP9 streams, each frame compared with the MD5 list the project publishes next to it. On an
+RX 6800 XT with Tahoe 26.7.4 (25G429), 0.3.13 got 237 AV1 and 285 VP9 streams bit-exact. The
+streams it got wrong came from three things in the message Apple's driver builds for the video
+engine, and 0.3.14 fixes all three.
+
+AV1 with 3, 5, 6 or 7 tile columns or rows. The driver writes the tile counts as a power of two
+(1 << TileColsLog2), so the engine was told 4 columns when there were 3 and left the last
+superblock of the last tile black on every frame. Any video with such a layout hits it, 720p
+with seven columns for example. The AV1 session now puts the real counts in the message, as
+Mesa does on Linux.
+
+AV1 with spatial layers, where a 1280x720 frame predicts from a 640x360 one. The driver sized
+the reference pictures for each frame, so the first larger frame got a new, empty set of
+references and predicted from black. The references are now laid out for the largest frame the
+sequence header allows, again as Mesa does.
+
+VP9 streams that start small and grow. The engine keeps the reference layout of the first
+message of a session, and the message gave each frame's size, so every inter frame after the
+stream grew came out wrong. The message now always gives the session's size.
+
+Each of these fixes only touches a message that holds exactly what the driver is known to write
+there; anything else is left as the driver built it. With 0.3.14, AV1 is 242 of 244 bit-exact
+(the two monochrome streams are refused and play in software) and VP9 304 of 318 (13 streams
+the engine cannot do are refused, and one stream is damaged on purpose). 26.7.4 (25G429) is now
+marked as tested on a GPU for AV1 and VP9 in `install/validated-builds.json`.
+
+`tools/diag/fetch_vectors.sh` downloads the same 562 vectors from the two projects' own buckets
+and checks each against `tools/diag/vectors-sha256.txt`; `tools/diag/decode.py --extra` reads
+their MD5 lists, and counts a stream the decoder declines when the session is made as refused,
+not failed. `vtvp9test` reads libvpx's MD5 lists and decodes a file that ends inside a block up
+to its last complete one. The loader is 1.1.2 because it lists the new plug-ins.
+
 ## Decoders 0.3.13, loader 1.1.1, VCNJpeg 1.0.2 and encoding fix 1.5.1: macOS 26.7.4 final (25G429)
 
 Checked from the installer before updating (its cryptex rebuilt with `rawpatch`, the kernel

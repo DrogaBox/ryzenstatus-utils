@@ -55,7 +55,9 @@ typedef struct {
   uint32_t pad1;              // +92
   void* bsinfo;               // +96  driver reads +0 buffer index, +16 size
   const VP9Parser* vp9;       // +104 ours
-  uint8_t reserved[152];
+  uint32_t dpb_width;         // +112 ours: the reference pictures' layout,
+  uint32_t dpb_height;        // +116 the session's largest frame
+  uint8_t reserved[144];
 } VP9Params;
 
 struct VcnVP9 {
@@ -391,7 +393,16 @@ static int hook_set_message(uint8_t* proc, const VP9Params* prm,
   uint8_t* m = msg + decode_off;
   uint32_t pitch = TEX_PITCH(target), bpe = TEX_BPE(target),
            texh = TEX_HEIGHT(target);
-  uint32_t w = DEC_WIDTH(dec), hh = DEC_HEIGHT(dec), a = dpb_alignment(w);
+  uint32_t w = DEC_WIDTH(dec), hh = DEC_HEIGHT(dec);
+  // Where the reference pictures lie in the DPB. The engine takes their layout
+  // from the first decode message of the session and keeps it: a stream that
+  // starts at 432x240 and later sends key frames at 848x480
+  // (vp90-2-14-resize-fp-tiles-1-2) gave every 848x480 inter frame wrong, while
+  // the same sizes in the other order decode bit-exactly. Mesa sends the
+  // decoder's size here, which never changes in a session; so does this, with
+  // the largest frame the session takes.
+  uint32_t dw = prm->dpb_width ? prm->dpb_width : w,
+           dh = prm->dpb_height ? prm->dpb_height : hh, a = dpb_alignment(dw);
   U32(m, 0) = VCN_CODEC_VP9;
   U32(m, 8) = w;
   U32(m, 12) = hh;
@@ -399,15 +410,15 @@ static int hook_set_message(uint8_t* proc, const VP9Params* prm,
   U32(m, 20) = DATA_DPB_SIZE(data);
   U32(m, 24) = (3 * pitch * texh) >> 1;
   U32(m, 36) = DATA_CTX_SIZE(data);
-  U32(m, 72) = al(w, a);
-  U32(m, 76) = al(hh, 64);
+  U32(m, 72) = al(dw, a);
+  U32(m, 76) = al(dh, 64);
   U32(m, 100) = pitch / bpe;
   U32(m, 104) = (pitch / bpe) >> 1;
   U32(m, 140) = pitch * hh - 1;
   U32(m, 144) = pitch * al(texh, 16);
   U32(m, 148) = pitch * al(texh, 16) + ((pitch * hh) >> 1) - 1;
   U32(m, 160) = 1;
-  U32(m, 164) = al(w / 2, a);
+  U32(m, 164) = al(dw / 2, a);
 
   // SetupVcnDRMCommand with no protected content.
   if (U32(hw, 144) & 0x80000)
@@ -433,9 +444,11 @@ static int hook_set_message(uint8_t* proc, const VP9Params* prm,
     U32(bi, BI_SESSION_ON) = 1;
     *(uint8_t**)(bi + BI_SESSION) = DATA_SESSION_TEX(data);
   }
-  DBG("message: hw flags %08x session_flag=%d session_tex=%p dpb=%u ctx=%u\n",
+  DBG("message: hw flags %08x session_flag=%d session_tex=%p dpb=%u ctx=%u "
+      "decoder %ux%u db_pitch %u db_height %u target pitch %u height %u\n",
       U32(hw, 148), *((int8_t*)hw + 149) < 0, DATA_SESSION_TEX(data),
-      DATA_DPB_SIZE(data), DATA_CTX_SIZE(data));
+      DATA_DPB_SIZE(data), DATA_CTX_SIZE(data), w, hh, U32(m, 72), U32(m, 76),
+      pitch, texh);
   vcnvp9_message_built(data);
   return 0;
 }
@@ -1130,6 +1143,8 @@ static int decode_one(void* vctx, VP9Parser* p, VP9ParseResult kind,
   }
   prm.bsinfo = d->bsinfo;
   prm.vp9 = p;
+  prm.dpb_width = d->maxW;
+  prm.dpb_height = d->maxH;
   for (int i = 0; i < 8; i++)
     prm.ref_frame_map[i] = p->ref[i].valid && p->ref[i].dpb_slot >= 0
                                ? (uint32_t)p->ref[i].dpb_slot

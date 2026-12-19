@@ -72,6 +72,10 @@
 //      queue without the driver's own teardown (only
 //      AVD_DestroyAVDAccelerator).
 //      (Two copies of the code in one process: staletest.)
+//  15. (AV1) the tile counts the driver writes into the decode message
+//      (1 << TileColsLog2, 1 << TileRowsLog2) are replaced with the real ones,
+//      and the reference pictures are laid out for the sequence's largest
+//      frame; a message not laid out as expected is not touched.
 //
 // usage: sessiontest <small IVF clip of the codec> [clip with hidden frames]
 // Exit status 0 = pass.
@@ -1386,6 +1390,113 @@ int main(int argc, char** argv) {
           st.schedules + st.queries == sentT && st.destroys == 2 &&
           st.liveAccels == 0 && !st.destroyOnMain && !st.useAfterDestroy);
   vcn_breaker_reset();
+
+#if defined(TEST_AV1)
+  // The tile counts of the decode message (vcnav1_fix_tile_counts): the
+  // driver writes 1 << TileColsLog2 and 1 << TileRowsLog2; the real counts go
+  // in their place, and nothing else of the message changes.
+  {
+    enum { MSG = 4096, AV1_OFF = 88 + 188 };
+    static uint8_t msg[MSG], before[MSG], frame[4096];
+    memset(msg, 0x5a, sizeof(msg));
+    *(uint32_t*)(msg + 4) = MSG;
+    *(uint32_t*)(msg + 8) = 4;
+    const uint32_t types[4] = {2, 0x11, 0x0b, 0x0f},
+                   offs[4] = {88, AV1_OFF, 2000, 2100};
+    for (int i = 0; i < 4; i++) {
+      *(uint32_t*)(msg + 24 + 16 * i) = types[i];
+      *(uint32_t*)(msg + 28 + 16 * i) = offs[i];
+    }
+    // 640x360 with 128x128 superblocks and TileColsLog2 2: three columns.
+    memset(frame, 0, sizeof(frame));
+    *(uint32_t*)(frame + 1004) = 3;
+    *(uint32_t*)(frame + 1008) = 1;
+    *(uint32_t*)(frame + 468) = 2;
+    *(uint32_t*)(frame + 472) = 0;
+    msg[AV1_OFF + 45] = 4;
+    msg[AV1_OFF + 46] = 1;
+    memcpy(before, msg, MSG);
+    int r = vcnav1_fix_tile_counts(msg, MSG, frame);
+    bool counts = msg[AV1_OFF + 45] == 3 && msg[AV1_OFF + 46] == 1;
+    msg[AV1_OFF + 45] = 4;
+    expect("AV1: three uniform tile columns are sent as 3, not 1 << 2",
+           r == 0 && counts && !memcmp(msg, before, MSG));
+    // Seven rows with TileRowsLog2 3.
+    *(uint32_t*)(frame + 1004) = 1;
+    *(uint32_t*)(frame + 468) = 0;
+    *(uint32_t*)(frame + 1008) = 7;
+    *(uint32_t*)(frame + 472) = 3;
+    msg[AV1_OFF + 45] = 1;
+    msg[AV1_OFF + 46] = 8;
+    r = vcnav1_fix_tile_counts(msg, MSG, frame);
+    expect("and seven tile rows as 7", r == 0 && msg[AV1_OFF + 46] == 7);
+    // A message the driver did not write as expected is left alone.
+    msg[AV1_OFF + 46] = 5;
+    memcpy(before, msg, MSG);
+    r = vcnav1_fix_tile_counts(msg, MSG, frame);
+    bool alone = r == -1 && !memcmp(msg, before, MSG);
+    *(uint32_t*)(msg + 24 + 16) = 0x0e;
+    memcpy(before, msg, MSG);
+    r = vcnav1_fix_tile_counts(msg, MSG, frame);
+    alone = alone && r == -1 && !memcmp(msg, before, MSG);
+    *(uint32_t*)(msg + 24 + 16) = 0x11;
+    *(uint32_t*)(msg + 28 + 16) = MSG - 10;
+    r = vcnav1_fix_tile_counts(msg, MSG, frame);
+    alone = alone && r == -1;
+    expect(
+        "a message with other counts, no AV1 part or one past its end is "
+        "not changed",
+        alone);
+
+    // The reference pictures' layout (vcnav1_fix_dpb_layout): a 640x360
+    // frame of a sequence that goes up to 1280x720 is laid out for 1280x720,
+    // with the driver's rounding (8 bits: the processor's alignment, here 256;
+    // 10 bits: 64).
+    enum { DEC_OFF = 88 };
+    uint8_t* m = msg + DEC_OFF;
+    *(uint32_t*)(msg + 24) = 2;
+    *(uint32_t*)(msg + 28) = DEC_OFF;
+    *(uint32_t*)(m + 72) = 768;
+    *(uint32_t*)(m + 76) = 384;
+    *(uint32_t*)(m + 164) = 384;
+    memcpy(before, msg, MSG);
+    r = vcnav1_fix_dpb_layout(msg, MSG, 640, 360, 1280, 720, 256, 8);
+    bool laid = r == 0 && *(uint32_t*)(m + 72) == 1280 &&
+                *(uint32_t*)(m + 76) == 768 && *(uint32_t*)(m + 164) == 640;
+    *(uint32_t*)(m + 72) = 768;
+    *(uint32_t*)(m + 76) = 384;
+    *(uint32_t*)(m + 164) = 384;
+    expect(
+        "AV1: a 640x360 frame of a sequence up to 1280x720 has its references "
+        "laid out for 1280x720, and nothing else changes",
+        laid && !memcmp(msg, before, MSG));
+    *(uint32_t*)(m + 72) = 704;
+    *(uint32_t*)(m + 76) = 384;
+    *(uint32_t*)(m + 164) = 352;
+    r = vcnav1_fix_dpb_layout(msg, MSG, 690, 360, 1916, 1080, 256, 10);
+    expect("at 10 bits the pitch is rounded to 64",
+           r == 0 && *(uint32_t*)(m + 72) == 1920 &&
+               *(uint32_t*)(m + 76) == 1088 && *(uint32_t*)(m + 164) == 960);
+    // Left alone: values the driver would not have written, a layout under
+    // the frame, no decode part.
+    *(uint32_t*)(m + 72) = 999;
+    memcpy(before, msg, MSG);
+    alone = vcnav1_fix_dpb_layout(msg, MSG, 640, 360, 1280, 720, 256, 8) == -1;
+    *(uint32_t*)(m + 72) = 768;
+    *(uint32_t*)(m + 76) = 384;
+    *(uint32_t*)(m + 164) = 384;
+    memcpy(before, msg, MSG);
+    alone = alone &&
+            vcnav1_fix_dpb_layout(msg, MSG, 640, 360, 320, 180, 256, 8) == -1;
+    *(uint32_t*)(msg + 24) = 0x0b;
+    alone = alone &&
+            vcnav1_fix_dpb_layout(msg, MSG, 640, 360, 1280, 720, 256, 8) == -1;
+    expect(
+        "a message the driver did not write that way, or a layout smaller "
+        "than the frame, is not changed",
+        alone && !memcmp(msg + 32, before + 32, MSG - 32));
+  }
+#endif
 
   clip_clear();
   if (argc >= 3) hidden_frames(argv[2]);

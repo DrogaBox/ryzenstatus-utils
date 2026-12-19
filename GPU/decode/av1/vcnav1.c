@@ -213,6 +213,207 @@ static CVPixelBufferRef new_target(VcnAV1* d, uint32_t w, uint32_t h,
   if (CVPixelBufferPoolCreatePixelBuffer(NULL, d->pool, &pb)) return NULL;
   return pb;
 }
+// ---------------------------------------------------------------------------
+// The tile counts of the decode message.
+//
+// AvdVcnAv1DecDataProcessor::SetDecodeMessageFields writes the message's
+// tile_cols and tile_rows as 1 << TileColsLog2 and 1 << TileRowsLog2. That is
+// the number of tiles only when it is a power of two. A uniform layout often
+// has fewer: 640x360 with 128x128 superblocks and TileColsLog2 2 has three
+// columns two superblocks wide and one of one (libaom's
+// av1-1-b8-22-svc-L1T2), and the engine, told four, leaves the last
+// superblock of the last tile undecoded on every frame. Mesa sends the real
+// counts (ac_vcn_dec.c, rvcn_dec_message_av1_t); so does this, by patching the
+// two bytes after the driver has built the message and before it is sent.
+// Everything else the driver writes there is right: the tile offsets and sizes
+// are laid out with the real TileCols, and the start of each tile is written
+// for every tile that exists.
+
+// Driver object layout (DecodeDataProcessor and friends), as in vcnvp9.c.
+#define PROC_DECODER(proc) (*(uint8_t**)((uint8_t*)(proc) + 16))
+#define DEC_DATA(dec) (*(uint8_t**)((uint8_t*)(dec) + 88))
+#define DATA_MSG(data) (*(uint8_t**)((uint8_t*)(data) + 224))
+#define VA_FACTORY(va) (*(void****)((uint8_t*)(va) + 75072))
+#define FACTORY_CREATE_PROCESSOR 4  // VAFactory::createDecodeDataProcessor
+#define FACTORY_SLOTS 32
+#define AV1_PROCESSOR_TYPE 6
+#define DEC_WIDTH(dec) (*(uint32_t*)((uint8_t*)(dec) + 124))
+#define DEC_HEIGHT(dec) (*(uint32_t*)((uint8_t*)(dec) + 128))
+#define PROC_DPB_ALIGN(proc) (*(uint32_t*)((uint8_t*)(proc) + 44))
+#define PROC_DEPTH(proc) (*(uint32_t*)((uint8_t*)(proc) + 64))
+enum { VT_DPB_SIZE = 8, VT_SET_MESSAGE = 14, VT_SLOTS = 16 };
+// The message header (Mesa's rvcn_dec_message_header_t): the number of
+// buffers at 8, then one {type, offset, size, filled} entry per buffer from 24.
+#define MSG_BUFFERS(msg) (*(uint32_t*)((uint8_t*)(msg) + 8))
+#define MSG_INDEX_TYPE(msg, i) (*(uint32_t*)((uint8_t*)(msg) + 24 + 16 * (i)))
+#define MSG_INDEX_OFFSET(msg, i) (*(uint32_t*)((uint8_t*)(msg) + 28 + 16 * (i)))
+#define RDECODE_MESSAGE_AV1 0x11
+// In rvcn_dec_message_av1_t.
+#define AV1MSG_TILE_COLS 45
+#define AV1MSG_TILE_ROWS 46
+#define RDECODE_MESSAGE_DECODE 2
+// In rvcn_dec_message_decode_t.
+#define DECMSG_DB_PITCH 72
+#define DECMSG_DB_ALIGNED_HEIGHT 76
+#define DECMSG_DB_PITCH_UV 164
+
+int vcnav1_fix_tile_counts(uint8_t* msg, uint32_t msgSize, const void* frame) {
+  const uint8_t* q = frame;
+  uint32_t cols = *(const uint32_t*)(q + 1004),
+           rows = *(const uint32_t*)(q + 1008),
+           colsLog2 = *(const uint32_t*)(q + 468),
+           rowsLog2 = *(const uint32_t*)(q + 472);
+  if (!msg || msgSize < 24 || cols < 1 || rows < 1 || cols > 64 || rows > 64 ||
+      colsLog2 > 6 || rowsLog2 > 6)
+    return -1;
+  uint32_t n = MSG_BUFFERS(msg);
+  for (uint32_t i = 0; i < n && 24 + 16 * (i + 1) <= msgSize; i++) {
+    if (MSG_INDEX_TYPE(msg, i) != RDECODE_MESSAGE_AV1) continue;
+    uint32_t off = MSG_INDEX_OFFSET(msg, i);
+    if (off > msgSize || msgSize - off <= AV1MSG_TILE_ROWS) return -1;
+    uint8_t* m = msg + off;
+    // Only what the driver is known to write is changed: anything else means
+    // the message is not laid out as expected, and it is left as it is.
+    if (m[AV1MSG_TILE_COLS] != (uint8_t)(1u << colsLog2) ||
+        m[AV1MSG_TILE_ROWS] != (uint8_t)(1u << rowsLog2))
+      return -1;
+    m[AV1MSG_TILE_COLS] = (uint8_t)cols;
+    m[AV1MSG_TILE_ROWS] = (uint8_t)rows;
+    return 0;
+  }
+  return -1;
+}
+
+// ---------------------------------------------------------------------------
+// The layout of the reference pictures.
+//
+// The driver sizes the DPB (CalculateDPBSize) and writes db_pitch, db_pitch_uv
+// and db_aligned_height into the decode message from the size of the frame
+// being decoded. A larger frame than the ones before makes it allocate a new,
+// empty DPB, and the references are gone. In libaom's spatial-layer streams
+// (av1-1-b8-22-svc-L2T1, L2T2) every 1280x720 frame predicts from the 640x360
+// one just before it: the first one grew the DPB, read black, and showed only
+// its residual, and every frame after it built on that. A stream that grows
+// at a key frame (av1-1-b8-03-sizeup) lost nothing it needed. VP9 showed the
+// other half: with a DPB that never grows, the engine keeps the layout of the
+// first message (vcnvp9.c).
+//
+// Mesa sizes and lays out the DPB for the decoder's size, which does not
+// change during a session. Here that size is the largest frame the sequence
+// header allows (max_frame_width_minus_1 + 1, the max_width the driver already
+// sends in the AV1 message), no larger than the session and no smaller than
+// the frame. For a stream whose frames all have the sequence's size nothing
+// changes. The decode call sets it for the thread it runs on; the driver
+// builds the message on that thread, inside the call.
+static __thread uint32_t t_layout_w, t_layout_h;
+
+// The driver's own rounding of the DPB pitch: 64 above 8 bits, else the
+// processor's DPB alignment.
+static uint32_t dpb_pitch(uint32_t w, uint32_t align, uint32_t depth) {
+  if (depth >= 9) return (w + 63) & ~63u;
+  if (!align) return w;
+  return w % align ? w + align - w % align : w;
+}
+
+int vcnav1_fix_dpb_layout(uint8_t* msg, uint32_t msgSize, uint32_t frameW,
+                          uint32_t frameH, uint32_t layoutW, uint32_t layoutH,
+                          uint32_t align, uint32_t depth) {
+  if (!msg || msgSize < 24 || layoutW < frameW || layoutH < frameH) return -1;
+  uint32_t n = MSG_BUFFERS(msg);
+  for (uint32_t i = 0; i < n && 24 + 16 * (i + 1) <= msgSize; i++) {
+    if (MSG_INDEX_TYPE(msg, i) != RDECODE_MESSAGE_DECODE) continue;
+    uint32_t off = MSG_INDEX_OFFSET(msg, i);
+    if (off > msgSize || msgSize - off < DECMSG_DB_PITCH_UV + 4) return -1;
+    uint32_t* pitch = (uint32_t*)(msg + off + DECMSG_DB_PITCH);
+    uint32_t* height = (uint32_t*)(msg + off + DECMSG_DB_ALIGNED_HEIGHT);
+    uint32_t* pitchUV = (uint32_t*)(msg + off + DECMSG_DB_PITCH_UV);
+    // Only what the driver is known to write is changed.
+    uint32_t p = dpb_pitch(frameW, align, depth);
+    if (*pitch != p || *height != ((frameH + 63) & ~63u) || *pitchUV != p >> 1)
+      return -1;
+    *pitch = dpb_pitch(layoutW, align, depth);
+    *pitchUV = *pitch >> 1;
+    *height = (layoutH + 63) & ~63u;
+    return 0;
+  }
+  return -1;
+}
+
+static void* g_vt[VT_SLOTS + 2];
+static void** g_class_vt;
+static __thread int t_creating;
+
+// The driver's DPB size, for the layout size instead of the frame's: the same
+// formula, with the decoder's size swapped for the length of the call.
+static uint32_t hook_dpb_size(uint8_t* proc) {
+  uint32_t (*orig)(void*) = (uint32_t (*)(void*))g_class_vt[VT_DPB_SIZE];
+  uint8_t* dec = PROC_DECODER(proc);
+  if (!t_layout_w || !t_layout_h || !dec) return orig(proc);
+  uint32_t w = DEC_WIDTH(dec), h = DEC_HEIGHT(dec);
+  if (t_layout_w < w || t_layout_h < h) return orig(proc);
+  DEC_WIDTH(dec) = t_layout_w;
+  DEC_HEIGHT(dec) = t_layout_h;
+  uint32_t size = orig(proc);
+  DEC_WIDTH(dec) = w;
+  DEC_HEIGHT(dec) = h;
+  return size;
+}
+
+static int hook_set_message(uint8_t* proc, const AV1Params* prm,
+                            uint8_t* target, uint8_t* bi, uint32_t a4,
+                            uint32_t a5) {
+  int r = ((int (*)(void*, const void*, void*, void*, uint32_t,
+                    uint32_t))g_class_vt[VT_SET_MESSAGE])(proc, prm, target, bi,
+                                                          a4, a5);
+  if (r) return r;
+  uint8_t* dec = PROC_DECODER(proc);
+  uint8_t* data = dec ? DEC_DATA(dec) : NULL;
+  uint8_t* msg = data ? DATA_MSG(data) : NULL;
+  if (!msg) return r;
+  // The header's total size, which the driver has just written.
+  uint32_t size = *(uint32_t*)(msg + 4);
+  if (vcnav1_fix_tile_counts(msg, size, prm->frame))
+    DBG("decode message: tile counts left as the driver wrote them\n");
+  if (t_layout_w && t_layout_h &&
+      vcnav1_fix_dpb_layout(msg, size, DEC_WIDTH(dec), DEC_HEIGHT(dec),
+                            t_layout_w, t_layout_h, PROC_DPB_ALIGN(proc),
+                            PROC_DEPTH(proc)))
+    DBG("decode message: DPB layout left as the driver wrote it\n");
+  return r;
+}
+static void init_vt(void) {
+  memcpy(g_vt, g_class_vt - 2, sizeof(g_vt));
+  g_vt[2 + VT_DPB_SIZE] = (void*)hook_dpb_size;
+  g_vt[2 + VT_SET_MESSAGE] = (void*)hook_set_message;
+}
+// Wraps the factory's createDecodeDataProcessor while this session's
+// CreateContexts runs (it creates the processor inside that call) and gives
+// that one AV1 processor the copy of its class above.
+static void* (*g_orig_create_processor)(void*, int, void*);
+static void* hook_create_processor(void* factory, int type, void* decoder) {
+  void** proc = g_orig_create_processor(factory, type, decoder);
+  if (!proc || type != AV1_PROCESSOR_TYPE || !t_creating) return proc;
+  void** vt = *(void***)proc;
+  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+  pthread_mutex_lock(&lock);
+  if (!g_class_vt) {
+    g_class_vt = vt;
+    init_vt();
+  }
+  bool same = vt == g_class_vt;
+  pthread_mutex_unlock(&lock);
+  // Another class where AV1's was: leave the object alone. Its messages then
+  // keep the driver's tile counts, as before this wrapper existed.
+  if (!same) {
+    os_log_fault(vlog(),
+                 "the driver's AV1 processor class changed (%p, was %p)",
+                 (void*)vt, (void*)g_class_vt);
+    return proc;
+  }
+  *proc = (void*)&g_vt[2];
+  return proc;
+}
+
 // One AV1 context on the driver handle this session has open: what a create
 // and a rebuild after a sleep both need.
 static int av1_create_context(VcnAV1* d) {
@@ -236,7 +437,38 @@ static int av1_create_context(VcnAV1* d) {
                                        .outFormat = 0x4e563132,
                                        .outFormatCount = 1};
   AVD_DriverContextInit ci = {.list = &list};
+  // Swap the vtable pointer on this driver's factory, only for the length of
+  // CreateContexts (as vcnvp9.c does). driver+8 is the VAContext, and
+  // VAContext+75072 its VAFactory (avd.h). The wrapped copy of the factory's
+  // class is built once and never changes after it is published.
+  static pthread_mutex_t create_lock = PTHREAD_MUTEX_INITIALIZER;
+  static void* factoryVt[FACTORY_SLOTS + 2];
+  static void** factoryOrigVt;
+  uint8_t* va = *(uint8_t**)((uint8_t*)d->s.drv + 8);
+  void*** factory = va ? VA_FACTORY(va) : NULL;
+  if (!factory || !*factory) {
+    snprintf(d->err, sizeof(d->err), "no VAContext or factory");
+    return 1;
+  }
+  pthread_mutex_lock(&create_lock);
+  void** origFactoryVt = *factory;
+  if (!factoryOrigVt) {
+    memcpy(factoryVt, origFactoryVt - 2, sizeof(factoryVt));
+    g_orig_create_processor =
+        (void* (*)(void*, int, void*))origFactoryVt[FACTORY_CREATE_PROCESSOR];
+    factoryVt[2 + FACTORY_CREATE_PROCESSOR] = (void*)hook_create_processor;
+    factoryOrigVt = origFactoryVt;
+  }
+  bool wrap = origFactoryVt == factoryOrigVt;
+  if (!wrap)
+    os_log_fault(vlog(), "the driver's factory class changed (%p, was %p)",
+                 (void*)origFactoryVt, (void*)factoryOrigVt);
+  if (wrap) __atomic_store_n(factory, &factoryVt[2], __ATOMIC_RELEASE);
+  t_creating = 1;
   int r = FN(CreateContexts)(d->s.drv, &ci);
+  t_creating = 0;
+  if (wrap) __atomic_store_n(factory, origFactoryVt, __ATOMIC_RELEASE);
+  pthread_mutex_unlock(&create_lock);
   if (r || !ctxOut[0]) return r ? r : 1;
   d->s.ctx = ctxOut[0];
   return 0;
@@ -704,7 +936,8 @@ static double tnow_ms(void) {
 static int timing = -1;
 // Sends one frame and waits for it. *sched and *wait get the time spent in
 // ScheduleAVDCommands and in the wait, for VCNAV1_TIMING.
-static int submit(VcnAV1* d, AV1Params* prm, double* sched, double* wait) {
+static int submit(VcnAV1* d, AV1Params* prm, uint32_t layoutW, uint32_t layoutH,
+                  double* sched, double* wait) {
   *sched = *wait = 0;
   const char* arm = getenv("VCNAV1_ALLOW_GPU");
   if (!__atomic_load_n(&vcnav1_gpu_armed, __ATOMIC_RELAXED) &&
@@ -733,7 +966,10 @@ static int submit(VcnAV1* d, AV1Params* prm, double* sched, double* wait) {
   void* refcons[1] = {0};
   AVD_RefConList rl = {.count = 1, .refcons = refcons};
   double t0 = tnow_ms();
+  t_layout_w = layoutW;
+  t_layout_h = layoutH;
   int r = FN(ScheduleAVDCommands)(d->s.drv, &list, &rl);
+  t_layout_w = t_layout_h = 0;
   double t1 = tnow_ms();
   // A driver call that fails leaves the session in a state nothing has
   // checked: no more commands go out, and VideoToolbox is told the decoder
@@ -972,9 +1208,17 @@ static int decode_one(void* vctx, AV1Parser* p, AV1ParseResult kind) {
       "refresh=%02x\n",
       h->frame_type, h->show_frame, w, hh, h->base_q_idx, h->TileCols,
       h->TileRows, p->tile_data_size, slot, h->refresh_frame_flags);
+  // The reference pictures' layout: the largest frame the sequence allows,
+  // within the session and never under this frame (see t_layout_w).
+  uint32_t lw = (uint32_t)p->seq.max_frame_width_minus_1 + 1,
+           lh = (uint32_t)p->seq.max_frame_height_minus_1 + 1;
+  if (lw > d->maxW) lw = d->maxW;
+  if (lh > d->maxH) lh = d->maxH;
+  if (lw < w) lw = w;
+  if (lh < hh) lh = hh;
   double tf1 = timing ? tnow_ms() : 0;
   double tSched, tWait;
-  if (submit(d, &prm, &tSched, &tWait))
+  if (submit(d, &prm, lw, lh, &tSched, &tWait))
     // On the session from before a sleep, a driver failure is taken for the
     // sleep's doing: rebuilt at once, instead of stopping the session.
     return d->rebuildAtKey && d->broken ? failed_after_wake(d) : -1;
