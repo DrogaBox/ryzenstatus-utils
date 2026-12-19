@@ -72,6 +72,11 @@ CVPixelBufferRef vcnav1_hidden_picture(VcnAV1* d);
 void vcnav1_color(VcnAV1* d, VcnColor* c);
 // Decodes the GPU firmware reported as failed (the picture was still output).
 unsigned vcnav1_firmware_errors(VcnAV1* d);
+// Puts the real tile counts of the frame (its parameter block, as packed for
+// the driver) into the AV1 part of a decode message the driver built with
+// 1 << TileColsLog2 and 1 << TileRowsLog2. 0 when it did; -1, and the message
+// untouched, when the message is not laid out as expected. For the tests.
+int vcnav1_fix_tile_counts(uint8_t* msg, uint32_t msgSize, const void* frame);
 // Attributes of the pixel buffers the decoder outputs (caller releases).
 CFDictionaryRef vcnav1_copy_pixel_buffer_attributes(uint32_t w, uint32_t h,
                                                     bool tenBit);

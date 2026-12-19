@@ -213,6 +213,119 @@ static CVPixelBufferRef new_target(VcnAV1* d, uint32_t w, uint32_t h,
   if (CVPixelBufferPoolCreatePixelBuffer(NULL, d->pool, &pb)) return NULL;
   return pb;
 }
+// ---------------------------------------------------------------------------
+// The tile counts of the decode message.
+//
+// AvdVcnAv1DecDataProcessor::SetDecodeMessageFields writes the message's
+// tile_cols and tile_rows as 1 << TileColsLog2 and 1 << TileRowsLog2. That is
+// the number of tiles only when it is a power of two. A uniform layout often
+// has fewer: 640x360 with 128x128 superblocks and TileColsLog2 2 has three
+// columns two superblocks wide and one of one (libaom's
+// av1-1-b8-22-svc-L1T2), and the engine, told four, leaves the last
+// superblock of the last tile undecoded on every frame. Mesa sends the real
+// counts (ac_vcn_dec.c, rvcn_dec_message_av1_t); so does this, by patching the
+// two bytes after the driver has built the message and before it is sent.
+// Everything else the driver writes there is right: the tile offsets and sizes
+// are laid out with the real TileCols, and the start of each tile is written
+// for every tile that exists.
+
+// Driver object layout (DecodeDataProcessor and friends), as in vcnvp9.c.
+#define PROC_DECODER(proc) (*(uint8_t**)((uint8_t*)(proc) + 16))
+#define DEC_DATA(dec) (*(uint8_t**)((uint8_t*)(dec) + 88))
+#define DATA_MSG(data) (*(uint8_t**)((uint8_t*)(data) + 224))
+#define VA_FACTORY(va) (*(void****)((uint8_t*)(va) + 75072))
+#define FACTORY_CREATE_PROCESSOR 4  // VAFactory::createDecodeDataProcessor
+#define FACTORY_SLOTS 32
+#define AV1_PROCESSOR_TYPE 6
+enum { VT_SET_MESSAGE = 14, VT_SLOTS = 16 };
+// The message header (Mesa's rvcn_dec_message_header_t): the number of
+// buffers at 8, then one {type, offset, size, filled} entry per buffer from 24.
+#define MSG_BUFFERS(msg) (*(uint32_t*)((uint8_t*)(msg) + 8))
+#define MSG_INDEX_TYPE(msg, i) (*(uint32_t*)((uint8_t*)(msg) + 24 + 16 * (i)))
+#define MSG_INDEX_OFFSET(msg, i) (*(uint32_t*)((uint8_t*)(msg) + 28 + 16 * (i)))
+#define RDECODE_MESSAGE_AV1 0x11
+// In rvcn_dec_message_av1_t.
+#define AV1MSG_TILE_COLS 45
+#define AV1MSG_TILE_ROWS 46
+
+int vcnav1_fix_tile_counts(uint8_t* msg, uint32_t msgSize, const void* frame) {
+  const uint8_t* q = frame;
+  uint32_t cols = *(const uint32_t*)(q + 1004),
+           rows = *(const uint32_t*)(q + 1008),
+           colsLog2 = *(const uint32_t*)(q + 468),
+           rowsLog2 = *(const uint32_t*)(q + 472);
+  if (!msg || msgSize < 24 || cols < 1 || rows < 1 || cols > 64 || rows > 64 ||
+      colsLog2 > 6 || rowsLog2 > 6)
+    return -1;
+  uint32_t n = MSG_BUFFERS(msg);
+  for (uint32_t i = 0; i < n && 24 + 16 * (i + 1) <= msgSize; i++) {
+    if (MSG_INDEX_TYPE(msg, i) != RDECODE_MESSAGE_AV1) continue;
+    uint32_t off = MSG_INDEX_OFFSET(msg, i);
+    if (off > msgSize || msgSize - off <= AV1MSG_TILE_ROWS) return -1;
+    uint8_t* m = msg + off;
+    // Only what the driver is known to write is changed: anything else means
+    // the message is not laid out as expected, and it is left as it is.
+    if (m[AV1MSG_TILE_COLS] != (uint8_t)(1u << colsLog2) ||
+        m[AV1MSG_TILE_ROWS] != (uint8_t)(1u << rowsLog2))
+      return -1;
+    m[AV1MSG_TILE_COLS] = (uint8_t)cols;
+    m[AV1MSG_TILE_ROWS] = (uint8_t)rows;
+    return 0;
+  }
+  return -1;
+}
+
+static void* g_vt[VT_SLOTS + 2];
+static void** g_class_vt;
+static __thread int t_creating;
+
+static int hook_set_message(uint8_t* proc, const AV1Params* prm,
+                            uint8_t* target, uint8_t* bi, uint32_t a4,
+                            uint32_t a5) {
+  int r = ((int (*)(void*, const void*, void*, void*, uint32_t,
+                    uint32_t))g_class_vt[VT_SET_MESSAGE])(proc, prm, target, bi,
+                                                          a4, a5);
+  if (r) return r;
+  uint8_t* dec = PROC_DECODER(proc);
+  uint8_t* data = dec ? DEC_DATA(dec) : NULL;
+  uint8_t* msg = data ? DATA_MSG(data) : NULL;
+  // The header's total size, which the driver has just written.
+  if (msg && vcnav1_fix_tile_counts(msg, *(uint32_t*)(msg + 4), prm->frame))
+    DBG("decode message: tile counts left as the driver wrote them\n");
+  return r;
+}
+static void init_vt(void) {
+  memcpy(g_vt, g_class_vt - 2, sizeof(g_vt));
+  g_vt[2 + VT_SET_MESSAGE] = (void*)hook_set_message;
+}
+// Wraps the factory's createDecodeDataProcessor while this session's
+// CreateContexts runs (it creates the processor inside that call) and gives
+// that one AV1 processor the copy of its class above.
+static void* (*g_orig_create_processor)(void*, int, void*);
+static void* hook_create_processor(void* factory, int type, void* decoder) {
+  void** proc = g_orig_create_processor(factory, type, decoder);
+  if (!proc || type != AV1_PROCESSOR_TYPE || !t_creating) return proc;
+  void** vt = *(void***)proc;
+  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+  pthread_mutex_lock(&lock);
+  if (!g_class_vt) {
+    g_class_vt = vt;
+    init_vt();
+  }
+  bool same = vt == g_class_vt;
+  pthread_mutex_unlock(&lock);
+  // Another class where AV1's was: leave the object alone. Its messages then
+  // keep the driver's tile counts, as before this wrapper existed.
+  if (!same) {
+    os_log_fault(vlog(),
+                 "the driver's AV1 processor class changed (%p, was %p)",
+                 (void*)vt, (void*)g_class_vt);
+    return proc;
+  }
+  *proc = (void*)&g_vt[2];
+  return proc;
+}
+
 // One AV1 context on the driver handle this session has open: what a create
 // and a rebuild after a sleep both need.
 static int av1_create_context(VcnAV1* d) {
@@ -236,7 +349,38 @@ static int av1_create_context(VcnAV1* d) {
                                        .outFormat = 0x4e563132,
                                        .outFormatCount = 1};
   AVD_DriverContextInit ci = {.list = &list};
+  // Swap the vtable pointer on this driver's factory, only for the length of
+  // CreateContexts (as vcnvp9.c does). driver+8 is the VAContext, and
+  // VAContext+75072 its VAFactory (avd.h). The wrapped copy of the factory's
+  // class is built once and never changes after it is published.
+  static pthread_mutex_t create_lock = PTHREAD_MUTEX_INITIALIZER;
+  static void* factoryVt[FACTORY_SLOTS + 2];
+  static void** factoryOrigVt;
+  uint8_t* va = *(uint8_t**)((uint8_t*)d->s.drv + 8);
+  void*** factory = va ? VA_FACTORY(va) : NULL;
+  if (!factory || !*factory) {
+    snprintf(d->err, sizeof(d->err), "no VAContext or factory");
+    return 1;
+  }
+  pthread_mutex_lock(&create_lock);
+  void** origFactoryVt = *factory;
+  if (!factoryOrigVt) {
+    memcpy(factoryVt, origFactoryVt - 2, sizeof(factoryVt));
+    g_orig_create_processor =
+        (void* (*)(void*, int, void*))origFactoryVt[FACTORY_CREATE_PROCESSOR];
+    factoryVt[2 + FACTORY_CREATE_PROCESSOR] = (void*)hook_create_processor;
+    factoryOrigVt = origFactoryVt;
+  }
+  bool wrap = origFactoryVt == factoryOrigVt;
+  if (!wrap)
+    os_log_fault(vlog(), "the driver's factory class changed (%p, was %p)",
+                 (void*)origFactoryVt, (void*)factoryOrigVt);
+  if (wrap) __atomic_store_n(factory, &factoryVt[2], __ATOMIC_RELEASE);
+  t_creating = 1;
   int r = FN(CreateContexts)(d->s.drv, &ci);
+  t_creating = 0;
+  if (wrap) __atomic_store_n(factory, origFactoryVt, __ATOMIC_RELEASE);
+  pthread_mutex_unlock(&create_lock);
   if (r || !ctxOut[0]) return r ? r : 1;
   d->s.ctx = ctxOut[0];
   return 0;

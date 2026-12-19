@@ -72,6 +72,9 @@
 //      queue without the driver's own teardown (only
 //      AVD_DestroyAVDAccelerator).
 //      (Two copies of the code in one process: staletest.)
+//  15. (AV1) the tile counts the driver writes into the decode message
+//      (1 << TileColsLog2, 1 << TileRowsLog2) are replaced with the real ones,
+//      and a message not laid out as expected is not touched.
 //
 // usage: sessiontest <small IVF clip of the codec> [clip with hidden frames]
 // Exit status 0 = pass.
@@ -1386,6 +1389,65 @@ int main(int argc, char** argv) {
           st.schedules + st.queries == sentT && st.destroys == 2 &&
           st.liveAccels == 0 && !st.destroyOnMain && !st.useAfterDestroy);
   vcn_breaker_reset();
+
+#if defined(TEST_AV1)
+  // The tile counts of the decode message (vcnav1_fix_tile_counts): the
+  // driver writes 1 << TileColsLog2 and 1 << TileRowsLog2; the real counts go
+  // in their place, and nothing else of the message changes.
+  {
+    enum { MSG = 4096, AV1_OFF = 88 + 188 };
+    static uint8_t msg[MSG], before[MSG], frame[4096];
+    memset(msg, 0x5a, sizeof(msg));
+    *(uint32_t*)(msg + 4) = MSG;
+    *(uint32_t*)(msg + 8) = 4;
+    const uint32_t types[4] = {2, 0x11, 0x0b, 0x0f},
+                   offs[4] = {88, AV1_OFF, 2000, 2100};
+    for (int i = 0; i < 4; i++) {
+      *(uint32_t*)(msg + 24 + 16 * i) = types[i];
+      *(uint32_t*)(msg + 28 + 16 * i) = offs[i];
+    }
+    // 640x360 with 128x128 superblocks and TileColsLog2 2: three columns.
+    memset(frame, 0, sizeof(frame));
+    *(uint32_t*)(frame + 1004) = 3;
+    *(uint32_t*)(frame + 1008) = 1;
+    *(uint32_t*)(frame + 468) = 2;
+    *(uint32_t*)(frame + 472) = 0;
+    msg[AV1_OFF + 45] = 4;
+    msg[AV1_OFF + 46] = 1;
+    memcpy(before, msg, MSG);
+    int r = vcnav1_fix_tile_counts(msg, MSG, frame);
+    bool counts = msg[AV1_OFF + 45] == 3 && msg[AV1_OFF + 46] == 1;
+    msg[AV1_OFF + 45] = 4;
+    expect("AV1: three uniform tile columns are sent as 3, not 1 << 2",
+           r == 0 && counts && !memcmp(msg, before, MSG));
+    // Seven rows with TileRowsLog2 3.
+    *(uint32_t*)(frame + 1004) = 1;
+    *(uint32_t*)(frame + 468) = 0;
+    *(uint32_t*)(frame + 1008) = 7;
+    *(uint32_t*)(frame + 472) = 3;
+    msg[AV1_OFF + 45] = 1;
+    msg[AV1_OFF + 46] = 8;
+    r = vcnav1_fix_tile_counts(msg, MSG, frame);
+    expect("and seven tile rows as 7", r == 0 && msg[AV1_OFF + 46] == 7);
+    // A message the driver did not write as expected is left alone.
+    msg[AV1_OFF + 46] = 5;
+    memcpy(before, msg, MSG);
+    r = vcnav1_fix_tile_counts(msg, MSG, frame);
+    bool alone = r == -1 && !memcmp(msg, before, MSG);
+    *(uint32_t*)(msg + 24 + 16) = 0x0e;
+    memcpy(before, msg, MSG);
+    r = vcnav1_fix_tile_counts(msg, MSG, frame);
+    alone = alone && r == -1 && !memcmp(msg, before, MSG);
+    *(uint32_t*)(msg + 24 + 16) = 0x11;
+    *(uint32_t*)(msg + 28 + 16) = MSG - 10;
+    r = vcnav1_fix_tile_counts(msg, MSG, frame);
+    alone = alone && r == -1;
+    expect(
+        "a message with other counts, no AV1 part or one past its end is "
+        "not changed",
+        alone);
+  }
+#endif
 
   clip_clear();
   if (argc >= 3) hidden_frames(argv[2]);
