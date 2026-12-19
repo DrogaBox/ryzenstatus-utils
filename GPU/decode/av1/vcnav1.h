@@ -77,6 +77,15 @@ unsigned vcnav1_firmware_errors(VcnAV1* d);
 // 1 << TileColsLog2 and 1 << TileRowsLog2. 0 when it did; -1, and the message
 // untouched, when the message is not laid out as expected. For the tests.
 int vcnav1_fix_tile_counts(uint8_t* msg, uint32_t msgSize, const void* frame);
+// Lays the reference pictures out for layoutW x layoutH in a decode message
+// the driver built for a frameW x frameH frame (db_pitch, db_pitch_uv and
+// db_aligned_height, with the driver's rounding for this alignment and bit
+// depth). 0 when it did; -1, and the message untouched, when the message does
+// not hold what the driver writes there or the layout is under the frame. For
+// the tests.
+int vcnav1_fix_dpb_layout(uint8_t* msg, uint32_t msgSize, uint32_t frameW,
+                          uint32_t frameH, uint32_t layoutW, uint32_t layoutH,
+                          uint32_t align, uint32_t depth);
 // Attributes of the pixel buffers the decoder outputs (caller releases).
 CFDictionaryRef vcnav1_copy_pixel_buffer_attributes(uint32_t w, uint32_t h,
                                                     bool tenBit);

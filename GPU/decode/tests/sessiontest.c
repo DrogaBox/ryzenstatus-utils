@@ -74,7 +74,8 @@
 //      (Two copies of the code in one process: staletest.)
 //  15. (AV1) the tile counts the driver writes into the decode message
 //      (1 << TileColsLog2, 1 << TileRowsLog2) are replaced with the real ones,
-//      and a message not laid out as expected is not touched.
+//      and the reference pictures are laid out for the sequence's largest
+//      frame; a message not laid out as expected is not touched.
 //
 // usage: sessiontest <small IVF clip of the codec> [clip with hidden frames]
 // Exit status 0 = pass.
@@ -1446,6 +1447,54 @@ int main(int argc, char** argv) {
         "a message with other counts, no AV1 part or one past its end is "
         "not changed",
         alone);
+
+    // The reference pictures' layout (vcnav1_fix_dpb_layout): a 640x360
+    // frame of a sequence that goes up to 1280x720 is laid out for 1280x720,
+    // with the driver's rounding (8 bits: the processor's alignment, here 256;
+    // 10 bits: 64).
+    enum { DEC_OFF = 88 };
+    uint8_t* m = msg + DEC_OFF;
+    *(uint32_t*)(msg + 24) = 2;
+    *(uint32_t*)(msg + 28) = DEC_OFF;
+    *(uint32_t*)(m + 72) = 768;
+    *(uint32_t*)(m + 76) = 384;
+    *(uint32_t*)(m + 164) = 384;
+    memcpy(before, msg, MSG);
+    r = vcnav1_fix_dpb_layout(msg, MSG, 640, 360, 1280, 720, 256, 8);
+    bool laid = r == 0 && *(uint32_t*)(m + 72) == 1280 &&
+                *(uint32_t*)(m + 76) == 768 && *(uint32_t*)(m + 164) == 640;
+    *(uint32_t*)(m + 72) = 768;
+    *(uint32_t*)(m + 76) = 384;
+    *(uint32_t*)(m + 164) = 384;
+    expect(
+        "AV1: a 640x360 frame of a sequence up to 1280x720 has its references "
+        "laid out for 1280x720, and nothing else changes",
+        laid && !memcmp(msg, before, MSG));
+    *(uint32_t*)(m + 72) = 704;
+    *(uint32_t*)(m + 76) = 384;
+    *(uint32_t*)(m + 164) = 352;
+    r = vcnav1_fix_dpb_layout(msg, MSG, 690, 360, 1916, 1080, 256, 10);
+    expect("at 10 bits the pitch is rounded to 64",
+           r == 0 && *(uint32_t*)(m + 72) == 1920 &&
+               *(uint32_t*)(m + 76) == 1088 && *(uint32_t*)(m + 164) == 960);
+    // Left alone: values the driver would not have written, a layout under
+    // the frame, no decode part.
+    *(uint32_t*)(m + 72) = 999;
+    memcpy(before, msg, MSG);
+    alone = vcnav1_fix_dpb_layout(msg, MSG, 640, 360, 1280, 720, 256, 8) == -1;
+    *(uint32_t*)(m + 72) = 768;
+    *(uint32_t*)(m + 76) = 384;
+    *(uint32_t*)(m + 164) = 384;
+    memcpy(before, msg, MSG);
+    alone = alone &&
+            vcnav1_fix_dpb_layout(msg, MSG, 640, 360, 320, 180, 256, 8) == -1;
+    *(uint32_t*)(msg + 24) = 0x0b;
+    alone = alone &&
+            vcnav1_fix_dpb_layout(msg, MSG, 640, 360, 1280, 720, 256, 8) == -1;
+    expect(
+        "a message the driver did not write that way, or a layout smaller "
+        "than the frame, is not changed",
+        alone && !memcmp(msg + 32, before + 32, MSG - 32));
   }
 #endif
 
