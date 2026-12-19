@@ -2,8 +2,9 @@
 """Decodes every AV1 / VP9 test stream on the GPU through VideoToolbox and checks it frame by frame.
 
 For each stream (tests/media/av1, tests/media/vp9, plus --extra DIR; tests/fetch_media.sh downloads them):
-  1. a reference: a FATE-style per-frame MD5 list `<stream>.md5` next to the stream if there is one, else a
-     CPU decode with PyAV (`pip install av`) when it is importable, else none;
+  1. a reference: a per-frame MD5 list `<stream>.md5` next to the stream if there is one (FATE style, or the
+     .md5 file that comes with a libaom or libvpx test vector), else a CPU decode with PyAV (`pip install av`)
+     when it is importable, else none;
   2. vtav1test / vtvp9test (built by decode/tests/gpu/build.sh) decode it with hardware required and
      compare every frame's MD5 (Y, U, V planes as I420; 10-bit as 16-bit little-endian) with the reference.
 
@@ -12,8 +13,10 @@ Per stream the result is one of
   decoded     decoded with no error, but there was no reference: NOT a correctness result
   FAIL        a frame differed, was missing, or the decode failed (the tool's output is shown)
   REFUSED     the decoder returned errors and showed no wrong picture: a frame the video engine cannot do
-              bit-exactly is refused (and every frame predicted from it), so the client can fall back. Counted
-              as a pass; listed at the end because that stream needs a software decoder
+              bit-exactly is refused (and every frame predicted from it), so the client can fall back; or the
+              decoder declined the whole stream when the session was made (a profile, bit depth or size the
+              engine does not do), so VideoToolbox gives it to another decoder. Counted as a pass; listed at
+              the end because that stream needs a software decoder
 
   decode.py [--codec av1|vp9] [--extra DIR ...] [--built] [--write-md5] [--strict] [--timeout S]
   --built      test the plug-ins just built in decode/build (decode/build.sh; -load, in this process only) instead of
@@ -108,6 +111,11 @@ def one(codec, path, args):
         return "FAIL", f"no result line; rc={rc}", src
     if rc == 124:
         return "FAIL", "timed out (a stuck GPU?)", src
+    # No session at all: kVTVideoDecoderUnsupportedDataFormatErr (-12910) or kVTCouldNotFindVideoDecoderErr
+    # (-12906) with hardware required, before any frame was sent.
+    sc = re.search(r"VTDecompressionSessionCreate(?:\([^)]*\))? = (-?\d+)", out)
+    if sc and int(sc.group(1)) in (-12910, -12906) and frames == 0:
+        return "REFUSED", f"no session for this stream ({sc.group(1)}): declined before any frame", src
     wrong = len(re.findall(r"MISMATCH expected", out))
     if errs and not wrong and frames == 0:
         return "REFUSED", f"{errs} samples refused, no wrong picture shown", src
