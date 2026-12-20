@@ -725,6 +725,10 @@ void vcnav1_color(VcnAV1* d, VcnColor* c) {
   }
   c->has_mdcv = av1_hdr_mdcv(&d->parser.hdr, c->mdcv);
   c->has_cll = av1_hdr_cll(&d->parser.hdr, c->cll);
+  c->has_hdr10plus = av1_hdr_hdr10plus(&d->parser.hdr, c->hdr10plus,
+                                       sizeof(c->hdr10plus), &c->hdr10plus_len);
+  c->has_dvrpu = av1_hdr_dvrpu(&d->parser.hdr, c->dvrpu, sizeof(c->dvrpu),
+                               &c->dvrpu_len);
 }
 
 static inline void S32(uint8_t* base, int idx, int v) {

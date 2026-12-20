@@ -137,13 +137,29 @@ typedef struct {
 } AV1Tile;
 
 // The HDR metadata OBUs (AV1 spec 5.8.3, 5.8.4, 6.7.3, 6.7.4), as coded.
+#define AV1_MAX_HDR10PLUS_BYTES 512
+#define AV1_MAX_DVRPU_BYTES 2048
 typedef struct {
-  bool has_cll, has_mdcv;
+  bool has_cll, has_mdcv, has_hdr10plus, has_dvrpu;
+  // A frame was shown since the per-frame metadata came: the next temporal
+  // unit drops it unless it brings its own.
+  bool hdr10plus_shown, dvrpu_shown;
   uint16_t max_cll, max_fall;  // cd/m2
   // 0.16 fixed point CIE 1931 x and y, in the order red, green, blue
   uint16_t primary_x[3], primary_y[3], white_x, white_y;
   uint32_t luminance_max;  // 24.8 fixed point cd/m2
   uint32_t luminance_min;  // 18.14 fixed point cd/m2
+  // SMPTE ST 2094-40 (HDR10+) ITU-T T.35 payload (country 0xB5, provider
+  // 0x003C, oriented 0x0001, app_id 0x04, app_ver 0x01, num_windows 1),
+  // without the OBU's trailing 0x80 byte. It holds for the frame shown in its
+  // temporal unit only.
+  uint8_t hdr10plus[AV1_MAX_HDR10PLUS_BYTES];
+  size_t hdr10plus_len;
+  // Dolby Vision Profile 10 RPU from ITU-T T.35 EMDF (country 0xB5,
+  // provider 0x003B, oriented 0x00000800): leading 0x19 prefix and the
+  // emulation-prevention-coded RPU bytes, as CoreMedia gives them.
+  uint8_t dvrpu[AV1_MAX_DVRPU_BYTES];
+  size_t dvrpu_len;
 } AV1HdrMetadata;
 
 typedef struct {
@@ -194,6 +210,10 @@ int av1_parse_config_obus(AV1Parser* p, const uint8_t* data, size_t size);
 // when the stream has sent no such metadata.
 bool av1_hdr_mdcv(const AV1HdrMetadata* m, uint8_t out[24]);
 bool av1_hdr_cll(const AV1HdrMetadata* m, uint8_t out[4]);
+bool av1_hdr_hdr10plus(const AV1HdrMetadata* m, uint8_t* out, size_t cap,
+                       size_t* outLen);
+bool av1_hdr_dvrpu(const AV1HdrMetadata* m, uint8_t* out, size_t cap,
+                   size_t* outLen);
 // After a frame was decoded into hardware slot `dpb_slot`, update reference
 // state (spec 7.20).
 void av1_reference_update(AV1Parser* p, int dpb_slot);
