@@ -1576,15 +1576,32 @@ actor ProcessorModel {
     /// when called more frequently (returns cached snapshot).
     private func updateGPUStatsCache() async {
         let s   = await IOAcceleratorCache.shared.snapshot().values
-        let temp  = (s["Temperature(C)"] as? NSNumber)?.floatValue ?? (s["Temperature(C)"] as? Float) ?? 0
-        let power = (s["Total Power(W)"] as? NSNumber)?.floatValue ?? (s["Total Power(W)"] as? Float) ?? 0
-        let util  = (s["Device Utilization %"] as? NSNumber)?.floatValue ?? 0
-        let vram  = (s["inUseVidMemoryBytes"] as? NSNumber)?.floatValue ?? 0
-        let freq  = (s["Core Clock(MHz)"] as? NSNumber)?.floatValue ?? 0
-        let rawFan = (s["Fan Speed(RPM)"] as? NSNumber)?.floatValue ?? 0
+        let amd = AMDGPUPerformanceService.shared.readingsIfNeeded()
+        let primary = amd.first
+        let temp: Float
+        let power: Float
+        let util: Float
+        let freq: Float
+        let rawFan: Float
+        if let primary {
+            // The family-aware reader hides values IDA proved wrong (Polaris
+            // and Vega power, Vega 20 clocks, Vega 12 activity).
+            temp = Float(primary.temperature ?? 0)
+            power = Float(primary.powerWatts ?? 0)
+            util = Float(primary.deviceUtilizationPercent ?? primary.activityPercent ?? 0)
+            freq = Float(primary.coreClockMHz ?? 0)
+            rawFan = Float(primary.fanRPM ?? 0)
+        } else {
+            temp = (s["Temperature(C)"] as? NSNumber)?.floatValue ?? (s["Temperature(C)"] as? Float) ?? 0
+            power = (s["Total Power(W)"] as? NSNumber)?.floatValue ?? (s["Total Power(W)"] as? Float) ?? 0
+            util = (s["Device Utilization %"] as? NSNumber)?.floatValue ?? 0
+            freq = (s["Core Clock(MHz)"] as? NSNumber)?.floatValue ?? 0
+            rawFan = (s["Fan Speed(RPM)"] as? NSNumber)?.floatValue ?? 0
+        }
+        let vram = (s["inUseVidMemoryBytes"] as? NSNumber)?.floatValue ?? 0
         // Show the real reading whenever it is plausible.
         // The old temp<50 gate fabricated "0 RPM" for GPUs idling below 50 °C.
-        let fan   = (rawFan > 0 && rawFan < 10_000) ? rawFan : 0
+        let fan = (rawFan > 0 && rawFan < 10_000) ? rawFan : 0
 
         cachedGPUStats = (temp, power, util, vram, fan, freq, Date())
         powerCache.setGPU(Double(power))

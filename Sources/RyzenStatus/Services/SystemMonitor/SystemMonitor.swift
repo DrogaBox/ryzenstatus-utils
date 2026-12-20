@@ -99,6 +99,10 @@ struct SystemSnapshot {
     var gpuDevices: [GPUDeviceSnapshot] = []
     /// Readings from the optional GPUSensors.kext; nil without it.
     var gpuSensors: GPUSensorsSample?
+    /// AMD GPUs read from their IOAccelerator PerformanceStatistics when
+    /// GPUSensors.kext is not giving a reading (Polaris, Vega, RX 5000, or
+    /// RX 6000 without the kext).
+    var legacyGPUReadings: [AMDGPUReading] = []
     /// When `gpuSensors` was read (system uptime), so consumers can tell a
     /// fresh sample from one carried over between strides.
     var gpuSensorsTakenAt: TimeInterval?
@@ -269,6 +273,7 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
     /// The last GPUSensors.kext reading and when it was taken, bridged like
     /// the other temperatures so a stride-skipped tick does not blank it.
     private var gpuSensorsCache: (sample: GPUSensorsSample, at: TimeInterval)?
+    private var legacyGPUReadingsCache: [AMDGPUReading] = []
     /// Wake observer token — see invalidateTickBaseline().
     private var wakeObserver: Any?
     private var tickCount = 0
@@ -365,6 +370,7 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
             self.previousCoreTicksAt = nil
             // A reading from before the sleep is not current.
             self.gpuSensorsCache = nil
+            self.legacyGPUReadingsCache = []
         }
     }
 
@@ -1370,6 +1376,13 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
                 self.gpuSensorsCache = carried
                 next.gpuSensors = carried?.sample
                 next.gpuSensorsTakenAt = carried?.at
+                // The same one-second cached read the GPU section uses.
+                let legacy = AMDGPUPerformanceService.shared.readingsIfNeeded()
+                if legacy != self.legacyGPUReadingsCache {
+                    self.legacyGPUReadingsCache = legacy
+                    sampledAnything = true
+                }
+                next.legacyGPUReadings = legacy
             }
             if plan.needBatteryTemperature {
                 if temperatureDue {

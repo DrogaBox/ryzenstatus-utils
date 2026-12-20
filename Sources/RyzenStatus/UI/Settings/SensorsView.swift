@@ -380,6 +380,7 @@ struct SensorsView: View {
         // page is on screen in a visible Settings window.
         .settingsPageActivity(.sensors, activate: {
             GPUSensorsService.shared.start()
+            AMDGPUPerformanceService.shared.start()
             smcDump.rediscoverKeys()
             smcDump.refresh()
             BoardVoltageService.shared.refresh()
@@ -396,6 +397,7 @@ struct SensorsView: View {
             loadTimer?.invalidate()
             loadTimer = nil
             GPUSensorsService.shared.stop()
+            AMDGPUPerformanceService.shared.stop()
         })
         .sheet(isPresented: $showingCPUDetails) {
             VStack {
@@ -681,6 +683,10 @@ private struct SensorsGPUSection: View {
         let hasKextGpu = !monitor.snapshot.gpuDevices.isEmpty
         // Extra readings from the optional GPUSensors.kext; empty without it.
         let gpuExtraRows = gpuSensorsService.reading?.rows(strings) ?? []
+        // Without a GPUSensors reading, show the AMD GPUs read from their
+        // IOAccelerator PerformanceStatistics, named by PCI device id.
+        let legacyReadings = gpuSensorsService.reading == nil ? monitor.snapshot.legacyGPUReadings : []
+        let showLegacy = !legacyReadings.isEmpty
         // Without kext GPU devices the generic GPU temperature is
         // PerformanceStatistics' Temperature(C) or the hottest SMC TG
         // key, which this platform's SMC plug-in fills from that same
@@ -692,7 +698,41 @@ private struct SensorsGPUSection: View {
             : gpuExtraRows.filter { $0.id != GPUSensorsRow.hotspotID }
         Section {
             DisclosureGroup(isExpanded: $isExpanded) {
-                if !monitor.snapshot.gpuDevices.isEmpty {
+                if showLegacy {
+                    ForEach(legacyReadings) { reading in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Image(systemName: "display")
+                                    .foregroundColor(.orange)
+                                    .frame(width: 24)
+                                Text(reading.displayName)
+                                    .font(.subheadline)
+                                Spacer()
+                            }
+                            HStack {
+                                Image(systemName: "thermometer.snowflake")
+                                    .frame(width: 24)
+                                    .foregroundColor(.secondary)
+                                Text(reading.temperatureLabel(strings))
+                                Spacer()
+                                Text(reading.temperature.map(formatTemp) ?? "—")
+                                    .font(.system(.body, design: .monospaced))
+                            }
+                            if let power = reading.powerWatts {
+                                HStack {
+                                    Image(systemName: "bolt")
+                                        .frame(width: 24)
+                                        .foregroundColor(.secondary)
+                                    Text(strings.power)
+                                    Spacer()
+                                    Text(MetricFormat.fixed(power, decimals: 1, unit: "W"))
+                                        .font(.system(.body, design: .monospaced))
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } else if !monitor.snapshot.gpuDevices.isEmpty {
                     // Kext GPU devices (selectors 27-30)
                     ForEach(monitor.snapshot.gpuDevices) { gpu in
                         VStack(alignment: .leading, spacing: 2) {
@@ -780,7 +820,8 @@ private struct SensorsGPUSection: View {
                     let kextCount = monitor.snapshot.gpuDevices.count
                     let fanCount = (monitor.snapshot.gpuFan ?? 0) > 0 ? 1 : 0
                     let fallbackTemperatureCount = (gpuHotspotRow != nil || monitor.snapshot.gpuTemperature != nil) ? 1 : 0
-                    let totalGpuCount = fanCount + gpuExtraShown.count + (kextCount > 0 ? (kextCount + smcRows.count) : (smcRows.count + fallbackTemperatureCount))
+                    let legacyRowCount = legacyReadings.reduce(0) { $0 + 1 + ($1.powerWatts != nil ? 1 : 0) }
+                    let totalGpuCount = fanCount + gpuExtraShown.count + (showLegacy ? (legacyRowCount + smcRows.count) : (kextCount > 0 ? (kextCount + smcRows.count) : (smcRows.count + fallbackTemperatureCount)))
                     Text(strings.sensorCount(totalGpuCount))
                         .font(.caption)
                         .foregroundColor(.secondary)

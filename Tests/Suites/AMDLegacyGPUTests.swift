@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 RyzenStatus
+
+import Foundation
+
+enum AMDLegacyGPUTests {
+    static func run(_ suite: TestSuite) {
+        familyMapping(suite)
+        familyFixtures(suite)
+        hiddenValues(suite)
+        labels(suite)
+        malformed(suite)
+        cadence(suite)
+    }
+
+    // MARK: - Made-up IORegistry dictionaries
+
+    /// These dictionaries are made up. They copy only the property shape and
+    /// the keys/divisors proven by IDA for each driver, with arbitrary values.
+    private static func entry(deviceID: UInt16, vendorID: UInt16 = 0x1002,
+                              temperature: Any? = nil, power: Any? = nil,
+                              fanRPM: Any? = nil, coreClock: Any? = nil,
+                              memoryClock: Any? = nil, activity: Any? = nil,
+                              utilization: Any? = nil, vramFree: Any? = nil) -> [String: Any] {
+        var stats: [String: Any] = [:]
+        if let temperature { stats["Temperature(C)"] = temperature }
+        if let power { stats["Total Power(W)"] = power }
+        if let fanRPM { stats["Fan Speed(RPM)"] = fanRPM }
+        if let coreClock { stats["Core Clock(MHz)"] = coreClock }
+        if let memoryClock { stats["Memory Clock(MHz)"] = memoryClock }
+        if let activity { stats["GPU Activity(%)"] = activity }
+        if let utilization { stats["Device Utilization %"] = utilization }
+        if let vramFree { stats["vramFreeBytes"] = vramFree }
+        return [
+            "vendor-id": Data([UInt8(vendorID & 0xff), UInt8(vendorID >> 8), 0, 0]),
+            "device-id": Data([UInt8(deviceID & 0xff), UInt8(deviceID >> 8), 0, 0]),
+            "PerformanceStatistics": stats,
+        ]
+    }
+
+    private static func familyMapping(_ suite: TestSuite) {
+        suite.expect(AMDGPUFamily.forDeviceID(0x67DF) == .polaris, "RX 480/580 (Polaris Ellesmere) is Polaris")
+        suite.expect(AMDGPUFamily.forDeviceID(0x67EF) == .polaris, "RX 460/560 (Polaris Baffin) is Polaris")
+        suite.expect(AMDGPUFamily.forDeviceID(0x687F) == .vega10, "Vega 56/64 is Vega 10")
+        suite.expect(AMDGPUFamily.forDeviceID(0x69AF) == .vega12, "Vega 12 is Vega 12")
+        suite.expect(AMDGPUFamily.forDeviceID(0x66AF) == .vega20, "Radeon VII is Vega 20")
+        suite.expect(AMDGPUFamily.forDeviceID(0x731F) == .navi, "RX 5700 XT (Navi 10) is Navi")
+        suite.expect(AMDGPUFamily.forDeviceID(0x7340) == .navi, "RX 5500 XT (Navi 14) is Navi")
+        suite.expect(AMDGPUFamily.forDeviceID(0x73BF) == .navi, "RX 6800 XT (Navi 21) is Navi")
+        suite.expect(AMDGPUFamily.forDeviceID(0x1234) == nil, "an unknown PCI id is not guessed")
+    }
+
+    private static func familyFixtures(_ suite: TestSuite) {
+        // Polaris 0x67DF: made-up values matching the keys/divisors IDA shows.
+        let polaris = AMDGPUReading.parse(properties: entry(deviceID: 0x67DF, temperature: 49,
+                                                             power: 121, fanRPM: 900,
+                                                             coreClock: 1183, memoryClock: 2000,
+                                                             activity: 7, utilization: 5,
+                                                             vramFree: NSNumber(value: 4_000_000_000)))
+        suite.expect(polaris?.displayName == "GPU 0x67DF", "Polaris is named by its device id")
+        suite.expect(polaris?.temperature == 49, "Polaris temperature is exposed")
+        suite.expect(polaris?.fanRPM == 900, "Polaris fan RPM is exposed")
+        suite.expect(polaris?.coreClockMHz == 1183 && polaris?.memoryClockMHz == 2000,
+                     "Polaris current clocks are exposed")
+        suite.expect(polaris?.activityPercent == 7 && polaris?.deviceUtilizationPercent == 5,
+                     "Polaris activity and device utilization are exposed")
+        suite.expect(polaris?.vramFreeBytes == 4_000_000_000, "Polaris free VRAM is exposed")
+
+        // Vega 10 0x687F: made-up values.
+        let vega10 = AMDGPUReading.parse(properties: entry(deviceID: 0x687F, temperature: 55,
+                                                             power: 210, fanRPM: 1100,
+                                                             coreClock: 1630, memoryClock: 1000,
+                                                             activity: 33, utilization: 21))
+        suite.expect(vega10?.displayName == "GPU 0x687F", "Vega 10 is named by its device id")
+        suite.expect(vega10?.temperature == 55 && vega10?.fanRPM == 1100,
+                     "Vega 10 temperature and fan are exposed")
+        suite.expect(vega10?.coreClockMHz == 1630 && vega10?.memoryClockMHz == 1000,
+                     "Vega 10 current clocks are exposed")
+        suite.expect(vega10?.activityPercent == 33 && vega10?.deviceUtilizationPercent == 21,
+                     "Vega 10 activity and device utilization are exposed")
+
+        // Vega 12 0x69AF: made-up values; core/activity stubs publish 0.
+        let vega12 = AMDGPUReading.parse(properties: entry(deviceID: 0x69AF, temperature: 52,
+                                                             power: 0, fanRPM: 1200,
+                                                             coreClock: 0, memoryClock: 1000,
+                                                             activity: 0, utilization: 9))
+        suite.expect(vega12?.temperature == 52 && vega12?.fanRPM == 1200,
+                     "Vega 12 temperature and fan are exposed")
+        suite.expect(vega12?.coreClockMHz == nil && vega12?.powerWatts == nil && vega12?.activityPercent == nil,
+                     "Vega 12 hides its zero core clock, power and activity stub")
+
+        // Vega 20 / Radeon VII 0x66AF: made-up values; clocks and power are 0 stubs.
+        let vega20 = AMDGPUReading.parse(properties: entry(deviceID: 0x66AF, temperature: 58,
+                                                             power: 0, fanRPM: 1500,
+                                                             coreClock: 0, memoryClock: 0,
+                                                             activity: 44, utilization: 40))
+        suite.expect(vega20?.temperature == 58 && vega20?.fanRPM == 1500,
+                     "Radeon VII temperature and fan are exposed")
+        suite.expect(vega20?.coreClockMHz == nil && vega20?.memoryClockMHz == nil && vega20?.powerWatts == nil,
+                     "Radeon VII hides zero clocks and power")
+        suite.expect(vega20?.activityPercent == 44 && vega20?.deviceUtilizationPercent == 40,
+                     "Radeon VII activity and device utilization are real")
+
+        // Navi 10 (RX 5700 XT) and Navi 14 (RX 5500 XT): made-up values.
+        for (id, name) in [(UInt16(0x731F), "GPU 0x731F"), (UInt16(0x7340), "GPU 0x7340")] {
+            let navi = AMDGPUReading.parse(properties: entry(deviceID: id, temperature: 71,
+                                                              power: 90, fanRPM: 1800,
+                                                              coreClock: 1600, memoryClock: 1750,
+                                                              activity: 88, utilization: 70))
+            suite.expect(navi?.displayName == name, "\(name) is named by its device id")
+            suite.expect(navi?.temperature == 71 && navi?.powerWatts == 90,
+                         "\(name) exposes its real hotspot and power")
+            suite.expect(navi?.fanRPM == 1800 && navi?.coreClockMHz == 1600 && navi?.memoryClockMHz == 1750,
+                         "\(name) exposes its real fan and clocks")
+            suite.expect(navi?.activityPercent == 88 && navi?.deviceUtilizationPercent == 70,
+                         "\(name) exposes its real activity")
+        }
+    }
+
+    private static func hiddenValues(_ suite: TestSuite) {
+        let polaris = AMDGPUReading.parse(properties: entry(deviceID: 0x67DF, temperature: 49, power: 121))
+        suite.expect(polaris?.powerWatts == nil, "Polaris power is hidden: its scale is wrong")
+        let vega10 = AMDGPUReading.parse(properties: entry(deviceID: 0x687F, temperature: 55, power: 210))
+        suite.expect(vega10?.powerWatts == nil, "Vega 10 power is hidden: its scale is wrong")
+        let navi = AMDGPUReading.parse(properties: entry(deviceID: 0x731F, temperature: 60, power: 90))
+        suite.expect(navi?.powerWatts == 90, "Navi power is the real ASIC power")
+        suite.expect(AMDGPUReading.parse(properties: ["device-id": Data([0xDF, 0x67, 0, 0])]) == nil,
+                     "a card with no proven reading is skipped")
+    }
+
+    private static func labels(_ suite: TestSuite) {
+        let strings = FeatureStrings.sensors(.enUS)
+        let edge = AMDGPUReading.parse(properties: entry(deviceID: 0x67DF, temperature: 49))
+        let hotspot = AMDGPUReading.parse(properties: entry(deviceID: 0x731F, temperature: 71))
+        suite.expect(edge?.temperatureLabel(strings) == strings.gpuEdgeTemperature,
+                     "Polaris temperature is labelled Edge")
+        suite.expect(hotspot?.temperatureLabel(strings) == strings.gpuHotspot,
+                     "Navi temperature is labelled Hotspot")
+        suite.expect(edge?.temperatureLabel(strings) != strings.temperature
+                        && hotspot?.temperatureLabel(strings) != strings.temperature,
+                     "neither temperature uses a generic Temperature label")
+        let vega = AMDGPUReading.parse(properties: entry(deviceID: 0x66AF, temperature: 58))
+        suite.expect(vega?.temperatureLabel(strings) == strings.gpuEdgeTemperature,
+                     "Radeon VII temperature is labelled Edge")
+    }
+
+    private static func malformed(_ suite: TestSuite) {
+        let badTemp = AMDGPUReading.parse(properties: entry(deviceID: 0x67DF, temperature: "hot"))
+        suite.expect(badTemp == nil, "a non-numeric temperature is ignored")
+        let outOfRange = AMDGPUReading.parse(properties: entry(deviceID: 0x67DF, temperature: 200,
+                                                                fanRPM: 20_000, activity: 101))
+        suite.expect(outOfRange == nil, "out-of-range sensor values are ignored")
+        let zero = AMDGPUReading.parse(properties: entry(deviceID: 0x731F, temperature: 0, power: 0))
+        suite.expect(zero == nil, "zero temperature and power are not real readings")
+        let intel = AMDGPUReading.parse(properties: entry(deviceID: 0x67DF, vendorID: 0x8086, temperature: 49))
+        suite.expect(intel == nil, "an Intel GPU with a colliding id is rejected")
+        let direct = AMDGPUReading.parse(performanceStatistics: ["Temperature(C)": NSNumber(value: 45),
+                                                                 "Device Utilization %": NSNumber(value: 12)],
+                                         deviceID: 0x67DF, entryID: 42)
+        suite.expect(direct?.id == 42 && direct?.temperature == 45 && direct?.deviceUtilizationPercent == 12,
+                     "the live parser keeps the registry entry id and reads numbers")
+    }
+
+    private static func cadence(_ suite: TestSuite) {
+        suite.expect(AMDGPUPerformanceService.pollInterval == 1 && GPUSensorsService.pollInterval == 1,
+                     "the new reader polls at the same one-second cadence as the GPU section")
+    }
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+RyzenStatus now reads GPU sensors for Polaris, Vega, Radeon VII and RX 5000 cards without GPUSensors.kext. It reads the PerformanceStatistics property Apple's driver already publishes in the IORegistry, once per second, and never touches GPU registers.
+
+Each card is named by its PCI device ID. The temperature is labelled Edge on Polaris and Vega, and Hotspot on RX 5000. Values that IDA proved wrong are hidden: Polaris and Vega power, Vega 20 clocks, and Vega 12 activity. RX 5000 power and clocks are shown because they are real.
+
+Needs a tester on real hardware: Polaris (edge temperature, fan RPM, clocks, activity), Vega 56/64 and Radeon VII (edge temperature, fan RPM, activity; clocks on Vega 56/64), and RX 5000 (hotspot temperature, power, fan RPM, clocks, activity).
+
 ## [1.95.9] — 2026-12-15 — kexts 3.46.0
 
 The app now reads 1.95.9 and is ready for macOS Tahoe 26.7.4 (25G429). The AMD processor kexts stay at 3.46.0, so the CPU kexts on your EFI need no change.

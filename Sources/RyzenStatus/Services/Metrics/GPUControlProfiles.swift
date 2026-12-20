@@ -539,7 +539,7 @@ enum GPUControlCardDevice {
         return (value as? NSNumber)?.uint32Value
     }
 
-    private static func deviceID(from entry: io_registry_entry_t, depth: Int) -> UInt32? {
+    static func deviceID(from entry: io_registry_entry_t, depth: Int = 4) -> UInt32? {
         if let id = number("device-id", of: entry) {
             // The node with the PCI ids: only an AMD card counts.
             return number("vendor-id", of: entry) == amdVendor ? id : nil
