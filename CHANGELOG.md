@@ -10,6 +10,8 @@ The encoding fix service has an optional clock floor command. It stays off by de
 
 The encoding fix also carries a public VideoToolbox probe that records which private encoder controls AMD accepts. It shows that the temporal-layer, reference-buffer and QP-map keys are refused and that the current temporal compression setting gives one layer.
 
+The video prototypes in `GPU/extras/videotools` now make HEVC with alpha and MV-HEVC stereo from ordinary VCN hardware HEVC streams: two single-layer encodes are joined into one two-layer file, with a CLI and tests on small PNG sequences. Thanks to Izzy for the idea of building the layers from the hardware encoder output.
+
 Thanks to Izzy for the video work behind these changes.
 
 ## [1.95.9] — 2026-12-15 — kexts 3.46.0

@@ -35,6 +35,12 @@ clang -O2 -fobjc-arc -framework Foundation -framework VideoToolbox \
     -framework CoreMedia -framework CoreVideo -framework Metal \
     probes/vtprobe.m -o "$OUT/vtprobe"
 
+clang -O2 -Wall -Wextra -fobjc-arc -DVCNLAYERS_LIB \
+    layers/layerjoin.c layers/movwrite.c layers/vcnlayers.m \
+    -framework Foundation -framework AVFoundation -framework VideoToolbox \
+    -framework CoreMedia -framework CoreVideo -framework CoreGraphics \
+    -framework ImageIO -o "$OUT/vcnlayers"
+
 print "== host tests"
 "$OUT/hdr10plus_test"
 "$OUT/mctf_test"
@@ -47,5 +53,7 @@ if [[ ${1:-} != --host-only ]]; then
     MCTF_METAL="$PWD/denoise/mctf.metal" "$OUT/mctf_metal"
     "$OUT/metalops_test"
     "$OUT/vtprobe"
+    print "== VCN layer encode tests"
+    layers/test_layers.sh "$OUT/vcnlayers"
 fi
 print "videotools: all pass"
