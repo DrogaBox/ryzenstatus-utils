@@ -21,7 +21,7 @@ cd "${0:A:h:h}"
 SELF=tools/check_clean.sh
 MAX_BYTES=1048576
 ALLOWED_EXT=(c h cpp hpp m s sh zsh py swift js html plist json md yml yaml conf txt cnf entitlements
-             offsets png jpg tiff icns)
+             offsets png jpg tiff icns metal)
 ALLOWED_NAMES=(LICENSE VERSION Makefile .gitignore .clang-format .editorconfig .swift-format)
 TEXT_RULES=(
   '/Users/[A-Za-z0-9._-]+'           'a home folder path'
