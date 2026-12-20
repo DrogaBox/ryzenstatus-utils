@@ -1,72 +1,83 @@
-/*
- * oflow.h — flujo óptico DIS-simplificado + interpolación (trabajo C).
- *
- * Un punto de partida es DIS (Dense Inverse Search, Kroeger et al.,
- * CVPR 2016; el de OpenCV sirve de referencia). Acá implementamos una
- * versión simplificada documentada (no es DIS completo):
- *   - pirámide 3 niveles (1, 1/2, 1/4) de LUMA en Q0 (entero 0..255);
- *   - por nivel, correspondencia por bloques 8x8 con SAD entero,
- *     inicializada por el flujo del nivel anterior (escalado Q8) y el
- *     ganador de la izquierda (propagación, como el patch-spread de DIS);
- *   - suavizado tipo variacional simplificado: 2 pasadas Jacobi de media
- *     5x5 con pesos por confianza (SAD del bloque), flujo en Q8
- *     (1/256 px) — entero, reproducible en Metal;
- *   - interpolación: warp hacia adelante de ambos frames con flujo
- *     fwd/bwd + consistencia fwd-bwd para oclusiones, mezcla ponderada.
- * Todo en enteros con Q8 para que el kernel MSL y su gemelo C den
- * exactamente el mismo resultado (ver INFORME.md: qué simplificamos).
- */
+/* oflow.h — flujo DIS float subpíxel e interpolación (pedido 37).
+ * Espejo del pipeline de DISOpticalFlow de OpenCV
+ * (ref/dis_flow.cpp, ref/var_ref.cpp) en C puro + gemelos MSL float.
+ * La regla de reproducibilidad es ahora: mismo algoritmo, tolerancia
+ * 1e-3 entre gemelo C y kernel MSL (ya no bit a bit). */
 #ifndef OFLOW_H
 #define OFLOW_H
-
 #include <stdint.h>
 #include <stddef.h>
-
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define OF_PAT 8            /* parche de correspondencia */
-#define OF_LEVELS 3         /* 1, 1/2, 1/4 */
-#define OF_COARSE_RANGE 8   /* búsqueda en el nivel más grueso (±) */
-#define OF_SMOOTH_PASSES 2  /* pasadas Jacobi 5x5 por nivel */
-#define OF_Q 8              /* flujo en Q8 (1/256 px) */
+#define OF_PAT 8
+#define OF_LEVELS 8
 
 typedef struct {
-    int w, h;
-    uint8_t *lum[2];            /* luma de frame0 (A) y frame1 (B) */
-    int32_t *fx[2], *fy[2];    /* flujo A->B (0) y B->A (1), Q8, denso */
-    uint32_t *sad;              /* SAD del parche ganador (confianza) */
+    int finest_scale;  /* escala fina de la que arranca la pirámide (sin uso directo: la pirámide va hasta 16px de lado) */
+    int patch_stride;  /* paso de la grilla de parches (DIS: 4 uf/fast, 3 medium) */
+    int gd_iters;      /* iteraciones de descenso por nivel (DIS: 12/16/25) */
+    int var_iters;     /* iteraciones de punto fijo del variacional (DIS: 0/5/5) */
+    int spare1, spare2;
+} oflow_preset;
+
+extern const oflow_preset OF_PRESET_ULTRAFAST;
+extern const oflow_preset OF_PRESET_FAST;
+extern const oflow_preset OF_PRESET_MEDIUM;
+extern const oflow_preset OF_PRESET_NOVAR;
+
+typedef struct {
+    int w, h, levels, patch_stride;
+    int lw[OF_LEVELS], lh[OF_LEVELS];
+    uint8_t *I0[OF_LEVELS], *I1[OF_LEVELS];        /* luma por nivel */
+    float *Gx[OF_LEVELS], *Gy[OF_LEVELS];          /* gradientes de I0 */
+    float *Gx1[OF_LEVELS], *Gy1[OF_LEVELS];        /* gradientes de I1 */
+    float *Sx[OF_LEVELS], *Sy[OF_LEVELS];          /* flujo por parche */
+    float *Txx[OF_LEVELS], *Tyy[OF_LEVELS], *Txy[OF_LEVELS];
+    float *Txs[OF_LEVELS], *Tys[OF_LEVELS];        /* structure tensor */
+    float *U0x[OF_LEVELS], *U0y[OF_LEVELS];        /* flujo denso fwd */
+    float *U1x[OF_LEVELS], *U1y[OF_LEVELS];        /* flujo denso bwd */
+    float *fx, *fy, *bfx, *bfy;                   /* salida a resolución completa */
+    const uint8_t *rgb[2];
+    oflow_preset preset;
 } oflow_ctx;
 
-/* Extrae luma (BT.601 aproximada, entera) de RGB intercalado. */
+/* núcleos con gemelo MSL (mismas operaciones, tolerancia 1e-3) */
 void of_rgb_to_luma(const uint8_t *rgb, int w, int h, uint8_t *lum);
+float of_pyramid_pixel_f(const uint8_t *src, int sw, int sh, int x, int y);
+void of_gradients(const uint8_t *I, int w, int h, float *gx, float *gy);
+void of_structure_tensor(const float *gx, const float *gy, int w, int h,
+                         int psz, int pstr,
+                         float *xx, float *yy, float *xy, float *xs, float *ys);
+float of_gn_step(float *dUx, float *dUy, float *sum_diff_out,
+                 const uint8_t *I0, const uint8_t *I1ext, int w, int w_ext, int h,
+                 const float *I0x, const float *I0y,
+                 int i0, int j0, float ux, float uy, int bsz, int psz);
+float of_patch_ssd(const uint8_t *I0, const uint8_t *I1ext, int w, int w_ext, int h,
+                   int i0, int j0, float ux, float uy, int bsz, int psz,
+                   float x_grad_sum, float y_grad_sum);
+void of_patch_search(const oflow_ctx *ctx, int level, int dir,
+                     const float *seed_x, const float *seed_y,
+                     float *Sx, float *Sy);
+void of_densify(const oflow_ctx *ctx, int level, int dir,
+                const float *Sx, const float *Sy, float *Ux, float *Uy);
+void of_variational_gs(const oflow_ctx *ctx, int level, int dir,
+                       const float *Ux0, const float *Uy0,
+                       float *Wx, float *Wy, int fixed_iters);
 
-/* Crea/libera. rgb0/rgb1: dos frames RGB intercalados 8 bits. */
-oflow_ctx *of_init(const uint8_t *rgb0, const uint8_t *rgb1, int w, int h);
+oflow_ctx *of_init(const uint8_t *rgb0, const uint8_t *rgb1,
+                   int w, int h, const oflow_preset *preset);
 void of_free(oflow_ctx *ctx);
-
-/* Calcula ambos flujos. (La referencia y el gemelo llaman a las mismas
- * funciones por parche; el resultado es idéntico.) */
 void of_compute(oflow_ctx *ctx);
 
-/* Núcleos por parche/píxel (los mismos que corren en Metal):
- *  - match de UN parche (bx,by) en el nivel dado;
- *  - UNA pasada de suavizado Jacobi de UN píxel de flujo;
- *  - el píxel de salida de la interpolación en fase t (Q8, 0..256). */
-void of_match_patch(oflow_ctx *ctx, int level, const uint8_t *cur,
-                    const uint8_t *ref, int lx, int ly, int lw, int lh,
-                    int range, int px, int py, int *pfx, int *pfy,
-                    uint32_t *psad);
-void of_smooth_pixel(const int32_t *fx_in, const int32_t *fy_in,
-                     const uint32_t *sad, int x, int y, int w, int h,
-                     int32_t *fx_out, int32_t *fy_out);
-void of_warp_pixel(const uint8_t *img, const int32_t *fx, const int32_t *fy,
-                   int x, int y, int w, int h, int phase, int backward,
-                   uint8_t *out, uint8_t *mask);
-
-/* Interpola el frame en fase t (Q8: 128 = mitad). Escribe rgb intercalado. */
-void of_interpolate(const oflow_ctx *ctx, int t_q8, uint8_t *rgb_out);
+/* interpolación de fase t en [0,1] (gemelo MSL: interpolate) */
+void of_interp_pixel(const uint8_t *rgb0, const uint8_t *rgb1,
+                     const float *fx, const float *fy,
+                     const float *bfx, const float *bfy,
+                     int x, int y, int w, int h, float t,
+                     uint8_t out[3]);
+void of_interpolate(const oflow_ctx *ctx, float t, uint8_t *rgb_out);
 
 #ifdef __cplusplus
 }

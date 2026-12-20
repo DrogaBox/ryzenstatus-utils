@@ -13,10 +13,18 @@ for macOS. They do not patch Apple's drivers or load a kext. Run
   median) from the reference code, plus `metal_check.m` which runs search and
   blend kernels and compares every frame bit for bit with the C twin. The CLI
   reads raw planar YUV420 frames on stdin and writes filtered frames on stdout.
-- `flow/flowtool`: the reference single-level optical flow with a corrected
-  bilinear bidirectional warp for frame interpolation, and a 2x Lanczos3
-  upscaler. `flowtool test` measures midpoint PSNR against linear blending and
-  upscale PSNR against nearest neighbour on synthetic patterns.
+- `flow/`: float DIS-like optical flow (pyramid, structure tensor, patch
+  inverse search with Gauss-Newton, weighted densification and Red-Black
+  variational refinement), in C (`oflow.c`) with an independent twin test
+  (`test_gemelo.c`), Metal kernels (`oflow_kernels.metal`, every kernel checked
+  against its C twin within 1e-3, relative for SSD) and a chained GPU engine
+  (`flowmetal.m`) with IOSurface/CVPixelBuffer input and output, both flow
+  directions and interpolation at any phase t. `flowmetal` is the raw RGB and
+  benchmark CLI; `flowvideo` reads a video, writes 2x or absolute-fps output
+  and encodes HEVC with VideoToolbox. `vtflow.h` keeps the VTFrameProcessor
+  C interface for a future plug-in (unsupported on this AMD system).
+  `tests/quality.py` computes EPE on MPI-Sintel final and PSNR/SSIM on
+  Vimeo-90K random triplets (seed 7).
 - `metalops/metalops.m`: one Metal compute kernel does crop, 90/180/270
   rotation and horizontal/vertical flip in a single pass; a second converts
   BGRA to limited-range NV12. The test checks every operation against a CPU
@@ -45,8 +53,14 @@ Measured on the RX 6800 XT (26.7.4, 25G429) under the machine lock:
   and 1920x1080; 6.3 ms per 1080p frame.
 - MCTF Metal search and blend: bit-exact against the C twin for 1-2 references
   and odd sizes; 21 ms per 1080p frame on the GPU.
-- Flow interpolated midpoint PSNR 25.14 dB against 13.08 dB linear blending;
-  2x Lanczos3 upscale 54.91 dB against 44.36 dB nearest neighbour.
+- Flow Metal engine: 1080p medium 19.1 ms (fast 12.7 ms), 4K medium 76.7 ms
+  (fast 52.3 ms) per pair on the RX 6800 XT; kernels match the C twins within
+  1e-3 (SSD relative 3.3e-6, interpolation 1 ulp).
+- Flow quality on Mac: MPI-Sintel final subset (35 pairs, 4 scenes) GPU EPE
+  14.09 px vs C 14.06 px; Vimeo-90K 40 random triplets seed 7 GPU PSNR
+  32.92 dB / SSIM 0.9469 vs C 32.84 / 0.9466 and aobmc 32.52 / 0.9262.
+- Flow video CLI: 640x360 24 fps clip to 60 fps HEVC in 0.244 s end to end
+  (480 fps output, 8.0x realtime); 2x to 48 fps in 0.350 s (268 fps).
 - Metal transform kernel bit-exact for all rotate/flip/crop cases; 4K rotate
   7.4 ms against 3.8 ms for `VTPixelRotationSession`.
 - VCN scheduler host test passes. Two concurrent decodes (AV1 30x5 frames plus
