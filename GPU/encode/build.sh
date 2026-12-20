@@ -108,6 +108,9 @@ xcrun clang $TFLAGS -O1 -g -Wno-unused-function -I../install tests/llrc_gpu_test
 xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   tests/clock_floor_test.c tool/clock_floor.c -framework Foundation -framework IOKit -framework CoreFoundation -o $B/obj/clock_floor_test
 $B/obj/clock_floor_test | tail -1
+# controls_test encodes on the GPU and is run by hand under the machine lock
+xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror tests/controls_test.c -framework VideoToolbox \
+  -framework CoreMedia -framework CoreVideo -framework CoreFoundation -o $B/obj/controls_test
 xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/floor_test.cpp -o $B/obj/floor_test
 $B/obj/floor_test | tail -1
 xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/hevc10_gate_test.cpp -o $B/obj/hevc10_gate_test
