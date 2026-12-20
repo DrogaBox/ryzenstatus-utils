@@ -25,7 +25,7 @@ A third, optional kext lives here too: **`AMDCCDScheduler.kext`** (0.3.1, in `AM
 - Interrupt-context work never touches the FPU; a checker (`Tools/check-kext-fpu.py`) verifies the built binary.
 
 ### Fans
-- Native RPM read-back and PWM control for Nuvoton NCT668X/NCT67XX (NCT610XD, NCT6771F, NCT6776F, NCT6779D, NCT6791D–NCT6799D, NCT6701D) and ITE IT86XXE (IT8665E, IT8686E, IT8688E, IT8689E) Super I/O chips.
+- Native RPM read-back and PWM control for Nuvoton NCT668X/NCT67XX (NCT6106D, NCT6116D, NCT6122D/NCT6126D, NCT6775F, NCT6776D/F, NCT6779D, NCT6791D–NCT6799D, NCT6701D) and ITE IT86XXE (IT8665E, IT8686E, IT8688E, IT8689E) Super I/O chips.
 - Fan curves evaluated inside the driver every 500 ms from a 256-point table, with smoothing, hysteresis, ramp limits and an emergency guard at 85 °C, so the fans keep following temperature with the app closed.
 - BIOS fan curves on ASUS boards with an IT8665E: the curves read a temperature input that firmware only writes at boot and on wake, so under macOS they followed the temperature of that moment. The driver writes the CPU temperature into that input (measured on a ROG Crosshair VII Hero), so fans left to the BIOS follow the CPU, after sleep too.
 
