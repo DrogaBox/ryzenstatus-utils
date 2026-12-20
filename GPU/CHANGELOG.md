@@ -2,6 +2,12 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Decoders 0.3.14 and encoding fix 1.5.3
+
+- Decoders 0.3.14: AV1 attaches Dolby Vision RPU and HDR10+ metadata to the shown picture; AV1 and VP9 set CleanAperture and pixel aspect ratio from the stream and clear them when `PropagatePerFrameHDRDisplayMetadata` is false. The AV1 tile/DPB and VP9 session layout fixes keep the libaom and libvpx vectors at 242/244 AV1 and 304/318 VP9 bit-exact on a Navi 21 card, with 2 AV1 and 14 VP9 streams refused and one damaged VP9 stream failing as expected. Host tests in `decode/build.sh tests` cover the metadata, geometry and parsers.
+- Encoding fix 1.5.3 adds the off-by-default `clock-floor` command with selector 258, thermal guard, release on process exit and separate Navi 21 and Navi 23 tables. It is covered by mock-transport unit tests only; no clock command was sent to a GPU. `tests/controls_test.c` records the public VideoToolbox encoder-control results: the private temporal-layer, reference-buffer and QP-map keys return -12900, and temporal compression gives one temporal layer.
+- Checked from vectors and host tests; not run on a card on the other validated builds or on Navi 23.
+
 ## Kexts 3.46.1, GPU sensors 0.9.5, VCNJpeg 1.0.3 and encoding fix 1.5.2
 
 Nothing in this entry was installed, loaded or run on a GPU. The checks are host tests, comparisons in IDA against the extracted kernel collections and code builds from this source.
