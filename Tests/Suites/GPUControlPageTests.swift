@@ -426,8 +426,8 @@ enum GPUControlPageTests {
                      "a range for another start-up value is not used")
         suite.expect(L.limits(bootW: 240, range: range(225, 240)) == .range(floorW: 225, maxW: 240), "the card's limits")
         suite.expect(L.powerChoices(bootW: nil, range: range(225, 240)).isEmpty
-                         && L.powerChoices(bootW: 150, range: nil).isEmpty
-                         && L.powerChoices(bootW: 301, range: nil).isEmpty,
+                         && L.powerChoices(bootW: 79, range: nil).isEmpty
+                         && L.powerChoices(bootW: 361, range: nil).isEmpty,
                      "no believable start-up value: no choices")
         // Every value offered is one the kext takes: the model's range, as it publishes it.
         for (boot, percent) in [(200, -20), (205, -20), (240, -6), (240, -20), (264, -6), (300, -20)] {

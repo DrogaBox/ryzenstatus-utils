@@ -95,10 +95,12 @@ enum GPUControlWire {
     /// these steps, to the card's own floor (`GPUControlPowerRange`, never a
     /// number written here). The start-up value itself is the way back.
     static let powerStepW = 10
-    /// `kMinBootW` and `kMaxBootW`: a start-up value outside these is not
-    /// believed as read. A check of the read only, never a floor for requests.
-    static let minBootW = 200
-    static let maxBootW = 300
+    /// `kAnyMinBootW` and `kAnyMaxBootW`: wide range across the supported
+    /// cards (RX 6600 at 80 W to RX 6950 XT at 360 W) for a start-up value
+    /// read. The kext applies the finer per-card window; this is a check of
+    /// the read only, never a floor for requests.
+    static let minBootW = 80
+    static let maxBootW = 360
     /// The GFX maximum clock is never taken below this (`kOd8GfxFloorMHz`).
     static let gfxFloorMHz = 1_500
     /// The fan watchdog takes the curve back after this long hot

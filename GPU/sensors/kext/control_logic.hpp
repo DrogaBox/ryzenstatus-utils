@@ -269,6 +269,10 @@ constexpr uint32_t kStepW = 10;
 // wide sanity range; the card's own ceiling stays in force.
 constexpr uint32_t kMptMinBootW = 50;
 constexpr uint32_t kMptMaxBootW = 1000;
+// Wide range that covers every supported card window (RX 6600 at 80 W up to
+// the RX 6950 XT at 360 W); the app uses it for the same read check.
+constexpr uint32_t kAnyMinBootW = 80;
+constexpr uint32_t kAnyMaxBootW = 360;
 
 enum class PowerCheck : uint32_t {
   Ok = 0,
