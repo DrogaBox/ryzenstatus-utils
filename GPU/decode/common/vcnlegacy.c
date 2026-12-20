@@ -89,9 +89,13 @@ struct VcnLegacy {
 
 static bool mapped(const void* p, size_t n, vm_prot_t prot);
 
-// The one driver build this path was read and run on. The feedback buffer
+// The driver builds this path was read and run on. The feedback buffer
 // offsets and the ring command the context buffer turns into were read in this
 // build only; the three codecs decoded on the GPU with it (2026-11-23).
+// 14.8.9 (C637BF67...) and 15.8.2/15.8.3 (5D90FED3...) were compared against
+// 25G422 with tools/driver/dscdiff.py and differ on the decode path
+// (VADecoder::Init, DecodePicture, UvdCommand::buildUvdCommand, AV1
+// CalculateDPBSize), so they stay off.
 static const char* const kValidatedDrivers[] = {
     "1181E2CA31B33DF090E23AE70552D753",  // macOS 26.7.2 (25G332) and 26.7.3
                                          // (25G342, same binary)
