@@ -1842,8 +1842,82 @@ static void powerRaise() {
         "replies 21 and 22, WriteOff 16, with their texts");
 }
 
+static void cardWindows() {
+  struct Row {
+    uint32_t device, rev;
+    CardKind kind;
+    uint32_t lo, hi, ceil;
+  };
+  const Row rows[] = {
+      {0x73BF, 0xC3, CardKind::RX6800, 160, 260, 260},
+      {0x73BF, 0xC1, CardKind::RX6800XT, 200, 300, 320},
+      {0x73BF, 0xC0, CardKind::RX6900XT, 200, 300, 330},
+      {0x73AF, 0xC0, CardKind::RX6900XTXTXH, 230, 350, 380},
+      {0x73A5, 0xC0, CardKind::RX6950XT, 230, 360, 400},
+      {0x73FF, 0xC1, CardKind::RX6600, 80, 220, 230},
+      {0x73EF, 0xC1, CardKind::RX6650XT, 90, 240, 250},
+      {0x73E0, 0xC1, CardKind::Navi23Other, 80, 250, 270},
+  };
+  for (const Row& row : rows) {
+    CardKind k = cardKind(0x1002, row.device, row.rev);
+    CardPowerWindow w = cardWindow(k);
+    bool ok = k == row.kind && w.minBootW == row.lo &&
+              w.maxBootW == row.hi && w.maxCeilW == row.ceil &&
+              bootValuePlausible(row.lo, k) && bootValuePlausible(row.hi, k) &&
+              !bootValuePlausible(row.lo - 1, k) &&
+              !bootValuePlausible(row.hi + 1, k) && w.name[0] != '\0';
+    check(ok, w.name);
+  }
+  check(cardKind(0x1002, 0x73BF, 0xC2) == CardKind::Unknown &&
+            cardKind(0x1002, 0x73DF, 0xC1) == CardKind::Unknown &&
+            cardKind(0x1002, 0x73E9, 0xC1) == CardKind::Navi23Other &&
+            cardKind(0x10DE, 0x73BF, 0xC1) == CardKind::Unknown &&
+            !bootValuePlausible(240, CardKind::Unknown),
+        "unknown, Navi 22 and other-vendor ids have no window");
+  // The same value is in one card's window and out of another's.
+  check(bootValuePlausible(180, CardKind::RX6800) &&
+            !bootValuePlausible(180, CardKind::RX6800XT) &&
+            bootValuePlausible(340, CardKind::RX6900XTXTXH) &&
+            !bootValuePlausible(340, CardKind::RX6900XT) &&
+            !bootValuePlausible(80, CardKind::RX6650XT),
+        "each card has its own start-up window");
+  // MorePowerTool tables: refused by default, taken only with -gpumpt.
+  check(!bootValuePlausible(420, CardKind::RX6800XT) &&
+            bootValuePlausible(420, CardKind::RX6800XT, true) &&
+            !bootValuePlausible(40, CardKind::RX6800XT, true) &&
+            !bootValuePlausible(1001, CardKind::RX6800XT, true) &&
+            !bootValuePlausible(240, CardKind::Unknown, false),
+        "an MPT table outside the window needs -gpumpt");
+  Od8InitialOut t;
+  cardInitial(&t);
+  t.e[kOd8PowerPercent] = Od8Entry{0x8, -6, 20, 0, 0, 0};
+  check(powerRange(264, true, false, t, CardKind::RX6800XT).ceilW == 303,
+        "RX 6800 XT: +15 % of 264 W is 303 W, below its 320 W ceiling");
+  check(powerRange(250, true, false, t, CardKind::RX6800).ceilW == 260,
+        "RX 6800: its 260 W ceiling cuts +15 % of 250 W");
+  check(powerRange(300, true, false, t, CardKind::RX6900XT).ceilW == 330,
+        "RX 6900 XT: its 330 W ceiling cuts +15 % of 300 W");
+  check(powerRange(340, true, false, t, CardKind::RX6900XTXTXH).ceilW == 380,
+        "RX 6900 XT XTXH: its 380 W ceiling cuts +15 % of 340 W");
+  check(powerRange(350, true, false, t, CardKind::RX6950XT).ceilW == 400,
+        "RX 6950 XT: its 400 W ceiling cuts +15 % of 350 W");
+  check(powerRange(180, true, false, t, CardKind::RX6600).ceilW == 207,
+        "RX 6600 / 6600 XT: +15 % of 180 W is 207 W");
+  check(powerRange(220, true, false, t, CardKind::RX6650XT).ceilW == 250,
+        "RX 6650 XT: its 250 W ceiling cuts +15 % of 220 W");
+  PowerRange mpt = powerRange(420, true, false, t, CardKind::RX6800XT, true);
+  check(mpt.state == FloorState::Known && mpt.floorW == 394 &&
+            mpt.maxW == 420 && mpt.ceilW == 420,
+        "-gpumpt: a 420 W RX 6800 XT table is believed, never above 420 W");
+  PowerRange refused = powerRange(420, true, false, t, CardKind::RX6800XT);
+  check(refused.state == FloorState::NoBootValue && refused.floorW == 0 &&
+            refused.ceilW == 0,
+        "without -gpumpt: a 420 W RX 6800 XT table is refused");
+}
+
 int main() {
   card();
+  cardWindows();
   profiles();
   power();
   arming();
