@@ -85,8 +85,14 @@ static void frame_size(BR* b, VP9Frame* h) {
   h->width = f(b, 16) + 1;
   h->height = f(b, 16) + 1;
 }
-static void render_size(BR* b) {
-  if (f(b, 1)) f(b, 32);
+static void render_size(BR* b, VP9Frame* h) {
+  if (f(b, 1)) {
+    h->render_width = f(b, 16) + 1;
+    h->render_height = f(b, 16) + 1;
+  } else {
+    h->render_width = h->width;
+    h->render_height = h->height;
+  }
 }
 
 // setup_past_independence: only the parts this side tracks, the firmware resets
@@ -172,7 +178,7 @@ static int parse_header(VP9Parser* p, const uint8_t* data, size_t size) {
     if (f(b, 24) != 0x498342) return fail(p, "bad sync code");
     if (color_config(p, b, h->profile)) return -1;
     frame_size(b, h);
-    render_size(b);
+    render_size(b, h);
     h->refresh_frame_flags = 0xff;
     is_intra = true;
   } else {
@@ -189,7 +195,7 @@ static int parse_header(VP9Parser* p, const uint8_t* data, size_t size) {
       }
       h->refresh_frame_flags = f(b, 8);
       frame_size(b, h);
-      render_size(b);
+      render_size(b, h);
     } else {
       h->refresh_frame_flags = f(b, 8);
       for (int i = 0; i < 3; i++) {
@@ -209,7 +215,7 @@ static int parse_header(VP9Parser* p, const uint8_t* data, size_t size) {
           found = true;
         }
       if (!found) frame_size(b, h);
-      render_size(b);
+      render_size(b, h);
       h->allow_high_precision_mv = (int)f(b, 1);
       if (f(b, 1)) {
         h->interp_filter = 4;
@@ -298,6 +304,8 @@ void vp9_frame_done(VP9Parser* p, int dpb_slot) {
                            .dpb_slot = dpb_slot,
                            .width = h->width,
                            .height = h->height,
+                           .render_width = h->render_width,
+                           .render_height = h->render_height,
                            .bit_depth = h->bit_depth};
   p->last_width = h->width;
   p->last_height = h->height;

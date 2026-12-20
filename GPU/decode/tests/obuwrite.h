@@ -17,14 +17,30 @@ static void obu_put(ObuBits* w, uint32_t v, int n) {
     if (v >> i & 1) w->b[w->bit / 8] |= (uint8_t)(0x80 >> (w->bit % 8));
 }
 
-// Appends one OBU with its size field to out (at most 127 payload bytes);
-// returns the new length.
+// Appends one OBU with its LEB128 size field to out; returns the new length.
 static size_t obu_append(uint8_t* out, size_t len, int type,
                          const uint8_t* payload, size_t n) {
   out[len++] = (uint8_t)(type << 3 | 2);  // obu_has_size_field
-  out[len++] = (uint8_t)n;
+  size_t v = n;
+  do {
+    uint8_t byte = (uint8_t)(v & 0x7f);
+    v >>= 7;
+    out[len++] = (uint8_t)(byte | (v ? 0x80 : 0));
+  } while (v);
   memcpy(out + len, payload, n);
   return len + n;
+}
+
+// ITU-T T.35 metadata (type 4) holding one provider payload; option
+// trailing adds the OBU's 0x80 trailing byte after it.
+static size_t obu_t35(uint8_t* out, size_t len, const uint8_t* payload,
+                      size_t n, bool trailing) {
+  uint8_t tmp[600];
+  if (n > sizeof(tmp) - 2) return len;
+  tmp[0] = 4;  // METADATA_TYPE_ITUT_T35
+  memcpy(tmp + 1, payload, n);
+  if (trailing) tmp[1 + n] = 0x80;
+  return obu_append(out, len, 5, tmp, 1 + n + (trailing ? 1 : 0));
 }
 
 // A reduced still picture sequence header (AV1 5.5), 16x16, with

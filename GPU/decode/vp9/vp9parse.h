@@ -10,6 +10,7 @@ typedef struct {
   bool valid;
   int dpb_slot;
   uint32_t width, height;
+  uint32_t render_width, render_height;
   int bit_depth;
 } VP9Ref;
 
@@ -23,6 +24,7 @@ typedef struct {
   int ref_frame_idx[3];
   int sign_bias[3];
   uint32_t width, height;
+  uint32_t render_width, render_height;
   int allow_high_precision_mv;
   int interp_filter;  // firmware numbering: 0 regular, 1 smooth, 2 sharp, 3
                       // bilinear, 4 switchable
