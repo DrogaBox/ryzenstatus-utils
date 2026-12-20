@@ -10815,6 +10815,10 @@ struct MetricsTests {
                 ("ocResetScalarLabel", a.ocResetScalarLabel),
                 ("ocEnable", a.ocEnable),
                 ("ocDisable", a.ocDisable),
+                ("ocResultEnabled", a.ocResultEnabled),
+                ("ocResultDisabled", a.ocResultDisabled),
+                ("ocResultScalarNotReset", a.ocResultScalarNotReset),
+                ("ocResultUnconfirmed", a.ocResultUnconfirmed),
                 // S8 hardware-risk disclaimer (S8 disclaimer wave).
                 ("hardwareRiskBanner", a.hardwareRiskBanner),
                 ("ocRiskConfirmTitle", a.ocRiskConfirmTitle),
@@ -11524,6 +11528,23 @@ struct MetricsTests {
         expectEqual(AMDPBOLimits.formatScalar(200), "2.0x", "formatScalar 2x")
         expectEqual(AMDPBOLimits.formatScalar(1000), "10.0x", "formatScalar 10x")
         expectEqual(AMDPBOLimits.formatScalar(105), "1.0x", "formatScalar truncates below tenths")
+        // The scalar slider runs in tenths (10 = 1.0x) and shows formatScalar
+        // of tenths × 10: its far left reads 1.0x, never the raw 10.0.
+        expectEqual(AMDPBOLimits.formatScalar(Int((10.0 * 10).rounded())), "1.0x", "scalar slider minimum reads 1.0x")
+        expectEqual(AMDPBOLimits.formatScalar(Int((100.0 * 10).rounded())), "10.0x", "scalar slider maximum reads 10.0x")
+
+        // PM-table limits for the "active limits" row: all three or nothing.
+        let pmLimits = AMDPBOLimits.milliLimits(pptW: 125, tdcA: 142, edcA: 142)
+        expect(pmLimits?.ppt == 125_000 && pmLimits?.tdc == 142_000 && pmLimits?.edc == 142_000,
+               "PM-table limits convert to milli-units")
+        expect(AMDPBOLimits.milliLimits(pptW: 125, tdcA: nil, edcA: 142) == nil,
+               "a missing PM-table limit shows the kext cache instead")
+        expect(AMDPBOLimits.milliLimits(pptW: 0, tdcA: 142, edcA: 142) == nil,
+               "a zero PM-table limit is not shown")
+        expect(AMDPBOLimits.milliLimits(pptW: .nan, tdcA: 142, edcA: 142) == nil,
+               "a NaN PM-table limit is not shown")
+        expect(AMDPBOLimits.milliLimits(pptW: 9_000, tdcA: 142, edcA: 142) == nil,
+               "a PM-table limit beyond 500 is not shown")
         expect(AMDPBOLimits.milliFromBase(142) == 142000, "milliFromBase converts W → mW")
 
         // MARK: S5 AMDSmuBoost Helpers (0x59 decode, command IDs)
@@ -11635,6 +11656,29 @@ struct MetricsTests {
         expect(AMDOcMode.validate(enable: false, resetScalar: true), "disable with reset is valid")
         expect(AMDOcMode.validate(enable: false, resetScalar: false), "disable without reset is valid")
         expect(!AMDOcMode.validate(enable: true, resetScalar: true), "enable with reset must be rejected app-side")
+
+        // Outcome of one press, read back from the kext after the write.
+        expect(AMDOcMode.outcome(enable: false, status: KERN_SUCCESS, codeAfter: 2,
+                                 resetScalar: true, scalarAfterX100: 100) == .disabled,
+               "disable + cache 2 + scalar 100 is a clean disable")
+        expect(AMDOcMode.outcome(enable: false, status: KERN_SUCCESS, codeAfter: 2,
+                                 resetScalar: true, scalarAfterX100: 200) == .disabledScalarNotReset,
+               "a scalar cache other than 100 after a reset means 0x58 did not land")
+        expect(AMDOcMode.outcome(enable: false, status: KERN_SUCCESS, codeAfter: 2,
+                                 resetScalar: false, scalarAfterX100: 200) == .disabled,
+               "without the reset switch the scalar is left alone")
+        expect(AMDOcMode.outcome(enable: true, status: KERN_SUCCESS, codeAfter: 1,
+                                 resetScalar: false, scalarAfterX100: nil) == .enabled,
+               "enable + cache 1 is enabled")
+        expect(AMDOcMode.outcome(enable: false, status: KERN_SUCCESS, codeAfter: 1,
+                                 resetScalar: true, scalarAfterX100: 100) == .unconfirmed,
+               "a success whose cache still says enabled is not claimed as off")
+        expect(AMDOcMode.outcome(enable: false, status: KERN_SUCCESS, codeAfter: nil,
+                                 resetScalar: true, scalarAfterX100: nil) == .unconfirmed,
+               "an unreadable cache is not claimed as off")
+        expect(AMDOcMode.outcome(enable: false, status: KERN_FAILURE, codeAfter: 2,
+                                 resetScalar: true, scalarAfterX100: 100) == .refused(KERN_FAILURE),
+               "a failed write is a refusal even when an older disable left code 2")
 
         // MARK: AMDOcFreq (selector 51 — 0x5C argument and MHz envelope)
 

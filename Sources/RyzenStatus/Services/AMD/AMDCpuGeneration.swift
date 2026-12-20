@@ -66,6 +66,19 @@ enum AMDPBOLimits {
         return "\(whole).\(tenths)x"
     }
 
+    /// PM-table limits (W and A floats) → milli-units for the "active limits"
+    /// row. nil unless all three are present, finite and inside the kext's
+    /// own 1…500 envelope, so a half-decoded table never shows zeros.
+    static func milliLimits(pptW: Float?, tdcA: Float?, edcA: Float?) -> (ppt: Int, tdc: Int, edc: Int)? {
+        func milli(_ value: Float?) -> Int? {
+            guard let value, value.isFinite else { return nil }
+            let milli = Int((value * 1000).rounded())
+            return (minLimit...maxLimit).contains(milli) ? milli : nil
+        }
+        guard let ppt = milli(pptW), let tdc = milli(tdcA), let edc = milli(edcA) else { return nil }
+        return (ppt, tdc, edc)
+    }
+
     /// Inverse of the UI display step: whole W (or A) → milli-units for the kext.
     static func milliFromBase(_ baseValue: Int) -> Int {
         baseValue * 1000
@@ -313,6 +326,35 @@ enum AMDOcMode {
     static func validate(enable: Bool, resetScalar: Bool) -> Bool {
         // A scalar reset only makes sense when disabling.
         !resetScalar || !enable
+    }
+
+    /// What one Activar/Desactivar press did, read back from the kext right
+    /// after the write: the selector-49 cache code and, for a disable with
+    /// the reset switch on, the selector-37 scalar cache.
+    enum Outcome: Equatable {
+        case enabled
+        case disabled
+        /// OC mode is off, but the 0x58 write back to 1.0x did not land:
+        /// the kext only stores 100 in its scalar cache when the SMU took it.
+        case disabledScalarNotReset
+        /// The kext or the SMU refused the write.
+        case refused(kern_return_t)
+        /// The write reported success but the kext cache does not show the
+        /// new state (or could not be read), so nothing can be claimed.
+        case unconfirmed
+    }
+
+    static func outcome(enable: Bool, status: kern_return_t, codeAfter: UInt64?,
+                        resetScalar: Bool, scalarAfterX100: Int?) -> Outcome {
+        guard status == KERN_SUCCESS else { return .refused(status) }
+        guard let codeAfter, from(code: codeAfter) == (enable ? .enabled : .disabled) else {
+            return .unconfirmed
+        }
+        if enable { return .enabled }
+        if resetScalar, let scalarAfterX100, scalarAfterX100 != AMDPBOLimits.minScalarPercentX100 {
+            return .disabledScalarNotReset
+        }
+        return .disabled
     }
 }
 

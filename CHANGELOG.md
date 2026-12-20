@@ -12,6 +12,16 @@ AV1 is now exact on 242 of the 244 streams and VP9 on 304 of 318. The rest are f
 
 The loader kext is now 1.1.2, because it carries the new decoders' signatures.
 
+## [1.95.10] — 2026-12-17 — kexts 3.46.0
+
+The app now reads 1.95.10. The kexts stay at 3.46.0, so your EFI needs no change.
+
+Disable in AMD Overclocking looked like it did nothing. The kext did send 0x5B and the SMU took it, but the page gave no answer: the OC mode row only changed on the next poll, and a second press showed nothing at all. Now each press reads the kext back at once and says what happened under the buttons: on, off, off but the PBO scalar did not go back to 1.0x, refused by the SMU, or not confirmed.
+
+The PBO scalar slider showed 10.0x at its lowest point, which is really 1.0x. It now reads 1.0x to 10.0x, written like the active scalar line. After a disable that puts the scalar back to 1.0x, the slider moves there too.
+
+The active limits line now shows the PPT/TDC/EDC limits the SMU really holds, read from its PM table, so it includes limits set by a power profile, the BIOS or another tool. Without a PM table it falls back to the last values this app wrote, and it no longer shows 0 mW when nothing was written. Turning OC mode off does not touch these limits, and the section's description now says so: they stay until you change them or restart.
+
 ## [1.95.9] — 2026-12-15 — kexts 3.46.0
 
 The app now reads 1.95.9 and is ready for macOS Tahoe 26.7.4 (25G429). The AMD processor kexts stay at 3.46.0, so the CPU kexts on your EFI need no change.
