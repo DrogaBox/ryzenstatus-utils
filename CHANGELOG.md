@@ -12,6 +12,8 @@ The encoding fix also carries a public VideoToolbox probe that records which pri
 
 Thanks to Izzy for the video work behind these changes.
 
+The video prototypes now include a GPU float DIS-like optical flow and frame interpolation engine on Metal: pyramid, structure tensor, patch inverse search, densification and variational refinement, with a C twin and per-kernel checks at 1e-3, bidirectional flow, interpolation at any phase, and a video CLI that writes 2x or 24->60 fps HEVC with VideoToolbox. On the RX 6800 XT a 1080p pair takes 19.1 ms with the medium preset (12.7 ms fast). Thanks to Izzy for the idea and the reference work.
+
 ## [1.95.9] — 2026-12-15 — kexts 3.46.0
 
 The app now reads 1.95.9 and is ready for macOS Tahoe 26.7.4 (25G429). The AMD processor kexts stay at 3.46.0, so the CPU kexts on your EFI need no change.
