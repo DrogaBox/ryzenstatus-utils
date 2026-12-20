@@ -9,6 +9,9 @@ hand when a build is added; its output is committed as jpeg/kext/hwlibs_expect.h
   kdk=<KDK AMDRadeonX6000HWLibs>,<KDK AMDRadeonX6000>   the two binaries of that build's KDK
   kc=<SystemKernelExtensions.kc>                        that build's kernel collection (from
                                                         the installer, see docs/macos-updates.md)
+  kcoff=<SystemKernelExtensions.kc>,<offsets file>       a collection whose HWLibs has no local
+                                                        symbols: the file gives every HWLibs
+                                                        function's offset from the image header
 Both give the same values: the collection keeps each kext's symbols and image layout.
 
 Builds that share one AMDRadeonX6000HWLibs binary (the same LC_UUID) share its table;
@@ -128,14 +131,32 @@ def kc_image(path, bundle):
     raise SystemExit("no %s in %s" % (bundle, path))
 
 
+def stripped_image(path, offsets):
+    """HWLibs of a collection whose local symbols are stripped: images from the
+    collection, function addresses from the offsets file (from the image header)."""
+    hw = kc_image(path, HWLIBS_ID)
+    syms = {}
+    for line in open(offsets):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        sym, off = line.split()
+        syms[sym] = hw.text + int(off, 16)
+    hw.syms = syms
+    return hw
+
+
 def images(source):
     kind, _, rest = source.partition("=")
     if kind == "kdk":
         hw, x6 = rest.split(",")
-        return kdk_image(hw), kdk_image(x6)
+        return kdk_image(hw), kdk_image(x6), False
     if kind == "kc":
-        return kc_image(rest, HWLIBS_ID), kc_image(rest, X6000_ID)
-    raise SystemExit("source must be kdk=<hwlibs>,<x6000> or kc=<collection>: " + source)
+        return kc_image(rest, HWLIBS_ID), kc_image(rest, X6000_ID), False
+    if kind == "kcoff":
+        kc, offsets = rest.split(",")
+        return stripped_image(kc, offsets), kc_image(kc, X6000_ID), True
+    raise SystemExit("source must be kdk=<hwlibs>,<x6000>, kc=<collection> or kcoff=<collection>,<offsets>: " + source)
 
 
 def u(b):
@@ -161,20 +182,20 @@ def main(argv):
         return 1
     out = argv[1]
     builds = [(argv[i + 1], argv[i + 2]) for i in range(2, len(argv), 3)]
-    hwlibs = []  # ([names], uuid, rows, decode rows)
+    hwlibs = []  # ([names], uuid, rows, decode rows, stripped)
     x6000 = []   # (name, uuid, hwlibs index, power rows, apps rows)
     for name, source in builds:
-        hw, x6 = images(source)
+        hw, x6, stripped = images(source)
         rows, drows = hw.rows(FUNCS, name), hw.rows(DECODE_FUNCS, name)
         prows, arows = x6.rows(POWER_FUNCS, name), x6.rows(APPS_FUNCS, name)
         for index, h in enumerate(hwlibs):
             if h[1] == hw.uuid:
-                if (h[2], h[3]) != (rows, drows):
+                if (h[2], h[3], h[4]) != (rows, drows, stripped):
                     raise SystemExit("one HWLibs UUID, two different tables: " + name)
                 h[0].append(name)
                 break
         else:
-            hwlibs.append(([name], hw.uuid, rows, drows))
+            hwlibs.append(([name], hw.uuid, rows, drows, stripped))
             index = len(hwlibs) - 1
         x6000.append((name, x6.uuid, index, prows, arows))
     rows, drows = hwlibs[0][2], hwlibs[0][3]
@@ -191,13 +212,16 @@ def main(argv):
          "struct Function {\n  const char* symbol;\n  size_t offset;     // from the image header\n"
          "  uint8_t head[%d];  // the function's first bytes\n};\n" % HEAD,
          "// AMDRadeonX6000HWLibs, one entry per binary (LC_UUID), named by the builds that ship it.",
-         "struct HWLibsBuild {\n  const char* builds;\n  uint8_t uuid[16];\n  Function functions[kCount];\n"
+         "struct HWLibsBuild {\n  const char* builds;\n  uint8_t uuid[16];\n"
+         "  bool stripped;  // no local symbols: hook by address, not by symbol\n"
+         "  Function functions[kCount];\n"
          "  Function decodeFunctions[kDecodeCount];\n};",
          "constexpr HWLibsBuild kHWLibsBuilds[]{"]
-    for names, uid, r, dr in hwlibs:
+    for names, uid, r, dr, stripped in hwlibs:
         o.append("    // == hwlibs %s %s" % (u(uid), ", ".join(names)))
-        o.append('    {"%s",\n     {%s},\n     {\n%s\n     },\n     {\n%s\n     }},' % (
-            ", ".join(names), bytes_c(uid), functions_c(r, "      "), functions_c(dr, "      ")))
+        o.append('    {"%s",\n     {%s},\n     %s,\n     {\n%s\n     },\n     {\n%s\n     }},' % (
+            ", ".join(names), bytes_c(uid), "true" if stripped else "false",
+            functions_c(r, "      "), functions_c(dr, "      ")))
     o.append("};\n")
     o.append("// AMDRadeonX6000 of each macOS build, with the index of that build's HWLibs entry.")
     o.append("struct X6000Build {\n  const char* build;\n  uint8_t uuid[16];\n  size_t hwlibs;  // in kHWLibsBuilds\n"
