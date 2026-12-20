@@ -192,7 +192,9 @@ int doStatus() {
     printf("  start-up    not read yet\n");
   if (st[kStBootW] != 0)
     printf("  limit now   %llu W%s\n", st[kStHeldW],
-           st[kStHeldW] != st[kStBootW] ? " (lowered)" : "");
+           st[kStHeldW] > st[kStBootW]    ? " (raised)"
+           : st[kStHeldW] < st[kStBootW] ? " (lowered)"
+                                         : "");
   printRange();
   uint64_t h = st[kStOd8Held];
   if (h == 0 && !(f & kFlagOd8Ready))
