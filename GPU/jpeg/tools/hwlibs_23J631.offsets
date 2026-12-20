@@ -1,0 +1,24 @@
+# AMDRadeonX6000HWLibs 14.8.9 (23J631) function offsets from the image header.
+# The kernel collection strips this library's local symbols. These offsets were
+# read in IDA: every function has the same length and instruction sequence as
+# in 15.8.2 (24H232), and only branch and data addresses differ (see
+# jpeg_layout.hpp). gen_expect.py reads the image bytes and LC_UUID from
+# the collection and these offsets from this file.
+__ZN14AmdTtlServices19startMMEngineQueuesEv 0xb66a0
+__ZN14AmdTtlServices12createEngineE19AMD_SWIP_QUEUE_TYPEjP21_TtlCreateEngineInput 0xb86d0
+__ZN14AmdTtlServices12notifyEngineE19AMD_SWIP_QUEUE_TYPEj20AMD_TTL_ENGINE_EVENT 0xb85f0
+__ZN14AmdTtlServices21queryEngineQueueStateE19AMD_SWIP_QUEUE_TYPEjP21AMD_SWIP_ENGINE_STATE 0xb8e70
+__ZN14AmdTtlServices18stopMMEngineQueuesEv 0xb6a70
+__ZN14AmdTtlServices15stopEngineQueueE19AMD_SWIP_QUEUE_TYPEj 0xb8d40
+_ttlGetIpi 0x97ad2
+_IpiGetJpegContext 0xade2f
+_jpeg_internal_cgs_read_register 0x41439
+_jpeg_create_queue 0x4199e
+_jpeg_start_queue 0x41d7e
+_jpeg_stop_queue 0x41e12
+_jpeg_query_queue_status 0x41fde
+__ZN14AmdTtlServices11submitFrameE19AMD_SWIP_QUEUE_TYPEjPv 0xb7900
+_jpeg_internal_cgs_alloc_memory 0x4133f
+_jpeg_internal_cgs_release_memory 0x413d0
+_queue_jpeg_decode_2_0_submit_frame 0x42e60
+_jpeg_submit_frame 0x41cae

@@ -1,6 +1,6 @@
 # AMDRyzenCPUPowerManagement & SMCAMDProcessor
 
-The two kernel extensions behind RyzenStatus's AMD features, for AMD Zen processors (Zen 1 through Zen 5) on macOS 13 Ventura through macOS 26 Tahoe. Current version: **3.46.0**, shipped with RyzenStatus 1.95.7.
+The two kernel extensions behind RyzenStatus's AMD features, for AMD Zen processors (Zen 1 through Zen 5) on macOS 13 Ventura through macOS 26 Tahoe. Current version: **3.46.1**.
 
 - **`AMDRyzenCPUPowerManagement.kext`** is the core driver: it reads the CPU's sensors, owns the idle loop, talks to the SMU, writes energy preference through CPPC, drives the Super I/O fan controllers and serves all of it to user space through an IOKit UserClient.
 - **`SMCAMDProcessor.kext`** is a VirtualSMC plugin that publishes those readings as SMC keys, so any app that reads the SMC (iStat Menus, TG Pro, HWMonitor) sees CPU temperature, power, clocks and fans.
@@ -25,8 +25,8 @@ A third, optional kext lives here too: **`AMDCCDScheduler.kext`** (0.3.1, in `AM
 - Interrupt-context work never touches the FPU; a checker (`Tools/check-kext-fpu.py`) verifies the built binary.
 
 ### Fans
-- Native RPM read-back and PWM control for Nuvoton NCT668X/NCT67XX (NCT610XD, NCT6771F, NCT6776F, NCT6779D, NCT6791D–NCT6799D, NCT6701D) and ITE IT86XXE (IT8665E, IT8686E, IT8688E, IT8689E) Super I/O chips.
-- Fan curves evaluated inside the driver every 500 ms from a 256-point table, with smoothing, hysteresis, ramp limits and an emergency guard at 85 °C, so the fans keep following temperature with the app closed.
+- Native RPM read-back and PWM control for Nuvoton NCT668X/NCT67XX (NCT6106D, NCT6116D, NCT6122D/NCT6126D, NCT6775F, NCT6776D/F, NCT6779D, NCT6791D–NCT6799D, NCT6701D) and ITE IT86XXE (IT8665E, IT8686E, IT8688E, IT8689E) Super I/O chips.
+- Fan curves evaluated inside the driver every 500 ms from a 256-point table, with smoothing, hysteresis, ramp limits and an emergency guard at 85 °C, so the fans keep following temperature with the app closed. With more than one AMD GPU, the curve's GPU temperature comes from the card driving the display (or the one with the fan sensors), never from a Navi 22/24 or unsupported card.
 - BIOS fan curves on ASUS boards with an IT8665E: the curves read a temperature input that firmware only writes at boot and on wake, so under macOS they followed the temperature of that moment. The driver writes the CPU temperature into that input (measured on a ROG Crosshair VII Hero), so fans left to the BIOS follow the CPU, after sleep too.
 
 ---

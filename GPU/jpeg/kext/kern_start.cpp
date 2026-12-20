@@ -8,15 +8,16 @@
 //  lets any process decode through it:
 //
 //  1. When AMDRadeonX6000HWLibs loads it looks for the image's LC_UUID in the
-//     table of checked builds (macOS 26.7.3 25G342, read in IDA, and 26.7.4
-//     25G429, whose functions are the same code at the same places), resolves
-//     the functions it needs by symbol and compares each one's place in the
-//     image and its first 16 bytes with the values of that build
-//     (hwlibs_expect.hpp, generated from the KDK or the system kernel
-//     collection by tools/gen_expect.py). The same for the two functions of
-//     AMDRadeonX6000 it uses, whose entry also names the HWLibs build it ships
-//     with: a mix of two builds is refused. Anything different: it does
-//     nothing.
+//     table of checked builds (14.8.9 23J631, 15.8.2 24H232, 15.8.3 24H241,
+//     26.7.3 25G342, 26.7.4 25G422 and 26.7.4 25G429; the functions are the
+//     same code at the same offsets in each), resolves the functions it needs
+//     by symbol (by offset in 14.8.9, whose library is stripped) and compares
+//     each one's place in the image and its first 16 bytes with the values of
+//     that build (hwlibs_expect.hpp, generated from the KDK or the system
+//     kernel collection by tools/gen_expect.py). The same for the two
+//     functions of AMDRadeonX6000 it uses, whose entry also names the HWLibs
+//     build it ships with: a mix of two builds is refused. Anything different:
+//     it does nothing.
 //
 //  2. It routes AmdTtlServices::startMMEngineQueues(), where the driver creates
 //     its VCN queues while it starts. After the original it creates the JPEG
@@ -865,23 +866,28 @@ static size_t findBuild(const T (&builds)[N], mach_vm_address_t address,
   return kNone;
 }
 
-// Finds one function by symbol and checks it against the studied build.
+// Finds one function by symbol (or by offset when the library is stripped)
+// and checks it against the studied build.
 static mach_vm_address_t resolve(KernelPatcher& patcher, size_t index,
                                  mach_vm_address_t address, size_t size,
-                                 const hwx::Function& want) {
-  mach_vm_address_t found =
-      patcher.solveSymbol(index, want.symbol, address, size);
-  if (found == 0) {
-    patcher.clearError();
-    say("%s: symbol not found", want.symbol);
-    return 0;
+                                 const hwx::Function& want, bool stripped) {
+  mach_vm_address_t found;
+  if (stripped) {
+    found = address + want.offset;
+  } else {
+    found = patcher.solveSymbol(index, want.symbol, address, size);
+    if (found == 0) {
+      patcher.clearError();
+      say("%s: symbol not found", want.symbol);
+      return 0;
+    }
+    if (found != address + want.offset) {
+      say("%s: at +0x%llx, expected +0x%llx", want.symbol, found - address,
+          static_cast<uint64_t>(want.offset));
+      return 0;
+    }
   }
-  if (found != address + want.offset) {
-    say("%s: at +0x%llx, expected +0x%llx", want.symbol, found - address,
-        static_cast<uint64_t>(want.offset));
-    return 0;
-  }
-  if (want.offset + sizeof(want.head) > size ||
+  if (want.offset > size || sizeof(want.head) > size - want.offset ||
       memcmp(reinterpret_cast<const void*>(found), want.head,
              sizeof(want.head)) != 0) {
     say("%s: first bytes differ from the studied build", want.symbol);
@@ -907,9 +913,9 @@ static void onX6000Load(KernelPatcher& patcher, size_t index,
   gX6000Build = x;
   gBuildText = build.build;
   mach_vm_address_t send = resolve(patcher, index, address, size,
-                                   build.powerFunctions[hwx::kSendPMCommand]);
+                                   build.powerFunctions[hwx::kSendPMCommand], false);
   mach_vm_address_t door = resolve(patcher, index, address, size,
-                                   build.appsFunctions[hwx::kVideoSendPM]);
+                                   build.appsFunctions[hwx::kVideoSendPM], false);
   if (send == 0 || door == 0) {
     publish("off: an AMDRadeonX6000 function did not match the studied build");
     return;
@@ -948,7 +954,8 @@ static void onHWLibsLoad(KernelPatcher& patcher, size_t index,
   if (gX6000Build == kNone) gBuildText = build.builds;
   mach_vm_address_t a[hwx::kCount]{};
   for (size_t i = 0; i < hwx::kCount; i++) {
-    a[i] = resolve(patcher, index, address, size, build.functions[i]);
+    a[i] =
+        resolve(patcher, index, address, size, build.functions[i], build.stripped);
     if (a[i] == 0) {
       publish("off: a HWLibs function did not match the studied build");
       return;
@@ -956,7 +963,8 @@ static void onHWLibsLoad(KernelPatcher& patcher, size_t index,
   }
   mach_vm_address_t b[hwx::kDecodeCount]{};
   for (size_t i = 0; i < hwx::kDecodeCount; i++) {
-    b[i] = resolve(patcher, index, address, size, build.decodeFunctions[i]);
+    b[i] = resolve(patcher, index, address, size, build.decodeFunctions[i],
+                   build.stripped);
     if (b[i] == 0) {
       publish("off: a HWLibs function did not match the studied build");
       return;
@@ -981,11 +989,33 @@ static void onHWLibsLoad(KernelPatcher& patcher, size_t index,
   adrJpegSubmit = b[hwx::kJpegSubmitFrame];
   gResolved = gDecodeResolved = true;
 
-  KernelPatcher::RouteRequest requests[]{
-      {build.functions[hwx::kStartMM].symbol, wrapStartMM, orgStartMM},
-      {build.functions[hwx::kStopMM].symbol, wrapStopMM, orgStopMM},
-  };
-  if (patcher.routeMultiple(index, requests, address, size)) {
+  bool routed = false;
+  if (!build.stripped) {
+    KernelPatcher::RouteRequest requests[]{
+        {build.functions[hwx::kStartMM].symbol, wrapStartMM, orgStartMM},
+        {build.functions[hwx::kStopMM].symbol, wrapStopMM, orgStopMM},
+    };
+    routed = patcher.routeMultiple(index, requests, address, size);
+  } else {
+    // routeMultiple only takes symbols, so the stripped build uses the
+    // address-based call Lilu marks deprecated (as GPU/encode does).
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    auto stop = patcher.routeFunction(
+        a[hwx::kStopMM], reinterpret_cast<mach_vm_address_t>(wrapStopMM), true);
+    if (patcher.getError() == KernelPatcher::Error::NoError && stop != 0) {
+      orgStopMM = reinterpret_cast<t_stopMM>(stop);
+      auto start = patcher.routeFunction(
+          a[hwx::kStartMM], reinterpret_cast<mach_vm_address_t>(wrapStartMM),
+          true);
+      if (patcher.getError() == KernelPatcher::Error::NoError && start != 0) {
+        orgStartMM = reinterpret_cast<t_startMM>(start);
+        routed = true;
+      }
+    }
+#pragma clang diagnostic pop
+  }
+  if (routed) {
     publish("waiting for the driver to create its video queues");
   } else {
     say("route of startMMEngineQueues failed (%d), driver left as it is",
@@ -1012,8 +1042,8 @@ PluginConfiguration ADDPR(config){
     xStringify(PRODUCT_NAME), parseModuleVersion(xStringify(MODULE_VERSION)),
     LiluAPI::AllowNormal, bootargOff, arrsize(bootargOff), bootargDebug,
     arrsize(bootargDebug), bootargBeta, arrsize(bootargBeta),
-    KernelVersion::Tahoe,  // libraries checked: 26.7.3 (25G342), 26.7.4
-                           // (25G429)
+    KernelVersion::Sonoma,  // libraries checked: 14.8.9 (23J631) through
+                            // 26.7.4 (25G429)
     KernelVersion::Tahoe, []() {
       uint32_t mib = kPoolDefaultMiB;
       if (!PE_parse_boot_argn("vcnjpegpool", &mib, sizeof(mib)) || mib == 0)

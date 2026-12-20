@@ -37,6 +37,18 @@ their MD5 lists, and counts a stream the decoder declines when the session is ma
 not failed. `vtvp9test` reads libvpx's MD5 lists and decodes a file that ends inside a block up
 to its last complete one. The loader is 1.1.2 because it lists the new plug-ins.
 
+## Kexts 3.46.1, GPU sensors 0.9.5, VCNJpeg 1.0.3 and encoding fix 1.5.2
+
+Nothing in this entry was installed, loaded or run on a GPU. The checks are host tests, comparisons in IDA against the extracted kernel collections and code builds from this source.
+
+AMD kexts 3.46.1 read every Nuvoton NCT67xx chip that Linux nct6775 lists: the chip ID is read with its mask, fan mode comes from bits 7:4, the channel 7 check is kept, and the fan and voltage tables follow Linux. The GPU control command shows `(raised)` or `(lowered)` when the held power limit differs from the start-up one. Selector 96 checks the fan number before narrowing it. With several AMD GPUs, the fan curves follow the card that drives the display or has the fan sensors, never a Navi 22, Navi 24 or unsupported card.
+
+GPU sensors 0.9.5 keeps a start-up power window and an absolute ceiling per card, from the RX 6800 to Navi 23, and rejects a MorePowerTool table outside the window unless the Mac boots with `-gpumpt`. It reads the RX 6800 (73BF rev C3), RX 6900 XT XTXH (73AF), RX 6950 XT (73A5) and Navi 23 (73E0-73EF, 73FF) read-only, with the reason in the app. Writes stay open only on the RX 6800 XT and RX 6900 XT (73BF rev C0 and C1), where the write path was already proven. In IDA the write functions start the same in both libraries, but `set_power_limit`, `set_od_table` and `write_smc_table` use `+0x3f0` / `+0x3d0` in `AMDRadeonX6000HWLibs` and `+0x380` / `+0x360` in `AMDRadeonX6800HWLibs`; 14.8.9 has no local symbols for those functions. Those cards and builds stay read-only.
+
+VCNJpeg 1.0.3 knows 14.8.9 (23J631), 15.8.2 (24H232), 15.8.3 (24H241), 26.7.3 (25G342) and 26.7.4 (25G422, 25G429). The 14.8.9 library is stripped, so its table uses offsets checked in IDA and the kext hooks by address. The other builds keep the code and offsets of 26.7.3. Only 26.7.3 ran on a GPU; the other builds are `untested-on-gpu`.
+
+Encoding fix 1.5.2 extends the low-latency H.264 table to all six builds with their own byte patterns and addresses, checked in IDA and in `llrc_test` on the CPU. Only 26.7.3 ran on a GPU. Decoders stay at 0.3.13; the legacy MPEG-2, VC-1 and MPEG-4 decoders stay off on 14.8.9, 15.8.2 and 15.8.3 because their decode paths differ from 26.7.4.
+
 ## Decoders 0.3.13, loader 1.1.1, VCNJpeg 1.0.2 and encoding fix 1.5.1: macOS 26.7.4 final (25G429)
 
 Checked from the installer before updating (its cryptex rebuilt with `rawpatch`, the kernel

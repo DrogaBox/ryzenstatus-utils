@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.2: low-latency H.264 on every stable build
+
+llrc knows all six builds now: 14.8.9 (23J631), 15.8.2/15.8.3 (24H232/24H241), 26.7.3 (25G342) and 26.7.4 (25G422, 25G429). Each has its own addresses, byte patterns and header slack, checked against the extracted images and covered by `tests/llrc_test.c`. Only 26.7.3 has run on a GPU; elsewhere `status` says which image differs.
+
 ## 1.5.1: macOS 26.7.4 final (25G429)
 
 - Kext: the HWLibs of 25G429 are the ones of 25G422 (`X6000HWLibs` `F8070234`, `X6800HWLibs`

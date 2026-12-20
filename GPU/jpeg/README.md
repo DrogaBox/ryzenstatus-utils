@@ -6,8 +6,9 @@ starts it. The VideoToolbox plug-in `JPEGVCNDecoder.bundle` (`decode/jpeg/`) han
 to the kext. Apps that play or read Motion JPEG through VideoToolbox (`jpeg` and `dmb1`:
 webcam recordings, some cameras' clips) then decode on the GPU instead of the CPU.
 
-It is optional, off by default, and for **macOS 26.7.3 (25G342) and 26.7.4 (25G429) only**. On
-any other build the kext does nothing, and VideoToolbox uses Apple's software decoder as before.
+It is optional, off by default, and for **macOS 14.8.9 (23J631), 15.8.2 (24H232), 15.8.3
+(24H241), 26.7.3 (25G342), 26.7.4 (25G422) and 26.7.4 (25G429) only**. On any other build the
+kext does nothing, and VideoToolbox uses Apple's software decoder as before.
 
 Still pictures opened by Preview, Photos or Safari do not go through VideoToolbox. They are
 not changed.
@@ -31,7 +32,8 @@ not changed.
 - A picture that does not finish within 3 s, or that writes past its buffer, stops the
   decoder until the next restart. New sessions then go to Apple's software decoder.
 - When the driver loads, the kext checks the UUID of `AMDRadeonX6000HWLibs` and of
-  `AMDRadeonX6000` and the start of every function it uses. If anything differs, it stays
+  `AMDRadeonX6000`, finds every function it uses by symbol (by offset in 14.8.9, whose
+  HWLibs has no local symbols) and checks its place and start. If anything differs, it stays
   off.
 
 The state is on IOResources:

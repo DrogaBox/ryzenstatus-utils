@@ -87,7 +87,8 @@
 //     (PowerRange in control_logic.hpp, from the first clean 0x9f): until it is
 //     known no lower limit is taken. The RX 6900 XT (73BF revision C0) is
 //     read and, from 0.9.4, written exactly like the RX 6800 XT. A card that is
-//     read but not allowed (none since 0.9.4) never opens writing
+//     read but not allowed (RX 6800 rev C3, XTXH, 6950 XT and Navi 23 since
+//     0.9.5) never opens writing
 //     (WriteOff::ReadOnlyCard): set, setOd8 and arm
 //     answer "off", and the only escapes it can reach are the read-only 0x9f
 //     and 0xa0 (0x2a and 0x6e are sent only by runSet and runRevert, 0xa1 only
@@ -121,7 +122,8 @@
 //  Only on an RX 6800 XT (73BF revision C1) or, read only, an RX 6900 XT (C0),
 //  and only when each function starts with the bytes in control_logic.hpp.
 //  Writing needs more: an RX 6800 XT, exactly one AMD GPU,
-//  AMDRadeonX6000HWLibs, every watcher routed, ppCWDDE as expected.
+//  AMDRadeonX6000HWLibs, every watcher routed, ppCWDDE as expected, and the
+//  start-up limit inside the card's own window unless -gpumpt is given.
 //  -gpuctloff turns all of this off and leaves the sensors as they were.
 //
 #include "kern_control.hpp"
@@ -165,6 +167,10 @@ size_t gWritableGpus{0};  // of those, allowed to write (deviceAllowed)
 // ever written to the GPU while it is true (each sender checks it again).
 bool gReadOnlyCard{false};
 uint32_t gAmdGpus{0};  // every AMD GPU, allowed or not
+// Set by findGpus from the one readable card: its power window, and whether
+// -gpumpt lets a table outside that window through.
+gpuctl::CardKind gCardKind{gpuctl::CardKind::Unknown};
+bool gAllowMpt{false};
 
 bool gOff{false};
 bool gAsked{false};  // a valid gpuprofile= was given
@@ -481,6 +487,9 @@ void findGpus(void*, KernelPatcher&) {
       continue;
     gpu.video->retain();
     gGpus[gGpuCount++] = gpu.video;
+    if (gGpuCount == 1)
+      gCardKind = gpuctl::cardKind(vendor & 0xffff, device & 0xffff,
+                                   revision & 0xff);
     if (gpuctl::deviceAllowed(vendor & 0xffff, device & 0xffff,
                               revision & 0xff))
       gWritableGpus++;
@@ -600,7 +609,7 @@ bool sleepingLocked() {
 bool readyLocked() {
   return gWorkerUp && !gTornDown && gCwdde != 0 &&
          __atomic_load_n(&gPP, __ATOMIC_ACQUIRE) != nullptr &&
-         gpuctl::bootValuePlausible(bootW());
+         gpuctl::bootValuePlausible(bootW(), gCardKind, gAllowMpt);
 }
 // Whether the limit may be lower than the start-up one. Once off, Owner
 // keeps its "changed" mark for good; what the kext confirmed decides then.
@@ -652,7 +661,8 @@ gpuctl::Sent sendLimit(uint32_t boot, uint32_t floor, uint32_t watts,
                        uint32_t ceil = 0) {
   if (gReadOnlyCard) return gpuctl::Sent::NotSent;  // never on a read-only card
   gpuctl::SetLimitIn in;
-  if (!gpuctl::makeSetLimit(boot, floor, watts, &in, ceil))
+  if (!gpuctl::makeSetLimit(boot, floor, watts, &in, ceil, gCardKind,
+                            gAllowMpt))
     return gpuctl::Sent::Failed;
   __atomic_store_n(&gTagCount, 0, __ATOMIC_RELAXED);
   __atomic_store_n(&gTagW, 0, __ATOMIC_RELAXED);
@@ -732,10 +742,12 @@ bool od8Ready() {
 gpuctl::PowerRange rangeNow() {
   uint32_t boot = bootW();
   if (gOd8Lock == nullptr)
-    return gpuctl::powerRange(boot, false, false, gpuctl::Od8InitialOut{});
+    return gpuctl::powerRange(boot, false, false, gpuctl::Od8InitialOut{},
+                              gCardKind, gAllowMpt);
   IOLockLock(gOd8Lock);
   gpuctl::PowerRange r =
-      gpuctl::powerRange(boot, gOd8HaveStock, gOd8StockOdd, gOd8Stock);
+      gpuctl::powerRange(boot, gOd8HaveStock, gOd8StockOdd, gOd8Stock,
+                         gCardKind, gAllowMpt);
   IOLockUnlock(gOd8Lock);
   return r;
 }
@@ -871,8 +883,8 @@ void runSet() {
     reply = gpuctl::Reply::NotReady;
   else if (gOd8Dirty)
     reply = gpuctl::Reply::Busy;  // an OD8 change is held: never both
-  else if (gpuctl::routeSet(boot, floor, watts, ceil) !=
-           gpuctl::SetRoute::Change)
+  else if (gpuctl::routeSet(boot, floor, watts, ceil, gCardKind,
+                            gAllowMpt) != gpuctl::SetRoute::Change)
     reply = gpuctl::Reply::BadArgs;  // the client routed it already
   else {
     reply = gpuctl::replyFor(gOwner.change(client, nowMs()));
@@ -1430,8 +1442,10 @@ uint64_t od8OffBackPass() {
 void checkRuntime() {
   bool second = __atomic_load_n(&gSecondObject, __ATOMIC_ACQUIRE) != 0;
   uint64_t boot = __atomic_load_n(&gBoot, __ATOMIC_ACQUIRE);
-  bool implausible = (boot >> 32) != 0 &&
-                     !gpuctl::bootValuePlausible(static_cast<uint32_t>(boot));
+  bool implausible =
+      (boot >> 32) != 0 &&
+      !gpuctl::bootValuePlausible(static_cast<uint32_t>(boot), gCardKind,
+                                  gAllowMpt);
   if (!second && !implausible) return;
   gpuctl::WriteOff why = second ? gpuctl::WriteOff::SecondObject
                                 : gpuctl::WriteOff::BootImplausible;
@@ -1439,7 +1453,8 @@ void checkRuntime() {
   bool was = gOwner.isOff();
   turnOffLocked(why);
   IOLockUnlock(gStateLock);
-  if (!was) SYSLOG("gpuctl", "writing off: %s", gpuctl::writeOffText(why));
+  if (!was)
+    SYSLOG("gpuctl", "writing off: %s", gpuctl::writeOffText(why, gCardKind));
 }
 
 // One pass: everything there is to do now. Returns when to look again (ms,
@@ -1643,9 +1658,9 @@ void startWriting(const char* library) {
   }
   SYSLOG("gpuctl", "%s: writing %s%s", library,
          refusal == gpuctl::WriteOff::None           ? "closed until armed"
-         : refusal == gpuctl::WriteOff::ReadOnlyCard ? "never (reads only): "
+         :          refusal == gpuctl::WriteOff::ReadOnlyCard ? "never (reads only): "
                                                      : "off: ",
-         gpuctl::writeOffText(refusal));
+         gpuctl::writeOffText(refusal, gCardKind));
 }
 
 }  // namespace
@@ -1676,6 +1691,7 @@ bool GPUControl::holdsAny() {
 void GPUControl::init() {
   gStateLock = IOLockAlloc();
   gOd8Lock = IOLockAlloc();
+  gAllowMpt = checkKernelArgument("-gpumpt");
   if (checkKernelArgument("-gpuctloff")) {
     gOff = true;
     gStatus = "off: -gpuctloff";
@@ -1919,7 +1935,9 @@ gpuctl::Reply GPUControl::arm(bool administrator) {
   IOLockLock(gStateLock);
   gpuctl::Reply r =
       gpuctl::armCheck(administrator, gOwner,
-                       gpuctl::bootValuePlausible(bootW()), readyLocked());
+                       gpuctl::bootValuePlausible(bootW(), gCardKind,
+                                                  gAllowMpt),
+                       readyLocked());
   if (r == gpuctl::Reply::Ok && !gOwner.arm()) r = gpuctl::Reply::Off;
   IOLockUnlock(gStateLock);
   if (r == gpuctl::Reply::Ok) SYSLOG("gpuctl", "armed until restart");
@@ -1982,9 +2000,11 @@ gpuctl::Reply GPUControl::set(uint64_t client, uint64_t rawWatts,
   } else {
     // The card's ceiling only when the request asked to raise (0.9.0).
     uint32_t ceil = raise ? range.ceilW : 0;
-    switch (gpuctl::routeSet(boot, floor, watts, ceil)) {
+    switch (gpuctl::routeSet(boot, floor, watts, ceil, gCardKind,
+                             gAllowMpt)) {
       case gpuctl::SetRoute::Refuse:
-        r = gpuctl::replyFor(gpuctl::checkPower(boot, floor, watts, ceil));
+        r = gpuctl::replyFor(gpuctl::checkPower(boot, floor, watts, ceil,
+                                                gCardKind, gAllowMpt));
         break;
       case gpuctl::SetRoute::Release:
         // The start-up value is going back, never a change.
@@ -2093,6 +2113,13 @@ bool GPUControl::closed(uint64_t client, uint32_t* closedFlag) {
   return true;
 }
 
+const char* GPUControl::writeOffReason() {
+  gpuctl::WriteOff off;
+  IOLockLock(gStateLock);
+  off = gWriteOff;
+  IOLockUnlock(gStateLock);
+  return gpuctl::writeOffText(off, gCardKind);
+}
 const char* GPUControl::writeText() {
   if (gStateLock == nullptr) return "off";
   checkRuntime();

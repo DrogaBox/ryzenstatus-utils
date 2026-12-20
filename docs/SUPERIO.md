@@ -17,7 +17,7 @@ reached through legacy LPC I/O ports, not PCI. Two families are supported:
 
 | Family | Driver | Parts |
 |---|---|---|
-| Nuvoton | `ISSuperIONCT668X`, `ISSuperIONCT67XXFamily` | NCT6779D … NCT6799D, NCT6701D, NCT668X |
+| Nuvoton | `ISSuperIONCT668X`, `ISSuperIONCT67XXFamily` | NCT6106D, NCT6116D, NCT6122D/NCT6126D, NCT6775F, NCT6776D/F, NCT6779D … NCT6799D, NCT6701D, NCT668X |
 | ITE | `ISSuperIOIT86XXEFamily` | IT8688E, IT8686E, IT8665E, IT8689E |
 
 `ISSuperIOSMCFamily` is the base class. Anything added there needs an inline
@@ -141,17 +141,40 @@ looks permanently stalled to every RPM-based heuristic — the rotor-start floor
 selector 95, and any frozen-fan detector — so a healthy pump trips all of them at
 once.
 
-### Channels the board does not wire (NCT6799D)
+### Fan control mode bits
+
+On the NCT67XX family the fan control-mode register carries the mode in bits
+7:4, and bits 3:0 belong to the chip. Linux `reg_to_pwm_enable()` reads
+`(reg >> 4) & 7` (bit 7 is not part of the mode) and `store_pwm_enable()`
+writes `(reg & 0x0F) | (mode << 4)`. This driver reads BIOS auto control as
+`((mode >> 4) & 7) != 0`, and when it takes a fan to manual it keeps the low
+nibble of the mode register instead of writing a bare 0.
+
+### Channels the board does not wire
 
 A chip can have more fan channels than the board connects: firmware gives the
 pins of unused channels to other functions, and their RPM registers then read 0
-forever. On an NCT6799D the probe reads the pin configuration, as Linux
-`nct6775_check_fan_inputs()` does: global `CR1B`, `CR1C`, `CR1D`, `CR2A`,
-`CR2B`, `CR2D`, `CR2F`, `CRE6` of the hardware monitor (LDN `0x0B`), and `CRE0`,
-`CREB`, `CRED` of LDN `0x12`. From those it builds Linux's `has_fan` (tachometer
-inputs) and `has_pwm` (PWM outputs). Note the 6799 quirk: `CR1C` bits 6 and 7
-enable the tachometers of channels 3 and 4 when **set**, the opposite of the
-older parts, while the PWM bits of `CR1C` keep the old polarity.
+forever. The probe reads the pin configuration for every NCT67XX chip, as Linux
+`nct6775_check_fan_inputs()` does, and builds Linux's `has_fan` (tachometer
+inputs) and `has_pwm` (PWM outputs). The id is taken with Linux's `0xFFF8`
+mask, so every stepping of a listed part uses the same class and pin branch.
+The chip-specific pin tables, fan/PWM register tables and voltage tables live
+in `ISSuperIONCT67XXModel.hpp`; its host-side test is
+`SuperIO/tests/run.sh`.
+
+- **NCT6106D/NCT6116D/NCT6126D:** CR24 on NCT6106; CR1A, CR1B, CR24, CR2A,
+  CR2B and CR2F on NCT6116/NCT6126.
+- **NCT6775F:** CR2A and CR2C.
+- **NCT6776D/F:** CR1C, CR24, CR27 and the logical-device enable at `0x30`.
+- **NCT6779D and later:** global CR1A, CR1B, CR1C, CR1D, CR2A, CR2B, CR2D,
+  CR2F, `CRE6` of the hardware monitor (LDN `0x0B`), and `CRE0`, `CREB` and
+  `CRED` of LDN `0x12`. This includes the channel 7 checks on NCT6796/6797/6798
+  and NCT6799 (`CR1A`/`CR1D` on 6797, `CR1B`/`CR1D`/`CR2B`/`CREB` on 6798,
+  and the `VSB_CTL`/`AS_SEQ1` qualifiers plus `CRE6` on 6799).
+
+Note the 6799 quirk: `CR1C` bits 6 and 7 enable the tachometers of channels 3
+and 4 when **set**, the opposite of the older parts, while the PWM bits of
+`CR1C` keep the old polarity.
 
 A channel with neither pin wired reports `isFanPresent() == false`, and
 selector 94 sets bit 2 for it. The app leaves such a channel out of its list but
@@ -160,12 +183,12 @@ the same header, and a saved mapping for a left-out channel is kept, not erased.
 A channel with only its PWM pin wired stays listed: a fan run without a
 tachometer must stay controllable. If a channel marked not wired ever reads
 100 rpm or more, the driver lists it again and logs it: a misread configuration
-can never hide a real fan. Every other chip reports all its channels wired.
+can never hide a real fan.
 
-The probe logs the registers and the masks:
+The probe logs the registers and the masks with the chip's Linux name:
 
 ```sh
-/usr/bin/log show --last boot --predicate 'eventMessage CONTAINS "NCT6799D"'
+/usr/bin/log show --last boot --predicate 'eventMessage CONTAINS "fan channels"'
 ```
 
 What this does **not** do: a header that exists on the board but has nothing
@@ -234,8 +257,10 @@ selector on this path, give it its own counter too.
 ## Board voltages (kext 3.44.0)
 
 The same chips carry analog inputs, and the kext reads them for the Voltages
-group in Settings > Sensors. Only reads: no voltage path writes a register
-except the ITE bank register, which is saved and put back (below).
+group in Settings > Sensors. The input reads are read-only; the only voltage
+path writes are the VBAT monitor enable bit (bit 0 of its control register,
+the same bit Linux sets at load) and the ITE bank register, which is saved and
+put back (below).
 
 ### What the chip knows and what it does not
 
@@ -260,6 +285,9 @@ All values come from the Linux drivers (register facts only, no code):
 
 | Family | Inputs | Registers | Step | Halved inputs |
 |---|---|---|---|---|
+| NCT6106D, NCT6116D (`scale_in`) | 9 | bank 0, `0x00`–`0x05`, `0x07`–`0x09` | 8 mV | in2, in3, in7, in8 |
+| NCT6122D/NCT6126D (`scale_in_6126`) | 10 | bank 0, `0x00`–`0x09` | 8 mV | in2, in3, in6–in8 |
+| NCT6775F, NCT6776D/F (`scale_in`) | 9 | `0x20`–`0x26`, `0x550`, `0x551` | 8 mV | in2, in3, in7, in8 |
 | NCT6779D, 6791D–6797D (`nct6775-core.c` `scale_in`) | 15 | bank 4, `0x480`–`0x48E` | 8 mV | in2, in3, in7, in8 |
 | NCT6798D class (`scale_in_6798`) | 15 | same | 8 mV | in2, in3, in7–in11 |
 | NCT6799D class | 18 | `0x480`–`0x48F`, `0x470`, `0x471` | 8 mV | in2, in3, in7–in11, in16 |
@@ -268,18 +296,27 @@ All values come from the Linux drivers (register facts only, no code):
 | IT8665E | 10 | bank 0, `0x20`–`0x28`, `0x2F` | 10.9 mV | in7, in8, in9 |
 
 The Nuvoton class comes from the chip id the way Linux takes it, masked with
-`0xFFF8`: `0xD428`–`0xD42F` is the NCT6798 class and `0xD800`–`0xD807` the
-NCT6799 class. That puts the ids this driver names `NCT6796D_ALT` (`0xD428`) and
-`NCT6796DR` (`0xD42A`) with the NCT6798D, and the NCT6701D (`0xD806`) with the
-NCT6799D. LibreHardwareMonitor uses a flat 8 mV for every input of every
-Nuvoton part; its board dividers are written for that flat value, so the app
-applies them to the flat value too.
+`0xFFF8`: the base ids are `0xB470`, `0xC330`, `0xC450`, `0xC560`, `0xC800`,
+`0xC910`, `0xD120`, `0xD280`, `0xD2A0`, `0xD350`, `0xD420`, `0xD428`, `0xD450`
+and `0xD800`. Exact ids `0xD283` and `0xD284` are NCT6126 inside the `0xD280`
+range, and `0xD428`–`0xD42F` is the NCT6798 class while `0xD800`–`0xD807` is
+the NCT6799 class. That puts the ids this driver names `NCT6796D_ALT`
+(`0xD428`) and `NCT6796DR` (`0xD42A`) with the NCT6798D, and the NCT6701D
+(`0xD806`) with the NCT6799D. The app recognizes every stepping through the
+same `0xFFF8` mask and names an unseen stepping by its Linux class. The
+NCT67XX tachometers use Linux's conversion for each class: direct RPM registers
+on NCT6779D and later, 13-bit counts on NCT6106/6116/6126/6776, and 16-bit
+counts with the fan divider on NCT6775. LibreHardwareMonitor uses a flat 8 mV
+for every input of every Nuvoton part; its board dividers are written for that
+flat value, so the app applies them to the flat value too.
 
 Which inputs exist:
 
 - **Nuvoton**: every input, except VBAT (in8), which is listed only while bit 0
-  of bank 0 register `0x5D` turns its monitor on. Linux sets that bit at load;
-  this driver only reads it, every pass.
+  of its VBAT control register turns its monitor on: `0x318` on NCT6106D,
+  NCT6116D and NCT6122D/NCT6126D, and `0x5D` on the rest. Linux sets that bit at
+  load (`nct6775_init_device`); this driver sets it at probe when clear, and
+  again each pass if firmware cleared it across a sleep.
 - **NCT668X**: the 32 monitoring channels are assigned by firmware through
   `MON_CFG` (`0x1A0 + channel`). Sources `0x60`–`0x76` are voltages. The map is
   read once, at probe. The NCT6687D on MSI boards is read the same way, as
@@ -342,7 +379,7 @@ The probe logs the input setup:
 /usr/bin/log show --last boot --predicate 'eventMessage CONTAINS "voltages"'
 ```
 
-`NCT67XX voltages: 18 inputs, NCT6798 scaling, VBAT monitor on`, or
+`NCT67XX NCT6799D voltages: 18 inputs, step 8 mV, VBAT control 0x5D on`, or
 `IT8688E voltages: AVCC3 on, register 0x77 0x..`, or
 `NCT668X voltages: N input(s) assigned by firmware`. With the board chosen,
 compare CPU core, +12 V, +5 V, +3.3 V and the battery against the BIOS hardware

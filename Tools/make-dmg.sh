@@ -24,7 +24,7 @@ GPU_ZIP="ReleaseAssets/GPU-Package.zip"
 # Tools/build-gpu-assets.sh prints it; refresh it in the same commit as the zip.
 # The zip's own hash is not pinned: ditto stores modification times, so the same
 # files give another zip (the same lesson as the kext zip below).
-GPU_PAYLOAD_SUMS_SHA256="4bf4df497a42222d2302e65cc8e5b89f9be7bd4b657e712e4123aaed72b5d1c1"
+GPU_PAYLOAD_SUMS_SHA256="823030d075ef98dfb50b289851c298ecd3785fcc9e4b98bd3f3612cd153ddf20"
 STAGING=""
 WORK=""
 MOUNT=""
@@ -101,13 +101,13 @@ kext_source_fingerprint() {
         | xargs -0 shasum -a 256 | shasum -a 256 | awk '{print $1}'
 }
 KEXT_PAIR_SOURCES=(SMCAMDProcessor_Source/AMDRyzenCPUPowerManagement SMCAMDProcessor_Source/SMCAMDProcessor SMCAMDProcessor_Source/Config)
-KEXT_PAIR_SOURCE_SHA="d3c756ed1890c8d6451bc42abe5e33e06c037c7298b767674ccc3d478ad351f5"
+KEXT_PAIR_SOURCE_SHA="e12749ab02adf77f936ffddea57b2159dabc76ec8b71c60a35a3c8687e6ce397"
 KEXT_CCD_SOURCES=(SMCAMDProcessor_Source/AMDCCDScheduler/AMDCCDScheduler.cpp SMCAMDProcessor_Source/AMDCCDScheduler/Info.plist SMCAMDProcessor_Source/AMDCCDScheduler/build.sh)
 KEXT_CCD_SOURCE_SHA="4e70bbd76bc79329bdfa5505923d5fec5a3f65b33a5b9a8eefe4ebde5fa3d07d"
-KEXT_PIN_DRIVER_MACHO="e716320b9fa7d8bccefb78e02f7705fb84be839363704a8eb424c2c58f04037c"
-KEXT_PIN_DRIVER_PLIST="b95404e21722ae944e55c601ceada641a4cb19c15b4502df6e4c0609a69f8477"
-KEXT_PIN_PLUGIN_MACHO="a122ab8e357ec182cd26f0afd11f7b60d6bc25071566539eeebfbf0814789efe"
-KEXT_PIN_PLUGIN_PLIST="4221984d3c32fe0fc492f160b608229ed4356dfa904e78c9b1b21ef574f09640"
+KEXT_PIN_DRIVER_MACHO="b7fd3723f42ae5f77191670d5d6b872c24617ad49f57ef9d05907a90e229240e"
+KEXT_PIN_DRIVER_PLIST="b38aa50c8f4705e7ab9d09a497d4fe2a01ad0bc3b063e334f68508e11377450b"
+KEXT_PIN_PLUGIN_MACHO="78d79440608b46778979475b81088040fe89fc85e35bc41193c2d5bcbfc64151"
+KEXT_PIN_PLUGIN_PLIST="fd72cb38731d467831459dc833b3649bec9a028fd1ef9f6760ccf24b00b876e6"
 if [[ ! -d "$KEXT_DRIVER" || ! -d "$KEXT_PLUGIN" ]] && [[ -f "ReleaseAssets/AMDRyzenCPUPowerManagement-Kexts.zip" ]]; then
     # Structural pre-check: assert the archive's top level is exactly the two
     # kext bundles. Unlike a hash this never needs updating on a rebuild, and it

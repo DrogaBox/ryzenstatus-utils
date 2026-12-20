@@ -34,6 +34,11 @@ enum KextSelectorBoundsTests {
                             "uint8_t pwm = (uint8_t)arguments->scalarInput[1];", in: fan),
                      "selector 95 rejects a fan past kMAX_FANS and a duty above 255 before narrowing")
 
+        let autoFan = body(of: 96)
+        suite.expect(before("arguments->scalarInput[0] >= AMDRyzenCPUPowerManagement::kMAX_FANS",
+                            "int fanSel = (int)arguments->scalarInput[0];", in: autoFan),
+                     "selector 96 rejects a fan past kMAX_FANS before narrowing")
+
         let co = body(of: 111)
         suite.expect(co.contains("const int64_t offsetIn = (int64_t)arguments->scalarInput[1];")
                          && co.contains("offsetIn < -30 || offsetIn > 30")

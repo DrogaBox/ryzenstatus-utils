@@ -18,12 +18,25 @@ enum SuperIOVoltageFamily: String {
     case ite        // IT8665E, IT8686E, IT8688E, IT8689E
     case nct668x    // NCT6681, NCT6683, NCT6687D
 
+    /// Linux nct6775_find() takes the Nuvoton chip id masked with 0xFFF8, so
+    /// every stepping of a listed part is the same driver class. 0xD283 and
+    /// 0xD284 are the NCT6126 IDs inside the 0xD280 range; 0xD2A0 is the
+    /// NCT6122D/NCT6126D range.
+    static func isNuvoton(_ chipID: UInt16) -> Bool {
+        switch chipID & 0xFFF8 {
+        case 0xB470, 0xC330, 0xC450, 0xC560, 0xC800, 0xC910, 0xD120,
+             0xD280, 0xD2A0, 0xD350, 0xD420, 0xD428, 0xD450, 0xD800:
+            return true
+        default:
+            return false
+        }
+    }
+
     init?(chipID: UInt16) {
         switch chipID {
         case 0x8665, 0x8686, 0x8688, 0x8689:
             self = .ite
-        case 0xC560, 0xC803, 0xC911, 0xC913, 0xD121, 0xD352, 0xD423,
-             0xD428, 0xD42A, 0xD42B, 0xD451, 0xD802, 0xD806:
+        case let id where SuperIOVoltageFamily.isNuvoton(id):
             self = .nuvoton
         case let id where (id & 0xFFF0) == 0xB270 || (id & 0xFFF0) == 0xC730 || (id & 0xFFF0) == 0xD590:
             self = .nct668x
@@ -32,7 +45,8 @@ enum SuperIOVoltageFamily: String {
         }
     }
 
-    /// The chip's name for a chip id, as the kext identifies it.
+    /// The chip's name for a chip id, as the kext identifies it. Known ids
+    /// keep their exact names; any other stepping gets the Linux class name.
     static func chipName(_ chipID: UInt16) -> String? {
         switch chipID {
         case 0x8665: return "ITE IT8665E"
@@ -54,7 +68,25 @@ enum SuperIOVoltageFamily: String {
             if (chipID & 0xFFF0) == 0xB270 { return "Nuvoton NCT6681" }
             if (chipID & 0xFFF0) == 0xC730 { return "Nuvoton NCT6683" }
             if (chipID & 0xFFF0) == 0xD590 { return "Nuvoton NCT6687D" }
-            return nil
+            switch chipID & 0xFFF8 {
+            case 0xB470: return "Nuvoton NCT6775F"
+            case 0xC330: return "Nuvoton NCT6776D/F"
+            case 0xC450: return "Nuvoton NCT6106D"
+            case 0xC560: return "Nuvoton NCT6779D"
+            case 0xC800: return "Nuvoton NCT6791D"
+            case 0xC910: return "Nuvoton NCT6792D"
+            case 0xD120: return "Nuvoton NCT6793D"
+            case 0xD280:
+                if chipID == 0xD283 || chipID == 0xD284 { return "Nuvoton NCT6126D" }
+                return "Nuvoton NCT6116D"
+            case 0xD2A0: return "Nuvoton NCT6122D/NCT6126D"
+            case 0xD350: return "Nuvoton NCT6795D"
+            case 0xD420: return "Nuvoton NCT6796D"
+            case 0xD428: return "Nuvoton NCT6798D"
+            case 0xD450: return "Nuvoton NCT6797D"
+            case 0xD800: return "Nuvoton NCT6799D"
+            default: return nil
+            }
         }
     }
 }
