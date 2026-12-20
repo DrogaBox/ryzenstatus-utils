@@ -101,6 +101,7 @@ user's report (the last row of the table); the paragraph above is otherwise unch
 | llrc sites on the CPU and in the extracted images for 14.8.9, 15.8.2/15.8.3, 26.7.3, 26.7.4 (25G422, 25G429) | pass | 1.5.2 | static, `encode/tests/llrc_test.c`; run on a GPU only on 26.7.3 |
 | Clock floor packets, selector 258, thermal guard, watcher and Navi 21/23 tables with a mock transport | pass | 1.5.3 | static, `encode/tests/clock_floor_test.c`; never sent to a GPU |
 | Public VideoToolbox encoder controls probe (temporal layers, QP map, reference buffers) | private keys -12900, one temporal layer | 1.5.3 | RX 6800 XT, Tahoe 26.7.4 25G429 |
+| HEVC intra refresh control (`--encode-controls`), 300 frames 1080p | one IDR, no later IDR; output changes with mode/offset/region; switch-off byte-identical | 1.5.4 | RX 6800 XT, Tahoe 26.7.4 25G429; unit test covers 5 plug-in builds |
 | AV1/VP9 HDR metadata, CleanAperture and PAR host tests; libaom/libvpx vectors | pass; AV1 242/244, VP9 304/318 bit-exact | 0.3.14 | CPU tests; RX 6800 XT, 25G429 |
 
 Not tested: a FaceTime call with cc; the service writing cc into a running avconferenced; the uninstall scripts as root; Sonoma 14.8.9 and Sequoia 15.8.2 on a GPU; RX 6800 and RX

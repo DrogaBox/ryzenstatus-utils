@@ -185,8 +185,12 @@ decode/build/gpu/vtvp9test -load decode/build/VP9VCNDecoder.bundle v.ivf v.ivf.m
 
 - `list` shows which AV1 or VP9 decoders VideoToolbox knows. It decodes nothing.
 - `-load` registers a bundle in this process only. Nothing is installed. It stops if the
-  bundle cannot be registered. Pass `-id` with the decoder ID that `list` prints for it,
-  or VideoToolbox may pick the installed decoder instead of the one you loaded.
+  bundle cannot be registered. Pass `-id` with the decoder ID that `list` prints for the
+  loaded bundle, not the installed one: with `-load` and the same codec ID already
+  installed, VideoToolbox prints the loaded decoder with an `.av01` suffix (for example
+  `com.droga.videodecoder.av1.vcn.av01`). Without it, VideoToolbox may pick the installed
+  decoder instead; that one is older and does not set `DolbyVisionRPUData` or
+  `HDR10PlusData`.
 - `-n` reads no pixels. `-a` decodes asynchronously. `-pace fps` feeds frames at a fixed
   rate and reports how late they come out. `-loop N` feeds the file N times in one session
   and prints a line with the time after each pass; `-renew` makes a new session for every

@@ -111,6 +111,9 @@ $B/obj/clock_floor_test | tail -1
 # controls_test encodes on the GPU and is run by hand under the machine lock
 xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror tests/controls_test.c -framework VideoToolbox \
   -framework CoreMedia -framework CoreVideo -framework CoreFoundation -o $B/obj/controls_test
+xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  tests/controls_code_test.c tool/patches.c -framework CoreFoundation -o $B/obj/controls_code_test
+$B/obj/controls_code_test | tail -1
 xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/floor_test.cpp -o $B/obj/floor_test
 $B/obj/floor_test | tail -1
 xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/hevc10_gate_test.cpp -o $B/obj/hevc10_gate_test

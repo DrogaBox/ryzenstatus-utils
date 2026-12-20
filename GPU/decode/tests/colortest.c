@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "av1parse.h"
+#include "dv10clip.h"
 #include "obuwrite.h"
 #include "vp9parse.h"
 #include "vtcolor.h"
@@ -599,6 +600,33 @@ static void test_hdr_metadata_and_geometry(void) {
   CVPixelBufferRelease(pb);
 }
 
+
+// The first frame of Izzy's DVprofile10.mkv clip, cut to IVF. Its metadata OBUs
+// are the ones the stream carries; the expected attachment bytes were recorded
+// from a decode of that frame (and match the other decoder).
+static void test_dv10_clip(void) {
+  uint8_t tu[512];
+  size_t tn = 0;
+  memcpy(tu + tn, kDv10DvObu, sizeof(kDv10DvObu));
+  tn += sizeof(kDv10DvObu);
+  memcpy(tu + tn, kDv10HpObu, sizeof(kDv10HpObu));
+  tn += sizeof(kDv10HpObu);
+  AV1Parser p;
+  av1_parser_init(&p);
+  uint8_t dv[AV1_MAX_DVRPU_BYTES] = {0}, hp[256] = {0};
+  size_t dvLen = 0, hpLen = 0;
+  bool ok = !av1_parse_temporal_unit(&p, tu, tn, count_shown, NULL) &&
+            av1_hdr_dvrpu(&p.hdr, dv, sizeof(dv), &dvLen) &&
+            dvLen == sizeof(kDv10DvBytes) &&
+            !memcmp(dv, kDv10DvBytes, dvLen) &&
+            av1_hdr_hdr10plus(&p.hdr, hp, sizeof(hp), &hpLen) &&
+            hpLen == sizeof(kDv10HpBytes) &&
+            !memcmp(hp, kDv10HpBytes, hpLen);
+  expect("AV1: DVprofile10.mkv frame 0 gives recorded Dolby Vision and HDR10+ bytes",
+         ok);
+  av1_parser_free(&p);
+}
+
 static void test_attach(void) {
   CFMutableDictionaryRef ext =
       CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
@@ -687,6 +715,7 @@ int main(void) {
   test_av1();
   test_vp9();
   test_attach();
+  test_dv10_clip();
   test_hdr_metadata_and_geometry();
   printf("%s\n", failures ? "FAIL" : "PASS colortest");
   return failures ? 1 : 0;

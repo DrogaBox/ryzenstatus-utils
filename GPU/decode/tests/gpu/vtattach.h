@@ -43,6 +43,11 @@ static void attach_mdcv_text(char* out, size_t n, CFTypeRef v) {
 
 // last: what was printed before (empty at first), at least 1024 bytes.
 static void print_attachments(CVImageBufferRef img, int frame, char* last) {
+  static CFStringRef dvKey, hpKey;
+  if (!dvKey) {
+    dvKey = CFSTR("DolbyVisionRPUData");
+    hpKey = CFSTR("HDR10PlusData");
+  }
   static const struct {
     const char* name;
     CFStringRef* key;
@@ -54,6 +59,8 @@ static void print_attachments(CVImageBufferRef img, int frame, char* last) {
        (CFStringRef*)&kCVImageBufferMasteringDisplayColorVolumeKey},
       {"ContentLightLevelInfo",
        (CFStringRef*)&kCVImageBufferContentLightLevelInfoKey},
+      {"DolbyVisionRPUData", &dvKey},
+      {"HDR10PlusData", &hpKey},
   };
   char now[1024] = "", v[200], m[200];
   OSType f = CVPixelBufferGetPixelFormatType(img);

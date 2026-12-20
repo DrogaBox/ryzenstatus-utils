@@ -162,6 +162,7 @@
 #include <mach-o/loader.h>
 #include <stdio.h>
 #include <string.h>
+#include "controls_template.h"
 
 const char* const kPresetImage =
     "/System/Library/Extensions/AMDRadeonVADriver2.bundle/Contents/MacOS/"
@@ -2060,4 +2061,124 @@ const LlrcApp* llrc_match(const LlrcAppList* l, const char* id,
     return a;
   }
   return NULL;
+}
+
+// ---- controls: HEVC intra refresh ----
+static const uint8_t kControlsSetterOrig[6] = {0x55, 0x48, 0x89, 0xe5,
+                                                0x41, 0x57};
+static const ControlsBuild kControlsBuilds[kControlsBuildCount] = {
+    {"26.7.4 (25G429)", "E64B9957-1F58-3134-94D3-A16B74AB2C03", 0x47AF,
+     0xA532, 0x333C8, 0x333E8, 0x33460},
+    {"26.7.4 (25G422)", "01F6B94A-A77D-3549-B18B-CBA81F4630B3", 0x47AF,
+     0xA532, 0x333C8, 0x333E8, 0x33460},
+    {"26.7.3 (25G342)", "D2B848E1-ACD9-396B-8948-0882C65F601F", 0x47AF,
+     0xA532, 0x333C8, 0x333E8, 0x33460},
+    {"15.8.2 (24H232), 15.8.3 (24H241)",
+     "FD24EB7C-0B0E-3438-A43B-133E93E94EFA", 0x48BC, 0xA6C8, 0x333C8,
+     0x333E8, 0x33460},
+    {"14.8.9 (23J631)", "0FD1FA9F-5DF9-3E5F-A316-21AF738EBBAD", 0x501B,
+     0xAD12, 0x340A0, 0x340C0, 0x34138},
+};
+
+const ControlsBuild* controls_build(const char* uuid) {
+  for (size_t i = 0; i < kControlsBuildCount; i++)
+    if (!strcmp(kControlsBuilds[i].uuid, uuid)) return &kControlsBuilds[i];
+  return NULL;
+}
+
+const ControlsBuild* controls_build_at(size_t i) {
+  return i < kControlsBuildCount ? &kControlsBuilds[i] : NULL;
+}
+
+bool controls_check(const ControlsBuild* b, const uint8_t* image, size_t size,
+                    char* why, size_t whyLen) {
+  if (!b || b->setterOff + 6 > size ||
+      memcmp(image + b->setterOff, kControlsSetterOrig, 6) != 0) {
+    snprintf(why, whyLen,
+             "HEVC plug-in: the controls setter bytes differ at 0x%x",
+             b ? b->setterOff : 0);
+    return false;
+  }
+  if (b->setupOff + sizeof(kControlsOrig) > size ||
+      memcmp(image + b->setupOff, kControlsOrig, sizeof(kControlsOrig)) != 0) {
+    snprintf(why, whyLen,
+             "HEVC plug-in: the controls serializer bytes differ at 0x%x",
+             b->setupOff);
+    return false;
+  }
+  return true;
+}
+
+static bool controls_fix(uint8_t* code, uint32_t placeholder, uint64_t target,
+                         uint64_t cave, int want) {
+  int seen = 0;
+  for (size_t i = 0; i + 4 <= kControlsCodeLen; i++) {
+    uint32_t v;
+    memcpy(&v, code + i, 4);
+    if (v != placeholder) continue;
+    int64_t d = (int64_t)target - (int64_t)(cave + i + 4);
+    if (d != (int32_t)d) return false;
+    int32_t x = (int32_t)d;
+    memcpy(code + i, &x, 4);
+    seen++;
+  }
+  return seen == want;
+}
+
+// One RIP-relative displacement with `post` extra bytes (an immediate) before
+// the next instruction.
+static bool controls_fix_at(uint8_t* code, size_t off, uint64_t target,
+                            uint64_t cave, size_t post) {
+  int64_t d = (int64_t)target - (int64_t)(cave + off + 4 + post);
+  if (d != (int32_t)d) return false;
+  int32_t x = (int32_t)d;
+  memcpy(code + off, &x, 4);
+  return true;
+}
+
+bool controls_make(const ControlsBuild* b, uint64_t image, uint64_t cave,
+                   uint8_t outCode[kControlsCodeLen],
+                   uint8_t outData[kControlsDataLen]) {
+  if (!b) return false;
+  memset(outCode, 0xCC, kControlsCodeLen);
+  memset(outData, 0, kControlsDataLen);
+  memcpy(outCode, kControlsTemplate, sizeof(kControlsTemplate));
+  memcpy(outCode + 0x280, kControlsOrig, sizeof(kControlsOrig));
+  // Carrier keys VideoToolbox already forwards to the plug-in setter.  A
+  // control command is a magic AverageBitRate value; other values pass through.
+  static const char* const names[3] = {
+      "AverageBitRate",
+      "ContentLightLevelInfo",
+      "DataRateLimits",
+  };
+  for (int i = 0; i < 3; i++) {
+    size_t n = strlen(names[i]) + 1;
+    if (n > 0x40) return false;
+    memcpy(outData + 0x40 + i * 0x40, names[i], n);
+  }
+  const uint64_t data = cave + kControlsDataOff;
+  bool ok = true;
+  ok &= controls_fix(outCode, 0x4A1B2C01, image + b->gotEqual, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C02, image + b->gotNumGet, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C03, image + b->gotStrCreate, cave, 3);
+  ok &= controls_fix(outCode, 0x4A1B2C31, data + 0x00, cave, 3);
+  ok &= controls_fix(outCode, 0x4A1B2C32, data + 0x08, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C33, data + 0x10, cave, 1);
+  // The two cmp [rip+disp], 0 instructions have an imm8 after the
+  // displacement; fix their displacements again with that extra byte.
+  ok &= outCode[0x12] == 0x48 && outCode[0x13] == 0x83 &&
+        outCode[0x14] == 0x3D && outCode[0x19] == 0x00;
+  ok &= controls_fix_at(outCode, 0x15, data + 0x00, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C43, data + 0x20, cave, 2);
+  ok &= outCode[0x1A0] == 0x83 && outCode[0x1A1] == 0x3D &&
+        outCode[0x1A6] == 0x00;
+  ok &= controls_fix_at(outCode, 0x1A2, data + 0x20, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C44, data + 0x20, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C41, data + 0x24, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C42, data + 0x28, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C45, data + 0x40, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C46, data + 0x80, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C47, data + 0xC0, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C99, image + b->setterOff + 6, cave, 1);
+  return ok;
 }

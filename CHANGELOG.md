@@ -10,6 +10,7 @@ AV1 videos with 3, 5, 6 or 7 tile columns or rows had the last block of the last
 
 AV1 is now exact on 242 of the 244 streams and VP9 on 304 of 318. The rest are formats the engine cannot do, which the decoders refuse so macOS plays them in software, and one stream that is damaged on purpose. Because they ran on a card under 26.7.4, the installer now marks AV1 and VP9 on 26.7.4 as tested on a GPU.
 
+<<<<<<< HEAD
 The loader kext is now 1.1.2, because it carries the new decoders' signatures.
 
 ## [1.95.10] — 2026-12-17 — kexts 3.46.0
@@ -29,6 +30,11 @@ RyzenStatus now reads GPU sensors for Polaris, Vega, Radeon VII and RX 5000 card
 Each card is named by its PCI device ID. The temperature is labelled Edge on Polaris and Vega, and Hotspot on RX 5000. Values that IDA proved wrong are hidden: Polaris and Vega power, Vega 20 clocks, and Vega 12 activity. RX 5000 power and clocks are shown because they are real.
 
 Needs a tester on real hardware: Polaris (edge temperature, fan RPM, clocks, activity), Vega 56/64 and Radeon VII (edge temperature, fan RPM, activity; clocks on Vega 56/64), and RX 5000 (hotspot temperature, power, fan RPM, clocks, activity).
+=======
+The encoding fix 1.5.4 adds an off-by-default HEVC intra refresh control (`--encode-controls`), driven by sentinel values on the public `AverageBitRate` property. On an RX 6800 XT with macOS 26.7.4 (25G429), 300 frames at 1080p had one IDR and no later IDR, and the output changed with mode, offset and region while the switch-off output stayed byte-identical. QP map and temporal layers remain unavailable on the HEVC path.
+
+Thanks to Izzy for the video work behind these changes.
+>>>>>>> feat/vcn-encode-controls2
 
 ## [1.95.9] — 2026-12-15 — kexts 3.46.0
 
