@@ -62,6 +62,15 @@ public:
     /** Whether this GPU's firmware answers the package-power query. */
     bool supportsPower() const { return supportsPower_; }
 
+    /** PCI device id (AMDGPUDevice's own, e.g. 0x73BF for the RX 6800 XT). */
+    UInt16 getDeviceID() const { return deviceID_; }
+
+    /** True when a framebuffer or accelerator is attached below this GPU. */
+    bool drivesDisplay() const;
+
+    /** True for a supported discrete GPU with a usable temperature sensor. */
+    bool hasFanSensor() const { return fanSensor_; }
+
 private:
     IOPCIDevice *dev {nullptr};
     IOMemoryMap *rmmio {nullptr};
@@ -72,7 +81,9 @@ private:
     IOLock *gpuLock {nullptr};
 
     Family family {Family::Unknown};
+    UInt16 deviceID_ {0};
     bool supportsPower_ {false};
+    bool fanSensor_ {false};
     /** Vega 20 moved CG_MULT_THERMAL_STATUS within the THM block. */
     bool isVega20 {false};
 

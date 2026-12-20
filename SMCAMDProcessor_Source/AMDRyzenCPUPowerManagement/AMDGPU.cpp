@@ -10,8 +10,10 @@
 //
 
 #include "AMDGPU.hpp"
+#include "GPUFanSource.hpp"
 #include <Headers/kern_iokit.hpp>
 #include <Headers/kern_time.hpp>
+#include <IOKit/IOKitKeys.h>
 
 OSDefineMetaClassAndStructors(AMDGPUDevice, OSObject);
 
@@ -89,6 +91,28 @@ static inline void memoryBarrier() {
     __asm__ volatile("mfence" ::: "memory");
 }
 
+// True when the GPU has a framebuffer or an accelerator below it in the
+// IOService plane: that is the card macOS is driving, so it is the one the
+// fan curves should follow when several AMD GPUs are present.
+static bool gpuHasDisplayDriver(IORegistryEntry *entry, unsigned depth) {
+    if (entry == nullptr || depth > 3) return false;
+    OSIterator *it = entry->getChildIterator(gIOServicePlane);
+    if (it == nullptr) return false;
+    bool found = false;
+    while (OSObject *obj = it->getNextObject()) {
+        IORegistryEntry *child = OSDynamicCast(IORegistryEntry, obj);
+        if (child == nullptr) continue;
+        if (child->metaCast("IOFramebuffer") != nullptr ||
+            child->metaCast("IOAccelerator") != nullptr ||
+            gpuHasDisplayDriver(child, depth + 1)) {
+            found = true;
+            break;
+        }
+    }
+    it->release();
+    return found;
+}
+
 //==============================================================================
 // MARK: - Device identification
 //==============================================================================
@@ -103,6 +127,7 @@ bool AMDGPUDevice::initFromDevice(IOPCIDevice *device) {
     dev = device;
     dev->retain();
     UInt32 deviceID = WIOKit::readPCIConfigValue(dev, WIOKit::kIOPCIConfigDeviceID);
+    deviceID_ = static_cast<UInt16>(deviceID);
 
     // Ranges follow the per-chip groups in amdgpu_drv.c (pciidlist).
     switch (deviceID) {
@@ -167,6 +192,8 @@ bool AMDGPUDevice::initFromDevice(IOPCIDevice *device) {
         return false;
     }
 
+    fanSensor_ = GPUFanSource::supported(deviceID_) && family != Family::Raven;
+
     gpuLock = IOLockAlloc();
     if (gpuLock == nullptr) {
         IOLog("AMDGPUDevice: failed to allocate gpuLock\n");
@@ -176,6 +203,10 @@ bool AMDGPUDevice::initFromDevice(IOPCIDevice *device) {
     IOLog("AMDGPUDevice: device 0x%04X, family %u, power %s\n",
           deviceID, static_cast<unsigned>(family), supportsPower_ ? "yes" : "no");
     return true;
+}
+
+bool AMDGPUDevice::drivesDisplay() const {
+    return gpuHasDisplayDriver(dev, 0);
 }
 
 void AMDGPUDevice::free() {
