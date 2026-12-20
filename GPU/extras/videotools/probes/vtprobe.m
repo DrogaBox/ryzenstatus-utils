@@ -151,6 +151,24 @@ static void test_alpha_encode(void) {
         VTCompressionSessionInvalidate(as);
         CFRelease(as);
     }
+    CFStringRef swID = CFSTR("com.apple.videotoolbox.videoencoder.hevc-with-alpha:com.apple.videotoolbox.videoencoder.hevc.vcp");
+    NSDictionary *swSpec = @{(__bridge NSString *)kVTVideoEncoderSpecification_EncoderID: (__bridge NSString *)swID};
+    as = NULL; g_frames = g_bytes = 0;
+    ast = VTCompressionSessionCreate(kCFAllocatorDefault, W, H,
+        kCMVideoCodecType_HEVC, (__bridge CFDictionaryRef)swSpec, NULL, NULL, cb, NULL, &as);
+    printf("alpha software encoder create status=%d\n", (int)ast);
+    if (ast == noErr && as) {
+        printf("  sw alpha set PreserveAlphaChannel=%d\n", (int)VTSessionSetProperty(as, kVTCompressionPropertyKey_PreserveAlphaChannel, kCFBooleanTrue));
+        VTCompressionSessionPrepareToEncodeFrames(as);
+        for (int i = 0; i < 3; i++) {
+            ast = VTCompressionSessionEncodeFrame(as, pb, CMTimeMake(i, 30), CMTimeMake(1, 30), NULL, NULL, NULL);
+            if (ast != noErr) { printf("  sw alpha encode frame %d status=%d\n", i, (int)ast); break; }
+        }
+        VTCompressionSessionCompleteFrames(as, kCMTimeInvalid);
+        printf("  sw alpha encoder frames=%d bytes=%d\n", g_frames, g_bytes);
+        VTCompressionSessionInvalidate(as);
+        CFRelease(as);
+    }
     CVPixelBufferRelease(pb);
 }
 
