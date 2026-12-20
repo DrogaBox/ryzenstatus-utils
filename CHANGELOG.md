@@ -33,6 +33,8 @@ Needs a tester on real hardware: Polaris (edge temperature, fan RPM, clocks, act
 =======
 The encoding fix 1.5.4 adds an off-by-default HEVC intra refresh control (`--encode-controls`), driven by sentinel values on the public `AverageBitRate` property. On an RX 6800 XT with macOS 26.7.4 (25G429), 300 frames at 1080p had one IDR and no later IDR, and the output changed with mode, offset and region while the switch-off output stayed byte-identical. QP map and temporal layers remain unavailable on the HEVC path.
 
+The video prototypes in `GPU/extras/videotools` now make HEVC with alpha and MV-HEVC stereo from ordinary VCN hardware HEVC streams: two single-layer encodes are joined into one two-layer file, with a CLI and tests on small PNG sequences. Thanks to Izzy for the idea of building the layers from the hardware encoder output.
+
 Thanks to Izzy for the video work behind these changes.
 >>>>>>> feat/vcn-encode-controls2
 

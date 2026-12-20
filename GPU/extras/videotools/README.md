@@ -27,6 +27,17 @@ for macOS. They do not patch Apple's drivers or load a kext. Run
   alpha encoding, MV-HEVC support, VTFrameProcessor support and
   VTMotionEstimationSession support. It records what the running system offers
   so a feature is not built on an API that returns an error.
+- `layers/`: HEVC with alpha and MV-HEVC stereo from ordinary single-layer VCN
+  hardware HEVC encodes. `layerjoin.c` restamps the second layer (AuxId 1 alpha
+  or simulcast view 1), gives the parameter sets distinct ids and rewrites the
+  VPS extension and SEI; `movwrite.c` writes the `muxa`/`hvc1` alpha MOV and the
+  `hvc1`+`lhvC`+`vexu`+`hfov` stereo MOV. `vcnlayers` is the CLI:
+  `alpha <image-dir-or-video> out.mov` encodes colour and a luma-only alpha
+  layer, `stereo <left> <right> out.mov` encodes two eye layers, `join-alpha`,
+  `join-stereo` and `split` work on HEVC files. The hardware encoder can insert
+  extra IDRs on its own, so the CLI retries with the union of both layers'
+  keyframes until the frame types match. `layers/test_layers.sh` runs small PNG
+  sequence tests under the machine lock.
 
 Measured on the RX 6800 XT (26.7.4, 25G429) under the machine lock:
 
@@ -43,5 +54,17 @@ Measured on the RX 6800 XT (26.7.4, 25G429) under the machine lock:
 - Public VT probe: VTFrameProcessor and VTMotionEstimationSession unsupported
   on AMD; MV-HEVC stereo decode/encode unsupported; the muxed-alpha HEVC
   hardware and software encoder IDs both return -12908.
+- VCN layers: `com.apple.videotoolbox.videoencoder.hevc.gva` encodes colour and
+  luma-only alpha (or left and right eyes) with identical frame types after the
+  keyframe retry; ffmpeg decodes each layer bit-exact against the separate
+  encodes (alpha plane and base plane, both stereo views). AVFoundation reads
+  the alpha MOV with `ContainsAlphaChannel=1` and `StraightAlpha` and decodes
+  BGRA frames; Safari plays it over the page background with transparency. The
+  stereo MOV advertises both eye views and a 64 mm baseline, while
+  `VTIsStereoMVHEVCDecodeSupported` stays false on this Mac; ffmpeg cannot
+  select the independent view by id, so the split mode verifies it. A
+  single-layer side-by-side hardware encode at the same total bitrate is
+  20,518 bytes against 21,600 bytes for the joined simulcast stream (about 5%
+  larger for simulcast).
 
 Results and limitations are in the report for this work.
