@@ -31,8 +31,19 @@ tools/diag/run_all.py --extra ~/more-vectors --python /tmp/diagvenv/bin/python
 ```
 
 Without PyAV, `decode.py` still runs every stream but can only report `decoded`; that is not a correctness result.
-Put `<stream>.md5` files next to a stream (FATE format for VP9, one MD5 per line for AV1) to use a reference
-from another source. `--write-md5` keeps the PyAV reference next to the stream.
+Put `<stream>.md5` files next to a stream (FATE format, or one MD5 per line as libaom and libvpx publish them)
+to use a reference from another source. `--write-md5` keeps the PyAV reference next to the stream.
+
+The wider conformance set, 562 libaom and libvpx test vectors with their own per-frame MD5 lists (about 33 MB,
+from the two projects' buckets only, checked against `vectors-sha256.txt`):
+
+```bash
+tools/diag/fetch_vectors.sh ~/vectors
+tools/diag/run_all.py --extra ~/vectors/av1 --extra ~/vectors/vp9 --python /tmp/diagvenv/bin/python
+```
+
+A stream the decoder declines when the session is made (VP9 profile 1 and 3, 12-bit, AV1 monochrome, a size
+over the limit) is `REFUSED`, like a frame it refuses: VideoToolbox gives it to another decoder.
 
 `decode.py` opens the GPU, one stream at a time, smallest first. Read
 [decode/tests/gpu/README.md](../../decode/tests/gpu/README.md) before a run: the GPU can hang.

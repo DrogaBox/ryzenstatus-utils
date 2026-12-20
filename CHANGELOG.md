@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.95.11] — 2026-12-18 — kexts 3.46.0
+
+The app now reads 1.95.11. The AMD processor kexts stay at 3.46.0, so the CPU kexts on your EFI need no change.
+
+The GPU video decoders are now 0.3.14. I ran them against the official AV1 and VP9 test vectors of libaom and libvpx, 562 streams with every frame compared to the checksums each project publishes, on an RX 6800 XT with Tahoe 26.7.4. Three things in the message Apple's driver sends the video engine made some of them come out wrong, and all three are fixed.
+
+AV1 videos with 3, 5, 6 or 7 tile columns or rows had the last block of the last tile left black on every frame, because the driver tells the engine a power of two. AV1 streams with spatial layers, where a large frame predicts from a smaller one, lost their reference pictures when the first large frame arrived. VP9 streams that start small and grow got every frame after the growth wrong.
+
+AV1 is now exact on 242 of the 244 streams and VP9 on 304 of 318. The rest are formats the engine cannot do, which the decoders refuse so macOS plays them in software, and one stream that is damaged on purpose. Because they ran on a card under 26.7.4, the installer now marks AV1 and VP9 on 26.7.4 as tested on a GPU.
+
+The loader kext is now 1.1.2, because it carries the new decoders' signatures.
+
 ## [1.95.10] — 2026-12-17 — kexts 3.46.0
 
 The app now reads 1.95.10. The kexts stay at 3.46.0, so your EFI needs no change.

@@ -134,6 +134,27 @@ class ReferenceRuleTest(unittest.TestCase):
         self.assertEqual(ref[0], "369f3d6ce1ba7ad7bd5716d0aef8daf4")
 
 
+class ClassifyTest(unittest.TestCase):
+    """How decode.one reads the tools' output, on made-up output (no GPU)."""
+
+    def one(self, rc, out, codec="vp9"):
+        args = SimpleNamespace(built=False, write_md5=False, timeout=5, tmpdir="/nonexistent")
+        p = Path("/nonexistent/vp91-2-04-yuv444.webm")
+        with mock.patch.object(decode, "run", return_value=(rc, out, "")), \
+                mock.patch.object(decode, "pyav_reference", return_value=None):
+            return decode.one(codec, p, args)[0]
+
+    def test_a_stream_declined_at_session_creation_is_refused(self):
+        self.assertEqual(self.one(1, "VTDecompressionSessionCreate = -12910\n"), "REFUSED")
+        self.assertEqual(self.one(1, "VTDecompressionSessionCreate(require HW) = -12906\n", "av1"), "REFUSED")
+
+    def test_other_session_failures_and_wrong_frames_still_fail(self):
+        self.assertEqual(self.one(1, "VTDecompressionSessionCreate = -12911\n"), "FAIL")
+        out = ("VTDecompressionSessionCreate = 0\nframe 1 64x64 00 MISMATCH expected 11\n"
+               "x.webm: 1 frames, 1 mismatches, 0 errors, 1.0 ms\n")
+        self.assertEqual(self.one(1, out), "FAIL")
+
+
 class GpuIntegrationTest(unittest.TestCase):
     """Every test stream on the GPU with the freshly built plug-ins."""
 
@@ -167,7 +188,7 @@ def main():
     a = ap.parse_args()
     suite = unittest.TestSuite()
     load = unittest.defaultTestLoader.loadTestsFromTestCase
-    for t in (FieldsTest, FeatureDumpTest, FeaturePredicateTest, ReferenceRuleTest):
+    for t in (FieldsTest, FeatureDumpTest, FeaturePredicateTest, ReferenceRuleTest, ClassifyTest):
         suite.addTests(load(t))
     if a.gpu:
         suite.addTests(load(GpuIntegrationTest))
