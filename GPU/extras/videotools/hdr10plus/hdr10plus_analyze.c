@@ -194,7 +194,7 @@ int main(int argc, char **argv)
         fprintf(fj, "%s%d]", printed++ ? ", " : "", cnt);
         fprintf(fj, "\n  },\n");
     }
-    fprintf(fj, "  \"ToolInfo\": {\"Tool\": \"pedido34-A\", \"Version\": \"1.0\"}\n}\n");
+    fprintf(fj, "  \"ToolInfo\": {\"Tool\": \"hdr10plus-mac\", \"Version\": \"1.0\"}\n}\n");
     fclose(fj);
     if (fs) fclose(fs);
     if (fc) fclose(fc);

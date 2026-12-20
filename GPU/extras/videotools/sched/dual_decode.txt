@@ -1,4 +1,4 @@
-Dual VCN measurement on RX 6800 XT (Navi 21, 26.7.4 25G429), carpincho-203 lock.
+Dual VCN measurement on RX 6800 XT (Navi 21, 26.7.4 25G429), under the machine lock.
 Tools: izzy-rc2 vtav1test + vtvp9test loaded with our built AV1/VP9 bundles.
 Streams: av1-1-b8-02-allintra.ivf (195 frames, loop 30); vp90-2-02-size-lf-1920x1080.webm (217 frames per pass, loop 5).
 
