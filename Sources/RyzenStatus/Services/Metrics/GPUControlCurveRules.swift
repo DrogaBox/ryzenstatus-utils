@@ -42,7 +42,7 @@ enum GPUControlCurveRules {
     /// The GPUSensors release this app carries (`GPU/sensors/VERSION`): an
     /// older kext that runs is one the app's own update did not replace, since
     /// auto-update replaces the app but not the GPU package.
-    static let shippedRelease = "094"
+    static let shippedRelease = "095"
 
     /// Kext versions checked as a whole: `VersionInfo` is "REL-", the
     /// version's digits, then the build date, and the date comes from
@@ -58,11 +58,13 @@ enum GPUControlCurveRules {
     /// GFX voltage and overclock cases, after the first 120. GPUSensors 0.9.3
     /// ("093") is 0.9.2 without the PMLog keeper, these checks unchanged.
     /// GPUSensors 0.9.4 ("094") also writes on the RX 6900 XT (73BF rev C0);
-    /// these checks and the channel are unchanged from 0.9.3.
+    /// these checks and the channel are unchanged from 0.9.3. GPUSensors 0.9.5
+    /// ("095") reads the RX 6800, XTXH, 6950 XT and Navi 23 read-only, with a
+    /// per-card power window; the answers and the channel are unchanged.
     /// 0.9.1 ("091") and 0.9.2 ("092") are not in the set: the keeper called
     /// the driver's library from the kext's own thread and panicked this Mac
     /// (2026-11-27), and neither was ever published.
-    static let checkedReleases: Set<String> = ["080", "081", "090", "093", "094"]
+    static let checkedReleases: Set<String> = ["080", "081", "090", "093", "094", "095"]
 
     /// The kext build is one this copy was checked against. Neither the
     /// editor nor a remembered fan state sends anything to another build.

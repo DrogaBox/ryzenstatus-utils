@@ -249,7 +249,7 @@ enum GPUControlWriteOff: UInt64, CaseIterable, Sendable {
     case od8Failed = 13
     case od8Watchdog = 14
     /// 0.8.0: a card the kext reads but never writes (the RX 6900 XT until
-    /// GPUSensors 0.9.4, no card since). Off from boot; the reads still run.
+    /// GPUSensors 0.9.4; RX 6800, XTXH, 6950 XT and Navi 23 since 0.9.5). Off from boot; the reads still run.
     case readOnlyCard = 15
     /// 0.9.0: the watchdog put the start-up power limit back over a raised
     /// one (95 C, or no readings).

@@ -49,11 +49,13 @@ inline bool deviceAllowed(uint32_t vendor, uint32_t device, uint32_t revision) {
          (revision == 0xC0 || revision == 0xC1);
 }
 // The cards the control reads (0.8.0): the RX 6800 XT and the RX 6900 XT
-// (73BF rev 0xC0). On a card that is readable but not allowed the kext routes
-// and reads exactly as on the RX 6800 XT (the OD8 table, the start-up limit,
-// the stock values) and writing never opens: WriteOff::ReadOnlyCard. From
-// 0.9.4 both readable cards are allowed, so no card is read-only; the state
-// stays for a card added here before its writes are allowed.
+// (73BF rev 0xC0); from 0.9.5 also the RX 6800 (73BF rev 0xC3), the RX 6900 XT
+// XTXH (73AF), the RX 6950 XT (73A5) and Navi 23 (73E0-73EF, 73FF). On a card
+// that is readable but not allowed the kext routes and reads exactly as on the
+// RX 6800 XT (the OD8 table, the start-up limit, the stock values) and writing
+// never opens: WriteOff::ReadOnlyCard. From 0.9.4 the RX 6800 XT and RX 6900 XT
+// are both allowed; the cards added in 0.9.5 stay read-only until their write
+// path is proven for each build.
 inline bool deviceReadable(uint32_t vendor, uint32_t device,
                            uint32_t revision) {
   if (vendor != kVendorAMD) return false;
@@ -1262,8 +1264,9 @@ enum class WriteOff : uint32_t {
   Routes,           // a watched function is not routed
   Cwdde,            // ppCWDDE not found or not as expected
   SecondObject,     // a second PowerPlay object or hwmgr showed up
-  BootImplausible,  // the start-up limit read is outside 200..300 W (a read
-                    // check: the floor for requests is the card's, PowerRange)
+  BootImplausible,  // the start-up limit read is outside the card's start-up
+                    // window (CardPowerWindow; a read check: the floor for
+                    // requests is the card's, PowerRange)
   Start,            // the worker or a notification could not be set up
   SendFailed,       // a change was not confirmed
   RevertFailed,     // a way back did not take
@@ -1271,7 +1274,8 @@ enum class WriteOff : uint32_t {
   Od8Failed,        // an OD8 change did not read back as sent
   Od8Watchdog,      // the fan watchdog took the curve back
   ReadOnlyCard,     // 0.8.0: a card the kext reads but never writes (the
-                    // RX 6900 XT until 0.9.4; none since)
+                    // RX 6900 XT until 0.9.4; RX 6800, XTXH, 6950 XT and
+                    // Navi 23 since 0.9.5)
   PowerWatchdog,    // 0.9.0: the watchdog put the start-up limit back over
                     // a raised one (95 C, or no readings)
 };

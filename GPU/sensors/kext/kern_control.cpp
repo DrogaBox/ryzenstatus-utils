@@ -87,7 +87,8 @@
 //     (PowerRange in control_logic.hpp, from the first clean 0x9f): until it is
 //     known no lower limit is taken. The RX 6900 XT (73BF revision C0) is
 //     read and, from 0.9.4, written exactly like the RX 6800 XT. A card that is
-//     read but not allowed (none since 0.9.4) never opens writing
+//     read but not allowed (RX 6800 rev C3, XTXH, 6950 XT and Navi 23 since
+//     0.9.5) never opens writing
 //     (WriteOff::ReadOnlyCard): set, setOd8 and arm
 //     answer "off", and the only escapes it can reach are the read-only 0x9f
 //     and 0xa0 (0x2a and 0x6e are sent only by runSet and runRevert, 0xa1 only

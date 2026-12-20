@@ -166,7 +166,7 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
 
 ## Low-latency H.264 for chosen apps (llrc)
 
-Optional, from 1.5.0. Off unless you turn it on. macOS 26.7.3 only.
+Optional, from 1.5.0. Off unless you turn it on. macOS 14.8.9, 15.8.2, 15.8.3, 26.7.3 and 26.7.4 (25G422, 25G429); only 26.7.3 was run on a GPU.
 
 **What it does.** Chrome (WebRTC calls), Discord and WhatsApp ask macOS for a "low-latency" H.264 encoder. On this
 setup (MacPro7,1 SMBIOS, RX 6800 XT) macOS refuses it (error -12902), so these apps encode the call's video on the
@@ -236,7 +236,7 @@ software), press Start, and open `chrome://webrtc-internals` in another tab. The
 
 **Limits.**
 
-- macOS 26.7.3 (25G342) only. On any other build llrc stays off and `status` says why.
+- macOS 14.8.9 (23J631), 15.8.2 (24H232), 15.8.3 (24H241), 26.7.3 (25G342) and 26.7.4 (25G422, 25G429). On any other build llrc stays off and `status` says why. Only 26.7.3 was run on a GPU; the other builds are checked in IDA and by the CPU test.
 - Chrome always uses software (OpenH264) for constrained baseline H.264 (`profile-level-id` `42e0..`), and did so
   in these tests whenever WebRTC went below 640x360.
 - Below about 1 Mbit/s at 720p the firmware reaches QP 51, the H.264 maximum, and sends more than the target (147 %
@@ -297,7 +297,7 @@ the debugger entitlement, as the user (`tests/llrc_e2e.sh` and the earlier Chrom
     went to the T2 too (`err -18`, a black screen on the receiver); from Izzy's vcn-video-decoders. Not run with a real
     AirPlay receiver here. Every other process keeps Apple's code.
 
-  - *llrc* (only with `--llrc`; 26.7.3): in each process of an app on its list, VideoToolbox and VideoProcessing
+  - *llrc* (only with `--llrc`; 14.8.9, 15.8.2, 15.8.3, 26.7.3 and 26.7.4 25G422/25G429): in each process of an app on its list, VideoToolbox and VideoProcessing
     ignore `EnableLowLatencyRateControl` (two short jumps), so the app gets the plain hardware encoder. In the
     `VTEncoderXPCService` started for such an app, AppleGVA's per-frame rate-control callback jumps to code in
     AppleGVA's unused header space that asks the driver for CBR with the session's bitrate and frame rate, and one
@@ -325,7 +325,7 @@ the debugger entitlement, as the user (`tests/llrc_e2e.sh` and the earlier Chrom
   first frame about 260 ms after the start (measured with 1.0.1 in OBS: patched 148 ms after the start). If a frame wider than 4096 is sent before the patch, that frame stalls
   the GPU for a few seconds (version 1.0.0 looked for new processes only every 250 ms and lost that race in OBS at
   5120x2160).
-- llrc: macOS 26.7.3 only, off by default; its own limits are listed in
+- llrc: macOS 14.8.9, 15.8.2, 15.8.3, 26.7.3 and 26.7.4 (25G422, 25G429), off by default; only 26.7.3 was run on a GPU. Its own limits are listed in
   [its section](#low-latency-h264-for-chosen-apps-llrc).
 - cc knows the VideoProcessing of macOS 15.8.2/15.8.3 (the same file) and 26.7.2/26.7.3 only; elsewhere (26.7.4 included) it stays off and `status` says
   why. The decoder part was run with a real iPhone camera on an RX 6900 XT (15.8.2): `Created HW video decoder`, HEVC
