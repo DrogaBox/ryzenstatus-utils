@@ -2,6 +2,10 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Encoding fix 1.5.4
+
+Encoding fix 1.5.4 adds an off-by-default `--encode-controls` switch for HEVC intra refresh (mode, offset and region) through the AppleGVAHEVCEncoder plug-in and the VCN 3 driver path mapped in batch 202. Commands use sentinel values on the public `AverageBitRate` property; normal values pass through. QP map and temporal layers are not wired because the HEVC data processor has no rate-control QP-map entry and no temporal-layer path exists. 300 frames at 1080p on an RX 6800 XT under 26.7.4 (25G429) give one IDR and no later IDR, different streams per control value, and byte-identical output with the switch off. Idea from Izzy. Decoders stay at 0.3.14.
+
 ## Decoders 0.3.14 and encoding fix 1.5.3
 
 - Decoders 0.3.14: AV1 attaches Dolby Vision RPU and HDR10+ metadata to the shown picture; AV1 and VP9 set CleanAperture and pixel aspect ratio from the stream and clear them when `PropagatePerFrameHDRDisplayMetadata` is false. The AV1 tile/DPB and VP9 session layout fixes keep the libaom and libvpx vectors at 242/244 AV1 and 304/318 VP9 bit-exact on a Navi 21 card, with 2 AV1 and 14 VP9 streams refused and one damaged VP9 stream failing as expected. Host tests in `decode/build.sh tests` cover the metadata, geometry and parsers.

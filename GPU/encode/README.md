@@ -317,6 +317,7 @@ the debugger entitlement, as the user (`tests/llrc_e2e.sh` and the earlier Chrom
   were not tested.
 - With NootRX, macOS loads AMDRadeonX6800HWLibs instead of AMDRadeonX6000HWLibs. The kext hooks both (the function
   it changes is the same code), but it was only run with AMDRadeonX6000HWLibs.
+- `--encode-controls` (off by default; 26.7.4 and the other listed HEVC plug-in builds, run only on 26.7.4 25G429 with an RX 6800 XT) adds HEVC intra refresh through the AppleGVAHEVCEncoder plug-in. `vcnencodefix watch --encode-controls` patches its property setter and config serializer; a caller selects mode, offset and region with sentinel values of `AverageBitRate` whose top 16 bits are `0x5643`, and ordinary bitrate values pass through. QP map and temporal layers are not wired: the VCN 3 HEVC data processor has no rate-control QP-map entry and there is no temporal-layer path in the plug-in or driver.
 - Power use while encoding was not measured; the clock floor keeps the video engine at full speed during an encode
   session, and only then.
 - The quality cost of the `speed` preset was not measured.

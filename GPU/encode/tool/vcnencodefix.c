@@ -148,6 +148,13 @@ static struct {
 static struct {
   bool enabled, available;
   char reason[200];
+  uuid_t uuid;
+  const ControlsBuild* build;  // the validated build of the plug-in on disk
+} gControls;
+
+static struct {
+  bool enabled, available;
+  char reason[200];
   const Hevc10Build*
       build;  // the validated build of the driver in the shared cache
   uint64_t fmtSite, dbkSite;  // same addresses in every process
@@ -546,6 +553,47 @@ static void locate_async(void) {
       gAsync.build = b;
       gAsync.available = true;
     }
+  }
+  munmap(map, (size_t)st.st_size);
+}
+
+static void locate_controls(void) {
+  gControls.available = false;
+  int fd = open(kWideImage, O_RDONLY);
+  if (fd < 0) {
+    snprintf(gControls.reason, sizeof(gControls.reason), "%s: %s",
+             kWideImage, strerror(errno));
+    return;
+  }
+  struct stat st;
+  void* map = MAP_FAILED;
+  if (fstat(fd, &st) == 0 && st.st_size > 0)
+    map = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+  close(fd);
+  if (map == MAP_FAILED) {
+    snprintf(gControls.reason, sizeof(gControls.reason),
+             "cannot read the HEVC plug-in");
+    return;
+  }
+  const struct mach_header_64* mh = map;
+  const uint8_t* uuid = NULL;
+  const struct section_64* text = macho_text(mh, (size_t)st.st_size, &uuid);
+  char uuidStr[40] = "?";
+  if (uuid) uuid_unparse_upper(uuid, uuidStr);
+  const ControlsBuild* b = NULL;
+  if (!text || !uuid)
+    snprintf(gControls.reason, sizeof(gControls.reason),
+             "HEVC plug-in: not a single-architecture x86_64 image");
+  else if (!(b = controls_build(uuidStr)))
+    snprintf(gControls.reason, sizeof(gControls.reason),
+             "AppleGVAHEVCEncoder build %s is not a validated build", uuidStr);
+  else if (!controls_check(b, (const uint8_t*)map, (size_t)st.st_size,
+                           gControls.reason, sizeof(gControls.reason))) {
+    // reason already set by controls_check
+  } else {
+    memcpy(gControls.uuid, uuid, 16);
+    gControls.build = b;
+    gControls.available = true;
   }
   munmap(map, (size_t)st.st_size);
 }
@@ -1242,6 +1290,161 @@ static int do_cc(task_t task, bool remove, char* msg, size_t len) {
   return 0;
 }
 
+// ---- controls ----
+static const uint8_t kControlsSetterBytes[6] = {0x55, 0x48, 0x89, 0xe5,
+                                                0x41, 0x57};
+static const uint8_t kControlsSetupBytes[8] = {0x55, 0x48, 0x89, 0xe5,
+                                               0x48, 0x83, 0xec, 0x40};
+
+// kOriginal when both sites hold their original bytes, kPatched when both jump
+// into one 2-page cave (code at +0, data at +0x1000) whose code page matches
+// controls_make for that build.
+static State controls_state(task_t task, uint64_t base, uint64_t* caveOut) {
+  if (caveOut) *caveOut = 0;
+  if (!base) return kNotLoaded;
+  uint8_t hdr[4096];
+  const uint8_t* uuid = NULL;
+  if (!rd(task, base, hdr, sizeof(hdr))) return kUnreadable;
+  if (!macho_text((const void*)hdr, sizeof(hdr), &uuid) || !uuid ||
+      memcmp(uuid, gControls.uuid, 16) != 0)
+    return kOther;
+  const ControlsBuild* b = gControls.build;
+  uint8_t set[6], setup[8];
+  if (!rd(task, base + b->setterOff, set, sizeof(set)) ||
+      !rd(task, base + b->setupOff, setup, sizeof(setup)))
+    return kUnreadable;
+  if (!memcmp(set, kControlsSetterBytes, sizeof(set)) &&
+      !memcmp(setup, kControlsSetupBytes, sizeof(setup)))
+    return kOriginal;
+  if (set[0] != 0xE9 || setup[0] != 0xE9 || set[5] != 0x90 ||
+      setup[5] != 0x90 || setup[6] != 0x90 || setup[7] != 0x90)
+    return kOther;
+  int32_t d1, d2;
+  memcpy(&d1, set + 1, 4);
+  memcpy(&d2, setup + 1, 4);
+  uint64_t cave = base + b->setterOff + 5 + (int64_t)d1;
+  uint64_t wt = base + b->setupOff + 5 + (int64_t)d2;
+  if (cave & (uint64_t)(vm_page_size - 1)) return kOther;
+  if (wt != cave + kControlsWrapperOff) return kOther;
+  uint8_t code[kControlsCodeLen], data[kControlsDataLen],
+      have[kControlsCodeLen];
+  if (!controls_make(b, base, cave, code, data)) return kOther;
+  if (!rd(task, cave, have, sizeof(have))) return kUnreadable;
+  if (memcmp(have, code, sizeof(code)) != 0) return kOther;
+  if (caveOut) *caveOut = cave;
+  return kPatched;
+}
+
+// Two pages within 1 GB of the plug-in (the jumps and the cave's RIP-relative
+// references use rel32). The allocation is page aligned and 2 pages long.
+static uint64_t controls_alloc(task_t task, uint64_t base) {
+  for (uint64_t d = 0x100000; d < 0x40000000; d += 0x200000)
+    for (int up = 0; up < 2; up++) {
+      mach_vm_address_t a = up ? base + d : base - d;
+      if (mach_vm_allocate(task, &a, 2 * vm_page_size, VM_FLAGS_FIXED) ==
+          KERN_SUCCESS)
+        return a;
+    }
+  return 0;
+}
+
+// Returns 0 when patched/restored (or already), 1 to retry later (plug-in not
+// loaded or not readable yet), -1 on anything else.
+static int do_controls(task_t task, bool remove, char* msg, size_t len) {
+  uint64_t base = wide_base(task, NULL), cave = 0;
+  State st = controls_state(task, base, &cave);
+  if (st == kNotLoaded) {
+    snprintf(msg, len, "controls: waiting for the HEVC plug-in");
+    return 1;
+  }
+  if (st == kUnreadable) {
+    snprintf(msg, len, "controls: HEVC plug-in not readable yet");
+    return 1;
+  }
+  if (st == kOther) {
+    snprintf(msg, len, "controls: %s, left alone", state_str(st));
+    return -1;
+  }
+  const ControlsBuild* b = gControls.build;
+  if (remove) {
+    if (st == kOriginal) {
+      snprintf(msg, len, "controls: already original");
+      return 0;
+    }
+    Region r[2] = {
+        {base + b->setterOff, sizeof(kControlsSetterBytes),
+         kControlsSetterBytes, false},
+        {base + b->setupOff, sizeof(kControlsSetupBytes),
+         kControlsSetupBytes, false},
+    };
+    char err[160];
+    if (write_regions(task, r, 2, err, sizeof(err)) != 0) {
+      snprintf(msg, len, "controls: %s", err);
+      return -1;
+    }
+    if (controls_state(task, base, NULL) != kOriginal) {
+      snprintf(msg, len, "controls: restore did not stick");
+      return -1;
+    }
+    snprintf(msg, len, "controls: restored (cave 0x%llx stays mapped)", cave);
+    return 0;
+  }
+  if (st == kPatched) {
+    snprintf(msg, len, "controls: already patched (cave 0x%llx)", cave);
+    return 0;
+  }
+  cave = controls_alloc(task, base);
+  if (!cave) {
+    snprintf(msg, len, "controls: no memory near the plug-in");
+    return -1;
+  }
+  uint8_t code[kControlsCodeLen], data[kControlsDataLen],
+      back[kControlsCodeLen];
+  if (!controls_make(b, base, cave, code, data)) {
+    mach_vm_deallocate(task, cave, 2 * vm_page_size);
+    snprintf(msg, len, "controls: the cave is out of reach");
+    return -1;
+  }
+  if (mach_vm_write(task, cave, (vm_offset_t)code, kControlsCodeLen) !=
+          KERN_SUCCESS ||
+      mach_vm_write(task, cave + kControlsDataOff, (vm_offset_t)data,
+                    kControlsDataLen) != KERN_SUCCESS ||
+      mach_vm_protect(task, cave, vm_page_size, FALSE,
+                      VM_PROT_READ | VM_PROT_EXECUTE) != KERN_SUCCESS ||
+      mach_vm_protect(task, cave + kControlsDataOff, vm_page_size, FALSE,
+                      VM_PROT_READ | VM_PROT_WRITE) != KERN_SUCCESS ||
+      !rd(task, cave, back, sizeof(back)) || memcmp(back, code, sizeof(back))) {
+    mach_vm_deallocate(task, cave, 2 * vm_page_size);
+    snprintf(msg, len, "controls: cannot write the cave");
+    return -1;
+  }
+  uint8_t set[6] = {0xE9, 0, 0, 0, 0, 0x90};
+  uint8_t setup[8] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
+  int32_t rel = (int32_t)(cave - (base + b->setterOff + 5));
+  int32_t rel2 = (int32_t)((cave + kControlsWrapperOff) -
+                           (base + b->setupOff + 5));
+  memcpy(set + 1, &rel, 4);
+  memcpy(setup + 1, &rel2, 4);
+  Region r[2] = {
+      {base + b->setterOff, sizeof(set), set, false},
+      {base + b->setupOff, sizeof(setup), setup, false},
+  };
+  char err[160];
+  if (write_regions(task, r, 2, err, sizeof(err)) != 0) {
+    if (controls_state(task, base, NULL) == kOriginal)
+      mach_vm_deallocate(task, cave, 2 * vm_page_size);
+    snprintf(msg, len, "controls: %s", err);
+    return -1;
+  }
+  if (controls_state(task, base, NULL) != kPatched) {
+    snprintf(msg, len, "controls: write did not stick");
+    return -1;
+  }
+  snprintf(msg, len,
+           "controls: patched (HEVC intra refresh; cave 0x%llx)", cave);
+  return 0;
+}
+
 // ---- llrc ----
 
 // The client half in a process of an app on the list: kOriginal / kPatched
@@ -1495,18 +1698,20 @@ static void setup_llrc(bool on, const char* apps) {
 }
 
 static void setup(bool preset, uint32_t op, bool wide, bool async, bool cc,
-                  bool hevc10) {
+                  bool hevc10, bool controls) {
   gPreset.enabled = preset;
   gPreset.op = op;
   gWide.enabled = wide;
   gAsync.enabled = async;
   gCc.enabled = cc;
   gHevc10.enabled = hevc10;
+  gControls.enabled = controls;
   locate_preset();
   locate_wide();
   locate_async();
   locate_cc();
   locate_hevc10();
+  locate_controls();
 }
 
 static const char* kHevc10GateSysctl = "hw.vcnhevc10";
@@ -1564,6 +1769,18 @@ static int cmd_status(void) {
         gAsync.enabled ? "available" : "off      ", gAsync.build->macos);
   else
     printf("  async   unavailable  %s\n", gAsync.reason);
+  if (!gControls.enabled)
+    printf(
+        "  controls off        HEVC intra refresh: not asked for in this "
+        "run (--encode-controls)\n");
+  else if (gControls.available)
+    printf(
+        "  controls available  HEVC intra refresh (plug-in %s, setter "
+        "0x%x, setup 0x%x)\n",
+        gControls.build->macos, gControls.build->setterOff,
+        gControls.build->setupOff);
+  else
+    printf("  controls unavailable  %s\n", gControls.reason);
   if (gCc.available)
     printf(
         "  cc      %-12s Continuity Camera and FaceTime HEVC on the GPU, "
@@ -1663,6 +1880,12 @@ static int cmd_status(void) {
              state_str(async_state(task, wide_base(task, NULL), &cave)));
       sep = ";";
     }
+    if (gControls.enabled && gControls.available) {
+      uint64_t cave;
+      printf("%s controls %s", sep,
+             state_str(controls_state(task, wide_base(task, NULL), &cave)));
+      sep = ";";
+    }
     if (gHevc10.available) {
       printf("%s hevc10 %s", sep, state_str(hevc10_state(task)));
       sep = ";";
@@ -1729,7 +1952,8 @@ static int cmd_status(void) {
           (gWide.enabled && gWide.available) ||
           (gAsync.enabled && gAsync.available) ||
           (gCc.enabled && gCc.available) ||
-          (gHevc10.enabled && gHevc10.available) || llrc)
+          (gHevc10.enabled && gHevc10.available) ||
+          (gControls.enabled && gControls.available) || llrc)
              ? 0
              : 3;
 }
@@ -1792,6 +2016,16 @@ static int cmd_one(pid_t pid, bool remove) {
     fails += r < 0 || (r == 1 && wide_base(task, NULL) != 0);
     logf_("pid %d: %s", pid, msg);
   }
+  if (gControls.enabled && gControls.available) {
+    int r = 1;
+    for (int i = 0; i < 200 && r == 1; i++) {
+      r = do_controls(task, remove, msg, sizeof(msg));
+      if (r == 1 && wide_base(task, NULL) == 0) break;
+      if (r == 1) usleep(10000);
+    }
+    fails += r < 0 || (r == 1 && wide_base(task, NULL) != 0);
+    logf_("pid %d: %s", pid, msg);
+  }
   if (gHevc10.enabled && gHevc10.available) {
     fails += do_hevc10(task, remove, msg, sizeof(msg)) != 0;
     logf_("pid %d: %s", pid, msg);
@@ -1827,6 +2061,7 @@ typedef struct {
   bool asyncPending;
   unsigned asyncBusy;  // ticks spent waiting for the encoder to be idle
   bool llrcPending;    // llrc: owner not known yet, or not readable yet
+  bool controlsPending;
 } Svc;
 static unsigned gTick;
 
@@ -1842,7 +2077,7 @@ static Svc gSvc[kMaxSvc];
 // llrc goes only into a service started for an app on its list; for any other
 // service with nothing else to do the service's task is not even asked for.
 static void consider(pid_t pid, bool preset, bool wide, bool async, bool hevc10,
-                     bool llrc) {
+                     bool llrc, bool controls) {
   uint64_t st = start_time(pid);
   int k, freeSlot = -1;
   for (k = 0; k < kMaxSvc; k++) {
@@ -1854,7 +2089,7 @@ static void consider(pid_t pid, bool preset, bool wide, bool async, bool hevc10,
   bool known = true;
   pid_t owner = 0;
   if (llrc) app = llrc_service_app(pid, &owner, &known);
-  if (!preset && !wide && !async && !hevc10 && !app) {
+  if (!preset && !wide && !async && !hevc10 && !controls && !app) {
     gSvc[freeSlot] = (Svc){.pid = pid,
                            .start = st,
                            .presetUntil = gTick + 500,
@@ -1872,7 +2107,7 @@ static void consider(pid_t pid, bool preset, bool wide, bool async, bool hevc10,
     return;
   }
   char line[1024] = "", msg[300];
-  int wr = 0, ar = 0, pr = 0, hr = 0, lr = 0;
+  int wr = 0, ar = 0, pr = 0, hr = 0, lr = 0, cr = 0;
   if (wide) {  // first: the plug-in may already be loaded and about to send a
                // frame
     wr = do_wide(task, false, msg, sizeof(msg));
@@ -1880,6 +2115,11 @@ static void consider(pid_t pid, bool preset, bool wide, bool async, bool hevc10,
   }
   if (async) {
     ar = do_async(task, false, msg, sizeof(msg));
+    strlcat(line, line[0] ? "; " : "", sizeof(line));
+    strlcat(line, msg, sizeof(line));
+  }
+  if (controls) {
+    cr = do_controls(task, false, msg, sizeof(msg));
     strlcat(line, line[0] ? "; " : "", sizeof(line));
     strlcat(line, msg, sizeof(line));
   }
@@ -1909,7 +2149,8 @@ static void consider(pid_t pid, bool preset, bool wide, bool async, bool hevc10,
                          .hevc10Pending = hr == 1,
                          .presetUntil = gTick + 500,
                          .asyncPending = ar == 1,
-                         .llrcPending = llrc && (!known || lr == 1)};
+                         .llrcPending = llrc && (!known || lr == 1),
+                         .controlsPending = cr == 1};
 }
 // Processes of the apps on the llrc list: the client half, once each, the
 // first time they are seen (pid and start time). VideoToolbox and
@@ -2085,15 +2326,15 @@ static void remember_new(pid_t pid, unsigned tick) {
     }
 }
 static void check_new(unsigned tick, bool preset, bool wide, bool async,
-                      bool cc, bool hevc10, bool llrc) {
+                      bool cc, bool hevc10, bool llrc, bool controls) {
   for (int k = 0; k < kMaxNew; k++) {
     if (!gNew[k].pid) continue;
-    bool svc =
-        (preset || wide || async || hevc10 || llrc) && is_service(gNew[k].pid);
+    bool svc = (preset || wide || async || hevc10 || llrc || controls) &&
+               is_service(gNew[k].pid);
     bool agent = !svc && cc && is_agent(gNew[k].pid);
     if (svc || agent || (llrc && is_llrc_client(gNew[k].pid))) {
       if (svc)
-        consider(gNew[k].pid, preset, wide, async, hevc10, llrc);
+        consider(gNew[k].pid, preset, wide, async, hevc10, llrc, controls);
       else if (agent)
         consider_agent(gNew[k].pid);
       else
@@ -2115,7 +2356,8 @@ static int cmd_watch(unsigned intervalMs) {
        async = gAsync.enabled && gAsync.available,
        cc = gCc.enabled && gCc.available,
        hevc10 = gHevc10.enabled && gHevc10.available,
-       llrc = gLlrc.enabled && gLlrc.available;
+       llrc = gLlrc.enabled && gLlrc.available,
+       controls = gControls.enabled && gControls.available;
   if (!gPreset.enabled)
     logf_("preset: off");
   else
@@ -2146,9 +2388,15 @@ static int cmd_watch(unsigned intervalMs) {
     logf_("llrc: active for %s", gLlrc.list);
   else
     logf_("llrc: unavailable, %s", gLlrc.reason);
+  if (!gControls.enabled)
+    logf_("controls: off");
+  else if (controls)
+    logf_("controls: active (%s)", gControls.build->macos);
+  else
+    logf_("controls: unavailable, %s", gControls.reason);
   bool accessOk = !sip_blocks_access();
   set_hevc10_gate(hevc10 && accessOk ? 1 : 0);
-  if (!preset && !wide && !async && !cc && !hevc10 && !llrc) {
+  if (!preset && !wide && !async && !cc && !hevc10 && !llrc && !controls) {
     logf_("nothing to do on this system; exiting");
     return 0;
   }  // 0: launchd does not restart it
@@ -2185,8 +2433,9 @@ static int cmd_watch(unsigned intervalMs) {
            i++) {  // merge walk: pids in cur but not in prev
         while (j < prevN && prev[j] < cur[i]) j++;
         if (tick > 0 && (j >= prevN || prev[j] != cur[i])) {
-          if ((preset || wide || async || hevc10 || llrc) && is_service(cur[i]))
-            consider(cur[i], preset, wide, async, hevc10, llrc);
+          if ((preset || wide || async || hevc10 || llrc || controls) &&
+              is_service(cur[i]))
+            consider(cur[i], preset, wide, async, hevc10, llrc, controls);
           else if (cc && is_agent(cur[i]))
             consider_agent(cur[i]);
           else if (llrc && is_llrc_client(cur[i]))
@@ -2200,7 +2449,7 @@ static int cmd_watch(unsigned intervalMs) {
       cur = t;
       prevN = n;
     }
-    check_new(tick, preset, wide, async, cc, hevc10, llrc);
+    check_new(tick, preset, wide, async, cc, hevc10, llrc, controls);
     if (tick % ticksPerScan == 0) {
       for (int k = 0; k < kMaxSvc; k++)  // forget services that exited
         if (gSvc[k].pid && (kill(gSvc[k].pid, 0) != 0 ||
@@ -2216,10 +2465,10 @@ static int cmd_watch(unsigned intervalMs) {
           gClient[k].pid = 0;
       int sn;
       pid_t* pids;
-      if (preset || wide || async || hevc10 || llrc) {
+      if (preset || wide || async || hevc10 || llrc || controls) {
         pids = list_services(&sn);
         for (int i = 0; i < sn; i++)
-          consider(pids[i], preset, wide, async, hevc10, llrc);
+          consider(pids[i], preset, wide, async, hevc10, llrc, controls);
         free(pids);
       }
       if (cc) {
@@ -2242,12 +2491,13 @@ static int cmd_watch(unsigned intervalMs) {
                  // the plug-in
       if (!gSvc[k].pid || (!gSvc[k].widePending && !gSvc[k].presetPending &&
                            !gSvc[k].hevc10Pending && !gSvc[k].asyncPending &&
-                           !gSvc[k].llrcPending))
+                           !gSvc[k].llrcPending && !gSvc[k].controlsPending))
         continue;
       task_t task;
       if (task_for_pid(mach_task_self(), gSvc[k].pid, &task) != KERN_SUCCESS) {
         gSvc[k].widePending = gSvc[k].presetPending = gSvc[k].hevc10Pending =
-            gSvc[k].asyncPending = gSvc[k].llrcPending = false;
+            gSvc[k].asyncPending = gSvc[k].llrcPending =
+                gSvc[k].controlsPending = false;
         continue;
       }
       if (gSvc[k].llrcPending) {  // the owner, then the writes, for up to 5 s
@@ -2289,7 +2539,8 @@ static int cmd_watch(unsigned intervalMs) {
           gSvc[k].hevc10Pending = false;
         }
       }
-      if (!gSvc[k].widePending && !gSvc[k].asyncPending) {
+      if (!gSvc[k].widePending && !gSvc[k].asyncPending &&
+          !gSvc[k].controlsPending) {
         mach_port_deallocate(mach_task_self(), task);
         continue;
       }
@@ -2323,6 +2574,14 @@ static int cmd_watch(unsigned intervalMs) {
           logf_("pid %d: %s%s", gSvc[k].pid, msg,
                 ar == 1 ? ", gave up after 30 s" : "");
           gSvc[k].asyncPending = false;
+        }
+      }
+      if (gSvc[k].controlsPending && changed) {
+        char msg[300];
+        int cr = do_controls(task, false, msg, sizeof(msg));
+        if (cr != 1) {
+          logf_("pid %d: %s", gSvc[k].pid, msg);
+          gSvc[k].controlsPending = false;
         }
       }
       mach_port_deallocate(mach_task_self(), task);
@@ -2472,7 +2731,9 @@ static void usage(void) {
           "--no-preset, --no-wide, --no-async, --no-cc, --no-hevc10,\n"
           "         --llrc[=apps] (off by default; apps: chrome, discord, "
           "whatsapp or code-signing identifiers, comma-separated; default "
-          "%s), --no-llrc\n",
+          "%s), --no-llrc,\n"
+          "         --encode-controls (off by default; HEVC intra refresh via "
+          "AverageBitRate sentinel values), --no-encode-controls\n",
           VERSION, kLlrcDefaultApps);
 }
 
@@ -2497,7 +2758,7 @@ int main(int argc, char** argv) {
     return efi_command(cmd + 4, argv[2]);
   }
   bool preset = true, wide = true, async = true, cc = true, hevc10 = true;
-  bool llrc = false;
+  bool llrc = false, controls = false;
   const char* llrcApps = kLlrcDefaultApps;
   uint32_t op = kPresetSpeed;
   unsigned interval = 250;
@@ -2546,6 +2807,10 @@ int main(int argc, char** argv) {
       }
     } else if (!strcmp(argv[i], "--no-llrc"))
       llrc = false;
+    else if (!strcmp(argv[i], "--encode-controls"))
+      controls = true;
+    else if (!strcmp(argv[i], "--no-encode-controls"))
+      controls = false;
     else if (!strcmp(argv[i], "--interval") && i + 1 < argc) {
       long v;
       if (!parse_long(argv[++i], &v)) {
@@ -2558,7 +2823,7 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  setup(preset, op, wide, async, cc, hevc10);
+  setup(preset, op, wide, async, cc, hevc10, controls);
   setup_llrc(llrc, llrcApps);
   if (!strcmp(cmd, "status")) return cmd_status();
   if (!strcmp(cmd, "watch")) {

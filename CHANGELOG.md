@@ -2,13 +2,15 @@
 
 ## [1.95.10] — 2026-12-20 — kexts 3.46.1
 
-The decoders are now 0.3.14, the encoding fix 1.5.3, and the app reads 1.95.10.
+The decoders are now 0.3.14, the encoding fix 1.5.4, and the app reads 1.95.10.
 
 The AV1 and VP9 decoders now attach per-frame HDR metadata to the picture: Dolby Vision RPU and HDR10+ in AV1, plus CleanAperture and pixel aspect ratio in both. They follow the VideoToolbox per-frame HDR property and clear the metadata when it is false. The libaom and libvpx test vectors pass again after the AV1 tile and frame layout fixes and the VP9 session layout fix.
 
 The encoding fix service has an optional clock floor command. It stays off by default, uses selector 258 on the video user client, has a thermal guard, releases the floor when the process exits, and has separate clock tables for Navi 21 and Navi 23. Unit tests cover the packets and guards and send no command to the GPU.
 
 The encoding fix also carries a public VideoToolbox probe that records which private encoder controls AMD accepts. It shows that the temporal-layer, reference-buffer and QP-map keys are refused and that the current temporal compression setting gives one layer.
+
+The encoding fix 1.5.4 adds an off-by-default HEVC intra refresh control (`--encode-controls`), driven by sentinel values on the public `AverageBitRate` property. On an RX 6800 XT with macOS 26.7.4 (25G429), 300 frames at 1080p had one IDR and no later IDR, and the output changed with mode, offset and region while the switch-off output stayed byte-identical. QP map and temporal layers remain unavailable on the HEVC path.
 
 Thanks to Izzy for the video work behind these changes.
 
