@@ -82,6 +82,7 @@
 #include <unistd.h>
 #include <uuid/uuid.h>
 
+#include "clock_floor.h"
 #include "efi.h"
 #include "patches.h"
 
@@ -1609,6 +1610,9 @@ static int cmd_status(void) {
   else
     printf("  gate    unavailable  %s: %s\n", kHevc10GateSysctl,
            strerror(errno));
+  printf(
+      "  clock-floor  off      optional user-space VCN floor: opt in with "
+      "`vcnencodefix clock-floor`\n");
   if (sip_blocks_access())
     printf("  access  REFUSED      %s\n", kSipHint);
   else
@@ -2334,6 +2338,111 @@ static int cmd_watch(unsigned intervalMs) {
   return 0;
 }
 
+// ---- optional clock floor (off by default) ---------------------------------
+// Only the explicit `vcnencodefix clock-floor` command reaches this code. The
+// kext path (VCNEncodeFloor) stays independent.
+static volatile sig_atomic_t gCfStop;
+static void cfStopHandler(int sig) {
+  (void)sig;
+  gCfStop = 1;
+}
+static cf_status cfOpenForWatcher(void* ctx, cf_session** out) {
+  (void)ctx;
+  char why[128];
+  return cf_open_iokit(out, why, sizeof(why));
+}
+
+static int cmd_clock_floor(int argi, int argc, char** argv) {
+  long seconds = 30;
+  double maxTC = (double)CF_DEFAULT_MAX_TEMP_MC / 1000.0;
+  unsigned intervalMs = 1000;
+  uint32_t client = cfClientVcn0;
+  for (int i = argi; i < argc; i++) {
+    if (!strcmp(argv[i], "--seconds") && i + 1 < argc) {
+      if (!parse_long(argv[++i], &seconds) || seconds < 1 || seconds > 86400)
+        return 2;
+    } else if (!strcmp(argv[i], "--max-temp") && i + 1 < argc) {
+      char* end = NULL;
+      maxTC = strtod(argv[++i], &end);
+      if (!end || *end || maxTC < 30.0 || maxTC > 110.0) return 2;
+    } else if (!strcmp(argv[i], "--interval") && i + 1 < argc) {
+      long v;
+      if (!parse_long(argv[++i], &v) || v < 100 || v > 60000) return 2;
+      intervalMs = (unsigned)v;
+    } else if (!strcmp(argv[i], "--client") && i + 1 < argc) {
+      const char* c = argv[++i];
+      if (!strcmp(c, "vcn0"))
+        client = cfClientVcn0;
+      else if (!strcmp(c, "vcn1"))
+        client = cfClientVcn1;
+      else
+        return 2;
+    } else {
+      return 2;
+    }
+  }
+  int32_t maxMC = (int32_t)(maxTC * 1000.0 + 0.5);
+  char why[200] = "";
+  cf_session* s = NULL;
+  cf_status st = cf_open_iokit(&s, why, sizeof(why));
+  if (st != cfOk || !s) {
+    printf("clock-floor: unavailable (%s)\n", why[0] ? why : "cannot open the accelerator");
+    return 1;
+  }
+  uint32_t dev = s->tr.deviceId;
+  const cf_chip* chip = cf_chip_for(dev);
+  uint32_t floor = cf_floor_for(dev);
+  if (!chip || !floor) {
+    printf("clock-floor: device 0x%04x has no validated clock table\n", dev);
+    cf_close(s);
+    return 1;
+  }
+  int notify = -1;
+  int watcher = cf_start_watcher(client, cfOpenForWatcher, NULL, &notify);
+  if (watcher < 0) {
+    printf("clock-floor: cannot start the release watcher, not requesting a floor\n");
+    cf_close(s);
+    return 1;
+  }
+  cf_pm_result pr;
+  st = cf_acquire(s, floor, client, maxMC, &pr);
+  if (st != cfOk) {
+    printf("clock-floor: request refused (%d)\n", (int)st);
+    cf_watcher_done(watcher, notify);
+    cf_close(s);
+    return 1;
+  }
+  printf("clock-floor: %s (0x%04x), VCLK %u MHz, DCLK %u MHz, max %.1f C, %ld s\n",
+         chip->name, dev, cf_vclk_mhz(floor), cf_dclk_mhz(floor), maxTC, seconds);
+  gCfStop = 0;
+  signal(SIGINT, cfStopHandler);
+  signal(SIGTERM, cfStopHandler);
+  time_t start = time(NULL), last = start;
+  int rc = 0;
+  while (!gCfStop) {
+    usleep(intervalMs * 1000u);
+    time_t now = time(NULL);
+    int32_t t = 0;
+    cf_status ts = cf_read_temp(s, &t);
+    if (ts != cfOk || !cf_thermal_ok(t, maxMC)) {
+      printf("clock-floor: thermal guard (%s), releasing\n",
+             ts != cfOk ? "temperature unreadable" : "temperature above limit");
+      rc = 1;
+      break;
+    }
+    if (now - last >= 5) {
+      printf("clock-floor: holding, %d C\n", (int)(t / 1000));
+      last = now;
+    }
+    if (seconds > 0 && now - start >= seconds) break;
+  }
+  cf_status rs = cf_release(s);
+  printf("clock-floor: %s\n", rs == cfOk ? "released" : "release failed");
+  cf_close(s);
+  cf_watcher_done(watcher, notify);
+  return rc;
+}
+
 static void usage(void) {
   fprintf(stderr,
           "vcnencodefix %s\n"
@@ -2354,6 +2463,10 @@ static void usage(void) {
           "(backup first)\n"
           "  vcnencodefix efi-check <config.plist>         show whether the "
           "entry is there (read-only)\n"
+          "  vcnencodefix clock-floor [--seconds N] [--max-temp C]\n"
+          "                                       [--client vcn0|vcn1] [--interval MS]\n"
+          "                                       optional VCN clock floor without a kext \n"
+          "                                       (off by default; thermal guard and death watcher)\n"
           "  vcnencodefix version\n"
           "options: --preset speed|balance|quality (default speed), "
           "--no-preset, --no-wide, --no-async, --no-cc, --no-hevc10,\n"
@@ -2374,6 +2487,7 @@ int main(int argc, char** argv) {
     printf("vcnencodefix %s\n", VERSION);
     return 0;
   }
+  if (!strcmp(cmd, "clock-floor")) return cmd_clock_floor(2, argc, argv);
   if (!strcmp(cmd, "efi-add") || !strcmp(cmd, "efi-remove") ||
       !strcmp(cmd, "efi-check")) {
     if (argc != 3) {
