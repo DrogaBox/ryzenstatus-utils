@@ -2,6 +2,16 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Decoders 0.3.15, loader 1.1.3, encoding fix 1.5.4, GPU sensors 0.9.5 and VCNJpeg 1.0.3
+
+The video decoders 0.3.15 attach Dolby Vision RPU and HDR10+ metadata in AV1 and CleanAperture and pixel aspect ratio in AV1 and VP9 to each shown picture, and clear them when `PropagatePerFrameHDRDisplayMetadata` is false. The libaom and libvpx test vectors pass at 242 of 244 AV1 and 304 of 318 VP9 bit-exact, with 2 AV1 and 14 VP9 streams refused and one damaged VP9 stream failing as expected. The loader kext 1.1.3 lists the new plug-in builds.
+
+The encoding fix 1.5.4 adds an off-by-default `--encode-controls` switch for HEVC intra refresh, using sentinel values on the public `AverageBitRate` property; QP map and temporal layers have no HEVC path and the private keys still return -12900. It also adds the optional `clock-floor` command with selector 258, covered by mock-transport unit tests only. On an RX 6800 XT with macOS 26.7.4 (25G429), 300 frames at 1080p had one IDR and no later IDR, and the switch-off output was byte-identical to the unpatched encoder. The low-latency H.264 table covers all six stable builds.
+
+GPU sensors 0.9.5 reads Polaris, Vega, Radeon VII and RX 5000 cards from PerformanceStatistics without GPUSensors.kext, keeps a start-up power window and ceiling per card, and rejects a MorePowerTool table outside it unless `-gpumpt` is set. Writes stay only on the RX 6800 XT and RX 6900 XT. VCNJpeg 1.0.3 knows five macOS builds; AMD kexts 3.46.1 read every Nuvoton NCT67xx chip and are packaged with these parts.
+
+The video prototypes in `GPU/extras/videotools` add HEVC with alpha and MV-HEVC stereo from ordinary VCN HEVC streams, and a GPU float DIS-like optical flow and interpolation engine on Metal with a C twin. Thanks to Izzy for the ideas and the reference work.
+
 ## Decoders 0.3.14 and loader 1.1.2: AV1 and VP9 pass the libaom and libvpx test vectors
 
 The decoders were run against the official test vectors of libaom and libvpx, 244 AV1 and 318

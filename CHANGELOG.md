@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.95.12] — 2026-12-20 — kexts 3.46.1
+
+The app now reads 1.95.12. The AMD processor kexts are now 3.46.1, the GPU sensors kext 0.9.5, the JPEG kext 1.0.3, the encoding fix 1.5.4, the video decoders 0.3.15 and the loader kext 1.1.3.
+
+The AMD kexts 3.46.1 read every Nuvoton NCT67xx chip that Linux nct6775 lists, show when the power limit is raised or lowered above its start-up value, and check the fan number before using it. With several AMD GPUs, the fan curves follow the card that drives the display or has the fan sensors, never a Navi 22, Navi 24 or unsupported card.
+
+GPUSensors 0.9.5 also reads Polaris, Vega, Radeon VII and RX 5000 cards without GPUSensors.kext, from the PerformanceStatistics property Apple's driver already publishes once per second. It keeps a start-up power window and a ceiling per card, from the RX 6800 to Navi 23, and rejects a MorePowerTool table outside the window unless the Mac boots with `-gpumpt`. Writes stay open only on the RX 6800 XT and RX 6900 XT where the write path was already proven; the other cards and builds are read-only with the reason in the app. Needs a tester on real Polaris, Vega and RX 5000 hardware.
+
+The video decoders 0.3.15 attach Dolby Vision RPU and HDR10+ metadata in AV1 and CleanAperture and pixel aspect ratio in AV1 and VP9 to each shown picture, and clear them when `PropagatePerFrameHDRDisplayMetadata` is false. The libaom and libvpx test vectors still pass at 242 of 244 AV1 and 304 of 318 VP9 bit-exact. VCNJpeg 1.0.3 knows five macOS builds. The low-latency H.264 table of the encoding fix covers all six stable builds.
+
+The encoding fix 1.5.4 adds an optional `clock-floor` command with selector 258, a thermal guard, release on process exit and separate Navi 21 and Navi 23 tables; its tests use a mock transport and send no command to a GPU. It also adds an off-by-default `--encode-controls` switch for HEVC intra refresh, driven by sentinel values on the public `AverageBitRate` property. On an RX 6800 XT with macOS 26.7.4 (25G429), 300 frames at 1080p had one IDR and no later IDR, and the output changed with mode, offset and region while the switch-off output stayed byte-identical. QP map and temporal layers remain unavailable on the HEVC path. A regression test records the Dolby Vision and HDR10+ attachments per frame.
+
+The video prototypes in `GPU/extras/videotools` now make HEVC with alpha and MV-HEVC stereo from ordinary VCN hardware HEVC streams, with a CLI and tests on small PNG sequences. They also include a GPU float DIS-like optical flow and frame interpolation engine on Metal with a C twin, bidirectional flow, interpolation at any phase, and a video CLI that writes 2x or 24->60 fps HEVC with VideoToolbox. On the RX 6800 XT a 1080p pair takes 19.1 ms with the medium preset and 12.7 ms fast. Thanks to Izzy for the video ideas and the reference work behind these changes.
+
+Needs a tester on real hardware: Polaris, Vega and Radeon VII and RX 5000 sensors; the encoding controls and clock floor on builds other than 25G429 and on Navi 23; the stereo clip on an Apple device (iPhone 15 Pro/16 or Vision Pro).
+
 ## [1.95.11] — 2026-12-18 — kexts 3.46.0
 
 The app now reads 1.95.11. The AMD processor kexts stay at 3.46.0, so the CPU kexts on your EFI need no change.
@@ -10,7 +26,6 @@ AV1 videos with 3, 5, 6 or 7 tile columns or rows had the last block of the last
 
 AV1 is now exact on 242 of the 244 streams and VP9 on 304 of 318. The rest are formats the engine cannot do, which the decoders refuse so macOS plays them in software, and one stream that is damaged on purpose. Because they ran on a card under 26.7.4, the installer now marks AV1 and VP9 on 26.7.4 as tested on a GPU.
 
-<<<<<<< HEAD
 The loader kext is now 1.1.2, because it carries the new decoders' signatures.
 
 ## [1.95.10] — 2026-12-17 — kexts 3.46.0
@@ -22,23 +37,6 @@ Disable in AMD Overclocking looked like it did nothing. The kext did send 0x5B a
 The PBO scalar slider showed 10.0x at its lowest point, which is really 1.0x. It now reads 1.0x to 10.0x, written like the active scalar line. After a disable that puts the scalar back to 1.0x, the slider moves there too.
 
 The active limits line now shows the PPT/TDC/EDC limits the SMU really holds, read from its PM table, so it includes limits set by a power profile, the BIOS or another tool. Without a PM table it falls back to the last values this app wrote, and it no longer shows 0 mW when nothing was written. Turning OC mode off does not touch these limits, and the section's description now says so: they stay until you change them or restart.
-
-## Unreleased
-
-RyzenStatus now reads GPU sensors for Polaris, Vega, Radeon VII and RX 5000 cards without GPUSensors.kext. It reads the PerformanceStatistics property Apple's driver already publishes in the IORegistry, once per second, and never touches GPU registers.
-
-Each card is named by its PCI device ID. The temperature is labelled Edge on Polaris and Vega, and Hotspot on RX 5000. Values that IDA proved wrong are hidden: Polaris and Vega power, Vega 20 clocks, and Vega 12 activity. RX 5000 power and clocks are shown because they are real.
-
-Needs a tester on real hardware: Polaris (edge temperature, fan RPM, clocks, activity), Vega 56/64 and Radeon VII (edge temperature, fan RPM, activity; clocks on Vega 56/64), and RX 5000 (hotspot temperature, power, fan RPM, clocks, activity).
-=======
-The encoding fix 1.5.4 adds an off-by-default HEVC intra refresh control (`--encode-controls`), driven by sentinel values on the public `AverageBitRate` property. On an RX 6800 XT with macOS 26.7.4 (25G429), 300 frames at 1080p had one IDR and no later IDR, and the output changed with mode, offset and region while the switch-off output stayed byte-identical. QP map and temporal layers remain unavailable on the HEVC path.
-
-The video prototypes in `GPU/extras/videotools` now make HEVC with alpha and MV-HEVC stereo from ordinary VCN hardware HEVC streams: two single-layer encodes are joined into one two-layer file, with a CLI and tests on small PNG sequences. Thanks to Izzy for the idea of building the layers from the hardware encoder output.
-
-Thanks to Izzy for the video work behind these changes.
->>>>>>> feat/vcn-encode-controls2
-
-The video prototypes now include a GPU float DIS-like optical flow and frame interpolation engine on Metal: pyramid, structure tensor, patch inverse search, densification and variational refinement, with a C twin and per-kernel checks at 1e-3, bidirectional flow, interpolation at any phase, and a video CLI that writes 2x or 24->60 fps HEVC with VideoToolbox. On the RX 6800 XT a 1080p pair takes 19.1 ms with the medium preset (12.7 ms fast). Thanks to Izzy for the idea and the reference work.
 
 ## [1.95.9] — 2026-12-15 — kexts 3.46.0
 

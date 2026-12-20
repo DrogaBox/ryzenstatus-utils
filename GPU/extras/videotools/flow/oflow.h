@@ -1,4 +1,4 @@
-/* oflow.h — flujo DIS float subpíxel e interpolación (pedido 37).
+/* oflow.h — flujo DIS float subpíxel e interpolación.
  * Espejo del pipeline de DISOpticalFlow de OpenCV
  * (ref/dis_flow.cpp, ref/var_ref.cpp) en C puro + gemelos MSL float.
  * La regla de reproducibilidad es ahora: mismo algoritmo, tolerancia

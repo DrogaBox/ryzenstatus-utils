@@ -1,4 +1,4 @@
-/* oflow.c — DIS float subpíxel (pedido 37), espejo del pipeline de
+/* oflow.c — DIS float subpíxel, espejo del pipeline de
  * DISOpticalFlow de OpenCV (ref/dis_flow.cpp 4.x) con la estructura
  * del paper Kroeger et al. CVPR 2016:
  *   pirámide INTER_AREA → spatialGradient → structure tensor →
