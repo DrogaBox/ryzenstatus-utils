@@ -1,0 +1,18 @@
+Dual VCN measurement on RX 6800 XT (Navi 21, 26.7.4 25G429), under the machine lock.
+Tools: izzy-rc2 vtav1test + vtvp9test loaded with our built AV1/VP9 bundles.
+Streams: av1-1-b8-02-allintra.ivf (195 frames, loop 30); vp90-2-02-size-lf-1920x1080.webm (217 frames per pass, loop 5).
+
+Sequential:
+  AV1  2.255 s (1170 frames, 0 mismatches, 0 errors)
+  VP9  3.464 s (1085 frames, 0 mismatches, 0 errors)
+  total 5.719 s
+Parallel (both processes at once):
+  AV1  3.766 s (1170 frames, 0 mismatches, 0 errors)
+  VP9  3.800 s (1085 frames, 0 mismatches, 0 errors)
+  total 3.800 s
+Speedup 1.50x. Both jobs overlap: AV1 runs on VCN0 and the driver schedules
+VP9 on VCN1. The scheduler policy test keeps AV1/legacy pinned to VCN0 and lets
+VP9/HEVC use VCN1 on dual-instance cards; Navi 23 has one instance.
+
+Short run (loop 5 each):
+  sequential 3.995 s; parallel 3.516 s (AV1 0.806 s, VP9 3.516 s).
