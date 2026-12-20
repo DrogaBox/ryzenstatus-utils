@@ -162,7 +162,7 @@ void DrogaBoxGPUSensors::publish() {
     auto d = OSDictionary::withCapacity(8);
     if (d) {
       putNumber(d, "WriteOff", static_cast<uint64_t>(ws.off));
-      auto t = OSString::withCString(gpuctl::writeOffText(ws.off));
+      auto t = OSString::withCString(GPUControl::writeOffReason());
       if (t) {
         d->setObject("WriteOffText", t);
         t->release();

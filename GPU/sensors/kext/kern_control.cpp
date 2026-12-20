@@ -1452,7 +1452,8 @@ void checkRuntime() {
   bool was = gOwner.isOff();
   turnOffLocked(why);
   IOLockUnlock(gStateLock);
-  if (!was) SYSLOG("gpuctl", "writing off: %s", gpuctl::writeOffText(why));
+  if (!was)
+    SYSLOG("gpuctl", "writing off: %s", gpuctl::writeOffText(why, gCardKind));
 }
 
 // One pass: everything there is to do now. Returns when to look again (ms,
@@ -1656,9 +1657,9 @@ void startWriting(const char* library) {
   }
   SYSLOG("gpuctl", "%s: writing %s%s", library,
          refusal == gpuctl::WriteOff::None           ? "closed until armed"
-         : refusal == gpuctl::WriteOff::ReadOnlyCard ? "never (reads only): "
+         :          refusal == gpuctl::WriteOff::ReadOnlyCard ? "never (reads only): "
                                                      : "off: ",
-         gpuctl::writeOffText(refusal));
+         gpuctl::writeOffText(refusal, gCardKind));
 }
 
 }  // namespace
@@ -2111,6 +2112,13 @@ bool GPUControl::closed(uint64_t client, uint32_t* closedFlag) {
   return true;
 }
 
+const char* GPUControl::writeOffReason() {
+  gpuctl::WriteOff off;
+  IOLockLock(gStateLock);
+  off = gWriteOff;
+  IOLockUnlock(gStateLock);
+  return gpuctl::writeOffText(off, gCardKind);
+}
 const char* GPUControl::writeText() {
   if (gStateLock == nullptr) return "off";
   checkRuntime();

@@ -3,6 +3,7 @@
 // every check passed.
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "control_logic.hpp"
 
@@ -1113,18 +1114,36 @@ static void readOnlyCard() {
   check(deviceReadable(0x1002, 0x73BF, 0xC0) &&
             deviceReadable(0x1002, 0x73BF, 0xC1),
         "the RX 6900 XT (C0) and the RX 6800 XT (C1) are read");
-  check(!deviceReadable(0x1002, 0x73BF, 0xC3) &&
-            !deviceReadable(0x1002, 0x73AF, 0xC0) &&
-            !deviceReadable(0x1002, 0x73FF, 0xC1) &&
+  check(deviceReadable(0x1002, 0x73BF, 0xC3) &&
+            deviceReadable(0x1002, 0x73AF, 0xC0) &&
+            deviceReadable(0x1002, 0x73A5, 0xC0) &&
+            deviceReadable(0x1002, 0x73FF, 0xC1) &&
+            deviceReadable(0x1002, 0x73EF, 0xC1) &&
+            deviceReadable(0x1002, 0x73E0, 0xC1) &&
+            !deviceReadable(0x1002, 0x73BF, 0xC2) &&
+            !deviceReadable(0x1002, 0x73DF, 0xC1) &&
             !deviceReadable(0x10DE, 0x73BF, 0xC0),
-        "an RX 6800, a 73AF, a Navi 23 and another vendor are not");
+        "RX 6800, 73AF, 6950 XT and Navi 23 are read; unknown ids are not");
   check(deviceAllowed(0x1002, 0x73BF, 0xC1) &&
             deviceAllowed(0x1002, 0x73BF, 0xC0),
-        "both readable cards may write (0.9.4)");
+        "the RX 6800 XT and RX 6900 XT may write (0.9.4)");
+  check(!deviceAllowed(0x1002, 0x73BF, 0xC3) &&
+            !deviceAllowed(0x1002, 0x73AF, 0xC0) &&
+            !deviceAllowed(0x1002, 0x73A5, 0xC0) &&
+            !deviceAllowed(0x1002, 0x73FF, 0xC1) &&
+            !deviceAllowed(0x1002, 0x73EF, 0xC1),
+        "RX 6800, XTXH, 6950 XT and Navi 23 stay read only");
   for (uint32_t rev = 0; rev <= 0xFF; rev++)
     check(!deviceReadable(0x1002, 0x73BF, rev) ||
-              deviceAllowed(0x1002, 0x73BF, rev),
-          "no readable card is left read-only");
+              deviceAllowed(0x1002, 0x73BF, rev) || rev == 0xC3,
+          "only the RX 6800 revision is readable and not allowed");
+  check(writeOffText(WriteOff::ReadOnlyCard, CardKind::RX6800)[0] != '\0' &&
+            writeOffText(WriteOff::ReadOnlyCard, CardKind::RX6900XTXTXH)[0] != '\0' &&
+            writeOffText(WriteOff::ReadOnlyCard, CardKind::RX6950XT)[0] != '\0' &&
+            writeOffText(WriteOff::ReadOnlyCard, CardKind::RX6600)[0] != '\0' &&
+            strcmp(writeOffText(WriteOff::ReadOnlyCard, CardKind::RX6800),
+                   writeOffText(WriteOff::ReadOnlyCard, CardKind::RX6800XT)) != 0,
+        "each read-only card has its own clear reason");
   WritePrereqs ro{false, 1, 1, true, true, true, true};
   check(staticRefusal(ro) == WriteOff::ReadOnlyCard,
         "a read-only card with everything else in place: ReadOnlyCard");

@@ -203,6 +203,18 @@ What the kext lets a program do, and nothing else:
   worker cannot start, a second power object, teardown), `WriteOff` shows that reason
   instead of 15; the card stays read only. A C0 next to another Navi 21 is two cards:
   `WriteOff` 2 (`NotOneCard`), and the senders still refuse.
+- The RX 6800 (73BF rev C3), the RX 6900 XT XTXH (73AF), the RX 6950 XT (73A5)
+  and Navi 23 (73E0-73EF, 73FF: RX 6600, 6600 XT, 6650 XT) are read-only since
+  0.9.5: the kext routes and reads exactly as on the RX 6800 XT, and writing never
+  opens (`WriteOff` 15, `ReadOnlyCard`), with the card named in `WriteOffText`.
+  Checked statically in the kernel collections: in 15.8.2, 15.8.3, 26.7.3,
+  26.7.4 (25G422, 25G429) the write path starts the same in both libraries, but
+  `set_power_limit`, `set_od_table` and `write_smc_table` use `+0x3f0` / `+0x3d0`
+  in `AMDRadeonX6000HWLibs` and `+0x380` / `+0x360` in `AMDRadeonX6800HWLibs`,
+  so X6800 keeps writing off. 14.8.9 has a stripped symbol table (no
+  `smu_11_0_7_set_power_limit`), so its routes cannot be checked. No clock or
+  fan setter was proven for any of these cards on a real GPU, so all stay read
+  only until one is.
 
 How it sends: the only driver function it calls is `AtiPowerPlayServices::ppCWDDE`, the one
 the framebuffer uses for its own escapes, with two escapes: 0x2a (is the GPU up) and then

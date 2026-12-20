@@ -11,7 +11,9 @@ its video block (VCN 3) can decode AV1 and VP9, and the encoding fix was measure
 
 Also expected to work, never run: the RX 6950 XT and the RX 6900 XT XTXH (device 0x73A5 and
 0x73AF), which need OpenCore to present them as 0x73BF, as they already do to get Apple's
-driver at all. Same for the Radeon Pro W6800 and W6900X.
+driver at all. Same for the Radeon Pro W6800 and W6900X. In `GPUSensors.kext` since 0.9.5
+the RX 6800, RX 6950 XT, RX 6900 XT XTXH and Navi 23 are read-only: readings and the
+control view work, but writing the power limit, clocks or fan curve stays off on them.
 
 Setups that load `AMDRadeonX6800HWLibs` instead of `AMDRadeonX6000HWLibs` (for example with
 NootRX): the encoding kext hooks both libraries (the function it changes is the same code),
@@ -37,7 +39,8 @@ same generation, but nothing in this repository has run on a Navi 23 card:
   `GPUSensors.kext`, `PP_EnableAllPMLogSensors` is only set on Navi 21 cards; if the kext
   is loaded by hand on a Navi 23 card that uses `AMDRadeonX6000HWLibs` or
   `AMDRadeonX6800HWLibs`, the PMLog hook itself does not check the GPU model and would only
-  copy whatever default table the driver fills (never tested on Navi 23).
+  copy whatever default table the driver fills (never tested on Navi 23). Since 0.9.5 GPU
+  control reads Navi 23 cards read-only; writing stays off.
 - **Loader kext (`decode/loader/`):** `VCNVTLoader.kext` and `install/loader.sh` do not
   check the GPU model or touch the AMD driver; the kext only handles AMFI library
   validation for the decoder plug-ins.

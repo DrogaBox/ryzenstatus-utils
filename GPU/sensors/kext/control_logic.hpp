@@ -56,8 +56,12 @@ inline bool deviceAllowed(uint32_t vendor, uint32_t device, uint32_t revision) {
 // stays for a card added here before its writes are allowed.
 inline bool deviceReadable(uint32_t vendor, uint32_t device,
                            uint32_t revision) {
-  return vendor == kVendorAMD && device == 0x73BF &&
-         (revision == 0xC0 || revision == 0xC1);
+  if (vendor != kVendorAMD) return false;
+  if (device == 0x73BF)
+    return revision == 0xC0 || revision == 0xC1 || revision == 0xC3;
+  if (device == 0x73AF || device == 0x73A5) return revision == 0xC0;
+  // Navi 23: RX 6600, 6600 XT, 6650 XT and the other ids of the family.
+  return (device >= 0x73E0 && device <= 0x73EF) || device == 0x73FF;
 }
 
 // The cards whose start-up power limit has its own window. The RX 6600 and
@@ -1332,7 +1336,8 @@ inline WriteOff keptReason(WriteOff kept, WriteOff why) {
   if (kept == WriteOff::ReadOnlyCard && readsStop(why)) return why;
   return kept;
 }
-inline const char* writeOffText(WriteOff w) {
+inline const char* writeOffText(WriteOff w,
+                                CardKind card = CardKind::Unknown) {
   switch (w) {
     case WriteOff::None:
       return "";
@@ -1365,7 +1370,20 @@ inline const char* writeOffText(WriteOff w) {
     case WriteOff::Od8Watchdog:
       return "the fan watchdog put the stock fan back";
     case WriteOff::ReadOnlyCard:
-      return "this card can only be read: writing never opens on it";
+      switch (card) {
+        case CardKind::RX6800:
+          return "RX 6800 (73BF rev C3) can only be read: power, clock and fan writes are not proven on it";
+        case CardKind::RX6900XTXTXH:
+          return "RX 6900 XT XTXH (73AF) can only be read: power, clock and fan writes are not proven on it";
+        case CardKind::RX6950XT:
+          return "RX 6950 XT (73A5) can only be read: power, clock and fan writes are not proven on it";
+        case CardKind::RX6600:
+        case CardKind::RX6650XT:
+        case CardKind::Navi23Other:
+          return "Navi 23 can only be read: its write path is not proven";
+        default:
+          return "this card can only be read: writing never opens on it";
+      }
     case WriteOff::PowerWatchdog:
       return "the watchdog put the start-up power limit back over a raised "
              "one";
