@@ -10,6 +10,8 @@ enum AMDLegacyGPUTests {
         hiddenValues(suite)
         labels(suite)
         malformed(suite)
+        severalCards(suite)
+        kextCards(suite)
         cadence(suite)
     }
 
@@ -159,6 +161,57 @@ enum AMDLegacyGPUTests {
                                          deviceID: 0x67DF, entryID: 42)
         suite.expect(direct?.id == 42 && direct?.temperature == 45 && direct?.deviceUtilizationPercent == 12,
                      "the live parser keeps the registry entry id and reads numbers")
+    }
+
+    private static func severalCards(_ suite: TestSuite) {
+        func accelerator(_ entryID: UInt64, _ deviceID: UInt32, _ temperature: Double?,
+                         vramUsed: Int = 0) -> AMDGPUPerformanceReader.Accelerator {
+            var stats: [String: Any] = ["inUseVidMemoryBytes": NSNumber(value: vramUsed)]
+            if let temperature { stats["Temperature(C)"] = NSNumber(value: temperature) }
+            return .init(entryID: entryID, deviceID: deviceID, statistics: stats)
+        }
+        let twins = AMDGPUPerformanceReader.readings(from: [accelerator(10, 0x67DF, 40, vramUsed: 1_000),
+                                                            accelerator(20, 0x67DF, 60, vramUsed: 2_000)])
+        suite.expect(twins.map(\.id) == [10, 20] && twins.map(\.temperature) == [40, 60],
+                     "two cards of the same model are two readings")
+        suite.expect(twins.map(\.vramUsedBytes) == [1_000, 2_000], "each reading has its own card's memory in use")
+        let oneCard = AMDGPUPerformanceReader.readings(from: [accelerator(10, 0x67DF, nil), accelerator(10, 0x67DF, 41),
+                                                              accelerator(10, 0x67DF, 42)])
+        suite.expect(oneCard.map(\.temperature) == [41], "two accelerators of one card are one reading, the first with values")
+
+        func kextGPU(_ id: Int, _ entryID: UInt64?) -> GPUDeviceSnapshot {
+            GPUDeviceSnapshot(id: id, temperature: 50, power: 0, supportsPower: false, registryEntryID: entryID)
+        }
+        let kext = [kextGPU(0, 10), kextGPU(1, 30), kextGPU(2, 20)]
+        suite.expect(AMDKextGPUCards.withoutReading(kext, readings: twins).map(\.id) == [1],
+                     "a GPU only the kext knows keeps its row, one with a reading is not listed twice")
+        suite.expect(AMDKextGPUCards.withoutReading(kext, readings: []).map(\.id) == [0, 1, 2],
+                     "without readings every kext GPU keeps its row")
+        suite.expect(AMDKextGPUCards.withoutReading([kextGPU(0, nil)], readings: twins).map(\.id) == [0],
+                     "a kext GPU whose card is not known is never hidden")
+    }
+
+    /// The app finds the kext's GPUs by the same device ids the kext takes, read
+    /// here from its source.
+    private static func kextCards(_ suite: TestSuite) {
+        let path = "SMCAMDProcessor_Source/AMDRyzenCPUPowerManagement/AMDGPU.cpp"
+        let source = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+        guard let start = source.range(of: "bool AMDGPUDevice::initFromDevice"),
+              let end = source.range(of: "default:", range: start.upperBound..<source.endIndex),
+              let pattern = try? NSRegularExpression(pattern: "case 0x([0-9A-F]{4})(?: \\.\\.\\. 0x([0-9A-F]{4}))?:") else {
+            suite.expect(false, "\(path) has the kext's list of GPUs")
+            return
+        }
+        let list = String(source[start.upperBound..<end.lowerBound])
+        var ids = Set<UInt32>()
+        for match in pattern.matches(in: list, range: NSRange(list.startIndex..., in: list)) {
+            let bounds = (1...2).compactMap { Range(match.range(at: $0), in: list).flatMap { UInt32(list[$0], radix: 16) } }
+            if let low = bounds.first, let high = bounds.last { ids.formUnion(low...high) }
+        }
+        let differ = (UInt32(0)...0xFFFF).filter { AMDKextGPUCards.kextReads(deviceID: $0) != ids.contains($0) }
+        suite.expect(ids.count > 500 && differ.isEmpty,
+                     "the app and the kext take the same GPU ids: \(differ.prefix(8).map { String($0, radix: 16) })")
+        suite.expect(AMDKextGPUCards.entryIDs(kextCount: 0).isEmpty, "no kext GPUs, no cards")
     }
 
     private static func cadence(_ suite: TestSuite) {

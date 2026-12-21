@@ -686,7 +686,9 @@ private struct SensorsGPUSection: View {
         // Without a GPUSensors reading, show the AMD GPUs read from their
         // IOAccelerator PerformanceStatistics, named by PCI device id.
         let legacyReadings = gpuSensorsService.reading == nil ? monitor.snapshot.legacyGPUReadings : []
-        let showLegacy = !legacyReadings.isEmpty
+        // A GPU only the kext knows keeps its row beside them.
+        let kextOnlyGPUs = AMDKextGPUCards.withoutReading(monitor.snapshot.gpuDevices, readings: legacyReadings)
+        let showsFallback = legacyReadings.isEmpty && kextOnlyGPUs.isEmpty
         // Without kext GPU devices the generic GPU temperature is
         // PerformanceStatistics' Temperature(C) or the hottest SMC TG
         // key, which this platform's SMC plug-in fills from that same
@@ -698,77 +700,75 @@ private struct SensorsGPUSection: View {
             : gpuExtraRows.filter { $0.id != GPUSensorsRow.hotspotID }
         Section {
             DisclosureGroup(isExpanded: $isExpanded) {
-                if showLegacy {
-                    ForEach(legacyReadings) { reading in
-                        VStack(alignment: .leading, spacing: 2) {
+                ForEach(legacyReadings) { reading in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Image(systemName: "display")
+                                .foregroundColor(.orange)
+                                .frame(width: 24)
+                            Text(reading.displayName)
+                                .font(.subheadline)
+                            Spacer()
+                        }
+                        HStack {
+                            Image(systemName: "thermometer.snowflake")
+                                .frame(width: 24)
+                                .foregroundColor(.secondary)
+                            Text(reading.temperatureLabel(strings))
+                            Spacer()
+                            Text(reading.temperature.map(formatTemp) ?? "—")
+                                .font(.system(.body, design: .monospaced))
+                        }
+                        if let power = reading.powerWatts {
                             HStack {
-                                Image(systemName: "display")
-                                    .foregroundColor(.orange)
-                                    .frame(width: 24)
-                                Text(reading.displayName)
-                                    .font(.subheadline)
-                                Spacer()
-                            }
-                            HStack {
-                                Image(systemName: "thermometer.snowflake")
+                                Image(systemName: "bolt")
                                     .frame(width: 24)
                                     .foregroundColor(.secondary)
-                                Text(reading.temperatureLabel(strings))
+                                Text(strings.power)
                                 Spacer()
-                                Text(reading.temperature.map(formatTemp) ?? "—")
+                                Text(MetricFormat.fixed(power, decimals: 1, unit: "W"))
                                     .font(.system(.body, design: .monospaced))
                             }
-                            if let power = reading.powerWatts {
-                                HStack {
-                                    Image(systemName: "bolt")
-                                        .frame(width: 24)
-                                        .foregroundColor(.secondary)
-                                    Text(strings.power)
-                                    Spacer()
-                                    Text(MetricFormat.fixed(power, decimals: 1, unit: "W"))
-                                        .font(.system(.body, design: .monospaced))
-                                }
-                            }
                         }
-                        .padding(.vertical, 2)
                     }
-                } else if !monitor.snapshot.gpuDevices.isEmpty {
-                    // Kext GPU devices (selectors 27-30)
-                    ForEach(monitor.snapshot.gpuDevices) { gpu in
-                        VStack(alignment: .leading, spacing: 2) {
+                    .padding(.vertical, 2)
+                }
+                // Kext GPU devices (selectors 27-30)
+                ForEach(kextOnlyGPUs) { gpu in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Image(systemName: "display")
+                                .foregroundColor(.orange)
+                                .frame(width: 24)
+                            Text(String(format: strings.gpuDeviceFormat, gpu.id))
+                                .font(.subheadline)
+                            Spacer()
+                        }
+                        HStack {
+                            Image(systemName: "thermometer.snowflake")
+                                .frame(width: 24)
+                                .foregroundColor(.secondary)
+                            Text(strings.temperature)
+                            Spacer()
+                            // The kext reports 0 for a reading it does not have.
+                            Text(gpu.temperature > 0 ? formatTemp(gpu.temperature) : "—")
+                                .font(.system(.body, design: .monospaced))
+                        }
+                        if gpu.supportsPower {
                             HStack {
-                                Image(systemName: "display")
-                                    .foregroundColor(.orange)
-                                    .frame(width: 24)
-                                Text(String(format: strings.gpuDeviceFormat, gpu.id))
-                                    .font(.subheadline)
-                                Spacer()
-                            }
-                            HStack {
-                                Image(systemName: "thermometer.snowflake")
+                                Image(systemName: "bolt")
                                     .frame(width: 24)
                                     .foregroundColor(.secondary)
-                                Text(strings.temperature)
+                                Text(strings.power)
                                 Spacer()
-                                // The kext reports 0 for a reading it does not have.
-                                Text(gpu.temperature > 0 ? formatTemp(gpu.temperature) : "—")
+                                Text(gpu.power > 0 ? MetricFormat.fixed(gpu.power, decimals: 1, unit: "W") : "—")
                                     .font(.system(.body, design: .monospaced))
                             }
-                            if gpu.supportsPower {
-                                HStack {
-                                    Image(systemName: "bolt")
-                                        .frame(width: 24)
-                                        .foregroundColor(.secondary)
-                                    Text(strings.power)
-                                    Spacer()
-                                    Text(gpu.power > 0 ? MetricFormat.fixed(gpu.power, decimals: 1, unit: "W") : "—")
-                                        .font(.system(.body, design: .monospaced))
-                                }
-                            }
                         }
-                        .padding(.vertical, 2)
                     }
-                } else {
+                    .padding(.vertical, 2)
+                }
+                if showsFallback {
                     // Fallback: show monitor snapshot GPU data ONLY when no discrete kext devices detected
                     if let hotspot = gpuHotspotRow {
                         SensorRow(name: hotspot.label, value: gpuExtraText(hotspot), icon: gpuExtraIcon(hotspot.value))
@@ -817,11 +817,11 @@ private struct SensorsGPUSection: View {
                     Text(strings.gpuSection)
                         .font(.headline)
                     Spacer()
-                    let kextCount = monitor.snapshot.gpuDevices.count
                     let fanCount = (monitor.snapshot.gpuFan ?? 0) > 0 ? 1 : 0
                     let fallbackTemperatureCount = (gpuHotspotRow != nil || monitor.snapshot.gpuTemperature != nil) ? 1 : 0
                     let legacyRowCount = legacyReadings.reduce(0) { $0 + 1 + ($1.powerWatts != nil ? 1 : 0) }
-                    let totalGpuCount = fanCount + gpuExtraShown.count + (showLegacy ? (legacyRowCount + smcRows.count) : (kextCount > 0 ? (kextCount + smcRows.count) : (smcRows.count + fallbackTemperatureCount)))
+                    let totalGpuCount = fanCount + gpuExtraShown.count + legacyRowCount + kextOnlyGPUs.count
+                        + smcRows.count + (showsFallback ? fallbackTemperatureCount : 0)
                     Text(strings.sensorCount(totalGpuCount))
                         .font(.caption)
                         .foregroundColor(.secondary)

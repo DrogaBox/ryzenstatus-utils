@@ -1416,6 +1416,7 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
                     let temps = ProcessorModel.shared.gpuCache.temperatures
                     let powers = ProcessorModel.shared.gpuCache.powers
                     let capabilities = ProcessorModel.shared.gpuCache.capabilities
+                    let entryIDs = ProcessorModel.shared.gpuCache.entryIDs
                     var devices: [GPUDeviceSnapshot] = []
                     for i in 0..<gpuCount {
                         let temp = i < temps.count ? temps[i] : 0
@@ -1427,7 +1428,8 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
                         let supportsPower = i < capabilities.count
                             ? (capabilities[i] & 0x01) != 0
                             : power > 0
-                        devices.append(GPUDeviceSnapshot(id: i, temperature: temp, power: power, supportsPower: supportsPower))
+                        devices.append(GPUDeviceSnapshot(id: i, temperature: temp, power: power, supportsPower: supportsPower,
+                                                         registryEntryID: i < entryIDs.count ? entryIDs[i] : nil))
                     }
                     next.gpuDevices = devices
 

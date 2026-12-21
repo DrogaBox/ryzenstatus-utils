@@ -53,6 +53,7 @@ enum AMDGPUFamily: String, Equatable, Sendable {
 /// One AMD GPU read from its IOAccelerator PerformanceStatistics. Only values
 /// proven real for that family are present; a hidden key is nil, never 0.
 struct AMDGPUReading: Equatable, Identifiable, Sendable {
+    /// The registry entry id of the card's PCI device, one per card.
     let id: UInt64
     let deviceID: UInt32
     let family: AMDGPUFamily
@@ -173,23 +174,88 @@ enum AMDGPUPerformanceReader {
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"),
                                            &iterator) == kIOReturnSuccess else { return [] }
         defer { IOObjectRelease(iterator) }
-        var readings: [AMDGPUReading] = []
-        var seenDeviceIDs = Set<UInt32>()
+        var accelerators: [Accelerator] = []
         while case let entry = IOIteratorNext(iterator), entry != 0 {
             defer { IOObjectRelease(entry) }
             guard let ref = IORegistryEntryCreateCFProperty(entry, "PerformanceStatistics" as CFString,
                                                             kCFAllocatorDefault, 0),
                   let stats = ref.takeRetainedValue() as? [String: Any],
-                  let deviceID = GPUControlCardDevice.deviceID(from: entry, depth: 4),
-                  !seenDeviceIDs.contains(deviceID) else { continue }
-            var entryID: UInt64 = 0
-            IORegistryEntryGetRegistryEntryID(entry, &entryID)
-            guard let reading = AMDGPUReading.parse(performanceStatistics: stats,
-                                                    deviceID: deviceID, entryID: entryID) else { continue }
-            seenDeviceIDs.insert(deviceID)
+                  let card = GPUControlCardDevice.card(from: entry, depth: 4) else { continue }
+            accelerators.append(Accelerator(entryID: card.entryID, deviceID: card.deviceID, statistics: stats))
+        }
+        return readings(from: accelerators)
+    }
+
+    /// One IOAccelerator service, with the ids of the card it belongs to.
+    struct Accelerator {
+        let entryID: UInt64
+        let deviceID: UInt32
+        let statistics: [String: Any]
+    }
+
+    /// One reading per card, from its first accelerator that has one. Cards
+    /// are told apart by registry entry, so two of the same model are two.
+    static func readings(from accelerators: [Accelerator]) -> [AMDGPUReading] {
+        var readings: [AMDGPUReading] = []
+        var seen = Set<UInt64>()
+        for accelerator in accelerators where !seen.contains(accelerator.entryID) {
+            guard let reading = AMDGPUReading.parse(performanceStatistics: accelerator.statistics,
+                                                    deviceID: accelerator.deviceID,
+                                                    entryID: accelerator.entryID) else { continue }
+            seen.insert(accelerator.entryID)
             readings.append(reading)
         }
         return readings
+    }
+}
+
+/// Which card each GPU of the processor kext is. The kext (selectors 27-30)
+/// numbers its GPUs and gives no other identity, but it takes them in the
+/// order of the same service match made here, once, when it starts.
+enum AMDKextGPUCards {
+    /// The registry entry ids of the kext's GPUs, in its order. Empty when
+    /// the cards found here are not as many as the kext reports: a guess
+    /// could put one card's row under another.
+    static func entryIDs(kextCount: Int) -> [UInt64] {
+        var iterator: io_iterator_t = 0
+        guard kextCount > 0,
+              IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOPCIDevice"),
+                                           &iterator) == kIOReturnSuccess else { return [] }
+        defer { IOObjectRelease(iterator) }
+        var ids: [UInt64] = []
+        while case let entry = IOIteratorNext(iterator), entry != 0 {
+            defer { IOObjectRelease(entry) }
+            guard isDisplay(entry), let card = GPUControlCardDevice.card(from: entry, depth: 0),
+                  kextReads(deviceID: card.deviceID) else { continue }
+            ids.append(card.entryID)
+        }
+        return ids.count == kextCount ? ids : []
+    }
+
+    /// The device ids AMDGPUDevice::initFromDevice takes.
+    static func kextReads(deviceID: UInt32) -> Bool {
+        switch deviceID {
+        case 0x6600...0x666F, 0x66A0...0x66AF, 0x6780...0x683F, 0x6860...0x687F, 0x6900...0x693F, 0x694C...0x694F,
+             0x6980...0x699F, 0x69A0...0x69AF, 0x7300...0x73FF,
+             0x15D8, 0x15DD, 0x15E7, 0x1636, 0x1638, 0x164C:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// The kext GPUs that have no reading of their own, to list beside the
+    /// readings. A kext GPU whose card is not known counts as one of them.
+    static func withoutReading(_ devices: [GPUDeviceSnapshot], readings: [AMDGPUReading]) -> [GPUDeviceSnapshot] {
+        let read = Set(readings.map(\.id))
+        return devices.filter { device in device.registryEntryID.map { !read.contains($0) } ?? true }
+    }
+
+    /// PCI base class 3, a display controller.
+    private static func isDisplay(_ entry: io_registry_entry_t) -> Bool {
+        let raw = IORegistryEntryCreateCFProperty(entry, "class-code" as CFString, kCFAllocatorDefault, 0)
+        guard let data = raw?.takeRetainedValue() as? Data, data.count >= 3 else { return false }
+        return data[data.startIndex + 2] == 0x03
     }
 }
 

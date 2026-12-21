@@ -400,6 +400,7 @@ actor ProcessorModel {
         private var _temperatures: [Double] = []
         private var _powers: [Double] = []
         private var _capabilities: [UInt8] = []
+        private var _entryIDs: [UInt64] = []
 
         var count: Int {
             lock.lock(); defer { lock.unlock() }; return _count
@@ -413,12 +414,18 @@ actor ProcessorModel {
         var capabilities: [UInt8] {
             lock.lock(); defer { lock.unlock() }; return _capabilities
         }
-        func update(count: Int, temperatures: [Double], powers: [Double], capabilities: [UInt8] = []) {
+        /// The registry entry id of each GPU's PCI device; empty when unknown.
+        var entryIDs: [UInt64] {
+            lock.lock(); defer { lock.unlock() }; return _entryIDs
+        }
+        func update(count: Int, temperatures: [Double], powers: [Double], capabilities: [UInt8] = [],
+                    entryIDs: [UInt64] = []) {
             lock.lock()
             _count = count
             _temperatures = temperatures
             _powers = powers
             _capabilities = capabilities
+            _entryIDs = entryIDs
             lock.unlock()
         }
     }
@@ -1553,9 +1560,16 @@ actor ProcessorModel {
         return raw.map { UInt8(truncatingIfNeeded: $0) }
     }
 
+    /// The registry entry ids of the kext's GPUs, looked up once per GPU
+    /// count: the kext makes its list when it starts and keeps it.
+    private var kextGPUEntryIDs: (count: Int, ids: [UInt64]) = (0, [])
+
     /// Refresh cached kext GPU data. Call from actor context.
     func refreshKextGPUStats() {
         let count = getKextGPUCount()
+        if kextGPUEntryIDs.count != count {
+            kextGPUEntryIDs = (count, AMDKextGPUCards.entryIDs(kextCount: count))
+        }
         guard count > 0 else {
             gpuCache.update(count: 0, temperatures: [], powers: [])
             return
@@ -1566,7 +1580,8 @@ actor ProcessorModel {
         let powers = getKextGPUPowers().map(Double.init)
         let capabilities = getKextGPUCapabilities()
 
-        gpuCache.update(count: min(count, 16), temperatures: temps, powers: powers, capabilities: capabilities)
+        gpuCache.update(count: min(count, 16), temperatures: temps, powers: powers, capabilities: capabilities,
+                        entryIDs: kextGPUEntryIDs.ids)
     }
 
     // MARK: - GPU Statistics (via IOAcceleratorCache — single shared IOKit iterator)
