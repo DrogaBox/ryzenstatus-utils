@@ -663,7 +663,9 @@ static void decode_and_emit(State* s, VTVideoDecoderFrame frame,
       c.has_dvrpu = false;
     }
     vt_color_attach(out, &c);
-    vt_geometry_attach(out, noHDR ? NULL : &s->lastGeom);
+    // lastGeom is of the last shown frame: a hidden frame alone can have
+    // another size, so its picture gets no geometry.
+    vt_geometry_attach(out, noHDR || !shown ? NULL : &s->lastGeom);
   }
   double decode = now_ms() - started;
   // A sample with only a hidden frame carries another frame's time: it is

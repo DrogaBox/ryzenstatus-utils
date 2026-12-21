@@ -44,6 +44,8 @@
 //      AV1 takes the stream's values before the format description's, VP9
 //      the format description's before the stream's, each value on its own;
 //      a picture with no colour from either loses what an earlier one left.
+//      A sample of only a hidden frame does not get the geometry of the last
+//      shown frame.
 //
 // usage: plugintest   (exit status 0 = pass)
 #include <CoreFoundation/CoreFoundation.h>
@@ -707,6 +709,14 @@ static void color_tests(void) {
              CFDictionaryGetValue(
                  par, kCVImageBufferPixelAspectRatioVerticalSpacingKey));
   if (par) CFRelease(par);
+  // The stand-in's shown and hidden frames share one buffer, so what the
+  // shown frame left on it is there when the hidden one is handed back.
+  CMSampleBufferRef hiddenAlone = sample(6);
+  dec_decode_frame(dec, NULL, hiddenAlone, 0, NULL);
+  CFRelease(hiddenAlone);
+  expect("a sample of only a hidden frame gets no geometry of the last shown one",
+         has_bytes(kCVImageBufferPixelAspectRatioKey, NULL, 0) &&
+             has_bytes(kCVImageBufferCleanApertureKey, NULL, 0));
   CFDictionaryRef sup = NULL;
   dec_copy_supported_properties(dec, &sup);
   expect("the supported properties list it as read-write",
