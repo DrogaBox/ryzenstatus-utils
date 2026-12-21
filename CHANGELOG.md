@@ -1,20 +1,20 @@
 # Changelog
 
-## [1.95.12] — 2026-12-20 — kexts 3.46.1
+## [1.95.12] — 2026-12-21 — kexts 3.46.1
 
-The app now reads 1.95.12. The AMD processor kexts are now 3.46.1, the GPU sensors kext 0.9.5, the JPEG kext 1.0.3, the encoding fix 1.5.4, the video decoders 0.3.15 and the loader kext 1.1.3.
+The app now reads 1.95.12 and comes with new kexts, so the ones on your EFI need an update this time: 3.46.1 for the AMD processor kexts, 0.9.5 for GPUSensors, 1.0.3 for VCNJpeg and 1.1.3 for the decoder loader.
 
-The AMD kexts 3.46.1 read every Nuvoton NCT67xx chip that Linux nct6775 lists, show when the power limit is raised or lowered above its start-up value, and check the fan number before using it. With several AMD GPUs, the fan curves follow the card that drives the display or has the fan sensors, never a Navi 22, Navi 24 or unsupported card.
+If you have a Polaris, Vega, Radeon VII or RX 5000 card, the app can now show its temperature, power, fan, clocks and load. You don't need GPUSensors.kext for this: Apple's driver already publishes those numbers once a second and the app reads them. I don't own any of these cards, so if you do, please tell me whether the values look right.
 
-GPUSensors 0.9.5 also reads Polaris, Vega, Radeon VII and RX 5000 cards without GPUSensors.kext, from the PerformanceStatistics property Apple's driver already publishes once per second. It keeps a start-up power window and a ceiling per card, from the RX 6800 to Navi 23, and rejects a MorePowerTool table outside the window unless the Mac boots with `-gpumpt`. Writes stay open only on the RX 6800 XT and RX 6900 XT where the write path was already proven; the other cards and builds are read-only with the reason in the app. Needs a tester on real Polaris, Vega and RX 5000 hardware.
+The processor kexts now read every Nuvoton NCT67xx chip that Linux knows, so more boards should show their fans and voltages. If the power limit was raised or lowered from its start-up value, the app says so. With more than one AMD GPU, the fan curves follow the card that drives the display or has the fan sensors.
 
-The video decoders 0.3.15 attach Dolby Vision RPU and HDR10+ metadata in AV1 and CleanAperture and pixel aspect ratio in AV1 and VP9 to each shown picture, and clear them when `PropagatePerFrameHDRDisplayMetadata` is false. The libaom and libvpx test vectors still pass at 242 of 244 AV1 and 304 of 318 VP9 bit-exact. VCNJpeg 1.0.3 knows five macOS builds. The low-latency H.264 table of the encoding fix covers all six stable builds.
+GPUSensors now knows the normal power range of each RX 6000 card instead of using the RX 6800 XT range for all of them. Changing the power limit, clocks or fans still works only on the RX 6800 XT and RX 6900 XT, the two cards where it was tried. The others are read only, and the app says why. If you use a MorePowerTool table outside the normal range of your card, start the Mac with `-gpumpt`.
 
-The encoding fix 1.5.4 adds an optional `clock-floor` command with selector 258, a thermal guard, release on process exit and separate Navi 21 and Navi 23 tables; its tests use a mock transport and send no command to a GPU. It also adds an off-by-default `--encode-controls` switch for HEVC intra refresh, driven by sentinel values on the public `AverageBitRate` property. On an RX 6800 XT with macOS 26.7.4 (25G429), 300 frames at 1080p had one IDR and no later IDR, and the output changed with mode, offset and region while the switch-off output stayed byte-identical. QP map and temporal layers remain unavailable on the HEVC path. A regression test records the Dolby Vision and HDR10+ attachments per frame.
+The GPU video decoders are now 0.3.15. Dolby Vision and HDR10+ data in AV1 videos reaches the player with every frame. I checked it on eight test clips and on a real Dolby Vision profile 10 file. AV1 and VP9 videos with a crop or non-square pixels also carry that information now. The official test videos give the same results as in 1.95.11.
 
-The video prototypes in `GPU/extras/videotools` now make HEVC with alpha and MV-HEVC stereo from ordinary VCN hardware HEVC streams, with a CLI and tests on small PNG sequences. They also include a GPU float DIS-like optical flow and frame interpolation engine on Metal with a C twin, bidirectional flow, interpolation at any phase, and a video CLI that writes 2x or 24->60 fps HEVC with VideoToolbox. On the RX 6800 XT a 1080p pair takes 19.1 ms with the medium preset and 12.7 ms fast. Thanks to Izzy for the video ideas and the reference work behind these changes.
+The encoding fix is now 1.5.4. It has two new options, both off unless you turn them on from the command line. One spreads HEVC key frames over several pictures, which avoids the bitrate jumps that hurt live streaming. The other keeps the video engine from dropping to low clocks while it encodes. The first one was tested on an RX 6800 XT with 26.7.4; the second one has not run on a real card yet.
 
-Needs a tester on real hardware: Polaris, Vega and Radeon VII and RX 5000 sensors; the encoding controls and clock floor on builds other than 25G429 and on Navi 23; the stereo clip on an Apple device (iPhone 15 Pro/16 or Vision Pro).
+The source also has new video tools to try, which are not part of the app. They make HEVC video with transparency and 3D video with the AMD encoder, and turn 24 fps video into 60 fps on the GPU. Thanks to Izzy for the video ideas and the reference work behind all this.
 
 ## [1.95.11] — 2026-12-18 — kexts 3.46.0
 
