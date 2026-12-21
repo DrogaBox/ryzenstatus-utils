@@ -441,10 +441,10 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
 
         // Feed the fan curves' GPU source from the card that is actually
         // driving the display (or the one with fan sensors), never from a
-        // Navi 22/24 or unsupported card, and only with a real reading: SMU7
-        // reports 255 for an invalid sample and a failed read leaves 0, and
-        // either would replace the value the app last sent through selector
-        // 103. With several AMD GPUs the old first-in-bus-order choice could
+        // Navi 22 that drives no display, a Navi 24 or an unsupported card,
+        // and only with a real reading: SMU7 reports 255 for an invalid sample
+        // and a failed read leaves 0, and either would replace the value the
+        // app last sent through selector 103. With several AMD GPUs the old first-in-bus-order choice could
         // follow an unused second card.
         if (provider->gpuCount > 0) {
             GPUFanSource::Candidate candidates[16] = {};

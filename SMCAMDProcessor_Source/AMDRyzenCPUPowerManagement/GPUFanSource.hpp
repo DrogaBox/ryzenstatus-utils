@@ -4,9 +4,10 @@
 //
 //  Which GPU feeds the fan curves' GPU temperature source (selector 103's
 //  fallback, gpuTempC). No kernel headers, so host tests build it directly.
-//  The chosen card must be supported, must drive the display or carry fan
-//  sensors, and is never a Navi 22 or Navi 24 (macOS has no driver for
-//  either, and their raw thermal register is not a usable sensor here).
+//  The chosen card must be supported and must drive the display or carry fan
+//  sensors. A Navi 22 counts only when it drives the display: Apple has no
+//  driver for it, so one that nothing drives is not the card in use. A Navi 24
+//  never counts: AMDGPUDevice does not take it, so there is no reading.
 //
 #ifndef AMDRyzenCPUPowerManagement_GPUFanSource_hpp
 #define AMDRyzenCPUPowerManagement_GPUFanSource_hpp
@@ -21,10 +22,13 @@ struct Candidate {
     bool hasFanSensor;   // discrete card with a usable temperature sensor
 };
 
-// Valid AMDGPUDevice ids, minus Navi 22 (0x73C0..0x73DF) and Navi 24
-// (0x7420..0x7424, 0x743F, which AMDGPUDevice does not take at all).
+// RX 6700, 6700 XT and 6750 XT.
+inline bool isNavi22(uint16_t id) { return id >= 0x73C0 && id <= 0x73DF; }
+
+// Ids whose temperature AMDGPUDevice reads. Navi 22 is in its Navi family,
+// with the thermal register (THM_TCON_CUR_TMP) Navi 21 and 23 have. Navi 24
+// (0x7420..0x7424, 0x743F) is not taken by AMDGPUDevice at all.
 inline bool supported(uint16_t id) {
-    if (id >= 0x73C0 && id <= 0x73DF) return false;  // Navi 22
     if ((id >= 0x7420 && id <= 0x7424) || id == 0x743F) return false;  // Navi 24
     if (id >= 0x6780 && id <= 0x679F) return true;   // Tahiti
     if (id >= 0x6800 && id <= 0x681F) return true;   // Pitcairn
@@ -48,20 +52,22 @@ inline bool supported(uint16_t id) {
         (id >= 0x7340 && id <= 0x734F) ||           // Navi 14
         (id >= 0x7360 && id <= 0x736F) ||           // Navi 12
         (id >= 0x73A0 && id <= 0x73BF) ||           // Navi 21
+        isNavi22(id) ||
         (id >= 0x73E0 && id <= 0x73EF) || id == 0x73FF)  // Navi 23
         return true;
     return false;
 }
 
 // A card may feed the fan curve when it is supported and either drives the
-// display or has fan sensors.
+// display or has fan sensors; a Navi 22 only when it drives the display.
 inline bool eligible(const Candidate &c) {
-    return supported(c.deviceID) && (c.drivesDisplay || c.hasFanSensor);
+    if (!supported(c.deviceID)) return false;
+    return c.drivesDisplay || (c.hasFanSensor && !isNavi22(c.deviceID));
 }
 
 // Index of the card that feeds the fan curve, or -1 when none qualifies.
 // A card driving the display wins over a headless one; among equals the
-// first in bus order wins. Navi 22/24 and unsupported cards never qualify.
+// first in bus order wins.
 inline int pick(const Candidate *list, uint32_t count) {
     if (list == nullptr) return -1;
     for (uint32_t i = 0; i < count; i++) {
