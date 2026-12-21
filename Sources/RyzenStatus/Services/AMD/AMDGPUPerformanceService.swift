@@ -64,6 +64,7 @@ struct AMDGPUReading: Equatable, Identifiable, Sendable {
     let activityPercent: Double?
     let deviceUtilizationPercent: Double?
     let vramFreeBytes: UInt64?
+    let vramUsedBytes: UInt64?
 
     var displayName: String { String(format: "GPU 0x%04X", deviceID) }
 
@@ -96,14 +97,15 @@ struct AMDGPUReading: Equatable, Identifiable, Sendable {
         let activity = family.activityIsReal
             ? plausiblePercent(number(values["GPU Activity(%)"])) : nil
         let utilization = plausiblePercent(number(values["Device Utilization %"]))
-        let vramFree = plausibleVramFree(values["vramFreeBytes"])
+        let vramFree = plausibleVramBytes(values["vramFreeBytes"])
+        let vramUsed = plausibleVramBytes(values["inUseVidMemoryBytes"])
         guard temperature != nil || power != nil || fan != nil || core != nil || memory != nil
                 || activity != nil || utilization != nil || vramFree != nil else { return nil }
         return AMDGPUReading(id: entryID, deviceID: deviceID, family: family,
                              temperature: temperature, powerWatts: power, fanRPM: fan,
                              coreClockMHz: core, memoryClockMHz: memory,
                              activityPercent: activity, deviceUtilizationPercent: utilization,
-                             vramFreeBytes: vramFree)
+                             vramFreeBytes: vramFree, vramUsedBytes: vramUsed)
     }
 
     /// IORegistry keeps PCI ids as four little-endian bytes, or as a number.
@@ -152,7 +154,7 @@ struct AMDGPUReading: Equatable, Identifiable, Sendable {
         return value
     }
 
-    private static func plausibleVramFree(_ raw: Any?) -> UInt64? {
+    private static func plausibleVramBytes(_ raw: Any?) -> UInt64? {
         let value: UInt64?
         if let number = raw as? NSNumber { value = number.uint64Value }
         else if let number = raw as? UInt64 { value = number }
@@ -237,9 +239,10 @@ final class AMDGPUPerformanceService: ObservableObject, @unchecked Sendable {
     @MainActor func start() {
         clients += 1
         guard clients == 1 else { return }
-        _ = readingsIfNeeded()
+        // The first read too runs on the queue: it walks the registry, which
+        // must not hold the main thread.
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + Self.pollInterval, repeating: Self.pollInterval,
+        timer.schedule(deadline: .now(), repeating: Self.pollInterval,
                        leeway: .milliseconds(250))
         timer.setEventHandler { [weak self] in
             _ = self?.readingsIfNeeded()

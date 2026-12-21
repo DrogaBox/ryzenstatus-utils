@@ -1575,14 +1575,15 @@ actor ProcessorModel {
     /// The cache throttles IOKit walks to once per 500ms; this call is cheap
     /// when called more frequently (returns cached snapshot).
     private func updateGPUStatsCache() async {
-        let s   = await IOAcceleratorCache.shared.snapshot().values
-        let amd = AMDGPUPerformanceService.shared.readingsIfNeeded()
-        let primary = amd.first
+        let primary = AMDGPUPerformanceService.shared.readingsIfNeeded().first
         let temp: Float
         let power: Float
         let util: Float
         let freq: Float
         let rawFan: Float
+        let vram: Float
+        // Every value comes from one card: with several GPUs the first reading
+        // and the shared cache's accelerator can be different ones.
         if let primary {
             // The family-aware reader hides values IDA proved wrong (Polaris
             // and Vega power, Vega 20 clocks, Vega 12 activity).
@@ -1591,14 +1592,16 @@ actor ProcessorModel {
             util = Float(primary.deviceUtilizationPercent ?? primary.activityPercent ?? 0)
             freq = Float(primary.coreClockMHz ?? 0)
             rawFan = Float(primary.fanRPM ?? 0)
+            vram = Float(primary.vramUsedBytes ?? 0)
         } else {
+            let s = await IOAcceleratorCache.shared.snapshot().values
             temp = (s["Temperature(C)"] as? NSNumber)?.floatValue ?? (s["Temperature(C)"] as? Float) ?? 0
             power = (s["Total Power(W)"] as? NSNumber)?.floatValue ?? (s["Total Power(W)"] as? Float) ?? 0
             util = (s["Device Utilization %"] as? NSNumber)?.floatValue ?? 0
             freq = (s["Core Clock(MHz)"] as? NSNumber)?.floatValue ?? 0
             rawFan = (s["Fan Speed(RPM)"] as? NSNumber)?.floatValue ?? 0
+            vram = (s["inUseVidMemoryBytes"] as? NSNumber)?.floatValue ?? 0
         }
-        let vram = (s["inUseVidMemoryBytes"] as? NSNumber)?.floatValue ?? 0
         // Show the real reading whenever it is plausible.
         // The old temp<50 gate fabricated "0 RPM" for GPUs idling below 50 °C.
         let fan = (rawFan > 0 && rawFan < 10_000) ? rawFan : 0
