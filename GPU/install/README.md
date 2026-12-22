@@ -102,7 +102,8 @@ sudo install/decoders.sh repair           # only if check tells you to
 
 The MPEG-2, VC-1 and MPEG-4 plug-ins are built and the loader kext lists them, but they are
 installed only with `--legacy` (or `VCNVT_LEGACY_DECODERS=1`; `install.sh
---with-legacy-decoders` passes it on). They have not run through VideoToolbox on a GPU yet.
+--with-legacy-decoders` passes it on). They work with the video drivers of macOS 15.8.2, 15.8.3
+and 26.7.2 to 26.7.4, and have not run through VideoToolbox on a GPU yet.
 With `--legacy`, `check` also looks at the `legacy` column of `validated-builds.json`, and
 `install` puts all five plug-ins in place. Without `--legacy`, `install` and `repair` take off
 the three if an earlier install with `--legacy` left them, and `check` reports them (a warning,
