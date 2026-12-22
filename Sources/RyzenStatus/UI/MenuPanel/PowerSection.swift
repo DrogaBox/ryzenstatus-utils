@@ -8,7 +8,7 @@ import SwiftUI
 /// a Mac that reports nothing shows a short note instead.
 struct PowerSection: View {
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject private var monitor = SystemMonitor.shared
+    @ObservedObject private var monitor = PanelMonitorFeed.shared
     @Environment(\.colorScheme) private var colorScheme
     var collapsible = true
     @AppStorage(DefaultsKey.monitorGraphPower) private var showGraph = true

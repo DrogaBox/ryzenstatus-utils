@@ -16,6 +16,16 @@ calls through its dispatch table (machine idle, choose CPU). A call site
 whose handler cannot be identified fails the check. Every function of this
 binary the roots reach through direct calls and tail calls is checked too.
 
+Not covered, and not needed: the user client methods (the per-core load of
+selector 6 among them) and the kext's timers, which use float freely. They
+run in thread context. A method called from the app runs on the app's own
+thread, inside a system call the app made through a C function, and the
+x86_64 calling convention already lets any call change every xmm, ymm and
+x87 register, so the compiler keeps nothing in them across it. If the thread
+is switched out half way, xnu saves its live FPU registers with it
+(fpu_switch_context in osfmk/i386/fpu.c) and loads them back on the next use
+(fpnoextflt). An fxsave around those methods would protect nothing.
+
 Limits: indirect calls (function pointers, such as the kernel's
 wrmsr_carefully) are not followed and are only counted, and code outside this
 binary (the kernel, other kexts) is not checked.

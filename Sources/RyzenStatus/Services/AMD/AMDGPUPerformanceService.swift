@@ -184,24 +184,15 @@ struct AMDGPUReading: Equatable, Identifiable, Sendable {
     }
 }
 
-/// Enumerates AMD IOAccelerator services and parses their PerformanceStatistics.
+/// Parses the PerformanceStatistics of the AMD IOAccelerator services.
 /// No registers are touched: only IORegistry properties Apple already publishes.
 enum AMDGPUPerformanceReader {
     static func readAll() -> [AMDGPUReading] {
-        var iterator: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"),
-                                           &iterator) == kIOReturnSuccess else { return [] }
-        defer { IOObjectRelease(iterator) }
-        var accelerators: [Accelerator] = []
-        while case let entry = IOIteratorNext(iterator), entry != 0 {
-            defer { IOObjectRelease(entry) }
-            guard let ref = IORegistryEntryCreateCFProperty(entry, "PerformanceStatistics" as CFString,
-                                                            kCFAllocatorDefault, 0),
-                  let stats = ref.takeRetainedValue() as? [String: Any],
-                  let card = GPUControlCardDevice.card(from: entry, depth: 4) else { continue }
-            accelerators.append(Accelerator(entryID: card.entryID, deviceID: card.deviceID, statistics: stats))
-        }
-        return readings(from: accelerators)
+        readings(from: AcceleratorStatistics.shared.current().compactMap { service in
+            service.card.map {
+                Accelerator(entryID: $0.entryID, deviceID: $0.deviceID, statistics: service.statistics)
+            }
+        })
     }
 
     /// One IOAccelerator service, with the ids of the card it belongs to.

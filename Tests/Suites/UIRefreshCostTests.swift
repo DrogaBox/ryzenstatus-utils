@@ -22,8 +22,10 @@ import SwiftUI
 enum UIRefreshCostTests {
     static let childFlag = "--ui-refresh-cost"
 
-    /// The scenarios the child knows, in the order the suite runs them.
-    static let scenarios = ["system", "network", "disk", "sensors"]
+    /// The scenarios the child knows, in the order the suite runs them. The
+    /// sensor page keeps working after its window is ordered out, so whatever
+    /// runs behind it in the same process is charged for it: it goes last.
+    static let scenarios = ["system", "closed", "network", "disk", "sensors"]
 
     /// Main run loop wakes per published snapshot, at most. A page that only
     /// redraws when a snapshot lands measures 9 to 16 wakes per tick here
@@ -32,6 +34,13 @@ enum UIRefreshCostTests {
     /// redraws each display frame instead, hundreds of wakes per second, so
     /// the budget catches it with room to spare for slower machines.
     static let maxMainWakesPerTick = 30.0
+
+    /// What the System section may cost after its window closed, as a share of
+    /// what it costs on screen. Each alone in its process, two runs of 15 s on
+    /// a Ryzen 9 5900XT: 9.8 and 9.5 ms of CPU per second open, 0.24 and 0.26
+    /// closed (3 %), and 9.9 and 9.7 closed with the feed left on. An empty
+    /// window takes 0.19.
+    static let maxClosedShare = 0.2
 
     static let sandboxProfile = """
     (version 1)
@@ -122,6 +131,14 @@ enum UIRefreshCostTests {
             suite.expect(result.ticks >= 4, "\(scenario): the child published a snapshot every second (\(result.ticks))")
             suite.expect(result.mainWakesPerTick <= maxMainWakesPerTick,
                          "\(scenario): a monitor tick wakes the main run loop a few times, not every display frame (\(String(format: "%.1f", result.mainWakesPerTick)) per tick)")
+        }
+        // The menu panel's popover keeps its views when it closes, and the
+        // menu bar keeps the monitor ticking behind it all day.
+        if let open = results.first(where: { $0.scenario == "system" }),
+           let closed = results.first(where: { $0.scenario == "closed" }) {
+            let share = closed.cpuMillisecondsPerSecond / max(open.cpuMillisecondsPerSecond, 0.001)
+            suite.expect(share <= maxClosedShare,
+                         "a closed panel does not follow the monitor (\(String(format: "%.0f", share * 100)) % of the open one's CPU time)")
         }
     }
 
@@ -229,6 +246,13 @@ enum UIRefreshCostTests {
             // the panel's own scroll view that re-measures its height.
             root = AnyView(DetachedPanelTab(tab: scenario))
             size = NSSize(width: 332, height: 760)
+        case "closed", "closed-following":
+            // The menu panel after its popover closed: the same views in a
+            // window that was ordered out. `closed-following`, not in
+            // `scenarios`, leaves the feed on, which is what the panel did
+            // while its sections observed the monitor directly.
+            root = AnyView(DetachedPanelTab(tab: "system"))
+            size = NSSize(width: 332, height: 760)
         case "empty":
             // Not in `scenarios`: what the window and AppKit cost on their own.
             root = AnyView(Color.clear)
@@ -278,7 +302,20 @@ enum UIRefreshCostTests {
             return ticks
         }
 
+        PanelMonitorFeed.shared.surfaceShown()
+        var feedShown = true
+        defer { if feedShown { PanelMonitorFeed.shared.surfaceHidden() } }
+
         _ = spin(3) // first layout, onAppear work, caches
+
+        if scenario.hasPrefix("closed") {
+            window.orderOut(nil)
+            if scenario == "closed" {
+                PanelMonitorFeed.shared.surfaceHidden()
+                feedShown = false
+            }
+            _ = spin(2) // what closing itself sets off
+        }
 
         let wakes = MainRunLoopWakeCounter()
         let cpuBefore = processCPUSeconds()

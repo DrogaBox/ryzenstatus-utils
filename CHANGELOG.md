@@ -10,6 +10,8 @@ The processor kexts now read every Nuvoton NCT67xx chip that Linux knows, so mor
 
 GPUSensors now knows the normal power range of each RX 6000 card instead of using the RX 6800 XT range for all of them. Changing the power limit, clocks or fans still works only on the RX 6800 XT and RX 6900 XT, the two cards where it was tried. The others are read only, and the app says why. If you use a MorePowerTool table outside the normal range of your card, start the Mac with `-gpumpt`.
 
+"Allow changes after restart too" now checks the GPU tool again before every try at startup, not only before the first one, and its text says that the permission covers every program on the Mac. If you already have it on, turn it off and on again to get the new check.
+
 There are two more power profiles to choose when the Mac starts: `gpuprofile=1` is 3D full screen and `gpuprofile=4` is video, next to 0, 2 and 16. Without that boot argument nothing changes. I checked in Apple's driver that both reach the card as the same profiles Linux uses. A test kext set the video one on my RX 6800 XT last month: the card took it, but video didn't decode faster. The 3D one hasn't run on my card yet, so I don't know how much it changes in games.
 
 On the RX 6600, 6600 XT and 6650 XT, GPUSensors now asks Apple's driver for every reading it has, as it already did on the RX 6800 and 6900. That adds the memory and voltage regulator temperatures, two more voltages, the reason the card is slowing down and a few more clocks. I read in the driver that it works the same way on those cards, but I don't own one, so tell me if a number looks wrong. The installer accepts those cards too.
@@ -19,6 +21,10 @@ The GPU video decoders are now 0.3.16. Dolby Vision and HDR10+ data in AV1 video
 The optional MPEG-2, VC-1 and MPEG-4 decoders can now be installed on macOS 15.8.2 and 15.8.3 too. wh0ami7 reports the three working on an RX 6900 XT with 15.8.3, using his own build. I compared Apple's driver in those versions with the one in 26.7.3 and everything these decoders use is the same, but my build hasn't run on a Mac with 15.8 yet. They stay off on 14.8.9, where the driver is different. Thanks to wh0ami7 for this, for the two power profiles and for the RX 6600 readings.
 
 Scrolling and mouse clicks no longer pass through the app's main thread. Before, when the app was busy for a moment, the wheel and the clicks of the whole Mac waited for it. This covers smooth scrolling, Dock clicks, mouse button shortcuts, window gestures and the radial menu.
+
+The app also does less when you are not looking at it. After you closed the panel, its sections kept redrawing every second as if it were still open, and used the same CPU. Now they stop when it closes and catch up when you open it again. The numbers from the GPU driver are now read once a second instead of twice.
+
+If you open a second copy of the app while one is running, for example the one on the disk image, it now shows the copy that was already open and closes itself. Before, the two of them ran at the same time and undid each other's fan and power changes. If you put a new version over the app while it runs and open it, the old one quits by itself and the new one takes its place. This works from this version on: an older copy still doesn't notice.
 
 The encoding fix is now 1.5.5. Its background service used to go through every running process 100 times per second, even with nothing to do. Now it sleeps until a program starts, and uses about 17 times less CPU. It also has two new options, both off unless you turn them on from the command line. One spreads HEVC key frames over several pictures, which avoids the bitrate jumps that hurt live streaming. The other keeps the video engine from dropping to low clocks while it encodes. The first one was tested on an RX 6800 XT with 26.7.4; the second one has not run on a real card yet.
 

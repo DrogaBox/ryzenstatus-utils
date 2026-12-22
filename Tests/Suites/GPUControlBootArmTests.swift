@@ -13,6 +13,7 @@ enum GPUControlBootArmTests {
         plistAndCommands(suite)
         installedCheck(suite)
         scriptRuns(suite)
+        toolChangesBetweenTries(suite)
         pageRules(suite)
         strings(suite)
     }
@@ -30,7 +31,7 @@ enum GPUControlBootArmTests {
                      "a system daemon, root's folder")
 
         let script = GPUControlBootArm.script()
-        suite.expect(script.contains("tool='/Library/PrivilegedHelperTools/gpucontrol'") && script.contains("\"$tool\" arm"),
+        suite.expect(script.contains("tool='/Library/PrivilegedHelperTools/gpucontrol'") && script.contains("\"$copy\" arm"),
                      "the same fixed command as the button")
         suite.expect(script.contains("identifier \"com.droga.gpucontrol\"") && script.contains("-perm +022")
                         && script.contains("-perm +6000") && script.contains("-user 0"),
@@ -142,6 +143,69 @@ enum GPUControlBootArmTests {
         suite.expect(!ran(), "no tool (the GPU commands removed): nothing runs, no error")
     }
 
+    /// The tool passes the first try and changes before the second. The
+    /// stand-in is a shell signed ad hoc: "tool arm" runs the file "arm" of
+    /// the working folder, which notes the try, changes the installed tool and
+    /// fails, so the script wants to try again.
+    private static func toolChangesBetweenTries(_ suite: TestSuite) {
+        let fm = FileManager.default
+        let quoted = GPUControlBootArm.shellQuoted
+        let root = fm.temporaryDirectory.appendingPathComponent("gpu-boot-swap-\(UUID().uuidString)")
+        let folder = root.appendingPathComponent("bin").path
+        let work = root.appendingPathComponent("work").path
+        let tool = folder + "/tool", good = work + "/good", other = work + "/other", log = work + "/log"
+        let identifier = "com.ryzenstatus.tests.bootarm"
+        defer { try? fm.removeItem(at: root) }
+        do {
+            for path in [folder, work] {
+                try fm.createDirectory(atPath: path, withIntermediateDirectories: true,
+                                       attributes: [.posixPermissions: 0o755])
+            }
+            try fm.copyItem(atPath: "/bin/bash", toPath: good)
+            try fm.copyItem(atPath: "/bin/bash", toPath: other)
+        } catch {
+            suite.expect(false, "the stand-in tools: \(error)")
+            return
+        }
+        guard Shell.run("/usr/bin/codesign", ["-s", "-", "-f", "-i", identifier, good]).status == 0,
+              Shell.run("/usr/bin/codesign", ["-s", "-", "-f", "-i", "com.example.other", other]).status == 0 else {
+            suite.expect(false, "the stand-in tools could not be signed")
+            return
+        }
+
+        /// One line per time the tool ran: the program and its folder's mode.
+        func tries(_ change: String) -> [String] {
+            _ = Shell.run("/bin/sh", ["-c", "/bin/chmod 0755 \(quoted(folder)); /bin/rm -f \(quoted(tool)) \(quoted(log)); /bin/cp \(quoted(good)) \(quoted(tool))"])
+            let arm = "echo \"$BASH $(/usr/bin/stat -f %Lp \"${BASH%/*}\")\" >> log\ntool=\(quoted(tool))\n\(change)\nexit 1\n"
+            try? arm.write(toFile: work + "/arm", atomically: true, encoding: .utf8)
+            let script = GPUControlBootArm.script(tool: tool, folders: [folder, root.path], ownerUID: getuid(),
+                                                  identifier: identifier, tries: 3, pause: 0)
+            let status = Shell.run("/bin/sh", ["-c", "cd \(quoted(work)) || exit 9\n" + script]).status
+            suite.expect(status == 0, "the script ends quietly (status \(status))")
+            return ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+        }
+
+        let unchanged = tries(":")
+        suite.expect(unchanged.count == 3, "a sound tool that is not ready is tried again (\(unchanged.count) of 3)")
+        suite.expect(unchanged.allSatisfy { $0.hasSuffix("/gpucontrol 700") && !$0.hasPrefix(folder) },
+                     "what runs is a copy in a folder closed to everyone else (\(unchanged))")
+        suite.expect(unchanged.allSatisfy { line in
+            line.split(separator: " ").first.map { !fm.fileExists(atPath: ($0 as NSString).deletingLastPathComponent) } ?? false
+        }, "and every copy is removed with its folder")
+
+        for (what, change) in [
+            ("replaced by another program", "/bin/rm -f \"$tool\"; /bin/cp other \"$tool\""),
+            ("edited after it was signed", "/bin/chmod u+w \"$tool\"; /bin/dd if=/dev/zero of=\"$tool\" bs=65536 seek=1 count=$(($(/usr/bin/stat -f %z \"$tool\") / 65536 - 1)) conv=notrunc 2>/dev/null"),
+            ("replaced by a link to a good one", "/bin/rm -f \"$tool\"; /bin/ln -s \"$PWD/good\" \"$tool\""),
+            ("made writable by others", "/bin/chmod o+w \"$tool\""),
+            ("in a folder made writable by its group", "/bin/chmod g+w \"${tool%/*}\""),
+            ("removed", "/bin/rm -f \"$tool\""),
+        ] {
+            let count = tries(change).count
+            suite.expect(count == 1, "a tool \(what) between two tries is not run again (ran \(count) times)")
+        }
+    }
+
     private static func pageRules(_ suite: TestSuite) {
         var input = GPUControlPageInput(facts: nil, state: .closed, snapshot: nil)
         input.armTool = .missing
@@ -173,6 +237,8 @@ enum GPUControlBootArmTests {
             let table = FeatureStrings.gpuControlBoot(language).all
             suite.expect(table.count == english.count && table.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty },
                          "\(language.rawValue): every text is there")
+            suite.expect(FeatureStrings.gpuControlBoot(language).footer.contains("Mac"),
+                         "\(language.rawValue): the footer says the option is for every program on this Mac")
             suite.expect(table.allSatisfy { !$0.contains("%") }, "\(language.rawValue): no placeholders")
             if language != .enUS {
                 let same = zip(table, english).filter { $0.0 == $0.1 && $0.0.count > 8 }.map(\.0)
@@ -184,7 +250,8 @@ enum GPUControlBootArmTests {
         suite.expect(es.readyWarning.contains("cualquier programa de este Mac")
                         && GPUControlBootStrings.enUS.readyWarning.contains("any program on this Mac"),
                      "the warning still says any program can change it")
-        suite.expect(es.footer.contains("una sola vez") && es.footer.contains("no cierra"),
-                     "the footer says it asks once and what turning it off leaves open")
+        suite.expect(es.footer.contains("una sola vez") && es.footer.contains("no cierra")
+                        && es.footer.contains("cualquier otro programa de este Mac"),
+                     "the footer says it asks once, for which programs, and what turning it off leaves open")
     }
 }

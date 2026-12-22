@@ -15,6 +15,7 @@ import QuartzCore
 @main
 struct MetricsTests {
     static func main() {
+        ScratchDefaults.replaceStandard()
         if CommandLine.arguments.contains(UIRefreshCostTests.childFlag) {
             UIRefreshCostTests.childMain()
         }
@@ -888,9 +889,7 @@ struct MetricsTests {
                                                              stringFor: { _ in nil })
         expect(!uninstalledInverter.invertVertical && !uninstalledInverter.invertHorizontal,
                "an uninstalled inverter flips nothing even with its switches left on")
-        let linearName = "com.ryzenstatus.tests.linear-lines.\(UUID().uuidString)"
-        let linearDefaults = UserDefaults(suiteName: linearName)!
-        defer { linearDefaults.removePersistentDomain(forName: linearName) }
+        let linearDefaults = ScratchDefaults.make("linear-lines")
         var exceptionChecks = 0
         let excepted = { () -> Bool in exceptionChecks += 1; return true }
         let allowed = { () -> Bool in exceptionChecks += 1; return false }
@@ -1668,9 +1667,8 @@ struct MetricsTests {
         expect(registeredDefaults[DefaultsKey.switcherWindowShortcut] as? String
                == GlobalShortcut.switcherWindowDefault.storageValue,
                "switcher window shortcut defaults to Cmd+Grave")
-        let shortcutSuite = "ryzenstatus.tests.switcher.shortcut"
-        if let migrationDefaults = UserDefaults(suiteName: shortcutSuite) {
-            migrationDefaults.removePersistentDomain(forName: shortcutSuite)
+        do {
+            let migrationDefaults = ScratchDefaults.make("switcher-shortcut")
             migrationDefaults.set("control+option+command:50", forKey: DefaultsKey.switcherWindowShortcut)
             Defaults.migrateLegacySwitcherWindowShortcut(in: migrationDefaults)
             expect(migrationDefaults.string(forKey: DefaultsKey.switcherWindowShortcut)
@@ -1720,9 +1718,6 @@ struct MetricsTests {
             expect(migrationDefaults.string(forKey: DefaultsKey.panelUtilityOrder)
                    == "homebrew,screenshot,cleaner",
                    "utility migration preserves a screenshot position already chosen")
-            migrationDefaults.removePersistentDomain(forName: shortcutSuite)
-        } else {
-            expect(false, "test suite defaults are available")
         }
         expect(registeredDefaults[DefaultsKey.switcherIconRowMode] as? Bool == false,
                "App Switcher icon-row mode is optional")
@@ -2018,8 +2013,7 @@ struct MetricsTests {
                && !MenuBarMetricAppearance.allowed(for: .cpuTemperature).contains(.iconValue),
                "no symbol for readings that would share it (no GPU symbol; one thermometer for CPU and GPU)")
         do {
-            let suite = UserDefaults(suiteName: "menubar-style-read-test")!
-            suite.removePersistentDomain(forName: "menubar-style-read-test")
+            let suite = ScratchDefaults.make("menubar-style-read")
             suite.set("pie", forKey: MenuBarMetric.network.styleKey)
             suite.set("histogram", forKey: MenuBarMetric.gpu.styleKey)
             suite.set("bars", forKey: MenuBarMetric.cpuTemperature.styleKey)
@@ -2030,7 +2024,6 @@ struct MetricsTests {
             expect(MenuBarMetricAppearance.stored(for: .cpuTemperature, in: suite) == .values
                    && MenuBarMetricAppearance.stored(for: .cpu, in: suite) == .values,
                    "a style a metric does not offer falls back to its default; classic reads as values")
-            suite.removePersistentDomain(forName: "menubar-style-read-test")
         }
         do {
             // The renderer read one stored value differently per metric;
@@ -2085,10 +2078,9 @@ struct MetricsTests {
             let expected: [MenuBarMetric: MenuBarMetricAppearance] = [
                 .cpu: .histogram, .gpu: .pie, .memory: .pie, .network: .sparkline, .diskUsage: .values,
             ]
-            func check(_ name: String, _ path: String) {
-                let suite = UserDefaults(suiteName: name)!
+            func check(_ suite: UserDefaults, _ name: String, _ path: String) {
                 MenuBarStyleMigration.runIfNeeded(in: suite)
-                let saved = suite.persistentDomain(forName: name) ?? [:]
+                let saved = suite.persistentDomain(forName: ScratchDefaults.domain(name)) ?? [:]
                 for metric in MenuBarMetric.allCases {
                     let old = expected[metric] ?? MenuBarMetricAppearance.defaultStyle(for: metric)
                     expect(MenuBarMetricAppearance.stored(for: metric, in: suite) == old,
@@ -2099,30 +2091,27 @@ struct MetricsTests {
                 expect(suite.bool(forKey: MenuBarStyleMigration.markerKey)
                        && suite.object(forKey: DefaultsKey.menuBarMetricAppearance) == nil,
                        "\(path): converted once, the old global style gone")
-                suite.removePersistentDomain(forName: name)
             }
-            let direct = UserDefaults(suiteName: "menubar-upgrade-direct-test")!
-            direct.removePersistentDomain(forName: "menubar-upgrade-direct-test")
+            let direct = ScratchDefaults.make("menubar-upgrade-direct")
             direct.set("pie", forKey: DefaultsKey.menuBarMetricAppearance)
             direct.set("histogram", forKey: MenuBarMetric.cpu.styleKey)
-            check("menubar-upgrade-direct-test", "straight from an old build")
+            check(direct, "menubar-upgrade-direct", "straight from an old build")
             // What PR 101's conversion leaves for the same saved values: the
             // five styles in its own vocabulary and its marker (its test pins
             // that it writes no other style key).
-            let through = UserDefaults(suiteName: "menubar-upgrade-through-test")!
-            through.removePersistentDomain(forName: "menubar-upgrade-through-test")
+            let through = ScratchDefaults.make("menubar-upgrade-through")
             through.set("histogram", forKey: MenuBarMetric.cpu.styleKey)
             through.set("pie", forKey: MenuBarMetric.gpu.styleKey)
             through.set("pie", forKey: MenuBarMetric.memory.styleKey)
             through.set("sparkline", forKey: MenuBarMetric.network.styleKey)
             through.set("values", forKey: MenuBarMetric.diskUsage.styleKey)
             through.set(true, forKey: MenuBarStyleMigration.markerKey)
-            check("menubar-upgrade-through-test", "through the first conversion")
+            check(through, "menubar-upgrade-through", "through the first conversion")
         }
         do {
             // Usage and temperature combine only while the usage is text, so
             // a graph never comes back as a second "CPU 23% 58°" block.
-            var settings = MenuBarRenderSettings.current(defaults: UserDefaults(suiteName: "menubar-settings-test")!)
+            var settings = MenuBarRenderSettings.current(defaults: ScratchDefaults.make("menubar-settings"))
             settings.combineTemperatures = true
             settings.styles[.cpu] = .values
             settings.styles[.gpu] = .sparkline
@@ -2147,8 +2136,7 @@ struct MetricsTests {
             memory.reset()
             expect(memory.compactReserve(key: "unit", value: "58°") == "88°",
                    "after a settings change (°F to °C) the width memory starts over")
-            let suite = UserDefaults(suiteName: "menubar-drawn-with-usage-test")!
-            suite.removePersistentDomain(forName: "menubar-drawn-with-usage-test")
+            let suite = ScratchDefaults.make("menubar-drawn-with-usage")
             suite.set(true, forKey: DefaultsKey.menuBarCombineTemperatures)
             suite.set(true, forKey: DefaultsKey.menuBarCPU)
             suite.set(true, forKey: DefaultsKey.menuBarCPUTemperature)
@@ -2164,7 +2152,6 @@ struct MetricsTests {
             suite.set(GPUTemperatureSource.memory.rawValue, forKey: DefaultsKey.gpuTemperatureSource)
             expect(!MenuBarMetricAppearance.drawnWithUsage(.gpuTemperature, in: suite),
                    "a VRAM reading keeps its own block, so its style menu stays active")
-            suite.removePersistentDomain(forName: "menubar-drawn-with-usage-test")
         }
         do {
             // The tests run on the main thread, which the memory requires.
@@ -2200,8 +2187,7 @@ struct MetricsTests {
         do {
             // The status item rewrites its title only when the render key
             // changes, so everything that changes the pixels must change it.
-            let suite = UserDefaults(suiteName: "menubar-title-key-test")!
-            suite.removePersistentDomain(forName: "menubar-title-key-test")
+            let suite = ScratchDefaults.make("menubar-title-key")
             var settings = MenuBarRenderSettings.current(defaults: suite)
             settings.styles[.cpu] = .values
             var snapshot = SystemSnapshot()
@@ -2251,14 +2237,12 @@ struct MetricsTests {
                    "values are highlighted from the bar thresholds, and only with the option on")
             expect(key(settings, below) == key(settings, above) && key(highlight, below) != key(highlight, above),
                    "crossing a threshold repaints a value whose text did not change")
-            suite.removePersistentDomain(forName: "menubar-title-key-test")
         }
         do {
             // Settings (drawnWithUsage) and the renderer (combinesTemperature)
             // each encode when a temperature rides in its usage block; they
             // must agree on every combination, the GPU temperature source too.
-            let name = "menubar-combine-agreement-test"
-            let suite = UserDefaults(suiteName: name)!
+            let suite = ScratchDefaults.make("menubar-combine-agreement")
             let pairs: [(usage: MenuBarMetric, temperature: MenuBarMetric, component: MenuBarComponent)] = [
                 (.cpu, .cpuTemperature, .cpu), (.gpu, .gpuTemperature, .gpu), (.battery, .batteryTemperature, .battery),
             ]
@@ -2270,7 +2254,7 @@ struct MetricsTests {
                         for temperaturePinned in [false, true] {
                             for style in [MenuBarMetricAppearance.values, .inline, .valueOnly, .sparkline] {
                                 for source in GPUTemperatureSource.allCases {
-                                    suite.removePersistentDomain(forName: name)
+                                    suite.removePersistentDomain(forName: ScratchDefaults.domain("menubar-combine-agreement"))
                                     suite.set(combine, forKey: DefaultsKey.menuBarCombineTemperatures)
                                     suite.set(usagePinned, forKey: pair.usage.defaultsKey)
                                     suite.set(temperaturePinned, forKey: pair.temperature.defaultsKey)
@@ -2290,7 +2274,6 @@ struct MetricsTests {
                     }
                 }
             }
-            suite.removePersistentDomain(forName: name)
             expect(checked == 288 && disagreements.isEmpty,
                    "Settings and the renderer agree on when a temperature joins its usage (got \(disagreements))")
         }
@@ -2299,9 +2282,7 @@ struct MetricsTests {
             // reading, labelled "GPU". The temperature still keeps its own
             // block, exactly as with combine off, and is never folded into
             // the GPU usage block.
-            let name = "menubar-vram-silent-test"
-            let suite = UserDefaults(suiteName: name)!
-            suite.removePersistentDomain(forName: name)
+            let suite = ScratchDefaults.make("menubar-vram-silent")
             var settings = MenuBarRenderSettings.current(defaults: suite)
             settings.styles[.gpu] = .values
             settings.styles[.gpuTemperature] = .values
@@ -2322,7 +2303,6 @@ struct MetricsTests {
                    "with the macOS source, combine folds the GPU temperature into the usage block")
             expect(key(combine: true, source: .memory) == key(combine: false, source: .memory),
                    "with VRAM chosen and the kext silent, the fallback temperature keeps its own block")
-            suite.removePersistentDomain(forName: name)
         }
         expectClose(MenuBarUsageBarSupport.memoryFraction(used: 3, total: 4) ?? -1, 0.75,
                     "menu bar memory bars use the current used fraction")
@@ -3784,8 +3764,8 @@ struct MetricsTests {
         expect(Defaults.sanitizedMixerHeadphonesDisconnectVolumePercent(0)
                == Defaults.minimumMixerHeadphonesDisconnectVolumePercent,
                "headphone disconnect protection lowers the speakers, it never silences them")
-        if let silent = UserDefaults(suiteName: "ryzenstatus.tests.mixer.headphones") {
-            silent.removePersistentDomain(forName: "ryzenstatus.tests.mixer.headphones")
+        do {
+            let silent = ScratchDefaults.make("mixer-headphones")
             silent.set(0, forKey: DefaultsKey.mixerHeadphonesDisconnectVolumePercent)
             Defaults.migrateSilentHeadphonesDisconnectVolume(in: silent)
             expect(silent.integer(forKey: DefaultsKey.mixerHeadphonesDisconnectVolumePercent)
@@ -3795,7 +3775,6 @@ struct MetricsTests {
             Defaults.migrateSilentHeadphonesDisconnectVolume(in: silent)
             expect(silent.integer(forKey: DefaultsKey.mixerHeadphonesDisconnectVolumePercent) == 60,
                    "a chosen headphone volume survives the migration")
-            silent.removePersistentDomain(forName: "ryzenstatus.tests.mixer.headphones")
         }
         expect(SecureInputSupport.holder(isEnabled: false, read: .holder(42), ownPid: 99,
                                          runningApp: { _ in ("App", 42) }, isProcessAlive: { _ in true }) == .off,
@@ -8949,8 +8928,7 @@ struct MetricsTests {
         do {
             // A backup written before the per-metric styles existed carries
             // only the old global style; importing it converts again.
-            let suite = UserDefaults(suiteName: "menubar-style-import-test")!
-            suite.removePersistentDomain(forName: "menubar-style-import-test")
+            let suite = ScratchDefaults.make("menubar-style-import")
             MenuBarStyleMigration.applyAfterImport([DefaultsKey.menuBarMetricAppearance: "bars"], to: suite)
             expect(suite.string(forKey: MenuBarMetric.cpu.styleKey) == "bars"
                    && suite.string(forKey: MenuBarMetric.network.styleKey) == "sparkline",
@@ -9000,7 +8978,6 @@ struct MetricsTests {
             expect(MenuBarMetricAppearance.stored(for: .cpu, in: suite) == .values
                    && MenuBarMetricAppearance.stored(for: .gpu, in: suite) == .sparkline,
                    "a stored style reads as what the metric draws, so its picker is never blank")
-            suite.removePersistentDomain(forName: "menubar-style-import-test")
         }
         expect(backupKeys.contains(DefaultsKey.launchAtLoginWanted),
                "the launch at login choice travels with the settings backup")
@@ -9564,8 +9541,8 @@ struct MetricsTests {
         expect(marquee.phase == .idle, "Marquee reset sets phase back to idle")
 
         // 5. Defaults Migration v6
-        let testSuiteName = "com.ryzenstatus.test.nowplaying.defaults.\(UUID().uuidString)"
-        if let testDefaults = UserDefaults(suiteName: testSuiteName) {
+        do {
+            let testDefaults = ScratchDefaults.make("nowplaying-menubar")
             testDefaults.set(false, forKey: DefaultsKey.nowPlayingMenuBarText)
             Defaults.migrateLegacyNowPlayingMenuBarMode(in: testDefaults)
             expect(testDefaults.object(forKey: DefaultsKey.nowPlayingMenuBarText) == nil,
@@ -9577,8 +9554,6 @@ struct MetricsTests {
             Defaults.migrateLegacyNowPlayingMenuBarMode(in: testDefaults)
             expect(testDefaults.integer(forKey: DefaultsKey.nowPlayingMenuBarMode) == NowPlayingMenuBarMode.iconOnly.rawValue,
                    "migrateLegacyNowPlayingMenuBarMode is idempotent")
-
-            testDefaults.removePersistentDomain(forName: testSuiteName)
         }
 
         // 6. Kaset Integration & JSON Protocol
@@ -13914,9 +13889,7 @@ struct MetricsTests {
                     }
 
                     // Hearts, the hourglass, gold and what is found are kept.
-                    let suite = "RyzenStatusRPGTests"
-                    let defaults = UserDefaults(suiteName: suite) ?? .standard
-                    defaults.removePersistentDomain(forName: suite)
+                    let defaults = ScratchDefaults.make("mascot-rpg")
                     MainActor.assumeIsolated {
                         let state = NotchMascotRPGState(defaults: defaults)
                         expect(state.heartContainers == 3 && state.currentHearts == 3 && state.hourglassVitality == 100
@@ -13951,7 +13924,6 @@ struct MetricsTests {
                         expect(NotchMascotRPG.heartContainers(forLevel: 1) == 3 && NotchMascotRPG.heartContainers(forLevel: 50) == 10,
                                "levels bring containers up to ten")
                     }
-                    defaults.removePersistentDomain(forName: suite)
                     expect(NotchMascotSnack.allCases.map(\.marker) == ["+100", "+200", "+200", "+500", "+500", "♥ +1"],
                            "snacks score in arcade points")
 
@@ -14055,14 +14027,12 @@ struct MetricsTests {
                         .allSatisfy { NotchMascotRPGShapes.cells(of: $0) > 0 && !NotchMascotRPGShapes.pixelPath($0, cell: 1).isEmpty }
                 } && NotchMascotLuck.Fortune.pick(random: 0) == .lucky && NotchMascotLuck.Fortune.pick(random: 0.9999) == .gold,
                        "every fortune can be read in pixels")
-                let luckSuite = "ryzenstatus.tests.luck"
-                if let luck = UserDefaults(suiteName: luckSuite) {
-                    luck.removePersistentDomain(forName: luckSuite)
+                do {
+                    let luck = ScratchDefaults.make("mascot-luck")
                     let day = Date(timeIntervalSince1970: 1_800_000_000)
                     let paid = (0..<5).map { _ in NotchMascotLuck.pay(30, defaults: luck, now: day) }
                     expect(paid == [30, 30, 30, 0, 0] && NotchMascotLuck.pay(30, defaults: luck, now: day.addingTimeInterval(86_400)) == 30,
                            "luck pays three times a day and again the next")
-                    luck.removePersistentDomain(forName: luckSuite)
                 }
                 var credited = 0
                 let six = NotchMascotItemUse.of(.luckyDice, random: { 0.99 })
@@ -14158,10 +14128,7 @@ struct MetricsTests {
             expect(NotchMascotTransformation.effective(choice: .random, level: 19, companion: "test-low") == nil,
                    "random has nothing to draw before the first form unlocks")
 
-            let suite = "ryzenstatus.tests.mascot.forms.\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: suite)!
-            defaults.removePersistentDomain(forName: suite)
-            defer { defaults.removePersistentDomain(forName: suite) }
+            let defaults = ScratchDefaults.make("mascot-forms")
             defaults.set(50, forKey: DefaultsKey.notchMascotLevel)
             defaults.set(NotchMascotFormChoice.form(.divine).rawValue, forKey: DefaultsKey.notchMascotForm)
             defaults.set(NotchMascotStyle.dog.rawValue, forKey: DefaultsKey.notchMascotDesktopFriend)
@@ -14244,8 +14211,8 @@ struct MetricsTests {
             expect(capyBond.experience == 20 && capyBond.daysTogether == 1, "capybara day together earns 20 experience")
 
             // NotchMascotBondStore multi-companion bonds tests
-            let suiteName = "NotchMascotBondStoreTests-\(UUID().uuidString)"
-            if let mockDefaults = UserDefaults(suiteName: suiteName) {
+            do {
+                let mockDefaults = ScratchDefaults.make("mascot-bond-store")
                 let store = NotchMascotBondStore(defaults: mockDefaults)
                 expect(store.bond(for: .minimal).experience == 0, "fresh companion has 0 experience")
                 store.record(.petted, for: .dog)
@@ -14257,7 +14224,6 @@ struct MetricsTests {
                 store.reset(for: .cat)
                 expect(store.bond(for: .cat).experience == 0, "cat resets cleanly")
                 expect(store.bond(for: .dog).pets == 1, "dog bond still intact after cat reset")
-                mockDefaults.removePersistentDomain(forName: suiteName)
             }
 
             expect(growth.age(of: NotchMascotBond(adopted: day(2026, 10, 1, 23)), at: day(2026, 10, 2, 1),
@@ -14331,7 +14297,7 @@ struct MetricsTests {
                    && zip(spread, spread.dropFirst()).allSatisfy { $0 >= $1 },
                    "the retro, LED and wave styles run from the bass on the left to the treble on the right")
             expect(NotchMusicVisualizerStyle(rawValue: "") == nil
-                   && NotchMusicVisualizerStyle.current(in: UserDefaults(suiteName: "ryzenstatus.tests.visualizer.style")!) == .retro,
+                   && NotchMusicVisualizerStyle.current(in: ScratchDefaults.make("visualizer-style")) == .retro,
                    "the visualizer starts in the retro style")
             let focusOn = NotchFocusSupport.activeMode(
                 inLogMessage: "Handling state update: com.apple.donotdisturb.mode.default; previous: (null)")
@@ -14359,7 +14325,7 @@ struct MetricsTests {
                    && !visualizer.namesPaused(mode: .title, playing: false)
                    && !visualizer.namesNewSong(.visualizer) && visualizer.namesNewSong(.titleThenVisualizer),
                    "a paused song is named where the bars were, and only the visualizer skips a new song's name")
-            let visualizerDefaults = UserDefaults(suiteName: "visualizer-tests-\(UUID().uuidString)")!
+            let visualizerDefaults = ScratchDefaults.make("visualizer")
             visualizerDefaults.set(7, forKey: DefaultsKey.notchMusicTitleSeconds)
             let fallbackSeconds = visualizer.titleSeconds(in: visualizerDefaults)
             visualizerDefaults.set(10, forKey: DefaultsKey.notchMusicTitleSeconds)
@@ -14519,9 +14485,7 @@ struct MetricsTests {
 
         // MARK: Capsule center
         do {
-            let domain = "ryzenstatus-capsule-center-\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: domain)!
-            defer { defaults.removePersistentDomain(forName: domain) }
+            let defaults = ScratchDefaults.make("capsule-center")
             expect(NotchCapsuleCenter.current(defaults) == .song, "capsule center defaults to the song")
             expect(NotchCapsuleMetric.current(defaults) == .cpuTemperature, "capsule metric defaults to CPU temperature")
             defaults.set("bogus", forKey: DefaultsKey.notchCapsuleCenter)
@@ -14657,9 +14621,7 @@ struct MetricsTests {
 
         // MARK: Bluetooth usage
         do {
-            let domain = "ryzenstatus-bluetooth-usage-\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: domain)!
-            defer { defaults.removePersistentDomain(forName: domain) }
+            let defaults = ScratchDefaults.make("bluetooth-usage")
             defaults.register(defaults: [DefaultsKey.bluetoothEnabled: true])
             expect(Defaults.registeredDefaults[DefaultsKey.bluetoothEnabled] as? Bool == true,
                    "Bluetooth is used by default")
@@ -14703,9 +14665,7 @@ struct MetricsTests {
                    "at the end of its reach it stays put")
             expect(NotchMascotPerchLayout.walkTarget(pointerX: .nan, standing: 960, middle: 960, reach: 72) == nil,
                    "an unreadable pointer does not move it")
-            let domain = "ryzenstatus-mascot-perch-\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: domain)!
-            defer { defaults.removePersistentDomain(forName: domain) }
+            let defaults = ScratchDefaults.make("mascot-perch")
             defaults.register(defaults: [DefaultsKey.notchMascotPerch: true])
             expect(Defaults.registeredDefaults[DefaultsKey.notchMascotPerch] as? Bool == true,
                    "the companion watches from the menu bar by default")
@@ -14895,6 +14855,12 @@ struct MetricsTests {
                 ("SystemChecksTests", SystemChecksTests.run),
                 ("UIRefreshCostTests", UIRefreshCostTests.run),
                 ("SmoothScrollGlideTests", SmoothScrollGlideTests.run),
+                ("SingleInstanceTests", SingleInstanceTests.run),
+                ("IdleCostTests", IdleCostTests.run),
+                ("PanelReopenTests", PanelReopenTests.run),
+                ("SingleInstanceHandOverTests", SingleInstanceHandOverTests.run),
+                ("SingleInstanceTakeoverTests", SingleInstanceTakeoverTests.run),
+                ("ScratchDefaultsTests", ScratchDefaultsTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks

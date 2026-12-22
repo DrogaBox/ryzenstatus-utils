@@ -9,7 +9,7 @@ import SwiftUI
 struct SessionPeaksRows: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var tracker = SessionPeaksTracker.shared
-    @ObservedObject private var monitor = SystemMonitor.shared
+    @ObservedObject private var monitor = PanelMonitorFeed.shared
     @AppStorage(DefaultsKey.panelSessionPeaksExpanded) private var isExpanded = true
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
     @State private var windowVisible = false

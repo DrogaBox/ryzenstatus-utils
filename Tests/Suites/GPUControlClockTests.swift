@@ -72,8 +72,7 @@ enum GPUControlClockTests {
     }
 
     private static func remember(_ suite: TestSuite) {
-        let suiteName = "ryzenstatus.tests.gpucontrol.clock.\(getpid())"
-        guard let defaults = UserDefaults(suiteName: suiteName) else { return }
+        let defaults = ScratchDefaults.make("gpucontrol-clock")
         let clockOnly = GPUControlOD8Want(gfxMaxMHz: 2_300)
         GPUControlRemembered.od8(clockOnly).save(defaults)
         suite.expect(defaults.integer(forKey: DefaultsKey.gpuControlRememberedGfxMHz) == 2_300
@@ -83,7 +82,6 @@ enum GPUControlClockTests {
         suite.expect(GPUControlRemembered.load(defaults) == .od8(both), "a curve and a clock round-trip together")
         GPUControlRemembered.power(watts: 220).save(defaults)
         suite.expect(defaults.object(forKey: DefaultsKey.gpuControlRememberedGfxMHz) == nil, "saving power clears the clock")
-        defaults.removePersistentDomain(forName: suiteName)
 
         suite.expect(GPUControlRememberPolicy.toSave(held: .od8(clockOnly), ownerChoseStartUp: false, active: true)
                         == .od8(clockOnly), "a confirmed clock is saved")
@@ -340,8 +338,8 @@ enum GPUControlClockTests {
         }
 
         // Remembering it.
-        let suiteName = "ryzenstatus.tests.gpucontrol.clockmin.\(getpid())"
-        if let defaults = UserDefaults(suiteName: suiteName) {
+        do {
+            let defaults = ScratchDefaults.make("gpucontrol-clock-min")
             let both = GPUControlOD8Want(gfxMaxMHz: 2_000, gfxMinMHz: 1_500)
             GPUControlRemembered.od8(both).save(defaults)
             suite.expect(defaults.integer(forKey: DefaultsKey.gpuControlRememberedGfxMinMHz) == 1_500
@@ -349,7 +347,6 @@ enum GPUControlClockTests {
             GPUControlRemembered.power(watts: 220).save(defaults)
             suite.expect(defaults.object(forKey: DefaultsKey.gpuControlRememberedGfxMinMHz) == nil,
                          "saving power clears the minimum")
-            defaults.removePersistentDomain(forName: suiteName)
         }
         var facts = GPUControlFacts(source: .properties)
         facts.ready = true

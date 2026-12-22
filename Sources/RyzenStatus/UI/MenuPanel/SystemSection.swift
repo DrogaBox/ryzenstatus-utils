@@ -13,7 +13,7 @@ enum BreakdownKind {
 /// Tapping CPU, GPU, Battery or Memory expands the top consumers of that resource.
 struct SystemSection: View {
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject private var monitor = SystemMonitor.shared
+    @ObservedObject private var monitor = PanelMonitorFeed.shared
     /// Live SMU PM-table decode for the per-core grid, the same model the AMD
     /// section and the dashboard read. The grid view itself keeps the model
     /// live while it shows an SMU mode (`beginLiveSync`), so the System tab
@@ -99,6 +99,10 @@ struct SystemSection: View {
                 }
             }
             .panelCard()
+        }
+        .onReceive(monitor.resumedAfterPause) {
+            breakdownRows = [:]
+            breakdownLoading = Dictionary(uniqueKeysWithValues: expandedKinds.map { ($0, true) })
         }
         .onReceive(monitor.$snapshot) { _ in
             guard !expandedKinds.isEmpty else { return }

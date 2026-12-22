@@ -6,7 +6,7 @@ import SwiftUI
 
 struct DiskSection: View {
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject private var monitor = SystemMonitor.shared
+    @ObservedObject private var monitor = PanelMonitorFeed.shared
     @ObservedObject private var protection = DiskProtectionService.shared
     @Environment(\.colorScheme) private var colorScheme
     var collapsible = true
@@ -71,6 +71,10 @@ struct DiskSection: View {
         .onAppear {
             refreshNetworkVolumes()
             refreshAppRows(force: true)
+        }
+        .onReceive(monitor.resumedAfterPause) {
+            appRows = []
+            appRowsLoading = true
         }
         .onReceive(monitor.$snapshot) { _ in
             refreshNetworkVolumes()

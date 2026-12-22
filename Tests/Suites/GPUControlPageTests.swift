@@ -768,8 +768,7 @@ enum GPUControlPageTests {
                      "a remembered value that is now the start-up one: nothing")
 
         // The keys round-trip.
-        let suiteName = "ryzenstatus.tests.gpucontrol.\(getpid())"
-        guard let defaults = UserDefaults(suiteName: suiteName) else { return }
+        let defaults = ScratchDefaults.make("gpucontrol-remembered")
         suite.expect(GPUControlRemembered.load(defaults) == .nothing, "nothing saved: nothing")
         GPUControlRemembered.power(watts: 210).save(defaults)
         suite.expect(defaults.string(forKey: DefaultsKey.gpuControlRememberedKind) == "power"
@@ -780,7 +779,6 @@ enum GPUControlPageTests {
         suite.expect(GPUControlRemembered.load(defaults) == .nothing
                         && defaults.object(forKey: DefaultsKey.gpuControlRememberedWatts) == nil, "forgotten")
         suite.expect(defaults.object(forKey: DefaultsKey.gpuControlRemember) == nil, "the box is off unless set")
-        defaults.removePersistentDomain(forName: suiteName)
 
         // The controller asks again after a wake only when told to.
         let h = Harness(reask: true)
@@ -790,8 +788,7 @@ enum GPUControlPageTests {
     }
 
     private static func connection(_ suite: TestSuite) {
-        let suiteName = "ryzenstatus.tests.gpucontrol.mode.\(getpid())"
-        guard let defaults = UserDefaults(suiteName: suiteName) else { return }
+        let defaults = ScratchDefaults.make("gpucontrol-mode")
         typealias Mode = GPUControlConnectionMode
         suite.expect(Mode.choose(isDeveloperBuild: false, defaults: defaults) == .real, "the installed app: the real channel")
         suite.expect(Mode.choose(isDeveloperBuild: true, defaults: defaults) == .none,
@@ -802,7 +799,6 @@ enum GPUControlPageTests {
         suite.expect(Mode.choose(isDeveloperBuild: true, defaults: defaults) == .fake, "-gpuControlFake YES: the model")
         suite.expect(Mode.choose(isDeveloperBuild: false, defaults: defaults) == .real,
                      "the installed app ignores the development switches")
-        defaults.removePersistentDomain(forName: suiteName)
     }
 
     /// The page and its search rows exist only with the write path.

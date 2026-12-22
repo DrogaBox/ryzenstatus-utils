@@ -130,9 +130,7 @@ enum HardwareLayerTests {
     /// A saved curve set that did not decode was replaced by the factory
     /// curves, and the controller saved those over it at the same launch.
     private static func unreadableFanSettingsAreKept(_ suite: TestSuite) {
-        let suiteName = "ryzenstatus.tests.fansettings.\(getpid())"
-        guard let defaults = UserDefaults(suiteName: suiteName) else { return }
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = ScratchDefaults.make("fan-settings")
         let key = "curves"
         let garbage = Data("{not json".utf8)
         defaults.set(garbage, forKey: key)

@@ -9,13 +9,15 @@ import Foundation
 /// after a restart without the password.
 ///
 /// It opens nothing the button does not: the same command, the same tool,
-/// as root, once per start-up. GPUSensors.kext keeps every rule of its own
+/// as root. But no administrator is there at a start-up: one approval counts
+/// until the option is turned off, for every program on the Mac, and the
+/// Settings text says so. GPUSensors.kext keeps every rule of its own
 /// (one program at a time, the way back on release, after 30 s of silence and
 /// after a wake, the watchdogs, writing off after a failure until restart),
 /// and "Close Changes" still closes it until the next start-up. Turning the
 /// option off removes the daemon; it does not close what is open now.
 ///
-/// The script checks, at every start-up and before it runs anything, what
+/// The script checks, before every try and not only the first, what
 /// `GPUControlArmTool.availability` checks before the app offers the button:
 /// the tool and every folder above it root's alone (no group or other write,
 /// no access control list), the tool a plain file without setuid or setgid,
@@ -24,6 +26,10 @@ import Foundation
 /// (a package manager taking /usr/local/bin, say) never gets a program of
 /// that user run as root. No tool (the GPU commands removed) is the same
 /// quiet stop.
+///
+/// What runs is a copy in a folder only root can open. The path is checked
+/// before and after copying, then the copy is compared with the tool and its
+/// signature checked, so a tool changed after the checks never runs.
 ///
 /// The kext answers "not ready" until the driver has read the start-up limit,
 /// some seconds into the start-up, so the script tries again every 5 s for
@@ -48,17 +54,29 @@ enum GPUControlBootArm {
         let list = ([tool] + folders).map(shellQuoted).joined(separator: " ")
         return """
         tool=\(shellQuoted(tool))
-        [ -f "$tool" ] && [ ! -L "$tool" ] || exit 0
-        for f in \(list); do
-          [ -e "$f" ] && [ ! -L "$f" ] || exit 0
-          [ -z "$(/usr/bin/find "$f" -maxdepth 0 \\( ! -user \(ownerUID) -o -perm +022 \\) -print)" ] || exit 0
-          [ -z "$(/bin/ls -lde "$f" | /usr/bin/sed -n 2p)" ] || exit 0
-        done
-        [ -z "$(/usr/bin/find "$tool" -maxdepth 0 -perm +6000 -print)" ] || exit 0
-        /usr/bin/codesign --verify -R=\(shellQuoted("identifier \"\(identifier)\"")) "$tool" 2>/dev/null || exit 0
+        sound() {
+          [ -f "$tool" ] && [ ! -L "$tool" ] || return 1
+          for f in \(list); do
+            [ -e "$f" ] && [ ! -L "$f" ] || return 1
+            [ -z "$(/usr/bin/find "$f" -maxdepth 0 \\( ! -user \(ownerUID) -o -perm +022 \\) -print)" ] || return 1
+            [ -z "$(/bin/ls -lde "$f" | /usr/bin/sed -n 2p)" ] || return 1
+          done
+          [ -z "$(/usr/bin/find "$tool" -maxdepth 0 -perm +6000 -print)" ]
+        }
+        same() {
+          /usr/bin/cmp -s "$tool" "$copy" || return 1
+          /usr/bin/codesign --verify -R=\(shellQuoted("identifier \"\(identifier)\"")) "$copy" 2>/dev/null
+        }
         i=0
         while [ "$i" -lt \(tries) ]; do
-          "$tool" arm >/dev/null 2>&1 && exit 0
+          if folder=$(/usr/bin/mktemp -d); then
+            copy="$folder/gpucontrol"
+            sound && /bin/cp "$tool" "$copy" 2>/dev/null && sound && same || { /bin/rm -rf "$folder"; exit 0; }
+            "$copy" arm >/dev/null 2>&1
+            armed=$?
+            /bin/rm -rf "$folder"
+            [ "$armed" -eq 0 ] && exit 0
+          fi
           i=$((i + 1))
           /bin/sleep \(pause)
         done

@@ -381,10 +381,8 @@ enum Batch185Tests {
         let exported = SettingsBackupSupport.exportKeys()
 
         // Calendar events whose title carries an ignored keyword.
-        let ignoreDomain = "com.ryzenstatus.tests.calendar-ignore"
-        if let defaults = UserDefaults(suiteName: ignoreDomain) {
-            defaults.removePersistentDomain(forName: ignoreDomain)
-            defer { defaults.removePersistentDomain(forName: ignoreDomain) }
+        do {
+            let defaults = ScratchDefaults.make("calendar-ignore")
             defaults.set(" Homeoffice, kiki Arbeit ,,", forKey: DefaultsKey.notchCalendarIgnoredTitles)
             let words = NotchCalendarSupport.ignoredKeywords(in: defaults)
             var event = NotchCalendarEvent(id: "i", title: "KIKI arbeit morgen", calendar: "Work", start: Date(),
@@ -397,15 +395,11 @@ enum Batch185Tests {
                          "ignored title keywords match case-insensitively")
             suite.expect(!NotchCalendarSupport.isIgnored(event, keywords: words, chosen: ["k"]),
                          "an ignored keyword yields to an event chosen from its menu")
-        } else {
-            suite.expect(false, "a scratch preferences domain opens for the calendar keywords")
         }
 
         // The Watch alert's sound.
-        let watchDomain = "com.ryzenstatus.tests.watch-sound"
-        if let defaults = UserDefaults(suiteName: watchDomain) {
-            defaults.removePersistentDomain(forName: watchDomain)
-            defer { defaults.removePersistentDomain(forName: watchDomain) }
+        do {
+            let defaults = ScratchDefaults.make("watch-sound")
             suite.expect(NotchWatchSupport.isSoundEnabled(in: defaults)
                             && NotchWatchSupport.resolvedSoundName(in: defaults) == Defaults.defaultNotchWatchSoundName
                             && !NotchWatchSupport.repeatsSound(in: defaults),
@@ -418,8 +412,6 @@ enum Batch185Tests {
             defaults.set("MissingTone", forKey: DefaultsKey.notchWatchSoundName)
             suite.expect(NotchWatchSupport.resolvedSoundName(in: defaults) == Defaults.defaultNotchWatchSoundName,
                          "a sound this Mac no longer has falls back to the default")
-        } else {
-            suite.expect(false, "a scratch preferences domain opens for the Watch sound")
         }
         suite.expect(registered[DefaultsKey.notchWatchSoundName] as? String == Defaults.defaultNotchWatchSoundName
                         && registered[DefaultsKey.notchWatchSoundRepeat] as? Bool == false,

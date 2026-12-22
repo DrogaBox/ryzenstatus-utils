@@ -131,19 +131,13 @@ enum NotchMascotRuntimeTests {
         suite.expect(NotchMascotBondStore.decodeBonds(json("[1,2]")) == nil, "a list is no map")
     }
 
-    /// A clean preferences domain for one test, removed again afterwards.
-    private static func withDefaults(_ name: String, _ suite: TestSuite, _ body: (UserDefaults) -> Void) {
-        guard let defaults = UserDefaults(suiteName: name) else {
-            suite.expect(false, "the preferences domain \(name) opens")
-            return
-        }
-        defaults.removePersistentDomain(forName: name)
-        body(defaults)
-        defaults.removePersistentDomain(forName: name)
+    /// A clean preferences domain for one test.
+    private static func withDefaults(_ name: String, _ body: (UserDefaults) -> Void) {
+        body(ScratchDefaults.make(name))
     }
 
     private static func bondStoreKeepsWhatItCannotRead(_ suite: TestSuite) {
-        withDefaults("ryzenstatus.tests.mascot.bonds", suite) { defaults in
+        withDefaults("mascot-bonds") { defaults in
             let seed = json(damagedMap)
             defaults.set(seed, forKey: DefaultsKey.notchMascotBonds)
             let store = NotchMascotBondStore(defaults: defaults)
@@ -154,7 +148,7 @@ enum NotchMascotRuntimeTests {
     }
 
     private static func readingBondDoesNotWrite(_ suite: TestSuite) {
-        withDefaults("ryzenstatus.tests.mascot.read", suite) { defaults in
+        withDefaults("mascot-read") { defaults in
             let store = NotchMascotBondStore(defaults: defaults)
             let before = defaults.data(forKey: DefaultsKey.notchMascotBonds)
             let first = store.bond(for: .dog)
@@ -166,7 +160,7 @@ enum NotchMascotRuntimeTests {
     }
 
     private static func unchangedBondIsNotSaved(_ suite: TestSuite) {
-        withDefaults("ryzenstatus.tests.mascot.record", suite) { defaults in
+        withDefaults("mascot-record") { defaults in
             let store = NotchMascotBondStore(defaults: defaults)
             let day = Date(timeIntervalSinceReferenceDate: 815_000_000)
             MainActor.assumeIsolated {
@@ -185,7 +179,7 @@ enum NotchMascotRuntimeTests {
     /// is off; a flush that writes unchanged values would post a preference
     /// change and start that sync again, without end.
     private static func unchangedFlushWritesNothing(_ suite: TestSuite) {
-        withDefaults("ryzenstatus.tests.mascot.flush", suite) { defaults in
+        withDefaults("mascot-flush") { defaults in
             MainActor.assumeIsolated {
                 let state = NotchMascotRPGState(defaults: defaults)
                 state.goldCoins = 321
@@ -207,7 +201,7 @@ enum NotchMascotRuntimeTests {
     }
 
     private static func spentGoldIsSavedAtOnce(_ suite: TestSuite) {
-        withDefaults("ryzenstatus.tests.mascot.rpg", suite) { defaults in
+        withDefaults("mascot-rpg-shop") { defaults in
             MainActor.assumeIsolated {
                 let state = NotchMascotRPGState(defaults: defaults)
                 state.goldCoins = 100

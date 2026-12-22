@@ -91,8 +91,7 @@ enum GPUControlProfileTests {
         suite.expect(newer?.profiles.isEmpty == true && newer?.isNewerVersion == true,
                      "a file from a newer build is ignored, not a crash")
         suite.expect(newer?.encoded() == nil, "and nothing is written over it")
-        let defaults = UserDefaults(suiteName: "gpucontrol.profile.newer")!
-        defaults.removePersistentDomain(forName: "gpucontrol.profile.newer")
+        let defaults = ScratchDefaults.make("gpucontrol-profile-newer")
         defaults.set(future, forKey: DefaultsKey.gpuControlProfiles)
         var kept = GPUControlProfileStore.load(defaults)
         kept.add(power)
@@ -156,8 +155,7 @@ enum GPUControlProfileTests {
     }
 
     private static func store(_ suite: TestSuite) {
-        let defaults = UserDefaults(suiteName: "gpucontrol.profile.store")!
-        defaults.removePersistentDomain(forName: "gpucontrol.profile.store")
+        let defaults = ScratchDefaults.make("gpucontrol-profile-store")
         suite.expect(GPUControlProfileStore.load(defaults).profiles.isEmpty, "no key, no profiles")
         var store = GPUControlProfileStore()
         store.add(profile("Quiet", .power(watts: 220)))

@@ -386,8 +386,7 @@ enum GPUControlFanTests {
     // MARK: Remembering a fan state
 
     private static func remember(_ suite: TestSuite) {
-        let suiteName = "ryzenstatus.tests.gpucontrol.fan.\(getpid())"
-        guard let defaults = UserDefaults(suiteName: suiteName) else { return }
+        let defaults = ScratchDefaults.make("gpucontrol-fan")
         let want = GPUControlOD8Want(curve: GPUControlFanDraft.testedCurve, zeroRpmOff: true)
         GPUControlRemembered.od8(want).save(defaults)
         suite.expect(GPUControlRemembered.load(defaults) == .od8(want), "a fan state round-trips")
@@ -401,7 +400,6 @@ enum GPUControlFanTests {
         defaults.set("od8", forKey: DefaultsKey.gpuControlRememberedKind)
         defaults.set([1, 2, 3], forKey: DefaultsKey.gpuControlRememberedCurve)
         suite.expect(GPUControlRemembered.load(defaults) == .nothing, "a broken saved curve is nothing")
-        defaults.removePersistentDomain(forName: suiteName)
 
         suite.expect(GPUControlRememberPolicy.toSave(held: .od8(want), ownerChoseStartUp: false, active: true) == .od8(want),
                      "a confirmed fan hold is saved")

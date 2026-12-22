@@ -130,8 +130,7 @@ enum IslandPanelTests {
         suite.expect(rules.nextStreak(2, value: 80, trigger: 85, release: 78) == 2, "between the marks the streak holds")
         suite.expect(rules.nextStreak(2, value: 70, trigger: 85, release: 78) == 0, "a cool reading resets it")
         // The island's marks follow Monitor > Alerts (the bug: a fixed 85 °C fired with the limit at 90).
-        let marksDefaults = UserDefaults(suiteName: "IslandPanelTests.hardwareAlerts")!
-        marksDefaults.removePersistentDomain(forName: "IslandPanelTests.hardwareAlerts")
+        let marksDefaults = ScratchDefaults.make("island-hardware-alerts")
         marksDefaults.set(90, forKey: DefaultsKey.monitorAlertCPUTemperatureThreshold)
         marksDefaults.set(150, forKey: DefaultsKey.monitorAlertCPUPowerThreshold)
         let thermal = rules.thermalMarks(marksDefaults)
@@ -142,7 +141,6 @@ enum IslandPanelTests {
         suite.expect(power.trigger == 150 && power.release == 140, "the island's PPT mark is the Monitor CPU power limit")
         marksDefaults.set(0, forKey: DefaultsKey.monitorAlertCPUTemperatureThreshold)
         suite.expect(rules.thermalMarks(marksDefaults).trigger == 90, "an unset temperature limit falls back to 90 °C")
-        marksDefaults.removePersistentDomain(forName: "IslandPanelTests.hardwareAlerts")
         let now = Date(timeIntervalSinceReferenceDate: 1000)
         suite.expect(rules.cooledDown(nil, now: now, cooldown: 35), "the first alert is always allowed")
         suite.expect(!rules.cooledDown(now.addingTimeInterval(-10), now: now, cooldown: 35), "a recent alert holds the next")

@@ -230,10 +230,8 @@ enum GPUSensorsTests {
                      "a plan that grew from nothing starts the timer instead of only resyncing it")
         suite.expect(!SystemMonitor.needsTimerStart(shouldSample: true, timerExists: true),
                      "a running timer is left alone")
-        let domain = "com.ryzenstatus.tests.gpusensors-alerts"
-        if let defaults = UserDefaults(suiteName: domain) {
-            defaults.removePersistentDomain(forName: domain)
-            defer { defaults.removePersistentDomain(forName: domain) }
+        do {
+            let defaults = ScratchDefaults.make("gpusensors-alerts")
             defaults.set(true, forKey: AppFeature.monitorGPU.availabilityKey)
             defaults.set(true, forKey: DefaultsKey.monitorAlertGPUThrottle)
             suite.expect(!MonitorAlertService.anyEnabled(in: defaults, gpuSensorsPresent: false),
@@ -281,7 +279,7 @@ enum GPUSensorsTests {
         suite.expect(fired, "one cool sample shown on several ticks is one miss, so the 12 s wait still ends")
 
         // 3. The combined GPU menu bar item names a VRAM temperature.
-        var settings = MenuBarRenderSettings.current(defaults: UserDefaults(suiteName: "gpusensors-menubar-test")!)
+        var settings = MenuBarRenderSettings.current(defaults: ScratchDefaults.make("gpusensors-menubar"))
         settings.combineTemperatures = true
         settings.styles[.gpu] = .values
 

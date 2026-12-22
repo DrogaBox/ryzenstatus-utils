@@ -305,7 +305,7 @@ enum NotchMascotChainTests {
         let poor = plan.settled(pay: { _ in 0 }, collect: { _ in })
         suite.expect(poor.links[0].reaction.steps.count == 1, "spent luck leaves the gold out rather than showing it")
 
-        let defaults = UserDefaults(suiteName: "NotchMascotChainTests-\(UUID().uuidString)") ?? .standard
+        let defaults = ScratchDefaults.make("mascot-chain")
         var found = plan
         found.rares = [.perfectChain]
         let first = NotchMascotChainLog.record(found, in: defaults)

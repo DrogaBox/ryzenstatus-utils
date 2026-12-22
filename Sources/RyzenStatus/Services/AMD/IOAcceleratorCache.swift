@@ -16,10 +16,9 @@ import os
 /// primary source of "IOKit spin" micro-stutters visible in Instruments.
 ///
 /// # Solution
-/// This actor owns a single iterator result refreshed every `refreshInterval`
-/// seconds. All callers read from the in-memory snapshot without touching IOKit.
-/// The iterator itself is kept alive between refreshes so Apple's
-/// `IOIteratorReset` can be used instead of re-creating it.
+/// This actor owns a single result refreshed every `refreshInterval` seconds.
+/// All callers read from the in-memory snapshot without touching IOKit, and the
+/// refresh itself shares its registry read (`AcceleratorStatistics`).
 ///
 /// # Thread safety
 /// `IOAcceleratorCache` is a Swift `actor` — reads and writes are serialised
@@ -64,18 +63,9 @@ actor IOAcceleratorCache {
 
     // MARK: - Private state
 
-    /// Ordered list of IOAccelerator service class names to try.
-    /// Navi 21 (RX 6800 XT) exposes `AMDRadeonX6000_AMDAcceleratedVKDriver`
-    /// first in Ventura+; `AMDRadeonX6000_AMDGraphicsAccelerator` is the class
-    /// every RX 6000 accelerator inherits, and `IOAccelerator` is the last
-    /// fallback for a card whose class is not named here. (The list used to try
-    /// `AMDRadeonX6000_Amd…` and `AMDGPUAccelerator`, which match no service, so
-    /// only the fallback ever read anything.)
-    private let serviceClasses = [
-        "AMDRadeonX6000_AMDAcceleratedVKDriver",
-        "AMDRadeonX6000_AMDGraphicsAccelerator",
-        "IOAccelerator"
-    ]
+    /// Navi 21 (RX 6800 XT) exposes this one in Ventura+, only while a Vulkan
+    /// app holds the card. It goes before the accelerators themselves.
+    private static let vulkanClass = "AMDRadeonX6000_AMDAcceleratedVKDriver"
 
     private init() {}
 
@@ -103,29 +93,28 @@ actor IOAcceleratorCache {
 
     /// Forces a synchronous IOKit walk (call from inside the actor only).
     private func refresh(at now: Date) {
-        for cls in serviceClasses {
-            var iter: io_iterator_t = 0
-            guard IOServiceGetMatchingServices(kIOMainPortDefault,
-                                               IOServiceMatching(cls),
-                                               &iter) == kIOReturnSuccess else { continue }
-            defer { IOObjectRelease(iter) }
-
-            while case let entry = IOIteratorNext(iter), entry != 0 {
-                defer { IOObjectRelease(entry) }
-                guard let ref = IORegistryEntryCreateCFProperty(
-                    entry, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0
-                ), let dict = ref.takeRetainedValue() as? [String: Any] else { continue }
-
-                // First GPU that has a stats dict wins.
-                stats = GPUStatsSnapshot(values: dict)
-                lastRefresh = now
-                return
-            }
-        }
         // No accelerator found — drop the old snapshot so readers see no value
         // instead of the last numbers frozen forever; update timestamp so we back off.
-        stats = .empty
+        stats = (Self.vulkanStatistics()
+                 ?? AcceleratorStatistics.main(of: AcceleratorStatistics.shared.current())?.statistics)
+            .map { GPUStatsSnapshot(values: $0) } ?? .empty
         lastRefresh = now
+    }
+
+    private static func vulkanStatistics() -> [String: Any]? {
+        var iter: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(vulkanClass),
+                                           &iter) == kIOReturnSuccess else { return nil }
+        defer { IOObjectRelease(iter) }
+        while case let entry = IOIteratorNext(iter), entry != 0 {
+            defer { IOObjectRelease(entry) }
+            if let ref = IORegistryEntryCreateCFProperty(entry, "PerformanceStatistics" as CFString,
+                                                         kCFAllocatorDefault, 0),
+               let dict = ref.takeRetainedValue() as? [String: Any] {
+                return dict
+            }
+        }
+        return nil
     }
 
     // MARK: - Typed helpers (convenience — avoid repeated key-string lookups)

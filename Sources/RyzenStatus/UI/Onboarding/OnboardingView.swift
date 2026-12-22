@@ -367,6 +367,7 @@ private struct MonitorStep: View {
                 // A live taste of the panel's System section.
                 SystemSection()
                     .frame(width: 320)
+                    .showsPanelReadings()
                     .onAppear { SystemMonitor.shared.panelDidAppear() }
                     .onDisappear { SystemMonitor.shared.panelDidDisappear() }
 

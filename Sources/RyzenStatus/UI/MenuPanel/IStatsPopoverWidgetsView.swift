@@ -131,7 +131,7 @@ struct IStatsDonutMeter: View {
 /// Respects user visibility toggles (sysCPU, sysMemory, sysGPU, showCores) and supports drag-and-drop card reordering in editing mode.
 struct IStatsPopoverWidgetsView: View {
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject var monitor: SystemMonitor
+    @ObservedObject var monitor: PanelMonitorFeed
     let editing: Bool
     let isDashboard: Bool
     
@@ -149,7 +149,7 @@ struct IStatsPopoverWidgetsView: View {
     @State private var gpuProcesses: [ProcessUsage] = []
     @State private var lastProcessRefresh: Date?
     
-    init(monitor: SystemMonitor, editing: Bool = false, isDashboard: Bool = false) {
+    init(monitor: PanelMonitorFeed, editing: Bool = false, isDashboard: Bool = false) {
         self.monitor = monitor
         self.editing = editing
         self.isDashboard = isDashboard
@@ -221,6 +221,15 @@ struct IStatsPopoverWidgetsView: View {
         // The lists used to read only when they appeared, so they showed
         // whatever ran while the panel opened. The monitor's beat keeps them
         // current, and only while the panel is on this section.
+        .onReceive(monitor.resumedAfterPause) {
+            cpuProcesses = []
+            memProcesses = []
+            gpuProcesses = []
+            // The panel says which section it shows only after it opened, so
+            // the readings that follow this would leave the lists for the
+            // next tick.
+            refreshProcesses(force: true)
+        }
         .onReceive(monitor.$snapshot) { _ in
             refreshProcesses()
         }
