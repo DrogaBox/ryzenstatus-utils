@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var popoverKeyboardMonitor: Any?
     private var popoverIsClosing = false
     private var popoverIsSwitchingAnchor = false
+    private var popoverReadsMonitor = false
     /// Actions opened from our panel keep the app that was actually active,
     /// even when it has no ordinary window in the current Space.
     var panelActivationSourcePID: pid_t? {
@@ -564,6 +565,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // so it has to be right before the content is asked for its size.
         PanelInteractionState.shared.anchorScreen = statusScreen(for: button)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        setPopoverReadsMonitor(popover.isShown)
         popover.contentViewController?.view.window?.makeKey()
         if let window = popover.contentViewController?.view.window,
            let targetMidX = correctedPopoverMidX(for: button) {
@@ -762,7 +764,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // The panel measures itself against this while the popover lays out, so
         // it has to be known before the content is asked for its size.
         PanelInteractionState.shared.anchorScreen = statusScreen(for: button)
+        // The sections of a closed panel stand still, so they still hold the
+        // readings it closed with: they get the latest before the layout too.
+        setPopoverReadsMonitor(true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        setPopoverReadsMonitor(popover.isShown)
         if let window = popover.contentViewController?.view.window {
             // Keep the panel alive next to fullscreen apps and on any Space —
             // without this it blinks shut when another display is fullscreen.
@@ -792,6 +798,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // popoverDidClose never fires and the global monitor would leak indefinitely.
         guard popover.isShown else { return }
         installPopoverDismissMonitor()
+    }
+
+    /// The popover's share of `PanelMonitorFeed`, as an edge: a switch between
+    /// metric items can report the same state twice.
+    private func setPopoverReadsMonitor(_ reads: Bool) {
+        guard reads != popoverReadsMonitor else { return }
+        popoverReadsMonitor = reads
+        if reads { PanelMonitorFeed.shared.surfaceShown() } else { PanelMonitorFeed.shared.surfaceHidden() }
     }
 
     func isOverStatusItem(_ point: NSPoint) -> Bool {
@@ -1297,7 +1311,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 // Full monitor surface: a panel client, so the popover
                 // lifecycle cannot wipe these needs while the window is open.
                 // Covered, it already stood down.
-                if wasVisible { SystemMonitor.shared.panelDidDisappear() }
+                if wasVisible {
+                    SystemMonitor.shared.panelDidDisappear()
+                    PanelMonitorFeed.shared.surfaceHidden()
+                }
               }
             }
 
@@ -1325,8 +1342,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 self.detachedWindowVisible = visible
                 if visible {
                     SystemMonitor.shared.panelDidAppear()
+                    PanelMonitorFeed.shared.surfaceShown()
                 } else {
                     SystemMonitor.shared.panelDidDisappear()
+                    PanelMonitorFeed.shared.surfaceHidden()
                 }
               }
             }
@@ -1345,6 +1364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             if !self.detachedWindowVisible {
                 self.detachedWindowVisible = true
                 SystemMonitor.shared.panelDidAppear()
+                PanelMonitorFeed.shared.surfaceShown()
             }
         })
     }
@@ -1365,6 +1385,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             unloadNowPlayingPopupIfPreferred()
             return
         }
+        // Nobody sees the sections until the next open, unless a switch to
+        // another metric item has already shown the popover again.
+        if !popover.isShown { setPopoverReadsMonitor(false) }
         if !popoverIsSwitchingAnchor {
             SystemMonitor.shared.setMenuPanelNeeds(.none)
         }

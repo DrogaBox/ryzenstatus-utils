@@ -14896,6 +14896,7 @@ struct MetricsTests {
                 ("UIRefreshCostTests", UIRefreshCostTests.run),
                 ("SmoothScrollGlideTests", SmoothScrollGlideTests.run),
                 ("SingleInstanceTests", SingleInstanceTests.run),
+                ("IdleCostTests", IdleCostTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks

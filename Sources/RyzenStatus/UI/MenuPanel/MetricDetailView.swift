@@ -126,7 +126,7 @@ extension MenuBarMetric {
 
 struct MetricDetailView: View {
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject private var monitor = SystemMonitor.shared
+    @ObservedObject private var monitor = PanelMonitorFeed.shared
     @ObservedObject private var speed = SpeedTest.shared
     @ObservedObject private var connectedDevices = ConnectedDevicesMonitor.shared
     @Environment(\.colorScheme) private var colorScheme

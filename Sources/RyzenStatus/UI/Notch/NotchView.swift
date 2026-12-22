@@ -753,9 +753,9 @@ struct NotchView: View {
 
     @ViewBuilder private var content: some View {
         if service.showingAppPanel {
-            MenuPanelView(notchSize: pageSize)
+            MenuPanelView(notchSize: pageSize).showsPanelReadings()
         } else if let metric = service.selectedMetric {
-            MetricDetailView(kind: metric)
+            MetricDetailView(kind: metric).showsPanelReadings()
         } else if service.modules.isEmpty {
             NotchEmptyView(symbol: "slider.horizontal.3", message: text.empty)
         } else {

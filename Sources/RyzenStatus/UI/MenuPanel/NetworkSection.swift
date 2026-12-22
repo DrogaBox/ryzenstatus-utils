@@ -7,7 +7,7 @@ import SwiftUI
 /// totals moved this session.
 struct NetworkSection: View {
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject private var monitor = SystemMonitor.shared
+    @ObservedObject private var monitor = PanelMonitorFeed.shared
     @ObservedObject private var speed = SpeedTest.shared
     @StateObject private var addresses = NetworkAddressService()
     @ObservedObject private var awdl = AwdlActivityService.shared
@@ -455,7 +455,7 @@ private struct NetworkAddressBlock: View {
             }
         }
         .onAppear { if publicIPEnabled { publicIP.refresh() } }
-        .onReceive(SystemMonitor.shared.$snapshot) { _ in
+        .onReceive(PanelMonitorFeed.shared.$snapshot) { _ in
             if publicIPEnabled { publicIP.refresh() }
         }
         .onChange(of: publicIPEnabled) { _, enabled in
@@ -484,7 +484,7 @@ private struct NetworkAddressBlock: View {
             // The interfaces are read only while this line is on screen: a
             // hidden block or a collapsed card costs nothing per snapshot.
             .onAppear { service.refreshLocalAddresses() }
-            .onReceive(SystemMonitor.shared.$snapshot) { _ in service.refreshLocalAddresses() }
+            .onReceive(PanelMonitorFeed.shared.$snapshot) { _ in service.refreshLocalAddresses() }
             .onDisappear { service.cancel() }
         }
     }

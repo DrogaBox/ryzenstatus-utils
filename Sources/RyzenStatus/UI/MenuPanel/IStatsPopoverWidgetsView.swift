@@ -131,7 +131,7 @@ struct IStatsDonutMeter: View {
 /// Respects user visibility toggles (sysCPU, sysMemory, sysGPU, showCores) and supports drag-and-drop card reordering in editing mode.
 struct IStatsPopoverWidgetsView: View {
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject var monitor: SystemMonitor
+    @ObservedObject var monitor: PanelMonitorFeed
     let editing: Bool
     let isDashboard: Bool
     
@@ -149,7 +149,7 @@ struct IStatsPopoverWidgetsView: View {
     @State private var gpuProcesses: [ProcessUsage] = []
     @State private var lastProcessRefresh: Date?
     
-    init(monitor: SystemMonitor, editing: Bool = false, isDashboard: Bool = false) {
+    init(monitor: PanelMonitorFeed, editing: Bool = false, isDashboard: Bool = false) {
         self.monitor = monitor
         self.editing = editing
         self.isDashboard = isDashboard
