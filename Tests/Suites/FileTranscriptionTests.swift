@@ -196,10 +196,9 @@ enum FileTranscriptionTests {
 
         let document = FileTranscriptionDocument(segments: [.init(start: 0, end: 2, speaker: nil, text: "Hola.")],
                                                  duration: 2, language: "es")
-        let suiteName = "ryzenstatus-transcription-tests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)
-        defaults?.set("md,srt", forKey: DefaultsKey.fileTranscriptionFormats)
-        let settings = FileTranscriptionQueue.Settings(defaults: defaults ?? .standard, text: .enUS)
+        let defaults = ScratchDefaults.make("transcription")
+        defaults.set("md,srt", forKey: DefaultsKey.fileTranscriptionFormats)
+        let settings = FileTranscriptionQueue.Settings(defaults: defaults, text: .enUS)
         func written(_ source: URL) -> ([URL], Bool)? {
             let job = FileTranscriptionJob(id: UUID(), source: source, language: .auto, added: start, stage: .writing)
             if case let .success(result) = FileTranscriptionQueue.write(document, for: job, settings: settings,
@@ -220,7 +219,6 @@ enum FileTranscriptionTests {
         let refused = written(locked.appendingPathComponent("talk.mp3"))
         suite.expect(refused?.1 == true && refused?.0.first?.deletingLastPathComponent().lastPathComponent == "Transcriptions",
                      "a read-only folder sends the texts to the fallback folder")
-        defaults?.removePersistentDomain(forName: suiteName)
     }
 
     private static func settings(_ suite: TestSuite) {

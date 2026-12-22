@@ -2702,13 +2702,11 @@ enum NotchAgentTests {
     // where Agents was implicitly on and nothing to migrate: it is simply
     // off until the person turns it on.
     private static func agentDefaults(_ suite: TestSuite) {
-        let domain = "com.ryzenstatus.tests.agent-defaults.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: domain)!
-        defer { defaults.removePersistentDomain(forName: domain) }
+        let defaults = ScratchDefaults.make("agent-defaults")
         defaults.register(defaults: Defaults.registeredDefaults)
         suite.expect(Defaults.registeredDefaults[DefaultsKey.notchAgentsEnabled] as? Bool == false
                      && !defaults.bool(forKey: DefaultsKey.notchAgentsEnabled)
-                     && defaults.persistentDomain(forName: domain)?[DefaultsKey.notchAgentsEnabled] == nil,
+                     && defaults.persistentDomain(forName: ScratchDefaults.domain("agent-defaults"))?[DefaultsKey.notchAgentsEnabled] == nil,
                      "a fresh profile keeps Agents off and writes nothing for it")
         suite.expect(!NotchAgentSupport.isEnabled(in: defaults),
                      "with the section off, nothing reads the agents' logs")
@@ -2717,10 +2715,7 @@ enum NotchAgentTests {
     }
 
     private static func preferences(_ suite: TestSuite) {
-        let domain = "com.ryzenstatus.tests.notch-agents"
-        let defaults = UserDefaults(suiteName: domain)!
-        defaults.removePersistentDomain(forName: domain)
-        defer { defaults.removePersistentDomain(forName: domain) }
+        let defaults = ScratchDefaults.make("notch-agents")
         for (key, value) in Defaults.registeredDefaults where key.hasPrefix("notch") { defaults.set(value, forKey: key) }
         for feature in AppFeature.allCases { defaults.set(true, forKey: feature.availabilityKey) }
         defaults.set(true, forKey: DefaultsKey.notchEnabled)

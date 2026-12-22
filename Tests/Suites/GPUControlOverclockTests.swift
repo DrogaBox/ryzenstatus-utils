@@ -302,8 +302,7 @@ enum GPUControlOverclockTests {
     // MARK: Remembering
 
     private static func remembering(_ suite: TestSuite) {
-        let suiteName = "ryzenstatus.tests.gpucontrol.overclock.\(getpid())"
-        guard let defaults = UserDefaults(suiteName: suiteName) else { return }
+        let defaults = ScratchDefaults.make("gpucontrol-overclock")
         let all = Want(gfxMaxMHz: 2_600, gfxMinMHz: 1_500, voltMV: 1_050, overclock: true)
         GPUControlRemembered.od8(all).save(defaults)
         suite.expect(GPUControlRemembered.load(defaults) == .od8(all), "a voltage and a raise round-trip")
@@ -311,7 +310,6 @@ enum GPUControlOverclockTests {
         suite.expect(defaults.object(forKey: DefaultsKey.gpuControlRememberedVoltMV) == nil
                         && defaults.object(forKey: DefaultsKey.gpuControlRememberedOverclock) == nil,
                      "saving power clears them")
-        defaults.removePersistentDomain(forName: suiteName)
 
         let f = facts()
         let minLimits = GPUControlClockMinLogic.Limits(min: 500, max: 2_800, stock: 500)
@@ -489,9 +487,8 @@ enum GPUControlOverclockTests {
         suite.expect(!GPUControlVoltSection.shows(page) && GPUControlOverclockSection.gfxLimits(page) == nil,
                      "OD8 not read cleanly: no voltage, no raised maximum")
         // The switch is off by default.
-        let suiteName = "ryzenstatus.tests.gpucontrol.overclock.switch.\(getpid())"
-        if let defaults = UserDefaults(suiteName: suiteName) {
-            defaults.removePersistentDomain(forName: suiteName)
+        do {
+            let defaults = ScratchDefaults.make("gpucontrol-overclock-switch")
             MainActor.assumeIsolated {
                 let service = GPUControlService(defaults: defaults)
                 suite.expect(!service.overclock, "Allow overclocking is off by default")
@@ -499,7 +496,6 @@ enum GPUControlOverclockTests {
                 suite.expect(defaults.bool(forKey: DefaultsKey.gpuControlOverclock)
                                 && GPUControlService(defaults: defaults).overclock, "and kept once turned on")
             }
-            defaults.removePersistentDomain(forName: suiteName)
         }
         suite.expect(GPUControlPageInput(facts: nil, state: nil, snapshot: nil).overclock == false,
                      "the page's input starts with the switch off")

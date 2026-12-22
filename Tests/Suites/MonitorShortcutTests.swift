@@ -96,18 +96,12 @@ enum MonitorShortcutTests {
                      "every other role still goes through its features' runtime bindings")
         // Switched off: nothing is registered, so nothing can be refused.
         // (Switched on would register a real global key from the tests.)
-        let name = "ryzenstatus.tests.monitor-shortcut"
-        guard let defaults = UserDefaults(suiteName: name) else {
-            suite.expect(false, "a scratch defaults domain opens")
-            return
-        }
-        defaults.removePersistentDomain(forName: name)
+        let defaults = ScratchDefaults.make("monitor-shortcut")
         defaults.set(false, forKey: DefaultsKey.monitorWindowShortcutEnabled)
         MainActor.assumeIsolated {
             MonitorWindowShortcut.shared.syncWithPreferences(defaults: defaults)
             suite.expect(!MonitorWindowShortcut.shared.registrationFailed,
                          "with its switch off the Monitor key is released and shows no refusal")
         }
-        defaults.removePersistentDomain(forName: name)
     }
 }
