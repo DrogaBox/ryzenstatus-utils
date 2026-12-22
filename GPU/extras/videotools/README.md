@@ -30,20 +30,21 @@ for macOS. They do not patch Apple's drivers or load a kext. Run
 - `layers/`: HEVC with alpha and MV-HEVC stereo from ordinary single-layer VCN
   hardware HEVC encodes. `layerjoin.c` restamps the second layer (AuxId 1 alpha
   or simulcast view 1), gives the parameter sets distinct ids and rewrites the
-  VPS extension and SEI; `movwrite.c` writes the `muxa`/`hvc1` alpha MOV and the
-  `hvc1`+`lhvC`+`colr`+`vexu`+`hfov` stereo MOV. `vcnlayers` is the CLI:
+  VPS extension and SEI; `movwrite.c` writes the `muxa`/`hvc1`+`colr` alpha MOV
+  and the `hvc1`+`lhvC`+`colr`+`vexu`+`hfov` stereo MOV. `vcnlayers` is the CLI:
   `alpha <image-dir-or-video> out.mov` encodes colour and a luma-only alpha
   layer, `stereo <left> <right> out.mov` encodes two eye layers, `join-alpha`,
   `join-stereo` and `split` work on HEVC files. The hardware encoder can insert
   extra IDRs on its own, so the CLI retries with the union of both layers'
   keyframes until the frame types match. `layers/test_layers.sh` runs small PNG
-  sequence tests under the machine lock.
-  `check_stereo.m` reads a stereo MOV with AVFoundation and CoreMedia (stereo
-  track, layer-to-eye mapping, spatial metadata) and walks the VPS extension to
-  its last bit; the test script runs it. The two eyes are independent layers by
-  default. `layerjoin simulcast --dep` declares the right eye as dependent on
-  the left without changing the coded pictures, for decoders that expect the
-  usual MV-HEVC layer structure.
+  sequence tests under the machine lock. `check_layers.m` reads a finished MOV
+  with AVFoundation and CoreMedia and walks its VPS extension to the last bit;
+  the test script runs it. For stereo it checks the layer-to-eye mapping and the
+  spatial metadata. For alpha it checks Apple's alpha profile field by field,
+  decodes to BGRA and compares colour and transparency with the source images.
+  The two eyes are independent layers by default. `layerjoin simulcast --dep`
+  declares the right eye as dependent on the left without changing the coded
+  pictures, for decoders that expect the usual MV-HEVC layer structure.
 
 Measured on the RX 6800 XT (26.7.4, 25G429) under the machine lock:
 

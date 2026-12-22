@@ -4,7 +4,8 @@
  * Alpha mode (Apple HEVC with Alpha Interoperability Profile):
  *   ftyp 'qt  ' + minor brand 'muxa', sample entry 'hvc1', one hvcC with
  *   grouped arrays: VPS (with auxiliary layer extension), two SPS (base and
- *   alpha), two PPS, and the alpha_channel_info SEI (payload type 165).
+ *   alpha), two PPS, and the alpha_channel_info SEI (payload type 165);
+ *   colr with the colour the SPS states.
  *
  * Stereo mode (Apple HEVC Stereo Video Profile + spatial boxes):
  *   ftyp 'qt  ', sample entry 'hvc1'; hvcC with grouped arrays for VPS,
@@ -16,13 +17,14 @@
  *   the horizontal field of view in thousandths of a degree.
  *
  * Library entry points:
- *   int mov_write_alpha(const char *in_hevc, const char *out_mov, int fps);
+ *   int mov_write_alpha(const char *in_hevc, const char *out_mov, int fps,
+ *                       const int colour[3]);
  *   int mov_write_stereo(const char *in_hevc, const char *out_mov, int fps,
  *                        int baseline_um, int dadj, int hfov_millideg,
  *                        const int colour[3]);
  *
  * Standalone:
- *   movwrite alpha  in.hevc out.mov [--fps=12]
+ *   movwrite alpha  in.hevc out.mov [--fps=12] [--colour=p,t,m]
  *   movwrite stereo in.hevc out.mov [--fps=24] [--baseline=um] [--dadj=val]
  *                                    [--hfov=millideg] [--colour=p,t,m]
  */
@@ -167,7 +169,9 @@ static void hvc_record(buf_t *rec, const nal_t *vps, const group_t *groups,
     }
     free(r);
     for (int g = 0; g < ngroups; g++) {
-        put8(rec, (uint8_t)(0x80 | groups[g].type));
+        /* array_completeness: 1 for parameter sets, 0 for the SEI (ISO/IEC
+           14496-15, 'hvc1'). */
+        put8(rec, (uint8_t)((groups[g].type == 39 ? 0 : 0x80) | groups[g].type));
         put16(rec, (uint16_t)groups[g].count);
         for (int j = 0; j < groups[g].count; j++) {
             const nal_t *n = groups[g].nal[j];
@@ -310,9 +314,11 @@ static int write_mov(int alpha_mode, const char *in_p, const char *out_p,
     }
     if (iv < 0 || is0 < 0 || ip0 < 0 || is1 < 0 || ip1 < 0)
         die("missing parameter sets for both layers");
-    /* Readers map the layers to the eyes from this message only. */
-    if (!alpha_mode && isei < 0)
-        die("missing 3D reference displays SEI (payload type 176)");
+    /* Both profiles require their message in hvcC; for stereo, readers map the
+       layers to the eyes from it alone. */
+    if (isei < 0)
+        die(alpha_mode ? "missing alpha channel SEI (payload type 165)"
+                       : "missing 3D reference displays SEI (payload type 176)");
 
     /* Dimensions from SPS0 (skip NAL header and EPB). */
     uint8_t *r = malloc(V[is0].n);
@@ -380,12 +386,8 @@ static int write_mov(int alpha_mode, const char *in_p, const char *out_p,
         g[0].type = 32; g[0].count = 1; g[0].nal[0] = &V[iv];
         g[1].type = 33; g[1].count = 2; g[1].nal[0] = &V[is0]; g[1].nal[1] = &V[is1];
         g[2].type = 34; g[2].count = 2; g[2].nal[0] = &V[ip0]; g[2].nal[1] = &V[ip1];
-        int ng = 3;
-        if (isei >= 0) {
-            g[3].type = 39; g[3].count = 1; g[3].nal[0] = &V[isei];
-            ng = 4;
-        }
-        hvc_record(&hvcc, &V[iv], g, ng, 0, (int)chroma, bd);
+        g[3].type = 39; g[3].count = 1; g[3].nal[0] = &V[isei];
+        hvc_record(&hvcc, &V[iv], g, 4, 0, (int)chroma, bd);
     } else {
         group_t gh[4];
         gh[0].type = 32; gh[0].count = 1; gh[0].nal[0] = &V[iv];
@@ -418,7 +420,7 @@ static int write_mov(int alpha_mode, const char *in_p, const char *out_p,
     buf_t stsd_entries = buf_new();
     put32(&stsd_entries, 1);
     sample_entry(&stsd_entries, "hvc1", disp_w, disp_h, &hvcc,
-                 have_lhvc ? &lhvc : NULL, alpha_mode ? NULL : colour,
+                 have_lhvc ? &lhvc : NULL, colour,
                  have_vexu ? &vexu : NULL,
                  alpha_mode ? 0 : hfov_millideg);
 
@@ -541,9 +543,10 @@ static int write_mov(int alpha_mode, const char *in_p, const char *out_p,
     return 0;
 }
 
-int mov_write_alpha(const char *in_hevc, const char *out_mov, int fps)
+int mov_write_alpha(const char *in_hevc, const char *out_mov, int fps,
+                    const int colour[3])
 {
-    return write_mov(1, in_hevc, out_mov, fps, 0, 0, 0, NULL);
+    return write_mov(1, in_hevc, out_mov, fps, 0, 0, 0, colour);
 }
 
 int mov_write_stereo(const char *in_hevc, const char *out_mov, int fps,
@@ -579,7 +582,7 @@ int main(int argc, char **argv)
         }
         else die("unknown option");
     }
-    return alpha_mode ? mov_write_alpha(in_p, out_p, fps)
+    return alpha_mode ? mov_write_alpha(in_p, out_p, fps, colour)
                       : mov_write_stereo(in_p, out_p, fps, baseline_um,
                                          dadj, hfov_millideg, colour);
 }
