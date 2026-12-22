@@ -20,6 +20,10 @@ The optional MPEG-2, VC-1 and MPEG-4 decoders can now be installed on macOS 15.8
 
 Scrolling and mouse clicks no longer pass through the app's main thread. Before, when the app was busy for a moment, the wheel and the clicks of the whole Mac waited for it. This covers smooth scrolling, Dock clicks, mouse button shortcuts, window gestures and the radial menu.
 
+The app also does less when you are not looking at it. After you closed the panel, its sections kept redrawing every second as if it were still open, and used the same CPU. Now they stop when it closes and catch up when you open it again. The numbers from the GPU driver are now read once a second instead of twice.
+
+If you open a second copy of the app while one is running, for example the one on the disk image, it now shows the copy that was already open and closes itself. Before, the two of them ran at the same time and undid each other's fan and power changes. This works from this version on: an older copy still doesn't notice.
+
 The encoding fix is now 1.5.5. Its background service used to go through every running process 100 times per second, even with nothing to do. Now it sleeps until a program starts, and uses about 17 times less CPU. It also has two new options, both off unless you turn them on from the command line. One spreads HEVC key frames over several pictures, which avoids the bitrate jumps that hurt live streaming. The other keeps the video engine from dropping to low clocks while it encodes. The first one was tested on an RX 6800 XT with 26.7.4; the second one has not run on a real card yet.
 
 The source also has new video tools to try, which are not part of the app. They make HEVC video with transparency and 3D video with the AMD encoder, and turn 24 fps video into 60 fps on the GPU. Thanks to Izzy for the video ideas and the reference work behind all this.
