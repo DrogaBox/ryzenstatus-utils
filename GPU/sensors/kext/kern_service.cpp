@@ -7,7 +7,8 @@
 //    Samples                       good logs copied since boot
 //    SampleAgeMs                   how old the last one is
 //    Sensors                       { name: value } for the named ids
-//                                  (pmlog_logic.hpp) the card marks supported
+//                                  (pmlog_logic.hpp) the card marks supported,
+//                                  when the value is a reading (isReading)
 //    Units                         { name: unit } for the same names
 //    PMLog                         { "id": value } for the same readings,
 //                                  by AMD's id, as the driver filled them
@@ -291,7 +292,9 @@ void DrogaBoxGPUSensors::publish() {
     char key[8];
     for (size_t i = 0; i < gpusens::kSensorCount; i++) {
       const auto& s = gpusens::kSensors[i];
-      if (!gpusens::entry(log, s.id, &v)) continue;
+      if (!gpusens::entry(log, s.id, &v) ||
+          !gpusens::isReading(s.id, v, PMLogCopy::oneVideoEngine()))
+        continue;
       putNumber(sensors, s.key, v);
       snprintf(key, sizeof(key), "%u", static_cast<unsigned>(s.id));
       putNumber(raw, key, v);

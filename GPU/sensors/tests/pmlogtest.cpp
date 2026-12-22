@@ -91,8 +91,9 @@ int main(int argc, char** argv) {
                 strcmp(kSensors[i].key, kSensors[j].key) != 0;
   check(unique, "every id and every name appears once");
 
-  // Ids the Navi 21 filler marks supported but never gives a value: they must
-  // not be published, or they would read 0 once every sensor is turned on.
+  // Ids the filler marks supported but never gives a value (38 and 39 are
+  // SmartShift shares on Navi 23, 0 on a desktop card): they must not be
+  // published, or they would read 0 once every sensor is turned on.
   const uint16_t empty[] = {6,  7,  11, 12, 17, 18, 24, 28, 29,
                             30, 31, 32, 33, 34, 38, 39, 45};
   bool hidden = true;
@@ -110,6 +111,46 @@ int main(int argc, char** argv) {
   check(!isNavi21(0x73df) && !isNavi21(0x73ff) && !isNavi21(0x731f) &&
             !isNavi21(0x73b0),
         "Navi 22, 23 and 10 are not");
+
+  // Linux's list for this chip (amdgpu_drv.c, CHIP_DIMGREY_CAVEFISH), whole.
+  const uint16_t navi23[] = {0x73e0, 0x73e1, 0x73e2, 0x73e3, 0x73e8, 0x73e9,
+                             0x73ea, 0x73eb, 0x73ec, 0x73ed, 0x73ef, 0x73ff};
+  size_t in = 0, listed = 0;
+  for (auto id : navi23) listed += isNavi23(id) && canFillAll(id);
+  for (uint32_t id = 0; id <= 0xffff; id++) in += isNavi23(id);
+  check(listed == sizeof(navi23) / sizeof(navi23[0]) && in == listed,
+        "the twelve Navi 23 ids of Linux are recognised, and only those");
+  check(canFillAll(0x73bf) && canFillAll(0x73a5) && canFillAll(0x73ff) &&
+            canFillAll(0x73ef),
+        "every sensor is asked for on Navi 21 and Navi 23");
+  const uint16_t navi22[] = {0x73c0, 0x73c1, 0x73c3, 0x73da, 0x73db,
+                             0x73dc, 0x73dd, 0x73de, 0x73df};
+  bool left = true;
+  for (auto id : navi22) left &= !canFillAll(id);
+  check(left, "Navi 22 is left alone: Apple has no driver for it");
+  check(!canFillAll(0x731f) && !canFillAll(0x7340) && !canFillAll(0x743f) &&
+            !canFillAll(0x73f0) && !canFillAll(0),
+        "and so are Navi 10, 14, 24 and 33");
+
+  // What is marked is not always a reading. The voltages come from the
+  // regulator's code: 0 (no data for that rail) reads 1550 mV, 255 wraps.
+  const uint16_t rails[] = {16, 21, 22};
+  bool volts = true;
+  for (auto id : rails)
+    volts &= isReading(id, 950, false) && isReading(id, 0, false) &&
+             isReading(id, 1543, true) && !isReading(id, 1550, false) &&
+             !isReading(id, 1550, true) && !isReading(id, 65493, true);
+  check(volts, "a rail the regulator says nothing about is not published");
+  check(isReading(36, 0, false) && isReading(37, 1225, false) &&
+            !isReading(36, 0, true) && !isReading(37, 33, true),
+        "the second video engine's clocks need a second video engine");
+  bool rest = true;
+  for (const auto& s : kSensors) {
+    if (s.id == 16 || s.id == 21 || s.id == 22 || s.id == 36 || s.id == 37)
+      continue;
+    rest &= isReading(s.id, 0, true) && isReading(s.id, 65535, true);
+  }
+  check(rest, "every other reading goes out as the driver filled it");
   check(!strcmp(kEnableAllKey, "PP_EnableAllPMLogSensors"),
         "the driver setting is spelled as in the library");
 

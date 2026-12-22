@@ -12,7 +12,7 @@
 namespace PMLogCopy {
 
 enum class Status : uint32_t {
-  Waiting = 0,        // no HWLibs loaded yet (after boot: no Navi 21 driver)
+  Waiting = 0,        // no HWLibs loaded yet (after boot: no library loaded)
   Active = 1,         // routed; a copy is kept each time the driver reads
   NoSymbol = 2,       // the function was not found in this HWLibs
   UnknownEntry = 3,   // it does not start as expected; nothing changed
@@ -29,6 +29,8 @@ const char* library();  // "AMDRadeonX6000HWLibs", or "" before one loads
 // What became of PP_EnableAllPMLogSensors: "requested", "already set (...)",
 // "off: -gpusensnoall", "not set: ..." or "not tried: ...".
 const char* allSensors();
+// True with a Navi 23 in the Mac: it has one video engine (isReading).
+bool oneVideoEngine();
 
 // Copies the last good log into `out` (kLogBytes). Returns false when there is
 // none yet or when the kept one was invalidated. *ageNs is how long ago the

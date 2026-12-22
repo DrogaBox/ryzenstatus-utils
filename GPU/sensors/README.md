@@ -1,7 +1,9 @@
 # GPU sensors
 
 `GPUSensors.kext` shows the sensor readings that Apple's AMD driver takes on a Navi 21
-card (RX 6800, 6800 XT, 6900 XT) and then throws away. `gpusensors` prints them.
+card (RX 6800, 6800 XT, 6900 XT) and then throws away. `gpusensors` prints them. Since
+0.9.6 it asks for the same readings on Navi 23 (RX 6600, 6600 XT, 6650 XT), where it has not
+run yet.
 
 macOS publishes seven GPU statistics by itself in the I/O Registry under
 `PerformanceStatistics`: GPU and memory clocks, fan speed and percentage, activity, board
@@ -45,11 +47,11 @@ The kext only acts when the function starts with the exact 17 bytes seen in macO
 nothing, and `Status` says why. It does not change what macOS itself publishes.
 
 For the sensors, the one thing it changes in the driver is a setting of the driver itself:
-`PP_EnableAllPMLogSensors`, set to 1 on each Navi 21 card, before the power management
-starts and only once the function above is routed. The driver reads it once and has no
-other use for it; with it, the driver copies into the table the values it already reads
-every second. A value given in the OpenCore DeviceProperties is left as it is (0 keeps the
-driver's own list), and `-gpusensnoall` leaves the setting alone.
+`PP_EnableAllPMLogSensors`, set to 1 on each Navi 21 card and, since 0.9.6, each Navi 23
+card, before the power management starts and only once the function above is routed. The
+driver reads it once and has no other use for it; with it, the driver copies into the table
+the values it already reads every second. A value given in the OpenCore DeviceProperties is
+left as it is (0 keeps the driver's own list), and `-gpusensnoall` leaves the setting alone.
 
 The GPU control (below under Install) routes more functions of the same library: 0.3.0
 watches `Phw_SwSmu_WorkLoadPolicyManager`, and with `gpuprofile` sets a second driver setting,
@@ -112,7 +114,10 @@ read the whole table once and take every value from it, which also gives one mom
 Only ids the driver writes a reading to are published. Some ids are marked filled by the
 driver but never get a value (VCE and VCN clocks, SOC power and current, GFX and SOC
 temperature, GFX power and current, and a few without a name); with every sensor on they
-would read 0, so they are left out.
+would read 0, so they are left out. Since 0.9.6 two more things are left out when they are
+not a reading of the card: a voltage of 1550 mV or more, which is what the driver makes of a
+rail its regulator says nothing about, and the clocks of the second video engine on Navi 23,
+which has only one.
 
 Without the kext, `gpusensors` shows what macOS publishes by itself and says that the rest
 needs the kext.
@@ -479,12 +484,39 @@ carries no list: the function ignores its input.
   That it is the PCI device itself was inferred from the code; 0.2.0 showed it on an RX
   6800 XT, where the setting the kext puts there reaches the driver.
 - The setting is read in one place only, and the ids it adds are filled from values the
-  driver has already read (the memory voltage from a register the driver already reads for
-  the GFX voltage). Nothing new is asked of the power firmware.
+  driver has already read (the SOC and memory voltages from the registers next to the one it
+  reads for the GFX voltage). Nothing new is asked of the power firmware.
 
 Seen working with 0.2.0 on an RX 6800 XT (2026-11-18): the property set on the PCI device
 reaches the driver, and every new id is filled. The memory VR temperatures read 0 on that
 card. The video clocks, memory activity and throttler status were only seen at idle.
+
+### Navi 23, and why not Navi 22
+
+Read in `AMDRadeonX6000HWLibs` and `AMDRadeonX6810HWLibs` of macOS 15.8.2, 15.8.3, 26.7.3 and
+26.7.4 (2026-12-22); it has not run on a card.
+
+- A card loads `AMDRadeonX6000HWLibs` unless its `@0,name` property is `ATY,Henbury` (for
+  example set by hand in the OpenCore DeviceProperties) or NootRX drives it. Those load
+  `AMDRadeonX6810HWLibs` instead. The kext does not follow that library, so there `Status`
+  stays on `waiting for ...` and there are no readings.
+- Navi 23 (SMU 11.0.12) has its own function to fill the table, `smu_11_0_11_query_pm_log`. It
+  writes the same ids at the same places as Navi 21's, from a firmware table laid out as Linux
+  has it for the version Apple ships (`SmuMetrics_V2`, 0x3B2400). Its fixed list holds the same
+  12 values, plus two SmartShift shares for laptops that are not published.
+- The setting is only added to that list. It sends no command to the power firmware and writes
+  nothing to the card: the whole firmware table is copied every second with or without it, and
+  the SOC and memory voltages are two more register reads.
+- Navi 23 has one video engine (Navi 21 has two), so the clocks of the second one are left out.
+  A regulator that says nothing about a rail would read 1550 mV, so that is left out too. A
+  temperature the board does not measure reads 0, as on the RX 6800 XT, and RyzenStatus does not
+  show it.
+
+Navi 22 (RX 6700, 6700 XT, 6750 XT) is left alone. Apple has no driver for it and no power
+firmware for it in these libraries. NootRX makes it work through `AMDRadeonX6810HWLibs`, which
+the kext does not follow, so asking there would do nothing. That library also fills Navi 22's
+table with Navi 21's function, which looks for the PCIe speed and lanes two bytes after the
+place Linux has them for that chip.
 
 ## What the throttler status (id 35) means
 
@@ -508,7 +540,8 @@ the card is at its power limit.
 
 ## Limits
 
-- Navi 21 on Sequoia 15 and Tahoe 26.
+- Navi 21 on Sequoia 15 and Tahoe 26. Navi 23 since 0.9.6, read in the driver only and not run
+  on a card.
 - It shows what the driver reads, when the driver reads it. The driver reads from a
   repeating timer (`AMDRadeonX6000_AMDHardware::handleHWPerfPollTimer`, which calls
   `samplePMStatistics` and sets itself again), about once a second at idle.
