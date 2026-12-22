@@ -36,9 +36,10 @@
 // same address in every process, so their sites are found once in this
 // process (and their bytes are checked again in each target). The HEVC plug-in
 // is a file that each service loads with dlopen when its first HEVC session is
-// created, at its own address. A new service is found within about 10 ms of its
-// launch, its dyld image list is then watched every 10 ms while the plug-in is
-// not loaded yet, and the plug-in is patched as soon as it appears (in OBS the
+// created, at its own address. launchd starts every such service, so the kernel
+// is asked to report launchd's forks and the loop sleeps in between; a new
+// service is found within about 10 ms of its launch, its dyld image list is
+// then watched every 10 ms while the plug-in is not loaded yet, and the plug-in is patched as soon as it appears (in OBS the
 // first frame follows the launch by about 260 ms; a 250 ms scan alone lost that
 // race). The patched code runs on every frame, so a service whose plug-in was
 // already in use is fixed from its next frame.
@@ -72,6 +73,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/event.h>
 #include <sys/mman.h>
 #include <sys/param.h>
 #include <sys/proc_info.h>
@@ -2345,6 +2347,39 @@ static void check_new(unsigned tick, bool preset, bool wide, bool async,
   }
 }
 
+// The kernel reports each fork of launchd, which starts every XPC service.
+// -1 when it refuses; the loop then keeps its 10 ms tick.
+static int open_fork_events(void) {
+  int kq = kqueue();
+  if (kq < 0) return -1;
+  struct kevent ev;
+  EV_SET(&ev, 1, EVFILT_PROC, EV_ADD | EV_CLEAR, NOTE_FORK, 0, NULL);
+  if (kevent(kq, &ev, 1, NULL, 0, NULL) == 0) return kq;
+  close(kq);
+  return -1;
+}
+// True when launchd forked, false after `ms` or on a signal.
+static bool wait_for_fork(int kq, unsigned ms) {
+  struct kevent ev;
+  struct timespec t = {ms / 1000, (long)(ms % 1000) * 1000000};
+  return kevent(kq, NULL, 0, &ev, 1, &t) > 0;
+}
+// Something found is still waiting for its exec, its memory or its plug-in.
+static bool work_pending(void) {
+  for (int k = 0; k < kMaxNew; k++)
+    if (gNew[k].pid) return true;
+  for (int k = 0; k < kMaxAgent; k++)
+    if (gAgent[k].pid && gAgent[k].pending) return true;
+  for (int k = 0; k < kMaxClient; k++)
+    if (gClient[k].pid && gClient[k].pending) return true;
+  for (int k = 0; k < kMaxSvc; k++)
+    if (gSvc[k].pid && (gSvc[k].widePending || gSvc[k].presetPending ||
+                        gSvc[k].hevc10Pending || gSvc[k].asyncPending ||
+                        gSvc[k].llrcPending || gSvc[k].controlsPending))
+      return true;
+  return false;
+}
+
 static int cmd_watch(unsigned intervalMs) {
   signal(SIGTERM, on_signal);
   signal(SIGINT, on_signal);
@@ -2403,20 +2438,38 @@ static int cmd_watch(unsigned intervalMs) {
   if (!accessOk)
     logf_("warning: %s",
           kSipHint);  // keeps running: SIP can change at the next boot only
-  // Every tick (10 ms) the pid list is compared with the previous one and only
-  // new pids are looked at, so a new service is found within about 10 ms of its
-  // launch (an HEVC session sends its first frame a few hundred ms later).
-  // Every intervalMs the full check also runs (exited services, a read that
+  // A tick is 10 ms. On each one that runs, the pid list is compared with the
+  // previous one and only new pids are looked at. The loop runs every tick for
+  // a moment after launchd forks and while something found is still pending, so
+  // a new service is found within about 10 ms of its launch (an HEVC session
+  // sends its first frame a few hundred ms later); otherwise it sleeps until
+  // the next fork or full check. Up to 1.5.4 it listed every process 100 times
+  // a second for as long as the Mac was on, about 4 % of a core.
+  // Every intervalMs, or every kIdleScanMs with nothing pending, the full check
+  // also runs (exited services, a read that
   // raced with dyld). This only holds if the loop gets the CPU when it wakes:
   // the launchd job is ProcessType Interactive. Under Background (priority 4,
   // up to 1.2.1) a new service was noticed 1.6 s late once while OBS started a
   // 5K encode.
   unsigned ticksPerScan = intervalMs / 10 ? intervalMs / 10 : 1;
+  enum { kIdleScanMs = 2000, kHotTicks = 5 };
+  // An llrc client may be started from a shell, which launchd's forks do not
+  // show, so its interval stays as asked.
+  unsigned idleMs =
+      llrc || intervalMs > kIdleScanMs ? intervalMs : (unsigned)kIdleScanMs;
+  int forks = open_fork_events();
+  if (forks < 0) logf_("no launch events from the kernel; checking every 10 ms");
+  const uint64_t began = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+  unsigned nextScan = 0, scans = 0, hotUntil = 0;
   pid_t *prev = NULL, *cur = NULL;
   int prevN = 0, cap = 0;
-  for (unsigned tick = 0; !gStop; tick++) {
+  for (unsigned tick = 0; !gStop;) {
     gTick = tick;
-    int want = proc_listallpids(NULL, 0) + 256;
+    const bool scan = tick >= nextScan;
+    // An encoder service that never loads the plug-in stays pending while it
+    // lives; only it is read then, not every process.
+    const bool look = forks < 0 || scan || tick < hotUntil;
+    int want = look ? proc_listallpids(NULL, 0) + 256 : 0;
     if (want > cap) {
       pid_t* c = realloc(cur, (size_t)want * sizeof(pid_t));
       if (c) cur = c;
@@ -2426,7 +2479,7 @@ static int cmd_watch(unsigned intervalMs) {
       // fit wait for the next tick.
       if (c && p) cap = want;
     }
-    int n = cur ? proc_listallpids(cur, cap * (int)sizeof(pid_t)) : 0;
+    int n = look && cur ? proc_listallpids(cur, cap * (int)sizeof(pid_t)) : 0;
     if (n > 0) {
       qsort(cur, (size_t)n, sizeof(pid_t), cmp_pid);
       for (int i = 0, j = 0; i < n;
@@ -2450,7 +2503,8 @@ static int cmd_watch(unsigned intervalMs) {
       prevN = n;
     }
     check_new(tick, preset, wide, async, cc, hevc10, llrc, controls);
-    if (tick % ticksPerScan == 0) {
+    if (scan) {
+      nextScan = tick + ticksPerScan;
       for (int k = 0; k < kMaxSvc; k++)  // forget services that exited
         if (gSvc[k].pid && (kill(gSvc[k].pid, 0) != 0 ||
                             start_time(gSvc[k].pid) != gSvc[k].start))
@@ -2478,7 +2532,7 @@ static int cmd_watch(unsigned intervalMs) {
       }
       // llrc clients: new ones are caught on the tick they appear; this full
       // pass (every 4th scan) is for the ones running when the service starts
-      if (llrc && (tick / ticksPerScan) % 4 == 0) {
+      if (llrc && scans++ % 4 == 0) {
         pids = list_llrc_clients(&sn);
         for (int i = 0; i < sn; i++) consider_client(pids[i]);
         free(pids);
@@ -2553,7 +2607,7 @@ static int cmd_watch(unsigned intervalMs) {
         rd(task, di.all_image_info_addr, count, sizeof(count));
       // re-read when the image count changes, and on every scan in case a read
       // raced with dyld
-      bool changed = count[1] != gSvc[k].lastCount || tick % ticksPerScan == 0;
+      bool changed = count[1] != gSvc[k].lastCount || scan;
       if (changed) gSvc[k].lastCount = count[1];
       if (gSvc[k].widePending && changed) {
         char msg[300];
@@ -2586,8 +2640,23 @@ static int cmd_watch(unsigned intervalMs) {
       }
       mach_port_deallocate(mach_task_self(), task);
     }
-    usleep(10000);
+    bool forked = false;
+    if (forks < 0 || tick < hotUntil) {
+      usleep(10000);
+    } else if (work_pending()) {
+      usleep(10000);
+      forked = wait_for_fork(forks, 0);
+      usleep(10000);
+    } else {
+      forked = wait_for_fork(forks, idleMs);
+    }
+    // Time slept counts in ticks: the give-up limits above are in ticks.
+    uint64_t now =
+        (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - began) / 10000000;
+    tick = now > tick ? (unsigned)now : tick + 1;
+    if (forked) hotUntil = tick + kHotTicks;
   }
+  if (forks >= 0) close(forks);
   free(prev);
   free(cur);
   if (hevc10 && accessOk) set_hevc10_gate(0);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.5: the service sleeps until a program starts
+
+`watch` listed every process 100 times per second, all the time, and used about 4 to 5 % of one core with nothing to do. It now waits for launchd to start a process (kqueue `NOTE_FORK` on pid 1) and looks at the list only then, plus a full check every 2 seconds. While a program is waiting to be patched it still checks every 10 ms. If the kernel refuses the notification, it goes back to the old polling.
+
+Measured side by side for 30 seconds as a normal user on macOS 26.7.4: 1.83 s of CPU before, 0.11 s after. What it patches did not change.
+
 ## 1.5.4: optional HEVC intra refresh control
 
 The service has a new off-by-default `--encode-controls` switch for `watch` and `patch` (not written by `install.sh`). On the validated AppleGVAHEVCEncoder builds it patches the property setter and the config serializer, and accepts a small command in sentinel values of the public `AverageBitRate` property (top bits `0x5643`); ordinary bitrate values pass through unchanged. Only intra refresh (mode, offset and region) is wired. VCN 3 HEVC has no QP-map rate-control call in its data processor and no temporal-layer path in the plug-in or driver, and the private keys still return -12900.
