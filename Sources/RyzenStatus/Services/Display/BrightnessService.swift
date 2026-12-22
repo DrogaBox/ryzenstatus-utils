@@ -1398,7 +1398,7 @@ final class BrightnessService: ObservableObject {
         let callback: CGEventTapCallBack = { _, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
             let service = Unmanaged<BrightnessService>.fromOpaque(userInfo).takeUnretainedValue()
-            return service.handleKeyEvent(type: type, event: event)
+            return service.receiveKeyEvent(type: type, event: event)
         }
         guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap,
                                           place: .headInsertEventTap,
@@ -1410,7 +1410,7 @@ final class BrightnessService: ObservableObject {
         keyTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         keyTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        if let source { MediaKeyTapRunLoop.add(source) }
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
@@ -1418,9 +1418,10 @@ final class BrightnessService: ObservableObject {
         guard let tap = keyTap else { return }
         CGEvent.tapEnable(tap: tap, enable: false)
         if let keyTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), keyTapSource, .commonModes)
+            MediaKeyTapRunLoop.remove(keyTapSource, invalidating: tap)
+        } else {
+            CFMachPortInvalidate(tap)
         }
-        CFMachPortInvalidate(tap)
         keyTapSource = nil
         keyTap = nil
         keyOwnership = BrightnessSupport.BrightnessKeyOwnership()
@@ -1803,22 +1804,38 @@ final class BrightnessService: ObservableObject {
         setBrightness(stepped, for: displayID, showOSD: showOSD, smooth: true)
     }
 
+    /// Runs on the media key thread. The event type this tap asks for also
+    /// arrives with every mouse click, so anything but a real media key leaves
+    /// here at once; a key is decided on the main thread, where the displays
+    /// and the island live.
+    private func receiveKeyEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            PointerTapQuestion.tell { [weak self] in self?.recoverDisabledKeyTap() }
+            return Unmanaged.passUnretained(event)
+        }
+        guard SystemDefinedKeys.isMediaKey(event) else { return Unmanaged.passUnretained(event) }
+        let passes = PointerTapQuestion.ask { self.handleKeyEvent(event) != nil } ?? true
+        return passes ? Unmanaged.passUnretained(event) : nil
+    }
+
+    private func recoverDisabledKeyTap() {
+        // Our own removal is reported like a disable by the system. A tap
+        // already let go of has nothing to recover.
+        guard !tapsAreSuspended(), let keyTap else { return }
+        if SessionActivity.shared.isActive, AXIsProcessTrusted() {
+            CGEvent.tapEnable(tap: keyTap, enable: true)
+        } else {
+            syncKeyTap()
+        }
+    }
+
     /// Routes a handled brightness key press to the pointer display when that
     /// option is on, otherwise replacing only the system target's overlay.
     /// Both halves are swallowed so the system never performs the same step.
     /// With a finer step, a press left to the system becomes its own quarter
     /// steps instead.
-    private func handleKeyEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        guard !tapsAreSuspended() else { return Unmanaged.passUnretained(event) }
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let keyTap {
-                CGEvent.tapEnable(tap: keyTap, enable: true)
-            } else {
-                DispatchQueue.main.async { [weak self] in self?.syncKeyTap() }
-            }
-            return Unmanaged.passUnretained(event)
-        }
-        guard type.rawValue == CleaningSystemKeyEvent.systemDefinedEventTypeRawValue,
+    private func handleKeyEvent(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+        guard !tapsAreSuspended(), keyTap != nil,
               let nsEvent = NSEvent(cgEvent: event) else { return Unmanaged.passUnretained(event) }
         if BrightnessSupport.isKeyboardLightPress(subtype: Int(nsEvent.subtype.rawValue), data1: nsEvent.data1) {
             let modifiers = nsEvent.modifierFlags
@@ -1867,7 +1884,7 @@ final class BrightnessService: ObservableObject {
             Self.postSystemQuarterSteps(increase: increases, count: count)
             return nil
         }
-        // This tap runs on the main thread, so every press asks the island
+        // Keys are decided on the main thread, so every press asks the island
         // whether it shows notices right now.
         let wantsBrightnessOSD = BrightnessSupport.overlayReplacesNative(
             overlayEnabled: showsOverlay, islandRoutes: NotchSupport.routes(.brightness),

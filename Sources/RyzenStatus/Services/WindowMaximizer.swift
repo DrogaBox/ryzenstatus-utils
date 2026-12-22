@@ -19,8 +19,14 @@ final class WindowMaximizer: ObservableObject {
     private var pendingClick: ClickTarget?
     /// A press on the green button of one of this app's own windows. Those are
     /// resized through AppKit: Accessibility cannot ask this process about its
-    /// own windows while the tap holds the main thread.
+    /// own windows from the main thread that would have to answer.
     private weak var pendingOwnWindow: NSWindow?
+    /// Whether the press now down was taken from the app under the pointer, so
+    /// its release is too. Under `pressLock`: the tap reads and writes it on
+    /// the pointer thread, the main thread clears it when the tap goes. What
+    /// was pressed stays with the main thread, in the two above.
+    private var holdsPress = false
+    private let pressLock = NSLock()
     private var ownOriginalFrames: [Int: NSRect] = [:]
     private var originalFrames: [CGWindowID: AXFrame] = [:]
     private var maximizedFrames: [CGWindowID: AXFrame] = [:]
@@ -50,12 +56,15 @@ final class WindowMaximizer: ObservableObject {
     func stop() {
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
         if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+            PointerTapRunLoop.remove(runLoopSource, invalidating: tap)
+        } else if let tap {
+            CFMachPortInvalidate(tap)
         }
-        if let tap { CFMachPortInvalidate(tap) }
         tap = nil
         runLoopSource = nil
+        pressLock.withLock { holdsPress = false }
         pendingClick = nil
+        pendingOwnWindow = nil
         for timer in frameAnimations.values { timer.invalidate() }
         frameAnimations.removeAll()
         for suspension in assistiveModeSuspensions.values { suspension.resume() }
@@ -90,74 +99,101 @@ final class WindowMaximizer: ObservableObject {
         }
 
         self.tap = tap
+        pressLock.withLock { holdsPress = false }
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        if let source { PointerTapRunLoop.add(source) }
         CGEvent.tapEnable(tap: tap, enable: true)
         isRunning = true
     }
 
+    /// Runs on the pointer thread. A click anywhere but on a possible green
+    /// button is settled here from the window server's list; only a press that
+    /// may be ours waits for the main thread, and a release never does.
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            } else {
-                DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
-            }
-            return Unmanaged.passUnretained(event)
-        }
-
-        // Never touch Accessibility from inside the tap when it is not granted:
-        // a revoked permission (System Settings, or the app's own "Clear all
-        // permissions") would make the AX hit-test below hang and freeze input.
-        guard AXIsProcessTrusted() else { return Unmanaged.passUnretained(event) }
-
         switch type {
+        case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            PointerTapQuestion.tell { [weak self] in self?.recoverDisabledTap() }
+            return Unmanaged.passUnretained(event)
+
         case .leftMouseDown:
-            if event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty,
-               let window = ownWindow(at: event.location) {
-                pendingClick = nil
-                pendingOwnWindow = window
-                return nil
-            }
-            pendingOwnWindow = nil
+            pressLock.withLock { holdsPress = false }
+            let point = event.location
             guard event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty,
-                  let target = target(at: event.location)
-            else {
-                pendingClick = nil
-                return Unmanaged.passUnretained(event)
-            }
-            pendingClick = target
+                  WindowMaximizerSupport.mayPressGreenButton(at: point,
+                                                             windows: WindowServerSupport.onScreenWindowInfo(),
+                                                             ownProcessID: getpid()),
+                  PointerTapQuestion.ask(within: PointerTapQuestion.pressLimit, { self.takePress(at: point) }) == true
+            else { return Unmanaged.passUnretained(event) }
+            pressLock.withLock { holdsPress = true }
             return nil
 
         case .leftMouseUp:
-            if let window = pendingOwnWindow {
-                pendingOwnWindow = nil
-                if ownWindow(at: event.location) === window {
-                    // Animating the frame runs its own loop; leave the tap first.
-                    DispatchQueue.main.async { [weak self, weak window] in
-                        guard let window else { return }
-                        self?.toggleOwn(window)
-                    }
-                }
-                return nil
+            let held = pressLock.withLock { () -> Bool in
+                defer { holdsPress = false }
+                return holdsPress
             }
-            guard let target = pendingClick else { return Unmanaged.passUnretained(event) }
-            pendingClick = nil
-            if target.acceptsMouseUp(at: event.location, tolerance: clickTolerance) {
-                if let fresh = self.target(at: event.location),
-                   fresh.windowID == target.windowID {
-                    if !toggle(fresh) {
-                        pressNativeButtonIfSafe(fresh)
-                    }
-                } else {
-                    pressNativeButtonIfSafe(target)
-                }
-            }
+            guard held else { return Unmanaged.passUnretained(event) }
+            let point = event.location
+            PointerTapQuestion.tell { [weak self] in self?.releasePress(at: point) }
             return nil
 
         default:
             return Unmanaged.passUnretained(event)
+        }
+    }
+
+    private func recoverDisabledTap() {
+        // Our own stop() is reported like a disable by the system. A tap
+        // already let go of has nothing to recover.
+        guard let tap else { return }
+        if SessionActivity.shared.isActive, AXIsProcessTrusted() {
+            CGEvent.tapEnable(tap: tap, enable: true)
+        } else {
+            syncWithPreferences()
+        }
+    }
+
+    /// Whether the press landed on a green button this feature answers for.
+    private func takePress(at point: CGPoint) -> Bool {
+        pendingClick = nil
+        pendingOwnWindow = nil
+        // Never touch Accessibility for a waiting click when it is not granted:
+        // a revoked permission (System Settings, or the app's own "Clear all
+        // permissions") would make the AX hit-test below hang and freeze input.
+        guard tap != nil, AXIsProcessTrusted() else { return false }
+        if let window = ownWindow(at: point) {
+            pendingOwnWindow = window
+            return true
+        }
+        pendingClick = target(at: point)
+        return pendingClick != nil
+    }
+
+    private func releasePress(at point: CGPoint) {
+        let ownPressed = pendingOwnWindow
+        let pressed = pendingClick
+        pendingOwnWindow = nil
+        pendingClick = nil
+        guard tap != nil, AXIsProcessTrusted() else { return }
+        if let ownPressed {
+            if ownWindow(at: point) === ownPressed {
+                // Animating the frame runs its own loop; leave the run loop's
+                // block list first, or later clicks would wait behind it.
+                DispatchQueue.main.async { [weak self, weak ownPressed] in
+                    guard let ownPressed else { return }
+                    self?.toggleOwn(ownPressed)
+                }
+            }
+            return
+        }
+        guard let pressed, pressed.acceptsMouseUp(at: point, tolerance: clickTolerance) else { return }
+        if let fresh = target(at: point), fresh.windowID == pressed.windowID {
+            if !toggle(fresh) {
+                pressNativeButtonIfSafe(fresh)
+            }
+        } else {
+            pressNativeButtonIfSafe(pressed)
         }
     }
 

@@ -36,8 +36,14 @@ final class RadialMenuService: ObservableObject {
     /// The last extra mouse button that arrived while the settings screen was
     /// asking. Nil means nothing has arrived yet.
     @Published private(set) var lastMouseButtonSeen: Int?
-    /// Set only while the settings screen is on screen.
-    private var isReportingMouseButtons = false
+    /// Set only while the settings screen is on screen. Written on the main
+    /// thread and read by the button tap on the pointer thread.
+    private var isReportingMouseButtons: Bool {
+        get { reportingLock.withLock { reportsMouseButtons } }
+        set { reportingLock.withLock { reportsMouseButtons = newValue } }
+    }
+    private let reportingLock = NSLock()
+    private var reportsMouseButtons = false
 
     /// Starts and stops reporting which extra mouse buttons arrive. Costs
     /// nothing: it only decides whether the tap that already exists writes
@@ -207,7 +213,7 @@ final class RadialMenuService: ObservableObject {
         mouseTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         mouseTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        if let source { PointerTapRunLoop.add(source) }
         CGEvent.tapEnable(tap: tap, enable: true)
         if !isWatchingMouseButton { isWatchingMouseButton = true }
     }
@@ -215,35 +221,43 @@ final class RadialMenuService: ObservableObject {
     private func tearDownMouseTap() {
         if let mouseTap {
             CGEvent.tapEnable(tap: mouseTap, enable: false)
-            CFMachPortInvalidate(mouseTap)
         }
         if let mouseTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), mouseTapSource, .commonModes)
+            PointerTapRunLoop.remove(mouseTapSource, invalidating: mouseTap)
+        } else if let mouseTap {
+            CFMachPortInvalidate(mouseTap)
         }
         mouseTap = nil
         mouseTapSource = nil
         if isWatchingMouseButton { isWatchingMouseButton = false }
     }
 
+    private func recoverDisabledMouseTap() {
+        // Our own teardown is reported like a disable by the system. A tap
+        // already let go of has nothing to recover.
+        guard let mouseTap else { return }
+        // A tap put straight back is a tap put back into whatever session is
+        // on screen now, which is the stall the gate exists to end.
+        // Accessibility is asked for the same reason as the sync: this tap
+        // swallows the click, so a revoked grant has to end it rather than put
+        // it back.
+        if SessionActivitySupport.tapShouldRun(
+            featureWanted: mouseTapWanted(profiles: nil),
+            accessibilityGranted: AXIsProcessTrusted(),
+            sessionIsActive: SessionActivity.shared.isActive
+        ) {
+            CGEvent.tapEnable(tap: mouseTap, enable: true)
+        } else {
+            syncMouseTap()
+        }
+    }
+
+    /// Runs on the pointer thread. Whether a button is a summoner is read from
+    /// the preferences alone, so the click is settled here and only the wheel
+    /// itself is left to the main thread.
     private func handleMouseTap(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            // This tap's callback runs on the main run loop, so the session
-            // flag is read where it is written. A tap put straight back is a
-            // tap put back into whatever session is on screen now, which is
-            // the stall the gate exists to end. Accessibility is
-            // asked for the same reason as the sync: this tap swallows the
-            // click, so a revoked grant has to end it rather than put it back.
-            if SessionActivitySupport.tapShouldRun(
-                featureWanted: mouseTapWanted(profiles: nil),
-                accessibilityGranted: AXIsProcessTrusted(),
-                sessionIsActive: SessionActivity.shared.isActive
-            ), let mouseTap {
-                CGEvent.tapEnable(tap: mouseTap, enable: true)
-            } else {
-                // Invalidating the port from its own callback stack is unsafe;
-                // finish this callback fail-open, then release the tap.
-                DispatchQueue.main.async { [weak self] in self?.syncMouseTap() }
-            }
+            PointerTapQuestion.tell { [weak self] in self?.recoverDisabledMouseTap() }
             return Unmanaged.passUnretained(event)
         }
         let pressed = Int(event.getIntegerValueField(.mouseEventButtonNumber))
@@ -258,7 +272,10 @@ final class RadialMenuService: ObservableObject {
         // see from one that is simply set to something else. Nothing new
         // watches for it: the tap that is already required does the telling.
         if isReportingMouseButtons, type == .otherMouseDown {
-            lastMouseButtonSeen = pressed
+            PointerTapQuestion.tell { [weak self] in
+                guard let self, self.isReportingMouseButtons else { return }
+                self.lastMouseButtonSeen = pressed
+            }
         }
         let defaults = UserDefaults.standard
         let button = Int64(pressed)
@@ -272,19 +289,30 @@ final class RadialMenuService: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
-        // The source lives on the main run loop, so this already runs on
-        // main; acting synchronously keeps a quick click ordered (the down
-        // opens the wheel before its own up arrives). The claimed button is
-        // the wheel's alone: both halves of every click are consumed, so the
-        // app under the pointer never sees half a gesture (the Settings
-        // caption promises exactly that).
-        if type == .otherMouseDown {
+        // The claimed button is the wheel's alone: both halves of every click
+        // are consumed, so the app under the pointer never sees half a gesture
+        // (the Settings caption promises exactly that). Nothing about that
+        // depends on the wheel, so the click never waits for it.
+        let isDown = type == .otherMouseDown
+        PointerTapQuestion.tell { [weak self] in
+            guard let self, self.mouseTap != nil else { return }
+            self.summonerChanged(button, isDown: isDown)
+        }
+        return nil
+    }
+
+    /// The two halves of a summoner's click, on the main thread and in the
+    /// order they came: the down opens the wheel before its own up is looked
+    /// at, however quick the click was.
+    private func summonerChanged(_ button: Int64, isDown: Bool) {
+        if isDown {
             if !sessionActive {
+                let defaults = UserDefaults.standard
                 let profiles = RadialMenuSupport.decodeProfiles(
                     defaults.data(forKey: DefaultsKey.radialMenuProfiles),
                     defaults: defaults
                 )
-                // The guard above already claimed the click, and the release
+                // The tap already claimed the click, and the release
                 // will be swallowed to match it. A profile the full decode
                 // drops but the cheap read keeps (a corrupt blob) therefore
                 // opens no wheel and still costs the app under the pointer
@@ -302,7 +330,6 @@ final class RadialMenuService: ObservableObject {
         } else if holdPhase, holdButton == button {
             endHoldPhase()
         }
-        return nil
     }
 
     // MARK: - Session

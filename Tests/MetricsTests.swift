@@ -14884,6 +14884,7 @@ struct MetricsTests {
                 ("HomebrewOperationLogRetentionTests", HomebrewOperationLogRetentionTests.run),
                 ("Batch180Tests", Batch180Tests.run),
                 ("Batch185Tests", Batch185Tests.run),
+                ("PointerTapRoutingTests", PointerTapRoutingTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
@@ -14893,6 +14894,7 @@ struct MetricsTests {
                 ("IntelOnlyCodeTests", IntelOnlyCodeTests.run),
                 ("SystemChecksTests", SystemChecksTests.run),
                 ("UIRefreshCostTests", UIRefreshCostTests.run),
+                ("SmoothScrollGlideTests", SmoothScrollGlideTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks

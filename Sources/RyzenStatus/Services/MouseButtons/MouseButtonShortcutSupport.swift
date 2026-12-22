@@ -59,6 +59,38 @@ enum MouseButtonShortcutSupport {
         }
     }
 
+    /// What the tap knows about the buttons without asking the main thread.
+    struct TapRoute: Equatable {
+        enum Step: Equatable {
+            /// Nobody here wants it.
+            case pass
+            /// Part of a press already taken; swallowed with nobody asked.
+            case consume
+            /// A fresh press the feature may own. It may still go to the app
+            /// whole if the main thread is too busy to say.
+            case askWithinLimit
+            /// The rest of a press already held, which has to be settled.
+            case ask
+        }
+
+        var mappedButtons: Set<Int64> = []
+        var spacesButton: Int64?
+        var heldSpacesButton: Int64?
+        var consumedButtons: Set<Int64> = []
+        var isCapturing = false
+
+        func step(for button: Int64, isDown: Bool, isDrag: Bool) -> Step {
+            if isDown {
+                let mayBeOurs = isCapturing || mappedButtons.contains(button) || spacesButton == button
+                return mayBeOurs ? .askWithinLimit : .pass
+            }
+            if heldSpacesButton == button { return .ask }
+            guard consumedButtons.contains(button) else { return .pass }
+            // Only the release changes anything about a press already taken.
+            return isDrag ? .consume : .ask
+        }
+    }
+
     static func canMap(_ input: Int64) -> Bool {
         input == sideWheelLeftInput
             || input == sideWheelRightInput

@@ -63,17 +63,28 @@ final class WindowLayoutService: ObservableObject {
     private var pointerTap: CFMachPort?
     private var pointerTapSource: CFRunLoopSource?
     private var registeredPointerDemand: WindowLayoutPointerDemand = []
-    private var pointerTapDemand: WindowLayoutPointerDemand = []
-    private var activeGesture: WindowPointerGesture?
-    private var pendingGesture: PendingWindowGesture?
+    private var pointerTapDemand: WindowLayoutPointerDemand = [] {
+        didSet {
+            let demand = pointerTapDemand
+            pointerRouteLock.withLock { routedDemand = demand }
+        }
+    }
+    private var activeGesture: WindowPointerGesture? { didSet { publishGestureCustody() } }
+    private var pendingGesture: PendingWindowGesture? { didSet { publishGestureCustody() } }
+    /// Guards what the shared pointer tap reads on the pointer thread. The
+    /// gesture and the drag themselves belong to the main thread; these are
+    /// the copies that let an event go without asking it.
+    private let pointerRouteLock = NSLock()
+    private var routedDemand: WindowLayoutPointerDemand = []
+    private var holdsGesturePress = false
+    private var edgeSnapRoute = WindowEdgeSnapTapRoute()
     private var edgeSnapPressOrigin: CGPoint?
     private var edgeSnapPressCandidate: WindowServerWindowCandidate?
-    private var edgeSnapSequenceSuppressed = false
-    private var edgeSnapSystemDrag = WindowEdgeSnapSystemDrag.idle
-    private var edgeSnapOptionClaims: UInt64 = 0
+    /// The press being followed, by the pointer thread's count.
+    private var edgeSnapPress: UInt64 = 0
     private var edgeSnapResolveAttempts = 0
     private var edgeSnapLastResolveAt: TimeInterval = 0
-    private var edgeSnapDrag: WindowEdgeSnapDrag?
+    private var edgeSnapDrag: WindowEdgeSnapDrag? { didSet { publishEdgeSnapTopEdge() } }
     private var edgeSnapSequenceGeneration = 0
     private var edgeSnapResolving = false
     private var edgeSnapLastPointer: CGPoint?
@@ -1116,7 +1127,7 @@ final class WindowLayoutService: ObservableObject {
             callback: { proxy, type, event, userInfo in
                 guard let userInfo else { return Unmanaged.passUnretained(event) }
                 let service = Unmanaged<WindowLayoutService>.fromOpaque(userInfo).takeUnretainedValue()
-                return service.handlePointerTapEvent(proxy: proxy, type: type, event: event)
+                return service.receivePointerEvent(proxy: proxy, type: type, event: event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ), let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
@@ -1132,44 +1143,79 @@ final class WindowLayoutService: ObservableObject {
         pointerTapDemand = demand
         pointerTap = tap
         pointerTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        PointerTapRunLoop.add(source)
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
     private func stopPointerTap() {
-        if let pointerTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), pointerTapSource, .commonModes)
-        }
-        pointerTapSource = nil
         if let pointerTap {
             CGEvent.tapEnable(tap: pointerTap, enable: false)
-            CFMachPortInvalidate(pointerTap)
         }
+        if let pointerTapSource {
+            PointerTapRunLoop.remove(pointerTapSource, invalidating: pointerTap)
+        }
+        pointerTapSource = nil
         pointerTap = nil
         registeredPointerDemand = []
         pointerTapDemand = []
     }
 
-    private func handlePointerTapEvent(proxy: CGEventTapProxy?,
-                                       type: CGEventType,
-                                       event: CGEvent) -> Unmanaged<CGEvent>? {
+    /// Runs on the pointer thread. Every click and drag on the Mac comes
+    /// through here while either feature is on, so an ordinary one is settled
+    /// from the copies behind `pointerRouteLock`. Only a press with the
+    /// gesture's keys held, and the rest of a press already taken, wait for the
+    /// main thread.
+    private func receivePointerEvent(proxy: CGEventTapProxy,
+                                     type: CGEventType,
+                                     event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let pointerTap {
-                CGEvent.tapEnable(tap: pointerTap, enable: true)
-            } else {
-                DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
-            }
+            PointerTapQuestion.tell { [weak self] in self?.recoverDisabledPointerTap() }
+            return Unmanaged.passUnretained(event)
         }
+        let (demand, holdsPress) = pointerRouteLock.withLock { (routedDemand, holdsGesturePress) }
+        // The press the gesture gave back to the system, or one this app
+        // posted. Looking at it again would take it right back and never let go.
+        let isOwn = event.getIntegerValueField(.eventSourceUserData) == Self.syntheticEventMarker
+            || event.getIntegerValueField(.eventSourceUnixProcessID) == Self.ownProcessID
+        guard !isOwn else { return Unmanaged.passUnretained(event) }
 
+        let watchesGesture = demand.contains(.gesture) && WindowLayoutPointerDemand.gesture.observes(type)
+        let startsGesture = watchesGesture && Self.gestureChord(type: type, flags: event.flags) != nil
         // Edge snapping observes the press and release even when the gesture takes
         // custody. They cancel the previous drag and delimit macOS Option tiling.
-        if pointerTapDemand.contains(.edgeSnap), WindowLayoutPointerDemand.edgeSnap.observes(type) {
-            observeEdgeSnapEvent(type: type, event: event)
+        if demand.contains(.edgeSnap), WindowLayoutPointerDemand.edgeSnap.observes(type) {
+            observeEdgeSnapEvent(type: type, event: event, startsGesture: startsGesture)
         }
-        if pointerTapDemand.contains(.gesture), WindowLayoutPointerDemand.gesture.observes(type) {
-            return handleGestureEvent(proxy: proxy, type: type, event: event)
+        guard watchesGesture, holdsPress || startsGesture else { return Unmanaged.passUnretained(event) }
+
+        // A press already held has to be settled however long that takes, or
+        // the app would get half a click. A fresh one can still go to it whole.
+        let limit = holdsPress ? nil : PointerTapQuestion.pressLimit
+        guard let answer = PointerTapQuestion.ask(within: limit, {
+            self.handleGestureEvent(type: type, event: event)
+        }) else { return Unmanaged.passUnretained(event) }
+        // Posted through the tap it is leaving, which places it ahead of the
+        // event this callback is about to return.
+        answer.replay?.tapPostEvent(proxy)
+        return answer.isConsumed ? nil : Unmanaged.passUnretained(event)
+    }
+
+    private func recoverDisabledPointerTap() {
+        // Our own stopPointerTap() is reported like a disable by the system. A
+        // tap already let go of has nothing to recover.
+        guard let pointerTap else { return }
+        if pointerTapDemand.contains(.edgeSnap) { cancelEdgeSnapTracking() }
+        if pointerTapDemand.contains(.gesture) { gestureTapWasDisabled() }
+        if SessionActivity.shared.isActive, AXIsProcessTrusted() {
+            CGEvent.tapEnable(tap: pointerTap, enable: true)
+        } else {
+            syncWithPreferences()
         }
-        return Unmanaged.passUnretained(event)
+    }
+
+    private func publishGestureCustody() {
+        let holds = activeGesture != nil || pendingGesture != nil
+        pointerRouteLock.withLock { holdsGesturePress = holds }
     }
 
     /// The idle observer can never delay input. It passively watches chords
@@ -1580,8 +1626,7 @@ final class WindowLayoutService: ObservableObject {
         edgeSnapPressCandidate = nil
         edgeSnapLastPointer = nil
         resetEdgeSnapTrail()
-        edgeSnapSequenceSuppressed = false
-        edgeSnapSystemDrag = .idle
+        pointerRouteLock.withLock { edgeSnapRoute.reset() }
         edgeSnapResolveAttempts = 0
         edgeSnapDrag = nil
         edgeSnapFollowsMoveGesture = false
@@ -1589,56 +1634,73 @@ final class WindowLayoutService: ObservableObject {
         edgeSnapPreviewPanel = nil
     }
 
-    private func observeEdgeSnapEvent(type: CGEventType, event: CGEvent) {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+    /// Runs on the pointer thread and never waits: the drag is followed on the
+    /// main thread, in the order the events came.
+    private func observeEdgeSnapEvent(type: CGEventType, event: CGEvent, startsGesture: Bool) {
+        let location = event.location
+        let isDrag = type == .leftMouseDragged
+        let drag = WindowEdgeSnapTapRoute.Drag(location: location, time: Self.seconds(of: event))
+        // Only a press asks for these, and before taking the lock: they come
+        // from the system's own preferences.
+        let isPress = type == .leftMouseDown
+        let systemTiles = isPress && WindowEdgeSnapSupport.isSystemTilingEnabled
+        let systemTilesWithOption = isPress && !systemTiles
+            && WindowEdgeSnapSupport.systemTilingEnabledForDrag(optionHeld: true)
+        let (step, press, routed, sendsForDrag) = pointerRouteLock.withLock {
+            let step = edgeSnapRoute.observe(
+                type, optionHeld: event.flags.contains(.maskAlternate),
+                systemTiles: systemTiles, systemTilesWithOption: systemTilesWithOption)
+            // The gesture reports its own steps for the window it carries.
+            if isPress, startsGesture { edgeSnapRoute.suppress(press: edgeSnapRoute.press) }
+            return (step, edgeSnapRoute.press, edgeSnapRoute.location(for: location),
+                    step.forwards && isDrag ? edgeSnapRoute.leave(drag) : false)
+        }
+        if step.cancels {
+            // Stop pending lookups and any visible preview.
             DispatchQueue.main.async { [weak self] in self?.cancelEdgeSnapTracking() }
-            return
         }
-        guard event.getIntegerValueField(.eventSourceUserData) != Self.syntheticEventMarker,
-              event.getIntegerValueField(.eventSourceUnixProcessID) != Self.ownProcessID
-        else { return }
+        guard step.forwards else { return }
 
-        if type == .leftMouseDown {
-            edgeSnapSequenceSuppressed = WindowEdgeSnapSupport.isSystemTilingEnabled
-            edgeSnapSystemDrag = !edgeSnapSequenceSuppressed && WindowEdgeSnapSupport.systemTilingEnabledForDrag(optionHeld: true)
-                ? .watchingOption : .idle
-        }
-        if edgeSnapSystemDrag == .watchingOption && event.flags.contains(.maskAlternate) {
-            // Stop pending lookups and any visible preview. The entire gesture
-            // belongs to macOS even if Option is released before the mouse.
-            edgeSnapSystemDrag = .claimed
-            edgeSnapOptionClaims &+= 1
-            DispatchQueue.main.async { [weak self] in self?.cancelEdgeSnapTracking() }
-        }
-        let systemClaimed = edgeSnapSystemDrag == .claimed
-        if type == .leftMouseUp { edgeSnapSystemDrag = .idle }
-        if systemClaimed || type == .flagsChanged || edgeSnapSequenceSuppressed {
-            if type == .leftMouseUp { edgeSnapSequenceSuppressed = false }
-            return
-        }
-
-        let input: WindowEdgeSnapPointerInput
         switch type {
         case .leftMouseDown:
-            input = .down(location: event.location, flags: event.flags)
+            let flags = event.flags
+            DispatchQueue.main.async { [weak self] in
+                self?.handleEdgeSnapInput(.down(location: location, flags: flags), press: press)
+            }
         case .leftMouseDragged:
-            let originalLocation = event.location
-            input = .dragged(location: originalLocation, time: Self.seconds(of: event))
-            if let drag = edgeSnapDrag,
-               drag.isMoving,
-               drag.protectsSystemTopEdge {
-                event.location = WindowEdgeSnapSupport.locationAvoidingSystemTopDrag(
-                    originalLocation,
-                    screenFrames: drag.quartzScreenFrames,
-                    enabledZones: drag.enabledZones
-                )
+            if routed != location { event.location = routed }
+            guard sendsForDrag else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self,
+                      let latest = self.pointerRouteLock.withLock({ self.edgeSnapRoute.takeDrag(press: press) })
+                else { return }
+                self.handleEdgeSnapInput(.dragged(location: latest.location, time: latest.time))
             }
         case .leftMouseUp:
-            input = .up(location: event.location, time: Self.seconds(of: event))
+            DispatchQueue.main.async { [weak self] in
+                self?.handleEdgeSnapInput(.up(location: location, time: drag.time))
+            }
         default:
             return
         }
-        DispatchQueue.main.async { [weak self] in self?.handleEdgeSnapInput(input) }
+    }
+
+    /// Tells the tap which top edge the drag now being followed is kept off.
+    private func publishEdgeSnapTopEdge() {
+        let edge = edgeSnapDrag.flatMap { drag in
+            drag.isMoving && drag.protectsSystemTopEdge
+                ? WindowEdgeSnapTapRoute.TopEdge(screenFrames: drag.quartzScreenFrames,
+                                                 enabledZones: drag.enabledZones)
+                : nil
+        }
+        let press = edgeSnapPress
+        pointerRouteLock.withLock { edgeSnapRoute.protect(edge, press: press) }
+    }
+
+    /// The rest of the press being followed no longer matters to edge snapping.
+    private func suppressEdgeSnapPress() {
+        let press = edgeSnapPress
+        pointerRouteLock.withLock { edgeSnapRoute.suppress(press: press) }
     }
 
     /// Seconds of uptime, on the clock event timestamps use, so speed is read
@@ -1655,17 +1717,17 @@ final class WindowLayoutService: ObservableObject {
         TimeInterval(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1_000_000_000
     }
 
-    private func handleEdgeSnapInput(_ input: WindowEdgeSnapPointerInput) {
+    private func handleEdgeSnapInput(_ input: WindowEdgeSnapPointerInput, press: UInt64? = nil) {
         switch input {
         case .down(let location, let flags):
             cancelEdgeSnapTracking()
-            edgeSnapSequenceSuppressed = false
+            if let press { edgeSnapPress = press }
             // A move or resize chord uses the gesture's target. A move will
             // report it here once the pointer crosses the drag threshold.
             guard edgeSnapCanTrack,
                   !edgeSnapConflictsWithWindowGesture(flags: flags)
             else {
-                edgeSnapSequenceSuppressed = true
+                suppressEdgeSnapPress()
                 return
             }
             guard let candidate = WindowServerWindowHitTest.candidate(at: location, pidIsEligible: {
@@ -1674,7 +1736,7 @@ final class WindowLayoutService: ObservableObject {
             }),
             !WindowEdgeSnapSupport.startsAtResizeHandle(location, frame: candidate.frame)
             else {
-                edgeSnapSequenceSuppressed = true
+                suppressEdgeSnapPress()
                 return
             }
             edgeSnapPressOrigin = location
@@ -1875,7 +1937,7 @@ final class WindowLayoutService: ObservableObject {
     }
 
     private func edgeSnapConflictsWithWindowGesture(flags: CGEventFlags) -> Bool {
-        pointerTapDemand.contains(.gesture) && gestureChord(type: .leftMouseDown, flags: flags) != nil
+        pointerTapDemand.contains(.gesture) && Self.gestureChord(type: .leftMouseDown, flags: flags) != nil
     }
 
     /// Resolves the dragged window without the drag ever waiting for it.
@@ -2194,7 +2256,7 @@ final class WindowLayoutService: ObservableObject {
         edgeSnapPressCandidate = nil
         edgeSnapLastPointer = nil
         resetEdgeSnapTrail()
-        edgeSnapSequenceSuppressed = true
+        suppressEdgeSnapPress()
         edgeSnapResolveAttempts = 0
         edgeSnapDrag = nil
         edgeSnapFollowsMoveGesture = false
@@ -2288,7 +2350,7 @@ final class WindowLayoutService: ObservableObject {
         // Restoring the AX state can enter a nested run loop. Stop taking new
         // presses before returning the one we already held.
         pointerTapDemand.remove(.gesture)
-        flushPending(proxy: nil, at: nil)
+        flushPending()
         if let activeGesture { forwardToEdgeSnap(activeGesture, .moveGestureDropped) }
         activeGesture = nil
         pendingGesture = nil
@@ -2318,23 +2380,13 @@ final class WindowLayoutService: ObservableObject {
     /// loses it once the pointer moves far enough to mean a window gesture.
     /// A press that ends where it started is handed straight back, so an
     /// ordinary modifier click keeps working in every app.
-    private func handleGestureEvent(proxy: CGEventTapProxy?,
-                                    type: CGEventType,
-                                    event: CGEvent) -> Unmanaged<CGEvent>? {
-        // The press this service gave back to the system. Looking at it again
-        // would take it right back and never let go.
-        if event.getIntegerValueField(.eventSourceUserData) == Self.syntheticEventMarker
-            || event.getIntegerValueField(.eventSourceUnixProcessID) == Self.ownProcessID {
-            return Unmanaged.passUnretained(event)
-        }
-
-        let tapDisabled = type == .tapDisabledByTimeout || type == .tapDisabledByUserInput
+    private func handleGestureEvent(type: CGEventType, event: CGEvent) -> GestureAnswer {
+        // The gesture may have been switched off while the event was on its way.
+        guard pointerTapDemand.contains(.gesture) else { return .passed }
 
         var chord: (button: WindowPointerGesture.Button, wantsResize: Bool)?
         let input: WindowGestureInput
-        if tapDisabled {
-            input = .tapDisabled(buttonStillDown: isTrackedButtonDown())
-        } else if !AXIsProcessTrusted() {
+        if !AXIsProcessTrusted() {
             // Never enter Accessibility from a live tap after the grant is
             // revoked. A blocked AX call here would stall system input.
             input = .accessibilityLost
@@ -2343,7 +2395,7 @@ final class WindowLayoutService: ObservableObject {
             case .leftMouseDown, .rightMouseDown:
                 let button: WindowPointerGesture.Button =
                     type == .leftMouseDown ? .primary : .secondary
-                chord = gestureChord(type: type, flags: event.flags)
+                chord = Self.gestureChord(type: type, flags: event.flags)
                 input = .buttonDown(sameButton: button == trackedGestureButton,
                                     chordMatched: chord != nil)
             case .leftMouseDragged, .rightMouseDragged:
@@ -2362,13 +2414,15 @@ final class WindowLayoutService: ObservableObject {
             }
         }
 
+        // At most one press is ever held, so at most one goes back.
+        var replay: CGEvent?
         var decision = WindowGestureSupport.decide(state: gestureState, input: input)
         switch decision {
         case .restartAsIdle:
             pendingGesture = nil
             decision = WindowGestureSupport.decide(state: .idle, input: input)
         case .flushThenRestart:
-            flushPending(proxy: proxy, at: event.location)
+            replay = takePendingReplay(at: event.location)
             decision = WindowGestureSupport.decide(state: .idle, input: input)
         default:
             break
@@ -2376,25 +2430,27 @@ final class WindowLayoutService: ObservableObject {
 
         switch decision {
         case .passThrough, .restartAsIdle, .flushThenRestart:
-            return Unmanaged.passUnretained(event)
+            return GestureAnswer(isConsumed: false, replay: replay)
 
         case .hold:
-            return nil
+            return .consumed
 
         case .arm:
-            guard let chord else { return Unmanaged.passUnretained(event) }
-            return arm(chord: chord, event: event)
+            guard let chord else { return GestureAnswer(isConsumed: false, replay: replay) }
+            var answer = arm(chord: chord, event: event)
+            answer.replay = replay
+            return answer
 
         case .promote:
-            guard let pending = pendingGesture else { return nil }
+            guard let pending = pendingGesture else { return .consumed }
             promote(pending, pointer: event.location)
             if let gesture = activeGesture {
                 forwardToEdgeSnap(gesture, .dragged(location: event.location, time: Self.seconds(of: event)))
             }
-            return nil
+            return .consumed
 
         case .applyMove:
-            guard var gesture = activeGesture else { return nil }
+            guard var gesture = activeGesture else { return .consumed }
             // Every step, not only the throttled writes, so the pointer's
             // speed reads the same as for a title bar drag.
             forwardToEdgeSnap(gesture, .dragged(location: event.location, time: Self.seconds(of: event)))
@@ -2411,7 +2467,7 @@ final class WindowLayoutService: ObservableObject {
                 gesture.lastAppliedAt = now
                 activeGesture = gesture
             }
-            return nil
+            return .consumed
 
         case .applyFinish:
             let finished = activeGesture
@@ -2424,28 +2480,49 @@ final class WindowLayoutService: ObservableObject {
             if let finished {
                 forwardToEdgeSnap(finished, .up(location: event.location, time: Self.seconds(of: event)))
             }
-            return nil
+            return .consumed
 
-        case .replayThenPass:
+        case .replayThenPass, .flushThenPass:
             // The held press goes back first and this release closes the pair,
             // so the app sees one ordinary click and never half of one.
-            flushPending(proxy: proxy, at: event.location)
-            return Unmanaged.passUnretained(event)
-
-        case .flushThenPass:
-            // A disabled tap carries no position, and its proxy is no longer a
-            // dependable way back into the stream.
-            flushPending(proxy: tapDisabled ? nil : proxy,
-                         at: tapDisabled ? nil : event.location)
-            return Unmanaged.passUnretained(event)
+            return GestureAnswer(isConsumed: false, replay: takePendingReplay(at: event.location))
 
         case .dropState:
-            if let activeGesture { forwardToEdgeSnap(activeGesture, .moveGestureDropped) }
-            activeGesture = nil
-            pendingGesture = nil
-            endGestureAssistiveMode()
-            return Unmanaged.passUnretained(event)
+            dropGesture()
+            return .passed
         }
+    }
+
+    /// While the tap was off, the rest of a held press went to the app.
+    private func gestureTapWasDisabled() {
+        switch WindowGestureSupport.decide(state: gestureState,
+                                           input: .tapDisabled(buttonStillDown: isTrackedButtonDown())) {
+        case .flushThenPass:
+            // A disabled tap carries no position, and it is no longer a
+            // dependable way back into the stream.
+            flushPending()
+        case .dropState:
+            dropGesture()
+        default:
+            break
+        }
+    }
+
+    private func dropGesture() {
+        if let activeGesture { forwardToEdgeSnap(activeGesture, .moveGestureDropped) }
+        activeGesture = nil
+        pendingGesture = nil
+        endGestureAssistiveMode()
+    }
+
+    /// What the main thread decided about one event of the gesture.
+    private struct GestureAnswer {
+        let isConsumed: Bool
+        /// A held press owed to the app, to go out ahead of this event.
+        var replay: CGEvent?
+
+        static let consumed = GestureAnswer(isConsumed: true)
+        static let passed = GestureAnswer(isConsumed: false)
     }
 
     /// A modifier move tracks the exact window whose frame the gesture writes.
@@ -2480,9 +2557,12 @@ final class WindowLayoutService: ObservableObject {
         suspension?.resume()
     }
 
-    private func gestureChord(type: CGEventType,
-                              flags: CGEventFlags) -> (button: WindowPointerGesture.Button,
-                                                       wantsResize: Bool)? {
+    /// Read from the preferences alone, so the tap can ask it anywhere.
+    private static func gestureChord(type: CGEventType,
+                                     flags: CGEventFlags) -> (button: WindowPointerGesture.Button,
+                                                              wantsResize: Bool)? {
+        // Every drag asks too; only a press needs the preferences read.
+        guard type == .leftMouseDown || type == .rightMouseDown else { return nil }
         let moveModifiers = WindowGestureSupport.modifiers(
             from: UserDefaults.standard.string(forKey: DefaultsKey.windowGestureModifiers)
         )
@@ -2505,18 +2585,18 @@ final class WindowLayoutService: ObservableObject {
     /// Takes custody of a press that matches the chord over a window this
     /// service can actually move. Anything it cannot move keeps its click.
     private func arm(chord: (button: WindowPointerGesture.Button, wantsResize: Bool),
-                     event: CGEvent) -> Unmanaged<CGEvent>? {
+                     event: CGEvent) -> GestureAnswer {
         // Keep the press's eligibility across AX calls, even if mouse-up resets the live drag state.
-        let optionClaimsAtPress = edgeSnapSystemDrag == .claimed ? nil : edgeSnapOptionClaims
+        let optionClaimsAtPress = unclaimedOptionCount
         guard let target = gestureTarget(at: event.location,
                                          requiresResize: chord.wantsResize)
-        else { return Unmanaged.passUnretained(event) }
+        else { return .passed }
 
         let resolvedKind: WindowPointerGesture.Kind
         if chord.wantsResize {
             let frame = CGRect(origin: target.frame.origin, size: target.frame.size)
             let edges = WindowGestureSupport.resizeEdges(at: event.location, in: frame)
-            guard !edges.isEmpty else { return Unmanaged.passUnretained(event) }
+            guard !edges.isEmpty else { return .passed }
             resolvedKind = .resize(edges)
         } else {
             resolvedKind = .move
@@ -2524,7 +2604,7 @@ final class WindowLayoutService: ObservableObject {
 
         // Without a copy there is nothing to give back, and keeping a press
         // that can never be returned is worse than not holding it at all.
-        guard let down = event.copy() else { return Unmanaged.passUnretained(event) }
+        guard let down = event.copy() else { return .passed }
         pendingGesture = PendingWindowGesture(down: down,
                                               button: chord.button,
                                               kind: resolvedKind,
@@ -2534,7 +2614,7 @@ final class WindowLayoutService: ObservableObject {
                                                                     size: target.frame.size),
                                               origin: event.location,
                                               optionClaimsAtPress: optionClaimsAtPress)
-        return nil
+        return .consumed
     }
 
     /// The press became a gesture. Raising happens here and not at the press,
@@ -2554,9 +2634,9 @@ final class WindowLayoutService: ObservableObject {
         // plain modifier click never pays for it.
         var snapWindowID: CGWindowID?
         if case .move = pending.kind, pointerTapDemand.contains(.edgeSnap),
-           edgeSnapSystemDrag != .claimed, let claims = pending.optionClaimsAtPress,
+           unclaimedOptionCount != nil, let claims = pending.optionClaimsAtPress,
            let windowID = AXWindowResolver.windowID(for: pending.window),
-           claims == edgeSnapOptionClaims {
+           claims == unclaimedOptionCount {
             snapWindowID = windowID
         }
         // The press point stays the anchor: measuring from where the slop was
@@ -2579,22 +2659,28 @@ final class WindowLayoutService: ObservableObject {
         activeGesture = gesture
     }
 
-    /// Puts a held press back into the stream. It carries the release point
-    /// and the current time so the app reads the pair as one short click on
-    /// one element, however long the button was held.
-    private func flushPending(proxy: CGEventTapProxy?, at point: CGPoint?) {
-        guard let pending = pendingGesture else { return }
+    /// The held press, made ready to go back into the stream. It carries the
+    /// release point and the current time so the app reads the pair as one
+    /// short click on one element, however long the button was held.
+    private func takePendingReplay(at point: CGPoint?) -> CGEvent? {
+        guard let pending = pendingGesture else { return nil }
         pendingGesture = nil
         let down = pending.down
         down.location = point ?? pending.origin
         down.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         down.setIntegerValueField(.eventSourceUserData, value: Self.syntheticEventMarker)
-        if let proxy {
-            // Posted through the tap it is leaving, which places it ahead of
-            // the event this callback is about to return.
-            down.tapPostEvent(proxy)
-        } else {
-            down.post(tap: .cgSessionEventTap)
+        return down
+    }
+
+    /// Gives a held press back with no event of its own to go ahead of.
+    private func flushPending() {
+        takePendingReplay(at: nil)?.post(tap: .cgSessionEventTap)
+    }
+
+    /// The count of drags macOS has claimed, or nil while it holds this one.
+    private var unclaimedOptionCount: UInt64? {
+        pointerRouteLock.withLock {
+            edgeSnapRoute.systemDrag == .claimed ? nil : edgeSnapRoute.optionClaims
         }
     }
 

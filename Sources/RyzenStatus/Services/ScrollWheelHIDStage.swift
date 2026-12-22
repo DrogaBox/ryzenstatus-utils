@@ -11,7 +11,7 @@ import Foundation
 /// active tap rather than a listener because the window server waits for an
 /// active tap before passing the event on: the note is always there by the
 /// time the event reaches the annotated stage, which a listener, told
-/// asynchronously, could not promise. It lives on the pointer thread with the
+/// asynchronously, could not promise. It lives on the wheel thread with the
 /// other taps in the path of every wheel event, and only while a wheel tap
 /// wants it.
 final class ScrollWheelHIDStage {
@@ -22,7 +22,7 @@ final class ScrollWheelHIDStage {
         case wheelTap
     }
 
-    /// Guards everything below; the callback runs on the pointer thread, the
+    /// Guards everything below; the callback runs on the wheel thread, the
     /// wheel taps ask from theirs and the main thread arms and tears down.
     private let lock = NSLock()
     private var ledger = ScrollWheelHIDStageLedger()
@@ -63,7 +63,7 @@ final class ScrollWheelHIDStage {
         if let port {
             CGEvent.tapEnable(tap: port, enable: false)
             if let source {
-                PointerTapRunLoop.remove(source, invalidating: port)
+                WheelTapRunLoop.remove(source, invalidating: port)
             }
             return
         }
@@ -99,7 +99,7 @@ final class ScrollWheelHIDStage {
             runLoopSource = createdSource
         }
         if let createdSource {
-            PointerTapRunLoop.add(createdSource)
+            WheelTapRunLoop.add(createdSource)
         }
         CGEvent.tapEnable(tap: created, enable: true)
         // Nothing is noted before the tap is on, so until then every event

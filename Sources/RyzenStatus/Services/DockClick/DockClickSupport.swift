@@ -314,6 +314,33 @@ enum DockClickSupport {
             || point.x >= screenFrame.maxX - fallbackMargin
     }
 
+    /// One display as the strip test reads it, in the coordinates of events.
+    struct StripScreen: Equatable {
+        let frame: CGRect
+        let visibleFrame: CGRect
+    }
+
+    /// What the pointer thread makes of a press before anybody is asked.
+    enum StripGate: Equatable {
+        case insideStrip
+        /// Outside every strip as last measured, yet where a Dock that has
+        /// since moved or grown could be.
+        case nearDockEdge
+        case away
+    }
+
+    static func stripGate(_ point: CGPoint, screens: [StripScreen]) -> StripGate {
+        if screens.contains(where: {
+            dockStripContains(point, screenFrame: $0.frame, visibleFrame: $0.visibleFrame)
+        }) { return .insideStrip }
+        // Read as if the Dock were hidden, which takes in every edge it can
+        // come out of. No display known at all is a reason to look again too.
+        let couldHoldDock = screens.isEmpty || screens.contains {
+            dockStripContains(point, screenFrame: $0.frame, visibleFrame: $0.frame)
+        }
+        return couldHoldDock ? .nearDockEdge : .away
+    }
+
     /// A visible Dock strip must contain the point. Windows above it may be
     /// overlays that pass input through, so only Accessibility can settle
     /// whether a covering window actually keeps the pointer from the Dock.
@@ -338,6 +365,19 @@ enum DockClickSupport {
             isCovered = true
         }
         return false
+    }
+
+    /// The part of `dockOwnsPoint` that needs neither the Dock's process nor
+    /// Accessibility: some window at the Dock's level is on screen at the
+    /// point. False means `dockOwnsPoint` would be false too.
+    static func dockMayBeAt(_ point: CGPoint,
+                            windows: [MouseAppExceptionSupport.Window],
+                            dockLayer: Int,
+                            ownProcessID: pid_t) -> Bool {
+        windows.contains {
+            $0.alpha > 0 && $0.layer == dockLayer && $0.processID != ownProcessID
+                && $0.frame.insetBy(dx: -8, dy: -8).contains(point)
+        }
     }
 
     /// Which instance each Dock tile of a bundle stands for.

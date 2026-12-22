@@ -23,9 +23,9 @@ import CoreGraphics
 /// resolved at all and the taps cost exactly what they always did.
 ///
 /// The lists are written on the main thread; the taps that ask run on the
-/// pointer thread (`PointerTapRunLoop`), so everything they read is guarded by
-/// `lock`. Pointer callbacks reuse the last answer and schedule a refresh on
-/// the main thread without waiting for it.
+/// pointer thread or the wheel thread (`PointerTapRunLoop`, `WheelTapRunLoop`),
+/// so everything they read is guarded by `lock`. Their callbacks reuse the last
+/// answer and schedule a refresh on the main thread without waiting for it.
 final class MouseAppExceptions: ObservableObject {
     static let shared = MouseAppExceptions()
 

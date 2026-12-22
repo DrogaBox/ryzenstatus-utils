@@ -22,7 +22,7 @@ final class PreciseVolumeRollerService: ObservableObject {
     /// Includes presses waiting for their main-queue dispatch or native replay.
     private var pendingNotchKeys = 0
     /// Monitor volume presses this tap claimed and has not yet seen released,
-    /// so their key-ups are consumed too. Main thread only: the tap runs there.
+    /// so their key-ups are consumed too. Main thread only: keys are decided there.
     private var monitorVolumeKeysHeld: [BrightnessSupport.VolumeKeyAction: BrightnessSupport.SpeakerTarget] = [:]
     private var monitorFeedbackPreview: (target: BrightnessSupport.SpeakerTarget, volume: Double,
                                          muted: Bool?, revision: UInt64)?
@@ -94,9 +94,10 @@ final class PreciseVolumeRollerService: ObservableObject {
     private func removeTap() {
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
         if let source {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            MediaKeyTapRunLoop.remove(source, invalidating: tap)
+        } else if let tap {
+            CFMachPortInvalidate(tap)
         }
-        if let tap { CFMachPortInvalidate(tap) }
         tap = nil
         source = nil
         gate.reset()
@@ -128,7 +129,7 @@ final class PreciseVolumeRollerService: ObservableObject {
             let service = Unmanaged<PreciseVolumeRollerService>
                 .fromOpaque(userInfo)
                 .takeUnretainedValue()
-            return service.handle(type: type, event: event)
+            return service.receive(type: type, event: event)
         }
         guard let created = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -145,37 +146,51 @@ final class PreciseVolumeRollerService: ObservableObject {
         tap = created
         source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
         if let source {
-            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+            MediaKeyTapRunLoop.add(source)
         }
         CGEvent.tapEnable(tap: created, enable: true)
         tapFailed = false
     }
 
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    /// Runs on the media key thread. The event type this tap asks for also
+    /// arrives with every mouse click, so anything but a real media key leaves
+    /// here without waiting for anybody. A key keeps being decided on the main
+    /// thread, where the output it moves and the presses it belongs to live.
+    private func receive(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if drainingNativeKeys {
-                // A release may have passed while the tap was disabled.
-                nativeOutputKeysHeld.removeAll()
-                DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
-            } else if SessionActivity.shared.isActive, AXIsProcessTrusted(), let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            } else {
-                DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
-            }
+            PointerTapQuestion.tell { [weak self] in self?.recoverDisabledTap() }
             return Unmanaged.passUnretained(event)
         }
-        guard type.rawValue == CleaningSystemKeyEvent.systemDefinedEventTypeRawValue,
-              let nsEvent = NSEvent(cgEvent: event),
-              nsEvent.subtype.rawValue == 8 else { return Unmanaged.passUnretained(event) }
-        if PreciseVolumeKeyEvents.isPosted(event) {
+        guard SystemDefinedKeys.isMediaKey(event), !PreciseVolumeKeyEvents.isPosted(event) else {
             return Unmanaged.passUnretained(event)
         }
+        let consumed = PointerTapQuestion.ask { self.consumesMediaKey(event) } ?? false
+        return consumed ? nil : Unmanaged.passUnretained(event)
+    }
+
+    private func recoverDisabledTap() {
+        // Our own stop() is reported like a disable by the system. A tap
+        // already let go of has nothing to recover.
+        guard let tap else { return }
+        if drainingNativeKeys {
+            // A release may have passed while the tap was disabled.
+            nativeOutputKeysHeld.removeAll()
+            syncWithPreferences()
+        } else if SessionActivity.shared.isActive, AXIsProcessTrusted() {
+            CGEvent.tapEnable(tap: tap, enable: true)
+        } else {
+            syncWithPreferences()
+        }
+    }
+
+    private func consumesMediaKey(_ event: CGEvent) -> Bool {
+        guard tap != nil, let nsEvent = NSEvent(cgEvent: event) else { return false }
         let consumed = routeVolumeKey(nsEvent, event: event)
         if drainingNativeKeys, nativeOutputKeysHeld.values.allSatisfy({ $0 == .unchanged }) {
             drainingNativeKeys = false
             DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
         }
-        return consumed ? nil : Unmanaged.passUnretained(event)
+        return consumed
     }
 
     private func routeVolumeKey(_ nsEvent: NSEvent, event: CGEvent) -> Bool {

@@ -617,6 +617,107 @@ enum WindowEdgeSnapSystemDrag {
     case idle, watchingOption, claimed
 }
 
+/// What the pointer thread keeps to route an edge snap drag by itself. The
+/// drag is followed on the main thread, which may be behind: everything it
+/// hands back names the press it is about, so a late word about one drag never
+/// lands on the next.
+struct WindowEdgeSnapTapRoute {
+    /// The top edge a moving window is kept off, so macOS does not take the
+    /// drag for its own.
+    struct TopEdge: Equatable {
+        let screenFrames: [CGRect]
+        let enabledZones: Set<WindowEdgeSnapZone>
+    }
+
+    struct Drag: Equatable {
+        let location: CGPoint
+        let time: TimeInterval
+    }
+
+    struct Step: Equatable {
+        /// macOS claimed the drag with this event; whatever was tracked ends.
+        var cancels = false
+        /// The event belongs to the drag being followed.
+        var forwards = false
+    }
+
+    private(set) var press: UInt64 = 0
+    private(set) var systemDrag = WindowEdgeSnapSystemDrag.idle
+    /// Counts the drags macOS took, so work that spans one can tell.
+    private(set) var optionClaims: UInt64 = 0
+    private var isSuppressed = false
+    private var topEdge: TopEdge?
+    private var waitingDrag: Drag?
+
+    mutating func observe(_ type: CGEventType, optionHeld: Bool,
+                          systemTiles: Bool, systemTilesWithOption: Bool) -> Step {
+        var step = Step()
+        if type == .leftMouseDown {
+            press &+= 1
+            topEdge = nil
+            waitingDrag = nil
+            isSuppressed = systemTiles
+            systemDrag = !isSuppressed && systemTilesWithOption ? .watchingOption : .idle
+        }
+        if systemDrag == .watchingOption && optionHeld {
+            // The entire gesture belongs to macOS even if Option is released
+            // before the mouse.
+            systemDrag = .claimed
+            optionClaims &+= 1
+            step.cancels = true
+        }
+        step.forwards = systemDrag != .claimed && type != .flagsChanged && !isSuppressed
+        if type == .leftMouseUp {
+            systemDrag = .idle
+            isSuppressed = false
+        }
+        return step
+    }
+
+    /// Nothing more of this press is worth following.
+    mutating func suppress(press: UInt64) {
+        guard press == self.press else { return }
+        isSuppressed = true
+        topEdge = nil
+    }
+
+    mutating func protect(_ edge: TopEdge?, press: UInt64) {
+        guard press == self.press else { return }
+        topEdge = edge
+    }
+
+    /// Where a dragged event should say it is.
+    func location(for point: CGPoint) -> CGPoint {
+        guard let topEdge else { return point }
+        return WindowEdgeSnapSupport.locationAvoidingSystemTopDrag(point,
+                                                                   screenFrames: topEdge.screenFrames,
+                                                                   enabledZones: topEdge.enabledZones)
+    }
+
+    /// Leaves the newest drag for the main thread. True when nothing was
+    /// waiting and somebody has to be sent for it: a busy main thread finds the
+    /// latest position when it gets there, not every one it missed.
+    mutating func leave(_ drag: Drag) -> Bool {
+        defer { waitingDrag = drag }
+        return waitingDrag == nil
+    }
+
+    mutating func takeDrag(press: UInt64) -> Drag? {
+        guard press == self.press else { return nil }
+        defer { waitingDrag = nil }
+        return waitingDrag
+    }
+
+    /// Forgets the drag but not the count of presses, which main-thread work
+    /// still on its way is told apart by.
+    mutating func reset() {
+        systemDrag = .idle
+        isSuppressed = false
+        topEdge = nil
+        waitingDrag = nil
+    }
+}
+
 enum WindowEdgeSnapSupport {
     static let activationDistance: CGFloat = 12
     static let resizeCornerDistance: CGFloat = 12

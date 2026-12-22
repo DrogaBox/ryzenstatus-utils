@@ -29,6 +29,10 @@ final class ScrollInverter: ObservableObject {
     /// True while the wheel tap is installed, for any feature it serves.
     @Published private(set) var isRunning = false
 
+    /// The same answer for the smooth scrolling tap, which asks from the wheel
+    /// thread: a published value may only be read where it is written.
+    var isTapInstalled: Bool { tapStateLock.withLock { tap != nil } }
+
     /// This process's own id, compared against the one every event carries.
     private static let ownProcessID = Int64(getpid())
 
@@ -61,12 +65,12 @@ final class ScrollInverter: ObservableObject {
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    /// Guards the two above: the callback runs on the pointer thread while the
+    /// Guards the two above: the callback runs on the wheel thread while the
     /// main thread arms and tears the tap down.
     private let tapStateLock = NSLock()
     /// Timestamp (ns, event clock) of the last event carrying a gesture phase —
     /// only touch devices emit those. Read/written solely on the tap callback,
-    /// which is the pointer thread and nothing else.
+    /// which is the wheel thread and nothing else.
     private var lastGesturePhaseTimestamp: UInt64?
     /// Fractions of a line linear scrolling has yet to deliver, one per axis.
     /// Tap callback only, like the timestamp above.
@@ -148,6 +152,9 @@ final class ScrollInverter: ObservableObject {
             return
         }
         setSourceTracking(true)
+        // The callback asks it about wheel events, so it is built here, on the
+        // main thread and before a tap exists to hold an event for it.
+        _ = AppSwitcher.shared
         guard let tap = CGEvent.tapCreate(
             tap: ScrollWheelSupport.tapLocation,
             place: .tailAppendEventTap,
@@ -187,7 +194,7 @@ final class ScrollInverter: ObservableObject {
             runLoopSource = source
         }
         if let source {
-            PointerTapRunLoop.add(source)
+            WheelTapRunLoop.add(source)
         }
         CGEvent.tapEnable(tap: tap, enable: true)
         pinchZoomLock.withLock { zoomState.start() }
@@ -218,7 +225,7 @@ final class ScrollInverter: ObservableObject {
         // keeps its place in the chain, and a session that is switched away
         // has to stop being an event tap owner outright.
         if let source {
-            PointerTapRunLoop.remove(source, invalidating: port)
+            WheelTapRunLoop.remove(source, invalidating: port)
         }
         linearCarryVertical = 0
         linearCarryHorizontal = 0

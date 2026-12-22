@@ -12,7 +12,9 @@ GPUSensors now knows the normal power range of each RX 6000 card instead of usin
 
 The GPU video decoders are now 0.3.15. Dolby Vision and HDR10+ data in AV1 videos reaches the player with every frame. I checked it on eight test clips and on a real Dolby Vision profile 10 file. AV1 and VP9 videos with a crop or non-square pixels also carry that information now. The official test videos give the same results as in 1.95.11.
 
-The encoding fix is now 1.5.4. It has two new options, both off unless you turn them on from the command line. One spreads HEVC key frames over several pictures, which avoids the bitrate jumps that hurt live streaming. The other keeps the video engine from dropping to low clocks while it encodes. The first one was tested on an RX 6800 XT with 26.7.4; the second one has not run on a real card yet.
+Scrolling and mouse clicks no longer pass through the app's main thread. Before, when the app was busy for a moment, the wheel and the clicks of the whole Mac waited for it. This covers smooth scrolling, Dock clicks, mouse button shortcuts, window gestures and the radial menu.
+
+The encoding fix is now 1.5.5. Its background service used to go through every running process 100 times per second, even with nothing to do. Now it sleeps until a program starts, and uses about 17 times less CPU. It also has two new options, both off unless you turn them on from the command line. One spreads HEVC key frames over several pictures, which avoids the bitrate jumps that hurt live streaming. The other keeps the video engine from dropping to low clocks while it encodes. The first one was tested on an RX 6800 XT with 26.7.4; the second one has not run on a real card yet.
 
 The source also has new video tools to try, which are not part of the app. They make HEVC video with transparency and 3D video with the AMD encoder, and turn 24 fps video into 60 fps on the GPU. Thanks to Izzy for the video ideas and the reference work behind all this.
 

@@ -107,10 +107,137 @@ enum SmoothScrollSupport {
         }
     }
 
+    /// When a frame is due, as the glide's clock tells it.
+    struct FrameTime {
+        let timestamp: TimeInterval
+        /// One frame of that display, spent by a frame with none before it to
+        /// measure from.
+        let period: TimeInterval
+        /// True for the first frame after the clock started or changed
+        /// display, when the time since the last one was not spent gliding.
+        let restarted: Bool
+    }
+
+    /// The whole glide between the wheel ticks that feed it and the frames
+    /// that replay it. A value with no thread of its own: `SmoothScrollGlide`
+    /// guards the one the tap and the frames share.
+    struct Glide {
+        /// What one accepted wheel tick asks for, in pixels.
+        struct Tick {
+            let vertical: Double
+            let horizontal: Double
+            let target: Target
+            /// Preserve the window server's routing data, including the
+            /// window-local position. Recreating an event and posting it at an
+            /// old HID location moves the pointer; an annotated copy can go
+            /// straight to its receiver.
+            let template: CGEvent
+            /// Modifiers of the wheel event, replayed on the synthetic events
+            /// so apps can still react to them.
+            let flags: CGEventFlags
+            let redirected: Bool
+            /// Whether the tick came from a continuous wheel. The two kinds
+            /// measure their distance differently, so switching devices
+            /// mid-glide drops the tail rather than mixing the two budgets.
+            let isContinuous: Bool
+            let response: Int
+            let coast: Int
+        }
+
+        /// One frame's event, in whole pixels.
+        struct Output {
+            let vertical: Double
+            let horizontal: Double
+            let target: Target
+            let template: CGEvent
+            let flags: CGEventFlags
+        }
+
+        private var engine = Engine()
+        private var latch = TargetLatch()
+        private var template: CGEvent?
+        private var lastFrameTimestamp: TimeInterval?
+        private var response = SmoothScrollSupport.defaultResponse
+        private var coast = SmoothScrollSupport.defaultCoast
+        /// Sub-pixel leftovers kept between frames, so a wheel that moves in
+        /// fractions of a pixel still travels its full distance.
+        private var carryVertical: Double = 0
+        private var carryHorizontal: Double = 0
+        private var flags: CGEventFlags = []
+        private var redirected = false
+        private var fromContinuous = false
+
+        var isActive: Bool { engine.isActive && latch.target != nil }
+
+        /// Where the wheel last turned, while there is distance left to travel.
+        var point: CGPoint? { isActive ? latch.target?.point : nil }
+
+        mutating func add(_ tick: Tick) {
+            let retargeted = latch.update(tick.target)
+            template = tick.template
+
+            // Switching Shift while a glide is active changes the intended axis,
+            // and switching between a discrete and a continuous wheel changes the
+            // sign handling. Drop the old tail instead of fighting it.
+            if flags.contains(.maskShift) != tick.flags.contains(.maskShift)
+                || redirected != tick.redirected
+                || fromContinuous != tick.isContinuous || retargeted {
+                engine.reset()
+                carryVertical = 0
+                carryHorizontal = 0
+            }
+            carryVertical = SmoothScrollSupport.carry(carryVertical, continuing: tick.vertical)
+            carryHorizontal = SmoothScrollSupport.carry(carryHorizontal, continuing: tick.horizontal)
+            engine.add(vertical: tick.vertical, horizontal: tick.horizontal)
+            flags = tick.flags
+            redirected = tick.redirected
+            fromContinuous = tick.isContinuous
+            response = tick.response
+            coast = tick.coast
+        }
+
+        /// Spends one frame of the budget. Nil when the frame moves less than
+        /// a pixel, which stays for the next one.
+        mutating func advance(to time: FrameTime) -> Output? {
+            guard isActive, let target = latch.target, let template else { return nil }
+            let measured = lastFrameTimestamp.map { time.timestamp - $0 } ?? 0
+            // A clock that repeated itself or stepped back would spend nothing,
+            // and the glide would never end.
+            let elapsed = !time.restarted && measured > 0 ? measured : time.period
+            lastFrameTimestamp = time.timestamp
+            let frame = engine.advance(elapsed: elapsed, response: response, coast: coast)
+
+            // The frame that empties the budget is the glide's last, so it spends
+            // the leftovers rather than saving them for a frame that never comes.
+            let up = frame.finished
+                ? (pixels: SmoothScrollSupport.finalPixels(frame.vertical, carry: carryVertical), carry: 0)
+                : SmoothScrollSupport.wholePixels(frame.vertical, carry: carryVertical)
+            let across = frame.finished
+                ? (pixels: SmoothScrollSupport.finalPixels(frame.horizontal, carry: carryHorizontal), carry: 0)
+                : SmoothScrollSupport.wholePixels(frame.horizontal, carry: carryHorizontal)
+            carryVertical = up.carry
+            carryHorizontal = across.carry
+            let frameFlags = flags
+            if frame.finished { reset() }
+            guard up.pixels != 0 || across.pixels != 0 else { return nil }
+            return Output(vertical: up.pixels, horizontal: across.pixels,
+                          target: target, template: template, flags: frameFlags)
+        }
+
+        mutating func reset() {
+            engine.reset()
+            latch.reset()
+            template = nil
+            lastFrameTimestamp = nil
+            carryVertical = 0
+            carryHorizontal = 0
+        }
+    }
+
     /// The timer is only a wakeup cadence; elapsed time controls the motion.
     static let frameInterval: TimeInterval = 1.0 / 60.0
 
-    /// A long main-thread stall must not dump an entire old tail in one jump.
+    /// A long stall must not dump an entire old tail in one jump.
     /// Normal display cadences from 30 Hz upward remain unmodified.
     static let maximumFrameInterval: TimeInterval = 1.0 / 20.0
 
