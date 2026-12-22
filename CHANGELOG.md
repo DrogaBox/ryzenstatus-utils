@@ -10,6 +10,8 @@ The processor kexts now read every Nuvoton NCT67xx chip that Linux knows, so mor
 
 GPUSensors now knows the normal power range of each RX 6000 card instead of using the RX 6800 XT range for all of them. Changing the power limit, clocks or fans still works only on the RX 6800 XT and RX 6900 XT, the two cards where it was tried. The others are read only, and the app says why. If you use a MorePowerTool table outside the normal range of your card, start the Mac with `-gpumpt`.
 
+"Allow changes after restart too" now checks the GPU tool again before every try at startup, not only before the first one, and its text says that the permission covers every program on the Mac. If you already have it on, turn it off and on again to get the new check.
+
 There are two more power profiles to choose when the Mac starts: `gpuprofile=1` is 3D full screen and `gpuprofile=4` is video, next to 0, 2 and 16. Without that boot argument nothing changes. I checked in Apple's driver that both reach the card as the same profiles Linux uses. A test kext set the video one on my RX 6800 XT last month: the card took it, but video didn't decode faster. The 3D one hasn't run on my card yet, so I don't know how much it changes in games.
 
 On the RX 6600, 6600 XT and 6650 XT, GPUSensors now asks Apple's driver for every reading it has, as it already did on the RX 6800 and 6900. That adds the memory and voltage regulator temperatures, two more voltages, the reason the card is slowing down and a few more clocks. I read in the driver that it works the same way on those cards, but I don't own one, so tell me if a number looks wrong. The installer accepts those cards too.
