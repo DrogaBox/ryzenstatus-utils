@@ -446,8 +446,8 @@ too. Where it is not, `check` says to run them by their full path.
 It puts the kext on the EFI the same way `loader.sh` does (the code is shared:
 `efikext.zsh`), with the same choice of EFI, the same backup of `config.plist` and the same
 rescue (boot-arg `-gpusensoff`; see [Undo everything](#undo-everything)). Before anything is
-changed it also checks that the card is a Navi 21, and that the driver function the kext
-reads from starts on this Mac as the kext expects.
+changed it also checks that the card is a Navi 21 or a Navi 23, and that the driver function
+the kext reads from starts on this Mac as the kext expects.
 
 ## The encoding fix
 
