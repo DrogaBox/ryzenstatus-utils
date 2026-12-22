@@ -568,7 +568,16 @@ final class GPUControlService: ObservableObject {
     /// read is the shared one the sensors use (one per second at most).
     private func startForeignWatch() {
         let timer = Timer(timeInterval: 10, repeats: true) { _ in
-            Task { @MainActor in GPUControlService.shared.checkForeign() }
+            Task.detached(priority: .utility) {
+                // The registry read and the walk for the holder happen here,
+                // off the main thread; the check finds both answers cached.
+                if GPUSensorsService.shared.hasWritePathNow,
+                   let control = GPUSensorsService.shared.currentControl(),
+                   let facts = GPUControlFacts(control: control) {
+                    _ = GPUControlHolderProbe.current(mine: facts.mine, owned: facts.owned)
+                }
+                await MainActor.run { GPUControlService.shared.checkForeign() }
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         foreignTimer = timer
