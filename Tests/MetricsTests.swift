@@ -14899,6 +14899,7 @@ struct MetricsTests {
                 ("IdleCostTests", IdleCostTests.run),
                 ("PanelReopenTests", PanelReopenTests.run),
                 ("SingleInstanceHandOverTests", SingleInstanceHandOverTests.run),
+                ("SingleInstanceTakeoverTests", SingleInstanceTakeoverTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks

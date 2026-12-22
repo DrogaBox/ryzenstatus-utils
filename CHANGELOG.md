@@ -22,7 +22,7 @@ Scrolling and mouse clicks no longer pass through the app's main thread. Before,
 
 The app also does less when you are not looking at it. After you closed the panel, its sections kept redrawing every second as if it were still open, and used the same CPU. Now they stop when it closes and catch up when you open it again. The numbers from the GPU driver are now read once a second instead of twice.
 
-If you open a second copy of the app while one is running, for example the one on the disk image, it now shows the copy that was already open and closes itself. Before, the two of them ran at the same time and undid each other's fan and power changes. This works from this version on: an older copy still doesn't notice.
+If you open a second copy of the app while one is running, for example the one on the disk image, it now shows the copy that was already open and closes itself. Before, the two of them ran at the same time and undid each other's fan and power changes. If you put a new version over the app while it runs and open it, the old one quits by itself and the new one takes its place. This works from this version on: an older copy still doesn't notice.
 
 The encoding fix is now 1.5.5. Its background service used to go through every running process 100 times per second, even with nothing to do. Now it sleeps until a program starts, and uses about 17 times less CPU. It also has two new options, both off unless you turn them on from the command line. One spreads HEVC key frames over several pictures, which avoids the bitrate jumps that hurt live streaming. The other keeps the video engine from dropping to low clocks while it encodes. The first one was tested on an RX 6800 XT with 26.7.4; the second one has not run on a real card yet.
 

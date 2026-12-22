@@ -12,13 +12,21 @@ enum SingleInstanceHandOverTests {
     }
 
     /// With the app replaced on disk while it runs, `open` starts the new
-    /// bundle instead of finding the old copy. That launch must not show again.
+    /// bundle instead of finding the old copy. Opening it again would go on
+    /// without end.
     private static func showsOnce(_ suite: TestSuite) {
-        suite.expect(SingleInstance.shows(launchedWith: ["RyzenStatus"]), "a second copy shows the one that runs")
+        func opens(from path: String, _ arguments: [String]) -> Bool {
+            SingleInstance.opensBundle(runningPath: "/Applications/RyzenStatus.app", path: path, launchedWith: arguments)
+        }
+        suite.expect(opens(from: "/Volumes/RyzenStatus/RyzenStatus.app", ["RyzenStatus"]),
+                     "a copy on the disk image opens the one that runs")
+        suite.expect(!opens(from: "/Applications/RyzenStatus.app", ["RyzenStatus"]),
+                     "a copy at the same path does not open itself")
         let words = SingleInstance.showCommand.components(separatedBy: " --args ")
         suite.expect(words.count == 2, "showing it opens the bundle with an argument")
         let launch = ["RyzenStatus"] + (words.last ?? "").split(separator: " ").map(String.init)
-        suite.expect(!SingleInstance.shows(launchedWith: launch), "a copy started by that does not show it again")
+        suite.expect(!opens(from: "/Volumes/RyzenStatus/RyzenStatus.app", launch),
+                     "a copy started by that opens nothing")
         suite.expect(SingleInstance.applies(to: launch), "and still looks at the lock: the other one may be gone")
     }
 
@@ -40,7 +48,7 @@ enum SingleInstanceHandOverTests {
         suite.expect(!SingleInstance.settle(started) && started.holder() == .quitting,
                      "while the old copy lives, its lock and its word stay")
         stuck.release()
-        suite.expect(SingleInstance.settle(started) && started.holder() == .running(getpid()),
+        suite.expect(SingleInstance.settle(started) && started.holder() == .running(getpid(), build: SingleInstance.build),
                      "once it is gone the copy that runs takes the lock and says who it is")
         suite.expect(third.claim() == .taken, "so the next copy finds it")
 

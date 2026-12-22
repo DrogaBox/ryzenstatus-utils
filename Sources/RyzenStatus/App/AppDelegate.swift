@@ -230,6 +230,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             MaxCapacityProbe.shared.refreshIfStale()
         }
         UpdateService.shared.startAutomaticChecks()
+        SingleInstance.onShowRequest { [weak self] in
+            _ = self?.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
 
