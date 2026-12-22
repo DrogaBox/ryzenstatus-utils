@@ -4,24 +4,29 @@
  * Alpha mode (Apple HEVC with Alpha Interoperability Profile):
  *   ftyp 'qt  ' + minor brand 'muxa', sample entry 'hvc1', one hvcC with
  *   grouped arrays: VPS (with auxiliary layer extension), two SPS (base and
- *   alpha), two PPS, and the alpha_channel_info SEI (payload type 165).
+ *   alpha), two PPS, and the alpha_channel_info SEI (payload type 165);
+ *   colr with the colour the SPS states.
  *
  * Stereo mode (Apple HEVC Stereo Video Profile + spatial boxes):
  *   ftyp 'qt  ', sample entry 'hvc1'; hvcC with grouped arrays for VPS,
  *   base SPS/PPS and the three_dimensional_reference_displays_info SEI
- *   (payload type 51); lhvC with the full 23-byte record and grouped arrays
- *   for SPS1/PPS1; vexu (eyes/stri/hero/cams/blin/cmfy/dadj); hfov with the
- *   horizontal field of view in thousandths of a degree.
+ *   (payload type 176); lhvC with its own 6-byte record header (ISO/IEC
+ *   14496-15 LHEVCDecoderConfigurationRecord) and grouped arrays for
+ *   SPS1/PPS1; colr with the colour the SPS states; vexu
+ *   (eyes/stri/hero/cams/blin/cmfy/dadj and proj/prji 'rect'); hfov with
+ *   the horizontal field of view in thousandths of a degree.
  *
  * Library entry points:
- *   int mov_write_alpha(const char *in_hevc, const char *out_mov, int fps);
+ *   int mov_write_alpha(const char *in_hevc, const char *out_mov, int fps,
+ *                       const int colour[3]);
  *   int mov_write_stereo(const char *in_hevc, const char *out_mov, int fps,
- *                        int baseline_um, int dadj, int hfov_millideg);
+ *                        int baseline_um, int dadj, int hfov_millideg,
+ *                        const int colour[3]);
  *
  * Standalone:
- *   movwrite alpha  in.hevc out.mov [--fps=12]
+ *   movwrite alpha  in.hevc out.mov [--fps=12] [--colour=p,t,m]
  *   movwrite stereo in.hevc out.mov [--fps=24] [--baseline=um] [--dadj=val]
- *                                    [--hfov=millideg]
+ *                                    [--hfov=millideg] [--colour=p,t,m]
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -133,7 +138,7 @@ typedef struct {
 } group_t;
 
 static void hvc_record(buf_t *rec, const nal_t *vps, const group_t *groups,
-                       int ngroups, int short_form, int chroma, int bd, int fps)
+                       int ngroups, int lhvc, int chroma, int bd)
 {
     uint8_t *r = malloc(vps->n);
     size_t k = 0;
@@ -141,8 +146,11 @@ static void hvc_record(buf_t *rec, const nal_t *vps, const group_t *groups,
         if (vps->d[i-2] == 0 && vps->d[i-1] == 0 && vps->d[i] == 3) continue;
         r[k++] = vps->d[i];
     }
-    if (short_form) {
-        put8(rec, 1); put32(rec, 0); put8(rec, (uint8_t)ngroups);
+    if (lhvc) {
+        /* version, no segmentation limit, unknown parallelism and temporal
+           layers, 4-byte lengths: the header CoreMedia writes. */
+        put8(rec, 1); put16(rec, 0xF000); put8(rec, 0xFC); put8(rec, 0xC3);
+        put8(rec, (uint8_t)ngroups);
     } else {
         put8(rec, 1);
         put8(rec, r[4]);
@@ -155,13 +163,15 @@ static void hvc_record(buf_t *rec, const nal_t *vps, const group_t *groups,
         put8(rec, (uint8_t)(0xFC | chroma));
         put8(rec, (uint8_t)(0xF8 | (bd - 8)));
         put8(rec, (uint8_t)(0xF8 | (bd - 8)));
-        put16(rec, (uint16_t)fps);
-        put8(rec, 0x1F);
+        put16(rec, 0);       /* avgFrameRate: not stated */
+        put8(rec, 0x0F);     /* one temporal layer, nested, 4-byte lengths */
         put8(rec, (uint8_t)ngroups);
     }
     free(r);
     for (int g = 0; g < ngroups; g++) {
-        put8(rec, (uint8_t)(0x80 | groups[g].type));
+        /* array_completeness: 1 for parameter sets, 0 for the SEI (ISO/IEC
+           14496-15, 'hvc1'). */
+        put8(rec, (uint8_t)((groups[g].type == 39 ? 0 : 0x80) | groups[g].type));
         put16(rec, (uint16_t)groups[g].count);
         for (int j = 0; j < groups[g].count; j++) {
             const nal_t *n = groups[g].nal[j];
@@ -174,7 +184,8 @@ static void hvc_record(buf_t *rec, const nal_t *vps, const group_t *groups,
 /* ---------- sample entry ---------- */
 static void sample_entry(buf_t *stsd_payload, const char *fourcc, int w, int h,
                          const buf_t *hvcc, const buf_t *lhvc,
-                         const buf_t *vexu, int hfov_millideg)
+                         const int *colour, const buf_t *vexu,
+                         int hfov_millideg)
 {
     buf_t e = buf_new();
     put32(&e, 0); put16(&e, 0);
@@ -197,6 +208,13 @@ static void sample_entry(buf_t *stsd_payload, const char *fourcc, int w, int h,
         buf_t t = buf_new();
         putbuf(&t, lhvc->d, lhvc->n);
         box(&e, "lhvC", &t);
+        free(t.d);
+    }
+    if (colour) {
+        buf_t t = buf_new();
+        puttag(&t, "nclc");
+        for (int i = 0; i < 3; i++) put16(&t, (uint16_t)colour[i]);
+        box(&e, "colr", &t);
         free(t.d);
     }
     if (vexu) {
@@ -246,10 +264,15 @@ static buf_t build_vexu(int baseline_um, int dadj)
     buf_t vexu_p = buf_new();
     fullbox(&vexu_p, "must", 0, 0, &must_e);
     box(&vexu_p, "eyes", &eyes_p);
+    buf_t prji_p = buf_new();
+    puttag(&prji_p, "rect");
+    buf_t proj_p = buf_new();
+    fullbox(&proj_p, "prji", 0, 0, &prji_p);
+    box(&vexu_p, "proj", &proj_p);
 
     free(blin_p.d); free(cams_p.d); free(dadj_p.d); free(cmfy_p.d);
     free(stri_p.d); free(hero_p.d); free(must_s.d); free(eyes_p.d);
-    free(must_e.d);
+    free(must_e.d); free(prji_p.d); free(proj_p.d);
     return vexu_p;
 }
 
@@ -272,13 +295,14 @@ static long sps_ue(const uint8_t *r, size_t *bitp)
 }
 
 static int write_mov(int alpha_mode, const char *in_p, const char *out_p,
-                     int fps, int baseline_um, int dadj, int hfov_millideg)
+                     int fps, int baseline_um, int dadj, int hfov_millideg,
+                     const int *colour)
 {
     if (fps <= 0 || 600 % fps != 0) die("fps must divide 600");
     size_t nn;
     nal_t *V = read_annexb(in_p, &nn);
     int iv = -1, is0 = -1, ip0 = -1, is1 = -1, ip1 = -1, isei = -1;
-    int want_sei = alpha_mode ? 165 : 51;
+    int want_sei = alpha_mode ? 165 : 176;
     for (size_t i = 0; i < nn; i++) {
         if (V[i].type == 32 && V[i].layer == 0 && iv < 0) iv = (int)i;
         if (V[i].type == 33 && V[i].layer == 0 && is0 < 0) is0 = (int)i;
@@ -290,6 +314,11 @@ static int write_mov(int alpha_mode, const char *in_p, const char *out_p,
     }
     if (iv < 0 || is0 < 0 || ip0 < 0 || is1 < 0 || ip1 < 0)
         die("missing parameter sets for both layers");
+    /* Both profiles require their message in hvcC; for stereo, readers map the
+       layers to the eyes from it alone. */
+    if (isei < 0)
+        die(alpha_mode ? "missing alpha channel SEI (payload type 165)"
+                       : "missing 3D reference displays SEI (payload type 176)");
 
     /* Dimensions from SPS0 (skip NAL header and EPB). */
     uint8_t *r = malloc(V[is0].n);
@@ -357,27 +386,19 @@ static int write_mov(int alpha_mode, const char *in_p, const char *out_p,
         g[0].type = 32; g[0].count = 1; g[0].nal[0] = &V[iv];
         g[1].type = 33; g[1].count = 2; g[1].nal[0] = &V[is0]; g[1].nal[1] = &V[is1];
         g[2].type = 34; g[2].count = 2; g[2].nal[0] = &V[ip0]; g[2].nal[1] = &V[ip1];
-        int ng = 3;
-        if (isei >= 0) {
-            g[3].type = 39; g[3].count = 1; g[3].nal[0] = &V[isei];
-            ng = 4;
-        }
-        hvc_record(&hvcc, &V[iv], g, ng, 0, (int)chroma, bd, fps);
+        g[3].type = 39; g[3].count = 1; g[3].nal[0] = &V[isei];
+        hvc_record(&hvcc, &V[iv], g, 4, 0, (int)chroma, bd);
     } else {
         group_t gh[4];
         gh[0].type = 32; gh[0].count = 1; gh[0].nal[0] = &V[iv];
         gh[1].type = 33; gh[1].count = 1; gh[1].nal[0] = &V[is0];
         gh[2].type = 34; gh[2].count = 1; gh[2].nal[0] = &V[ip0];
-        int ngh = 3;
-        if (isei >= 0) {
-            gh[3].type = 39; gh[3].count = 1; gh[3].nal[0] = &V[isei];
-            ngh = 4;
-        }
-        hvc_record(&hvcc, &V[iv], gh, ngh, 0, (int)chroma, bd, fps);
+        gh[3].type = 39; gh[3].count = 1; gh[3].nal[0] = &V[isei];
+        hvc_record(&hvcc, &V[iv], gh, 4, 0, (int)chroma, bd);
         group_t gl[2];
         gl[0].type = 33; gl[0].count = 1; gl[0].nal[0] = &V[is1];
         gl[1].type = 34; gl[1].count = 1; gl[1].nal[0] = &V[ip1];
-        hvc_record(&lhvc, &V[iv], gl, 2, 0, (int)chroma, bd, fps);
+        hvc_record(&lhvc, &V[iv], gl, 2, 1, (int)chroma, bd);
         have_lhvc = 1;
     }
 
@@ -399,7 +420,8 @@ static int write_mov(int alpha_mode, const char *in_p, const char *out_p,
     buf_t stsd_entries = buf_new();
     put32(&stsd_entries, 1);
     sample_entry(&stsd_entries, "hvc1", disp_w, disp_h, &hvcc,
-                 have_lhvc ? &lhvc : NULL, have_vexu ? &vexu : NULL,
+                 have_lhvc ? &lhvc : NULL, colour,
+                 have_vexu ? &vexu : NULL,
                  alpha_mode ? 0 : hfov_millideg);
 
     int timescale = 600;
@@ -521,16 +543,18 @@ static int write_mov(int alpha_mode, const char *in_p, const char *out_p,
     return 0;
 }
 
-int mov_write_alpha(const char *in_hevc, const char *out_mov, int fps)
+int mov_write_alpha(const char *in_hevc, const char *out_mov, int fps,
+                    const int colour[3])
 {
-    return write_mov(1, in_hevc, out_mov, fps, 0, 0, 0);
+    return write_mov(1, in_hevc, out_mov, fps, 0, 0, 0, colour);
 }
 
 int mov_write_stereo(const char *in_hevc, const char *out_mov, int fps,
-                     int baseline_um, int dadj, int hfov_millideg)
+                     int baseline_um, int dadj, int hfov_millideg,
+                     const int colour[3])
 {
     return write_mov(0, in_hevc, out_mov, fps, baseline_um, dadj,
-                     hfov_millideg);
+                     hfov_millideg, colour);
 }
 
 #ifndef VCNLAYERS_LIB
@@ -538,22 +562,28 @@ int main(int argc, char **argv)
 {
     if (argc < 4) {
         fprintf(stderr, "usage: movwrite alpha|stereo in.hevc out.mov "
-                        "[--fps=N] [--baseline=um] [--dadj=val] [--hfov=millideg]\n");
+                        "[--fps=N] [--baseline=um] [--dadj=val] [--hfov=millideg] [--colour=p,t,m]\n");
         return 2;
     }
     int alpha_mode = !strcmp(argv[1], "alpha");
     const char *in_p = argv[2], *out_p = argv[3];
     int fps = alpha_mode ? 12 : 24;
     int baseline_um = 64000, dadj = 200, hfov_millideg = 90000;
+    int colour[3] = {1, 1, 1};
     for (int i = 4; i < argc; i++) {
         if (!strncmp(argv[i], "--fps=", 6)) fps = atoi(argv[i] + 6);
         else if (!strncmp(argv[i], "--baseline=", 11)) baseline_um = atoi(argv[i] + 11);
         else if (!strncmp(argv[i], "--dadj=", 7)) dadj = atoi(argv[i] + 7);
         else if (!strncmp(argv[i], "--hfov=", 7)) hfov_millideg = atoi(argv[i] + 7);
+        else if (!strncmp(argv[i], "--colour=", 9)) {
+            if (sscanf(argv[i] + 9, "%d,%d,%d", &colour[0], &colour[1],
+                       &colour[2]) != 3)
+                die("--colour needs primaries,transfer,matrix");
+        }
         else die("unknown option");
     }
-    return alpha_mode ? mov_write_alpha(in_p, out_p, fps)
+    return alpha_mode ? mov_write_alpha(in_p, out_p, fps, colour)
                       : mov_write_stereo(in_p, out_p, fps, baseline_um,
-                                         dadj, hfov_millideg);
+                                         dadj, hfov_millideg, colour);
 }
 #endif

@@ -30,11 +30,12 @@
 #include <stdint.h>
 #include <stdio.h>
 
-extern int join_alpha_streams(const char *, const char *, const char *);
-extern int join_stereo_streams(const char *, const char *, const char *, int);
+extern int join_alpha_streams(const char *, const char *, const char *, int *);
+extern int join_stereo_streams(const char *, const char *, const char *, int, int *);
 extern int split_layers(const char *, const char *, const char *);
-extern int mov_write_alpha(const char *, const char *, int);
-extern int mov_write_stereo(const char *, const char *, int, int, int, int);
+extern int mov_write_alpha(const char *, const char *, int, const int *);
+extern int mov_write_stereo(const char *, const char *, int, int, int, int,
+                            const int *);
 
 static void fail(NSString *msg)
 {
@@ -47,6 +48,27 @@ static uint8_t clamp8(double v)
     if (v < 0.0) return 0;
     if (v > 255.0) return 255;
     return (uint8_t)lrint(v);
+}
+
+/* Repeat the last column and row of a locked NV12 buffer into its extended
+   pixels. Left unset, they leak into the visible edge: the alpha layer got
+   chroma other than 128 there, which Apple's alpha profile does not allow. */
+static void extend_edges(CVPixelBufferRef pb)
+{
+    size_t left = 0, right = 0, top = 0, bottom = 0;
+    CVPixelBufferGetExtendedPixels(pb, &left, &right, &top, &bottom);
+    for (size_t plane = 0; plane < 2; plane++) {
+        uint8_t *d = CVPixelBufferGetBaseAddressOfPlane(pb, plane);
+        size_t bpr = CVPixelBufferGetBytesPerRowOfPlane(pb, plane);
+        size_t h = CVPixelBufferGetHeightOfPlane(pb, plane);
+        size_t w = CVPixelBufferGetWidth(pb);   /* bytes in both planes */
+        size_t step = plane + 1;                /* Y, then CbCr pairs */
+        for (size_t y = 0; y < h; y++)
+            for (size_t x = w; x < w + right; x++)
+                d[y * bpr + x] = d[y * bpr + x - step];
+        for (size_t y = h; y < h + bottom / step; y++)
+            memcpy(d + y * bpr, d + (h - 1) * bpr, w + right);
+    }
 }
 
 /* Convert BGRA bytes to limited-range BT.709 NV12 (420v). */
@@ -100,6 +122,7 @@ static void bgra_to_nv12(const uint8_t *bgra, size_t bpr, int w, int h,
             cp[1] = v;
         }
     }
+    extend_edges(out);
     CVPixelBufferUnlockBaseAddress(out, 0);
 }
 
@@ -123,15 +146,23 @@ static void bgra_to_alpha(const uint8_t *bgra, size_t bpr, int w, int h,
             dc[(size_t)y * dcs + (size_t)x * 2 + 1] = 128;
         }
     }
+    extend_edges(out);
     CVPixelBufferUnlockBaseAddress(out, 0);
 }
 
+/* The encoder reads whole 16x16 blocks, so it needs the rows and columns that
+   complete the last ones; see extend_edges(). */
 static CVPixelBufferRef make_nv12(int w, int h)
 {
+    NSDictionary *attrs = @{
+        (id)kCVPixelBufferExtendedPixelsRightKey : @((16 - w % 16) % 16),
+        (id)kCVPixelBufferExtendedPixelsBottomKey : @((16 - h % 16) % 16),
+        (id)kCVPixelBufferIOSurfacePropertiesKey : @{}
+    };
     CVPixelBufferRef pb = NULL;
     CVReturn r = CVPixelBufferCreate(kCFAllocatorDefault, (size_t)w, (size_t)h,
                                      kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                                     NULL, &pb);
+                                     (__bridge CFDictionaryRef)attrs, &pb);
     if (r != kCVReturnSuccess || !pb) fail(@"cannot allocate YUV pixel buffer");
     return pb;
 }
@@ -702,10 +733,11 @@ int main(int argc, char **argv)
             if (600 % f) fail(@"fps must divide 600");
             NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:
                 [NSString stringWithFormat:@"vcnlayers-join-%@.hevc", NSUUID.UUID.UUIDString]];
+            int colour[3] = {1, 1, 1};
             int rc = join_alpha_streams(pos[0].UTF8String, pos[1].UTF8String,
-                                        tmp.UTF8String);
+                                        tmp.UTF8String, colour);
             if (rc == 0)
-                rc = mov_write_alpha(tmp.UTF8String, pos[2].UTF8String, f);
+                rc = mov_write_alpha(tmp.UTF8String, pos[2].UTF8String, f, colour);
             [[NSFileManager defaultManager] removeItemAtPath:tmp error:nil];
             return rc;
         }
@@ -715,11 +747,12 @@ int main(int argc, char **argv)
             if (600 % f) fail(@"fps must divide 600");
             NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:
                 [NSString stringWithFormat:@"vcnlayers-join-%@.hevc", NSUUID.UUID.UUIDString]];
+            int colour[4] = {1, 1, 1, 0};
             int rc = join_stereo_streams(pos[0].UTF8String, pos[1].UTF8String,
-                                         tmp.UTF8String, 0);
+                                         tmp.UTF8String, 0, colour);
             if (rc == 0)
                 rc = mov_write_stereo(tmp.UTF8String, pos[2].UTF8String, f,
-                                      baseline, dadj, hfov_milli);
+                                      baseline, dadj, hfov_milli, colour);
             [[NSFileManager defaultManager] removeItemAtPath:tmp error:nil];
             return rc;
         }
@@ -831,14 +864,18 @@ int main(int argc, char **argv)
         }
         int rc;
         if (alphaMode) {
-            rc = join_alpha_streams(p1.UTF8String, p2.UTF8String, pj.UTF8String);
-            if (rc == 0) rc = mov_write_alpha(pj.UTF8String, outPath.UTF8String, f);
+            int colour[3] = {1, 1, 1};
+            rc = join_alpha_streams(p1.UTF8String, p2.UTF8String, pj.UTF8String,
+                                    colour);
+            if (rc == 0)
+                rc = mov_write_alpha(pj.UTF8String, outPath.UTF8String, f, colour);
         } else {
+            int colour[4] = {1, 1, 1, 0};
             rc = join_stereo_streams(p1.UTF8String, p2.UTF8String,
-                                     pj.UTF8String, 0);
+                                     pj.UTF8String, 0, colour);
             if (rc == 0)
                 rc = mov_write_stereo(pj.UTF8String, outPath.UTF8String, f,
-                                      baseline, dadj, hfov_milli);
+                                      baseline, dadj, hfov_milli, colour);
         }
         if (keep.length) {
             printf("vcnlayers: kept streams in %s\n", work.UTF8String);
