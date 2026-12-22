@@ -2,6 +2,14 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Decoders 0.3.16, loader 1.1.4 and GPU sensors 0.9.6
+
+The MPEG-2, VC-1 and MPEG-4 decoders accept the video driver of macOS 15.8.2 (24H232) and 15.8.3 (24H241), which is one binary. It was compared in IDA with the driver of 26.7.3, where the three codecs ran on a GPU: 288 of its 318 decode functions are identical, and the changed ones these decoders go through read the same offsets and write the same values. The feedback buffer, the message sizes, the ring command, the virtual tables and the video engine firmware are the same, so nothing is handled per build. The earlier note that both versions differ on the decode path was true of 14.8.9 only, which stays off. Both builds are listed as `untested-on-gpu`: wh0ami7 reports the three codecs decoding in hardware on an RX 6900 XT with 15.8.3, with his own build, and this one has not run there. AV1 and VP9 did not change. The loader 1.1.4 lists the new plug-ins.
+
+GPU sensors 0.9.6 takes `gpuprofile=1` (3D full screen) and `gpuprofile=4` (video) next to 0, 2 and 16. In Apple's library the setting goes to the power firmware one bit up, which gives the bits Linux uses for the same two presets, in 15.8.2, 15.8.3, 26.7.3 and 26.7.4. VR (8), custom (32) and mixes of bits are still refused. A bare `gpuprofile` with no value reads as 1, because that is how the kernel counts an argument without one. A test kext set 4 on an RX 6800 XT on 2026-11-06: the firmware got its video bit, with no GPU reset and no measurable gain in decoding. 1 has not run here, and neither has been set here with `gpuprofile`. The app names both in its 14 languages.
+
+Both come from wh0ami7's pull request #226.
+
 ## Decoders 0.3.15, loader 1.1.3, encoding fix 1.5.5, GPU sensors 0.9.5 and VCNJpeg 1.0.3
 
 The video decoders 0.3.15 attach Dolby Vision RPU and HDR10+ metadata in AV1 and CleanAperture and pixel aspect ratio in AV1 and VP9 to each shown picture, and clear them when `PropagatePerFrameHDRDisplayMetadata` is false. The libaom and libvpx test vectors pass at 242 of 244 AV1 and 304 of 318 VP9 bit-exact, with 2 AV1 and 13 VP9 streams refused and one more VP9 stream, damaged on purpose, failing as expected. The loader kext 1.1.3 lists the new plug-in builds.

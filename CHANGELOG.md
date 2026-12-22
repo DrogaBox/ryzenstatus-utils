@@ -2,7 +2,7 @@
 
 ## [1.95.12] — 2026-12-21 — kexts 3.46.1
 
-The app now reads 1.95.12 and comes with new kexts, so the ones on your EFI need an update this time: 3.46.1 for the AMD processor kexts, 0.9.5 for GPUSensors, 1.0.3 for VCNJpeg and 1.1.3 for the decoder loader.
+The app now reads 1.95.12 and comes with new kexts, so the ones on your EFI need an update this time: 3.46.1 for the AMD processor kexts, 0.9.6 for GPUSensors, 1.0.3 for VCNJpeg and 1.1.4 for the decoder loader.
 
 If you have a Polaris, Vega, Radeon VII or RX 5000 card, the app can now show its temperature, fan, clocks and load, and on most of them the power too. You don't need GPUSensors.kext for this: Apple's driver already publishes those numbers once a second and the app reads them. On Polaris and Vega 10 the power comes from the AMD processor kext, and Vega 12 and Radeon VII don't show it. I don't own any of these cards, so if you do, please tell me whether the values look right.
 
@@ -10,7 +10,11 @@ The processor kexts now read every Nuvoton NCT67xx chip that Linux knows, so mor
 
 GPUSensors now knows the normal power range of each RX 6000 card instead of using the RX 6800 XT range for all of them. Changing the power limit, clocks or fans still works only on the RX 6800 XT and RX 6900 XT, the two cards where it was tried. The others are read only, and the app says why. If you use a MorePowerTool table outside the normal range of your card, start the Mac with `-gpumpt`.
 
-The GPU video decoders are now 0.3.15. Dolby Vision and HDR10+ data in AV1 videos reaches the player with every frame. I checked it on eight test clips and on a real Dolby Vision profile 10 file. AV1 and VP9 videos with a crop or non-square pixels also carry that information now. The official test videos give the same results as in 1.95.11.
+There are two more power profiles to choose when the Mac starts: `gpuprofile=1` is 3D full screen and `gpuprofile=4` is video, next to 0, 2 and 16. Without that boot argument nothing changes. I checked in Apple's driver that both reach the card as the same profiles Linux uses. A test kext set the video one on my RX 6800 XT last month: the card took it, but video didn't decode faster. The 3D one hasn't run on my card yet, so I don't know how much it changes in games.
+
+The GPU video decoders are now 0.3.16. Dolby Vision and HDR10+ data in AV1 videos reaches the player with every frame. I checked it on eight test clips and on a real Dolby Vision profile 10 file. AV1 and VP9 videos with a crop or non-square pixels also carry that information now. The official test videos give the same results as in 1.95.11.
+
+The optional MPEG-2, VC-1 and MPEG-4 decoders can now be installed on macOS 15.8.2 and 15.8.3 too. wh0ami7 reports the three working on an RX 6900 XT with 15.8.3, using his own build. I compared Apple's driver in those versions with the one in 26.7.3 and everything these decoders use is the same, but my build hasn't run on a Mac with 15.8 yet. They stay off on 14.8.9, where the driver is different. Thanks to wh0ami7 for this and for the two power profiles.
 
 Scrolling and mouse clicks no longer pass through the app's main thread. Before, when the app was busy for a moment, the wheel and the clicks of the whole Mac waited for it. This covers smooth scrolling, Dock clicks, mouse button shortcuts, window gestures and the radial menu.
 
