@@ -53,7 +53,7 @@ out=$(zsh $SH install --app "$T/nothing.app" 2>&1); rc=$?
 # A Resolve the library does not know: the patterns are not there.
 cp /usr/bin/true "$APP/Contents/MacOS/Resolve" 2>/dev/null
 out=$(zsh $SH install --app "$APP" 2>&1); rc=$?
-[[ $rc == 1 && $out == *"not one the library knows"* ]] && ok "install refuses a Resolve it does not know" || bad "unknown: $rc $out"
+[[ $rc == 1 && $out == *"does not find its pieces in Resolve"* ]] && ok "install refuses a Resolve it does not know" || bad "unknown: $rc $out"
 zsh $SH bogus >/dev/null 2>&1; [[ $? == 64 ]] && ok "unknown command: 64" || bad "usage status"
 (( fails )) && { print -r -- "install tests: $fails failed"; exit 1; }
 print -r -- "install tests: all passed"
