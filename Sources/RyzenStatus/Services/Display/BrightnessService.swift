@@ -1410,7 +1410,7 @@ final class BrightnessService: ObservableObject {
         keyTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         keyTapSource = source
-        if let source { PointerTapRunLoop.add(source) }
+        if let source { MediaKeyTapRunLoop.add(source) }
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
@@ -1418,7 +1418,7 @@ final class BrightnessService: ObservableObject {
         guard let tap = keyTap else { return }
         CGEvent.tapEnable(tap: tap, enable: false)
         if let keyTapSource {
-            PointerTapRunLoop.remove(keyTapSource, invalidating: tap)
+            MediaKeyTapRunLoop.remove(keyTapSource, invalidating: tap)
         } else {
             CFMachPortInvalidate(tap)
         }
@@ -1804,7 +1804,7 @@ final class BrightnessService: ObservableObject {
         setBrightness(stepped, for: displayID, showOSD: showOSD, smooth: true)
     }
 
-    /// Runs on the pointer thread. The event type this tap asks for also
+    /// Runs on the media key thread. The event type this tap asks for also
     /// arrives with every mouse click, so anything but a real media key leaves
     /// here at once; a key is decided on the main thread, where the displays
     /// and the island live.

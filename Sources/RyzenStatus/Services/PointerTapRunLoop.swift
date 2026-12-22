@@ -41,8 +41,7 @@ enum PointerTapRunLoop {
 /// The run loop that serves the taps every wheel event passes through.
 ///
 /// It is not the pointer one because a tap there may have a question only the
-/// main thread can answer, about a press on the Dock or a media key, and holds
-/// its whole thread until the answer comes. A wheel tap on that thread would
+/// main thread can answer, about a press on the Dock, and holds its whole thread until the answer comes. A wheel tap on that thread would
 /// wait behind it, and scrolling would stop in every app for as long as this
 /// one is busy. Nothing served here may wait for the main thread, for any
 /// reason.
@@ -59,6 +58,26 @@ enum WheelTapRunLoop {
 
     /// Built on first use, like the pointer thread.
     private static let thread = TapThread(name: "RyzenStatus Wheel Input")
+}
+
+/// The run loop that serves the volume and brightness key taps.
+///
+/// A media key is always decided on the main thread, and its tap waits for the
+/// answer for as long as it takes: giving up in between could split a key from
+/// its release. On the pointer thread that wait would hold every click with it.
+enum MediaKeyTapRunLoop {
+    /// As `PointerTapRunLoop.add`, on the media key thread.
+    static func add(_ source: CFRunLoopSource) {
+        thread.add(source)
+    }
+
+    /// As `PointerTapRunLoop.remove`, on the media key thread.
+    static func remove(_ source: CFRunLoopSource, invalidating port: CFMachPort?) {
+        thread.remove(source, invalidating: port)
+    }
+
+    /// Built on first use, like the pointer thread.
+    private static let thread = TapThread(name: "RyzenStatus Media Keys")
 }
 
 /// A thread that runs its run loop for the taps handed to it and nothing else.

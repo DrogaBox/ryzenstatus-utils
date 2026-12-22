@@ -343,17 +343,22 @@ enum SmoothScrollGlideTests {
             message.msgh_remote_port = CFMachPortGetPort(port)
             _ = mach_msg(&message, MACH_SEND_MSG, message.msgh_size, 0, 0, 0, 0)
         }
-        let pointer = Probe(), wheel = Probe()
-        guard let pointerPort = port(pointer), let wheelPort = port(wheel),
+        let pointer = Probe(), wheel = Probe(), key = Probe()
+        guard let pointerPort = port(pointer), let wheelPort = port(wheel), let keyPort = port(key),
+              let keySource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, keyPort, 0),
               let pointerSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, pointerPort, 0),
               let wheelSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, wheelPort, 0) else {
             suite.expect(false, "the probe ports can be built")
             return
         }
+        // A volume key waiting for the main thread must not hold the clicks.
+        MediaKeyTapRunLoop.add(keySource)
+        send(to: keyPort)
+        suite.expect(key.entered.wait(timeout: .now() + 5) == .success, "the media key thread serves its tap")
         PointerTapRunLoop.add(pointerSource)
         WheelTapRunLoop.add(wheelSource)
         send(to: pointerPort)
-        suite.expect(pointer.entered.wait(timeout: .now() + 5) == .success, "the pointer thread serves its tap")
+        suite.expect(pointer.entered.wait(timeout: .now() + 5) == .success, "clicks are served while a media key waits for an answer")
         // The pointer thread now waits, as it does for an answer from main.
         wheel.release.signal()
         send(to: wheelPort)
@@ -364,6 +369,9 @@ enum SmoothScrollGlideTests {
         pointer.release.signal()
         PointerTapRunLoop.remove(pointerSource, invalidating: pointerPort)
         suite.expect(eventually { !CFMachPortIsValid(pointerPort) }, "the pointer thread gives a removed tap back")
-        withExtendedLifetime((pointer, wheel)) {}
+        key.release.signal()
+        MediaKeyTapRunLoop.remove(keySource, invalidating: keyPort)
+        suite.expect(eventually { !CFMachPortIsValid(keyPort) }, "the media key thread gives a removed tap back")
+        withExtendedLifetime((pointer, wheel, key)) {}
     }
 }

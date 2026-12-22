@@ -94,7 +94,7 @@ final class PreciseVolumeRollerService: ObservableObject {
     private func removeTap() {
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
         if let source {
-            PointerTapRunLoop.remove(source, invalidating: tap)
+            MediaKeyTapRunLoop.remove(source, invalidating: tap)
         } else if let tap {
             CFMachPortInvalidate(tap)
         }
@@ -146,13 +146,13 @@ final class PreciseVolumeRollerService: ObservableObject {
         tap = created
         source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
         if let source {
-            PointerTapRunLoop.add(source)
+            MediaKeyTapRunLoop.add(source)
         }
         CGEvent.tapEnable(tap: created, enable: true)
         tapFailed = false
     }
 
-    /// Runs on the pointer thread. The event type this tap asks for also
+    /// Runs on the media key thread. The event type this tap asks for also
     /// arrives with every mouse click, so anything but a real media key leaves
     /// here without waiting for anybody. A key keeps being decided on the main
     /// thread, where the output it moves and the presses it belongs to live.
