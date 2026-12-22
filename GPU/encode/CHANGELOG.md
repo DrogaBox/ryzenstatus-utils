@@ -2,7 +2,7 @@
 
 ## 1.5.5: the service sleeps until a program starts
 
-`watch` listed every process 100 times per second, all the time, and used about 4 to 5 % of one core with nothing to do. It now waits for launchd to start a process (kqueue `NOTE_FORK` on pid 1) and looks at the list only then, plus a full check every 2 seconds. While a program is waiting to be patched it still checks every 10 ms. If the kernel refuses the notification, it goes back to the old polling.
+`watch` listed every process 100 times per second, all the time, and used about 4 to 5 % of one core with nothing to do. It now waits for launchd to start a process (kqueue `NOTE_FORK` on pid 1) and looks at the list only then, plus one full check right after and then one every 2 seconds. While a program is waiting to be patched it still checks every 10 ms. If the kernel refuses the notification, or with `--llrc`, whose apps are not all started by launchd, it keeps the old polling.
 
 Measured side by side for 30 seconds as a normal user on macOS 26.7.4: 1.83 s of CPU before, 0.11 s after. What it patches did not change.
 

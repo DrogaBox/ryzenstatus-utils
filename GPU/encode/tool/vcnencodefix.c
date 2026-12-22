@@ -2445,20 +2445,24 @@ static int cmd_watch(unsigned intervalMs) {
   // sends its first frame a few hundred ms later); otherwise it sleeps until
   // the next fork or full check. Up to 1.5.4 it listed every process 100 times
   // a second for as long as the Mac was on, about 4 % of a core.
-  // Every intervalMs, or every kIdleScanMs with nothing pending, the full check
-  // also runs (exited services, a read that
-  // raced with dyld). This only holds if the loop gets the CPU when it wakes:
+  // Every intervalMs the full check also runs (exited services, a read that
+  // raced with dyld). Once it has run after the last launch and nothing is
+  // pending, the next one is kIdleScanMs away. This only holds if the loop gets the CPU when it wakes:
   // the launchd job is ProcessType Interactive. Under Background (priority 4,
   // up to 1.2.1) a new service was noticed 1.6 s late once while OBS started a
   // 5K encode.
   unsigned ticksPerScan = intervalMs / 10 ? intervalMs / 10 : 1;
   enum { kIdleScanMs = 2000, kHotTicks = 5 };
-  // An llrc client may be started from a shell, which launchd's forks do not
-  // show, so its interval stays as asked.
-  unsigned idleMs =
-      llrc || intervalMs > kIdleScanMs ? intervalMs : (unsigned)kIdleScanMs;
-  int forks = open_fork_events();
-  if (forks < 0) logf_("no launch events from the kernel; checking every 10 ms");
+  const unsigned idleMs =
+      intervalMs > kIdleScanMs ? intervalMs : (unsigned)kIdleScanMs;
+  // An llrc client may be the helper of an app or be started from a shell,
+  // which launchd's forks do not show, so with llrc the list is read every tick.
+  int forks = llrc ? -1 : open_fork_events();
+  if (llrc)
+    logf_("llrc is on: checking every 10 ms");
+  else if (forks < 0)
+    logf_("no launch events from the kernel; checking every 10 ms");
+  bool settled = false;  // a full check has run since the last launch
   const uint64_t began = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
   unsigned nextScan = 0, scans = 0, hotUntil = 0;
   pid_t *prev = NULL, *cur = NULL;
@@ -2505,6 +2509,7 @@ static int cmd_watch(unsigned intervalMs) {
     check_new(tick, preset, wide, async, cc, hevc10, llrc, controls);
     if (scan) {
       nextScan = tick + ticksPerScan;
+      settled = tick >= hotUntil && !work_pending();
       for (int k = 0; k < kMaxSvc; k++)  // forget services that exited
         if (gSvc[k].pid && (kill(gSvc[k].pid, 0) != 0 ||
                             start_time(gSvc[k].pid) != gSvc[k].start))
@@ -2644,17 +2649,18 @@ static int cmd_watch(unsigned intervalMs) {
     if (forks < 0 || tick < hotUntil) {
       usleep(10000);
     } else if (work_pending()) {
-      usleep(10000);
-      forked = wait_for_fork(forks, 0);
-      usleep(10000);
+      forked = wait_for_fork(forks, 10);
     } else {
-      forked = wait_for_fork(forks, idleMs);
+      forked = wait_for_fork(forks, settled ? idleMs : intervalMs);
     }
     // Time slept counts in ticks: the give-up limits above are in ticks.
     uint64_t now =
         (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - began) / 10000000;
     tick = now > tick ? (unsigned)now : tick + 1;
-    if (forked) hotUntil = tick + kHotTicks;
+    if (forked) {
+      hotUntil = tick + kHotTicks;
+      settled = false;
+    }
   }
   if (forks >= 0) close(forks);
   free(prev);
