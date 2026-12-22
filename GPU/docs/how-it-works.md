@@ -395,6 +395,10 @@ are in `encode/tool/patches.c`:
   dispatch, the patch splits the same grid into more, smaller groups. Up to 4096 wide the
   arguments are exactly the original ones.
 
+With `--widedec` it also changes `AMDRadeonVADriver2` inside each `VTDecoderXPCService`, so
+HEVC up to 8192 wide is decoded by the GPU instead of up to 4096; see
+[encode/README.md](../encode/README.md#hardware-decode-of-wide-hevc-widedec).
+
 Before writing, the service checks that the image's `LC_UUID` is a validated build, that
 the bytes to change occur exactly once and are the expected ones (or already patched), and
 that no thread is running them. The driver is in the dyld shared cache, at the same address

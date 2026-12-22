@@ -7,14 +7,16 @@ Keep it, with `LICENSE`, next to every kext, plug-in or package built from this 
 
 ## In the repository
 
-### Input checks from vcn-video-decoders
+### Code from vcn-video-decoders
 
 The decoders were first published in the *vcn-video-decoders* repository
 (https://github.com/wh0ami7/vcn-video-decoders). Bounds and null checks in
 `decode/av1/av1parse.c`, `decode/av1/vcnav1.c`, `decode/av1/AV1VCNDecoder.c`,
 `decode/vp9/vp9parse.c`, `decode/vp9/vcnvp9.c` and `decode/vp9/VP9VCNDecoder.c`, and in the
-test programs under `decode/tests/`, were written there by Izzy and are used under that
-repository's license:
+test programs under `decode/tests/`, were written there by Izzy. So were the width check of
+the encoding fix's `widedec` option and its place in the service (`encode/tool/patches.c`,
+`encode/tool/vcnencodefix.c`), part of its watch loop, and the picture hash of
+`encode/tests/widedec_gpu_test.m`. They are used under that repository's license:
 
 > MIT License
 >
@@ -44,10 +46,10 @@ Micro Devices, Inc., MIT license. The file keeps its original license header.
 
 ### Short byte patterns
 
-`encode/tool/patches.c` and `encode/tests/wide_test.c` hold short byte sequences used to
-recognise the point in Apple's encoder where a setting is corrected, and to check that the
-bytes found are the expected ones before changing anything. They are locators, not a copy
-of Apple's code. No Apple binary, header or decompiled code is in this repository.
+`encode/tool/patches.c`, `encode/tests/wide_test.c` and `encode/tests/widedec_test.c` hold
+short byte sequences used to recognise the point in Apple's encoder or driver where a
+setting is corrected, and to check that the bytes found are the expected ones before
+changing anything. They are locators, not a copy of Apple's code. No Apple binary, header or decompiled code is in this repository.
 
 ## Downloaded by the build or the tests, not in the repository
 

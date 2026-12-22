@@ -1,6 +1,6 @@
 // patches.h - the user-space patches applied by vcnencodefix: three inside
 // VTEncoderXPCService (preset, wide, hevc10), one inside ContinuityCaptureAgent
-// and avconferenced (cc).
+// and avconferenced (cc), one inside VTDecoderXPCService (widedec).
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -120,6 +120,35 @@ typedef struct {
 } Hevc10Build;
 const Hevc10Build* hevc10_build(
     const char* uuid);  // NULL if the build was not validated
+
+// ---- widedec: AMDRadeonVADriver2 (same image as preset), inside
+// VTDecoderXPCService ----
+enum {
+  kWidedecCapFindLen = 20,  // AvdCapability::checkCapabilityList, unique
+  kWidedecCapOff = 7,       // the jne inside it
+  kWidedecCapLen = 6,       // bytes written
+  kWidedecDpbFindLen = 28,  // AvdVcnHevcDecDataProcessor::CalculateDPBSize,
+                            // unique
+  kWidedecDpbOff = 14,      // the four instructions inside it
+  kWidedecDpbLen = 12       // bytes written
+};
+// One validated build of the driver (LC_UUID), read in IDA.
+typedef struct {
+  const char* macos;
+  const char* uuid;
+  uint8_t capFind[kWidedecCapFindLen];
+  uint8_t dpbFind[kWidedecDpbFindLen];
+} WidedecBuild;
+const WidedecBuild* widedec_build(const char* uuid);  // NULL if not validated
+const WidedecBuild* widedec_build_at(size_t i);  // the table, for the tests
+extern const uint8_t kWidedecCapRepl[kWidedecCapLen];
+extern const uint8_t kWidedecDpbRepl[kWidedecDpbLen];
+// State of a site from the bytes read at its find: 0 original, 1 patched, -1
+// anything else.
+int widedec_cap_state(const WidedecBuild* b,
+                      const uint8_t cur[kWidedecCapFindLen]);
+int widedec_dpb_state(const WidedecBuild* b,
+                      const uint8_t cur[kWidedecDpbFindLen]);
 
 // ---- async: AppleGVAHEVCEncoder (the same image as wide) ----
 // "async": AppleGVAHEVCEncoder's EncodeFrame returns once the

@@ -56,6 +56,10 @@ From 1.5.0 the service can also give chosen apps (Chrome, Discord, WhatsApp) the
 with a rate control that follows the call's bitrate (*llrc*). It is off unless you turn it on: see
 [Low-latency H.264 for chosen apps](#low-latency-h264-for-chosen-apps-llrc).
 
+From 1.5.6 it can also let the GPU decode HEVC wider than 4096, such as 5K, 6K and 8K video, which macOS decodes on the
+CPU with these cards (*widedec*). It is off unless you turn it on: see
+[Hardware decode of wide HEVC](#hardware-decode-of-wide-hevc-widedec).
+
 ## Requirements
 
 - A Navi 21 GPU (device ID 0x73A0-0x73AF or 0x73BF). Tested here on an RX 6800 XT; testers have run it on an RX 6900 XT.
@@ -126,7 +130,8 @@ counts as tested.
 ```
 
 A healthy doctor output shows `VCNEncodeFloor: loaded <version>, active: encode`, the service `running`, and
-`preset`, `wide`, `cc` and `hevc10` as `available` (`llrc` is `off` unless installed with `--llrc`).
+`preset`, `wide`, `cc` and `hevc10` as `available` (`llrc` and `widedec` are `off` unless installed with `--llrc` and
+`--widedec`).
 
 To check the cc fix: start the iPhone camera in any app, or a FaceTime video call, then
 
@@ -157,6 +162,8 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   service fixes off.
 - `sudo ./install.sh --llrc` or `--llrc=<apps>`: also low-latency H.264 for those apps (off by default; see the next
   section). `install.sh` keeps only the options of its last run, so give your other options again each time.
+- `sudo ./install.sh --widedec`: also hardware decode of HEVC wider than 4096 (off by default; see
+  [its section](#hardware-decode-of-wide-hevc-widedec)).
 - Boot arguments for the kext: `-vcnflooroff` turns it off; `-vcnfloorall` also applies the floor to hardware
   *decoding* (not tested); `vcnfloor=N` replaces the floor value the kext requests (default 132297; 0 is ignored;
   only the default was measured); `-vcnhevc10` (off by default; with the service's `hevc10` fix it gives a correct 10-bit picture, measured on 26.7.3, see `hevc10` below) prepares
@@ -261,6 +268,27 @@ The installed service (root, through launchd) was run on one Mac (MacPro7,1 SMBI
 loopback WebRTC at a fixed 1280x720, 29.1 fps, 2429 of 2500 kbit/s, no freeze. The other runs used a copy signed with
 the debugger entitlement, as the user (`tests/llrc_e2e.sh` and the earlier Chrome runs).
 
+## Hardware decode of wide HEVC (widedec)
+
+Optional, from 1.5.6. Off unless you turn it on. macOS 15.8.2, 15.8.3, 26.7.3 and 26.7.4 (25G422, 25G429).
+
+Apple's AMD driver accepts HEVC up to 4096 wide and 4320 high, and 8192 wide only for Apple's own internal apps. A 5K,
+6K or 8K HEVC video is then decoded on the CPU. With widedec every app gets the 8192 limit, 8-bit and 10-bit 4:2:0, up
+to 8192x4320. The height limit stays at 4320. H.264 is not changed: the driver stops at 4096x2304 there.
+
+```
+sudo ./install.sh --widedec      # on (add your other options)
+sudo ./install.sh                # without --widedec: off again
+```
+
+It acts on the videos an app opens after the change. Turning it off does not undo it in a decoder process that is
+already running: `sudo vcnencodefix unpatch <pid>` does, or closing the app.
+
+**Not tested on a card.** The change was read in IDA on 15.8.3 and 26.7.4 and checked on the CPU against the driver of
+every build in the list. Izzy opened hardware sessions at 5120x2880 and 7680x4320 on Sequoia; nobody has compared the
+pictures yet. `tests/widedec_gpu.sh` in the source does it: it decodes 4104x2304 to 8192x4320 in 8 and 10 bits and
+stops at the first picture that differs from FFmpeg's.
+
 ## How it works
 
 - **VCNEncodeFloor.kext** is a Lilu plugin. Each encode session sends AMD's power manager one clock request when it
@@ -304,6 +332,14 @@ the debugger entitlement, as the user (`tests/llrc_e2e.sh` and the earlier Chrom
     entry of the driver's H.264 function table points to code in the driver's unused header space that fixes two
     stale fields and sends the rate-control setup again when the bitrate changes. That code is written first, then
     the table entry, then the jump. See [Low-latency H.264 for chosen apps](#low-latency-h264-for-chosen-apps-llrc).
+
+  - *widedec* (only with `--widedec`; 15.8.2, 15.8.3, 26.7.3 and 26.7.4), for every `VTDecoderXPCService`, where macOS
+    runs hardware decoders. The driver's capability check compares the width with 8192 when a flag for Apple's internal
+    apps is set and with 4096 otherwise; the jump to the second comparison becomes a nop. Its height, area and minimum
+    size checks stay. The driver also sizes the buffer of 10-bit reference pictures with a 32-bit product that overflows
+    at 8192x4320 from 13 pictures up; the same four instructions in another order divide first and give the right
+    number. That one is written before the width check and undone after it. From Izzy's vcn-video-decoders, except the
+    buffer size.
 
   Before writing, it checks that the file is the validated build, that the bytes to change are exactly the expected
   ones, and that no thread is running them at that moment. For *async* no thread may be anywhere inside the
