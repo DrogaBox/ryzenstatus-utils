@@ -1765,6 +1765,9 @@ void GPUControl::onLibrary(KernelPatcher& patcher, size_t index,
     return;
   }
   if (gGpuCount == 0) {
+    // None of the cards in deviceReadable. The app knows this case only by how
+    // this text starts (GPUControlStatus.noSupportedCardPrefix), so it keeps
+    // naming the two cards the control can write on.
     gStatus = "off: no RX 6800 XT or RX 6900 XT (73BF rev C1 or C0) found";
     SYSLOG("gpuctl", "%s", gStatus);
     offFor(gpuctl::WriteOff::NotOneCard);
