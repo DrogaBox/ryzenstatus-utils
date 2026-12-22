@@ -40,15 +40,21 @@ static void card() {
 static void profiles() {
   check(profileAllowed(0) && profileAllowed(2) && profileAllowed(16),
         "automatic, power saving and compute are allowed");
-  check(!profileAllowed(1) && !profileAllowed(4),
-        "3D and video wait until the first three are measured");
+  check(profileAllowed(1) && profileAllowed(4),
+        "3D full screen and video are allowed");
   check(!profileAllowed(8) && !profileAllowed(32),
         "VR and custom are never allowed");
-  check(!profileAllowed(3) && !profileAllowed(18),
+  check(!profileAllowed(3) && !profileAllowed(5) && !profileAllowed(18) &&
+            !profileAllowed(20),
         "mixes of bits are not profiles");
+  uint32_t taken = 0;
+  for (uint32_t v = 0; v <= 0xff; v++) taken += profileAllowed(v) ? 1 : 0;
+  check(taken == 5, "nothing but the five profiles is allowed");
   uint32_t p = 99;
   check(parseProfileArg("0", &p) && p == 0, "gpuprofile=0 is automatic");
+  check(parseProfileArg("1", &p) && p == 1, "gpuprofile=1 is 3D full screen");
   check(parseProfileArg("2", &p) && p == 2, "gpuprofile=2 is power saving");
+  check(parseProfileArg("4", &p) && p == 4, "gpuprofile=4 is video");
   check(parseProfileArg("16", &p) && p == 16, "gpuprofile=16 is compute");
   check(parseProfileArg("002", &p) && p == 2,
         "leading zeros within 3 digits are fine");
@@ -65,8 +71,8 @@ static void profiles() {
                        "016x",
                        "0016",
                        "2.0",
-                       "4",
-                       "1",
+                       "3",
+                       "5",
                        "16\n",
                        "\xff",
                        "\xb2",

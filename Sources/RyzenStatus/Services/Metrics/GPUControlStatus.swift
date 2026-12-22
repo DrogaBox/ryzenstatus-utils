@@ -292,11 +292,14 @@ extension GPUControlStatus {
     }
 
     /// The values `gpuprofile` takes (sensors/README.md): 0 lets the driver
-    /// choose, 2 is power saving, 16 is what macOS sets on every Navi 21.
+    /// choose, 1 is 3D full screen, 2 is power saving, 4 is video, 16 is what
+    /// macOS sets on every Navi 21.
     static func profileName(_ value: Int, _ s: GPUControlStrings) -> String {
         switch value {
         case 0: return s.profileDriverChooses
+        case 1: return s.profileFullScreen3D
         case 2: return s.profilePowerSaving
+        case 4: return s.profileVideo
         case 16: return s.profileCompute
         default: return "\(value)"
         }

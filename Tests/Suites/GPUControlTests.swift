@@ -95,7 +95,7 @@ enum GPUControlTests {
         func profile(_ text: String) -> GPUControlStatus.Profile { .parse(text) }
         suite.expect(profile("set before the power management started") == .set, "a profile set at boot")
         suite.expect(profile("asked: waiting for the power management to start") == .waiting, "asked, not yet set")
-        suite.expect(profile("refused: gpuprofile must be 0, 2 or 16") == .refused(reason: "gpuprofile must be 0, 2 or 16"),
+        suite.expect(profile("refused: gpuprofile must be 0, 1, 2, 4 or 16") == .refused(reason: "gpuprofile must be 0, 1, 2, 4 or 16"),
                      "a refused profile keeps the reason")
         suite.expect(profile("not set: no RX 6800 XT found") == .notSet(reason: "no RX 6800 XT found"),
                      "not set keeps the reason")
@@ -109,6 +109,12 @@ enum GPUControlTests {
         p["ProfileSet"] = NSNumber(value: 0)
         suite.expect(row(GPUControlStatus.parse(p)?.rows(en) ?? [], "Profile")?.value == "Set at boot: chosen by the driver",
                      "profile 0 lets the driver choose")
+        p["ProfileSet"] = NSNumber(value: 1)
+        suite.expect(row(GPUControlStatus.parse(p)?.rows(en) ?? [], "Profile")?.value == "Set at boot: 3D full screen",
+                     "profile 1 is 3D full screen")
+        p["ProfileSet"] = NSNumber(value: 4)
+        suite.expect(row(GPUControlStatus.parse(p)?.rows(en) ?? [], "Profile")?.value == "Set at boot: video",
+                     "profile 4 is video")
         p["ProfileSet"] = nil
         suite.expect(row(GPUControlStatus.parse(p)?.rows(en) ?? [], "Profile")?.value == "Set at boot",
                      "set without a published value")
@@ -123,9 +129,9 @@ enum GPUControlTests {
         suite.expect(offStatus?.summary(en) == "Off", "the header says off")
 
         var refused = v030
-        refused["Profile"] = "refused: gpuprofile must be 0, 2 or 16"
+        refused["Profile"] = "refused: gpuprofile must be 0, 1, 2, 4 or 16"
         let refusedRow = row(GPUControlStatus.parse(refused)?.rows(en) ?? [], "Profile")
-        suite.expect(refusedRow?.value == "Refused" && refusedRow?.detail == "gpuprofile must be 0, 2 or 16",
+        suite.expect(refusedRow?.value == "Refused" && refusedRow?.detail == "gpuprofile must be 0, 1, 2, 4 or 16",
                      "a refused profile says why")
     }
 
@@ -340,8 +346,8 @@ enum GPUControlTests {
                           s.lastLimitSent, s.sleepsWakes]
             let values = [s.watching, s.waiting, s.off, s.watchingProfileRequests, s.watchingPowerLimit,
                           s.watchingInPart, s.waitingForDriver, s.profileMacOSDefault, s.profileSetAtBoot,
-                          s.profileWaiting, s.refused, s.notSet, s.profileDriverChooses, s.profilePowerSaving,
-                          s.profileCompute, s.footer]
+                          s.profileWaiting, s.refused, s.notSet, s.profileDriverChooses, s.profileFullScreen3D,
+                          s.profilePowerSaving, s.profileVideo, s.profileCompute, s.footer]
             suite.expect(Set(labels).count == labels.count && labels.allSatisfy { !$0.isEmpty },
                          "\(language): the GPU control labels are filled and distinct")
             suite.expect(Set(values).count == values.count && values.allSatisfy { !$0.isEmpty },

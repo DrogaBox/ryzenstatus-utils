@@ -132,9 +132,10 @@ backup of `config.plist`, and `uninstall` takes it off; see
 
 The GPU control (0.3.0) only acts on an RX 6800 XT (device 73BF, revision C1), and only routes
 a driver function that starts with the bytes it expects (`gpuprofile` needs both of its
-functions to). `gpuprofile=0`, `2` or `16` sets the power firmware's workload profile for the whole boot: 0 lets the driver choose (the
+functions to). `gpuprofile=0`, `1`, `2`, `4` or `16` sets the power firmware's workload profile for the whole boot: 0 lets the driver choose (the
 video profile while video plays, the firmware's default otherwise, close to what Linux does),
-2 is power saving, 16 is what macOS sets on every Navi 21. Without it the profile stays 16 and
+1 is 3D full screen, 2 is power saving, 4 is video, 16 is what macOS sets on every Navi 21.
+1 and 4 are taken since 0.9.6. A bare `gpuprofile`, with no value, counts as 1. Without it the profile stays 16 and
 the control only watches. Not booted with `gpuprofile` yet. `-gpuctloff` turns the control off and keeps the sensors. Nothing
 in 0.3.0 sends anything to the GPU or its firmware, and there is no power limit yet.
 

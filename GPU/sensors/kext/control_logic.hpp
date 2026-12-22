@@ -18,10 +18,14 @@
 //       library replaces the clients' choice with PP_WorkLoadPolicyMask when
 //       that is not 0, and it reads the setting once, when power management
 //       starts (PhwNavi21_Initialize, Phw_SwSmu_WorkLoadPolicyManager).
+//    1  3D full screen
 //    2  power saving
+//    4  video
 //    16 compute (what macOS sets)
-//  Video (4) and 3D full screen (1) wait until 0, 2 and 16 are measured; VR (8)
-//  and custom (32) are never accepted.
+//  The library sends the mask to the firmware one bit up (message 0x22:
+//  1 -> bit 1, 2 -> bit 2, 4 -> bit 3, 16 -> bit 5), and those are the bits
+//  Linux uses for the same presets (WORKLOAD_PPLIB_*_BIT for Sienna Cichlid).
+//  VR (8) and custom (32) are never accepted: custom needs a table of its own.
 //
 #ifndef GPUSENSORS_CONTROL_LOGIC_HPP
 #define GPUSENSORS_CONTROL_LOGIC_HPP
@@ -235,12 +239,15 @@ constexpr const char* kCwddeSymbol =
 
 enum Profile : uint32_t {
   kProfileAutomatic = 0,
+  kProfileFullScreen3D = 1,
   kProfilePowerSaving = 2,
+  kProfileVideo = 4,
   kProfileCompute = 16,
 };
 
 inline bool profileAllowed(uint32_t value) {
-  return value == kProfileAutomatic || value == kProfilePowerSaving ||
+  return value == kProfileAutomatic || value == kProfileFullScreen3D ||
+         value == kProfilePowerSaving || value == kProfileVideo ||
          value == kProfileCompute;
 }
 
