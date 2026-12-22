@@ -12,6 +12,9 @@ if let command = SettingsBackupSupport.command(in: CommandLine.arguments) {
 // The child Super Key leaves behind takes its key mapping back out if the app
 // dies without quitting, then exits.
 SuperKeyMappingGuard.runIfRequestedAndExit()
+// A second copy shows the one that runs and leaves here, before it writes a
+// preference or touches the pointer, the fans or the power limits.
+SingleInstance.claimOrExit()
 Defaults.register()
 let configuredFeatureKeys = SettingsBackup.applyConfigFileAtLaunch()
 // The island's keyboard-light control appears only on a Mac whose built-in

@@ -294,6 +294,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// it was open. Put the person's own layout back before the process goes,
     /// or they are left typing on the borrowed one after quit.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Quitting is never refused below, only delayed.
+        SingleInstance.noteQuitting()
         if inputSourceRestorationPending { return .terminateLater }
         // An audio-only recording is finished and saved before the process
         // goes. The recorder is asked only when it is installed: quitting must
