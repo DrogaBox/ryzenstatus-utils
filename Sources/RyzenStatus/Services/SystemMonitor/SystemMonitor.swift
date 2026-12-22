@@ -1411,35 +1411,17 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
                 if gpuW > 0 { next.gpuPower = gpuW }
 
                 // Build GPU device snapshots from kext (selectors 27-30)
-                let gpuCount = ProcessorModel.shared.lastKextGPUCount
-                if gpuCount > 0 {
-                    let temps = ProcessorModel.shared.gpuCache.temperatures
-                    let powers = ProcessorModel.shared.gpuCache.powers
-                    let capabilities = ProcessorModel.shared.gpuCache.capabilities
-                    let entryIDs = ProcessorModel.shared.gpuCache.entryIDs
-                    var devices: [GPUDeviceSnapshot] = []
-                    for i in 0..<gpuCount {
-                        let temp = i < temps.count ? temps[i] : 0
-                        let power = i < powers.count ? powers[i] : 0
-                        // Capabilities bitmap (selector 30), bit 0 = supportsPower.
-                        // Falls back to the power > 0 heuristic when the loaded
-                        // kext does not report capabilities (older kext without
-                        // selector 30 returns an empty array).
-                        let supportsPower = i < capabilities.count
-                            ? (capabilities[i] & 0x01) != 0
-                            : power > 0
-                        devices.append(GPUDeviceSnapshot(id: i, temperature: temp, power: power, supportsPower: supportsPower,
-                                                         registryEntryID: i < entryIDs.count ? entryIDs[i] : nil))
-                    }
+                let devices = ProcessorModel.shared.gpuCache.devices
+                if !devices.isEmpty {
                     next.gpuDevices = devices
 
                     // Use kext GPU temp/power as primary source (overrides IOAccelerator)
-                    if let d0 = devices.first {
-                        if d0.temperature > 0 {
-                            next.gpuTemperature = d0.temperature
+                    if let main = AMDKextGPUCards.main(of: devices, readingID: ProcessorModel.shared.lastGPUEntryID) {
+                        if main.temperature > 0 {
+                            next.gpuTemperature = main.temperature
                             gpuTemperatureRead = temperatureDue
                         }
-                        if d0.power > 0 { next.gpuPower = d0.power }
+                        if main.power > 0 { next.gpuPower = main.power }
                     }
                 }
             }

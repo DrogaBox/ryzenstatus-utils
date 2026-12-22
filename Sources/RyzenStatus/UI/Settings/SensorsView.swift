@@ -684,8 +684,10 @@ private struct SensorsGPUSection: View {
         // Extra readings from the optional GPUSensors.kext; empty without it.
         let gpuExtraRows = gpuSensorsService.reading?.rows(strings) ?? []
         // Without a GPUSensors reading, show the AMD GPUs read from their
-        // IOAccelerator PerformanceStatistics, named by PCI device id.
-        let legacyReadings = gpuSensorsService.reading == nil ? monitor.snapshot.legacyGPUReadings : []
+        // IOAccelerator PerformanceStatistics, named by PCI device id. What
+        // the driver does not give is the kext's value for the same card.
+        let legacyReadings = gpuSensorsService.reading == nil
+            ? monitor.snapshot.legacyGPUReadings.map { $0.filled(from: monitor.snapshot.gpuDevices) } : []
         // A GPU only the kext knows keeps its row beside them.
         let kextOnlyGPUs = AMDKextGPUCards.withoutReading(monitor.snapshot.gpuDevices, readings: legacyReadings)
         let showsFallback = legacyReadings.isEmpty && kextOnlyGPUs.isEmpty

@@ -57,8 +57,8 @@ struct AMDGPUReading: Equatable, Identifiable, Sendable {
     let id: UInt64
     let deviceID: UInt32
     let family: AMDGPUFamily
-    let temperature: Double?
-    let powerWatts: Double?
+    private(set) var temperature: Double?
+    private(set) var powerWatts: Double?
     let fanRPM: Double?
     let coreClockMHz: Double?
     let memoryClockMHz: Double?
@@ -66,12 +66,16 @@ struct AMDGPUReading: Equatable, Identifiable, Sendable {
     let deviceUtilizationPercent: Double?
     let vramFreeBytes: UInt64?
     let vramUsedBytes: UInt64?
+    /// The temperature is the processor kext's, not the driver's.
+    private(set) var temperatureIsFromKext = false
 
     var displayName: String { String(format: "GPU 0x%04X", deviceID) }
 
     /// The label the GPU section shows for the temperature key, never generic.
+    /// The kext does not read a hotspot, so its value never takes that name.
     func temperatureLabel(_ strings: SensorStrings) -> String {
-        family.temperatureIsHotspot ? strings.gpuHotspot : strings.gpuEdgeTemperature
+        if temperatureIsFromKext && family.temperatureIsHotspot { return strings.temperature }
+        return family.temperatureIsHotspot ? strings.gpuHotspot : strings.gpuEdgeTemperature
     }
 
     /// Parses one accelerator's IORegistry properties. The tests use the same
@@ -107,6 +111,20 @@ struct AMDGPUReading: Equatable, Identifiable, Sendable {
                              coreClockMHz: core, memoryClockMHz: memory,
                              activityPercent: activity, deviceUtilizationPercent: utilization,
                              vramFreeBytes: vramFree, vramUsedBytes: vramUsed)
+    }
+
+    /// This reading with the values the driver does not give taken from the
+    /// processor kext, which reads the temperature and, on Polaris and Vega 10,
+    /// the package power. Only the kext GPU known to be this same card counts.
+    func filled(from devices: [GPUDeviceSnapshot]) -> AMDGPUReading {
+        guard let device = devices.first(where: { $0.registryEntryID == id }) else { return self }
+        var filled = self
+        if temperature == nil, let value = Self.plausibleTemperature(device.temperature) {
+            filled.temperature = value
+            filled.temperatureIsFromKext = true
+        }
+        if powerWatts == nil { filled.powerWatts = Self.plausiblePower(device.power) }
+        return filled
     }
 
     /// IORegistry keeps PCI ids as four little-endian bytes, or as a number.
@@ -249,6 +267,15 @@ enum AMDKextGPUCards {
     static func withoutReading(_ devices: [GPUDeviceSnapshot], readings: [AMDGPUReading]) -> [GPUDeviceSnapshot] {
         let read = Set(readings.map(\.id))
         return devices.filter { device in device.registryEntryID.map { !read.contains($0) } ?? true }
+    }
+
+    /// The kext GPU behind the single GPU temperature and power of the menu
+    /// bar and the dashboard: the card the other GPU values come from, so two
+    /// cards are never mixed. Nil when the kext does not read that card; the
+    /// first one while the card or the kext's cards are not known.
+    static func main(of devices: [GPUDeviceSnapshot], readingID: UInt64?) -> GPUDeviceSnapshot? {
+        guard let readingID, devices.contains(where: { $0.registryEntryID != nil }) else { return devices.first }
+        return devices.first { $0.registryEntryID == readingID }
     }
 
     /// PCI base class 3, a display controller.
