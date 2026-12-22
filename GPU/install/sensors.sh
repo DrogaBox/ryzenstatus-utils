@@ -154,8 +154,8 @@ preflight() {
     CAN_INSTALL=0
   fi
 
-  # 3. a Navi 21 card. Every card is looked at: with integrated graphics the AMD card is not
-  #    always the first one.
+  # 3. a Navi 21 or Navi 23 card, the ids of canFillAll in sensors/kext/pmlog_logic.hpp. Every
+  #    card is looked at: with integrated graphics the AMD card is not always the first one.
   #    VCNVT_FAKE_GPU is for testing only (tests/loader_install.sh on a CI runner, which has
   #    no AMD card): it stands in for the card list, and only together with --efi-folder,
   #    so it can never get past the refusal for a real EFI partition.
@@ -167,13 +167,13 @@ preflight() {
   fi
   local g gpu=""
   for g in "${gpus[@]}"; do
-    if print -rn -- "$g" | grep -qiE '\(0x73(a[0-9a-f]|bf)\)'; then gpu=$g; break; fi
+    if print -rn -- "$g" | grep -qiE '\(0x73(a[0-9a-f]|bf|e[0-389a-df]|ff)\)'; then gpu=$g; break; fi
   done
   if [[ -n $gpu ]]; then
-    add_check sensors-gpu "Navi 21 GPU" ok "$gpu"
+    add_check sensors-gpu "Navi 21 or Navi 23 GPU" ok "$gpu"
   else
     local all=${(j:, :)gpus}
-    add_check sensors-gpu "Navi 21 GPU" fail "${all:-no AMD GPU found}: the sensors kext is only for Navi 21 (RX 6800 – 6950 XT)"
+    add_check sensors-gpu "Navi 21 or Navi 23 GPU" fail "${all:-no AMD GPU found}: the sensors kext is only for Navi 21 (RX 6800 – 6950 XT) and Navi 23 (RX 6600 – 6650 XT)"
     CAN_INSTALL=0
   fi
 

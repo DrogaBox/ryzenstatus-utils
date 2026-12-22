@@ -33,7 +33,7 @@ Some things hold for all of it:
 | RX 6800 XT (Navi 21, 73BF rev C1) | everything below; the card the kext was built and tested on |
 | RX 6900 XT (Navi 21, 73BF rev C0) | everything below since GPUSensors 0.9.4 (RyzenStatus 1.91.1), with the same checks; a user ran the power limit and the fan curve on one (before 0.9.4 it was readings only) |
 | RX 6800 (73BF rev C3), RX 6900 XT XTXH (73AF), RX 6950 XT (73A5) | readings only since GPUSensors 0.9.5: the page shows the card's values and writes are off, with the reason shown next to them. The write path is not proven for these cards in each build |
-| Other Navi 23 (RX 6600, 6600 XT, 6650 XT: 73E0-73EF, 73FF, Pro W6600) | readings only since GPUSensors 0.9.5; writes are off |
+| Other Navi 23 (RX 6600, 6600 XT, 6650 XT: 73E0-73EF, 73FF, Pro W6600) | readings only since GPUSensors 0.9.5, with the memory and VR temperatures and the other extra readings since 0.9.6 (not run on one yet); writes are off |
 | Pro W6800 / W6900X | not read by the control; the sensors still work |
 
 NVIDIA cards and NullMoth are not supported or tested.

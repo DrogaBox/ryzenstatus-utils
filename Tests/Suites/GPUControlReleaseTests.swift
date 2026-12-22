@@ -17,16 +17,16 @@ enum GPUControlReleaseTests {
     private static func build(_ release: String) -> String { "REL-\(release)-2026-11-27" }
 
     private static func releases(_ suite: TestSuite) {
-        suite.expect(GPUControlCurveRules.checkedReleases == ["080", "081", "090", "093", "094", "095"],
-                     "the checked releases are 080, 081, 090, 093, 094 and 095")
+        suite.expect(GPUControlCurveRules.checkedReleases == ["080", "081", "090", "093", "094", "095", "096"],
+                     "the checked releases are 080, 081, 090, 093, 094, 095 and 096")
         suite.expect(!GPUControlCurveRules.checkedReleases.contains("091"),
                      "0.9.1 is not a checked release")
         suite.expect(!GPUControlCurveRules.checkedReleases.contains("092"),
                      "0.9.2 is not a checked release")
-        suite.expect(GPUControlCurveRules.shippedRelease == "095",
-                     "the app says it ships GPUSensors 0.9.5")
+        suite.expect(GPUControlCurveRules.shippedRelease == "096",
+                     "the app says it ships GPUSensors 0.9.6")
 
-        for release in ["090", "093", "094", "095"] {
+        for release in ["090", "093", "094", "095", "096"] {
             suite.expect(GPUControlCurveRules.isChecked(build(release)),
                          "GPUSensors \(release) is a checked release")
             suite.expect(!GPUControlCurveRules.isOutdated(build(release)),
@@ -35,7 +35,7 @@ enum GPUControlReleaseTests {
     }
 
     private static func refused(_ suite: TestSuite) {
-        for release in ["091", "092", "096"] {
+        for release in ["091", "092", "097"] {
             suite.expect(!GPUControlCurveRules.isChecked(build(release)),
                          "GPUSensors \(release) is refused")
             suite.expect(GPUControlCurveRules.isOutdated(build(release)),
@@ -81,6 +81,8 @@ enum GPUControlReleaseTests {
         suite.expect(!input.kextOutdated, "the page says nothing about 0.9.4")
         input.kextVersion = build("095")
         suite.expect(!input.kextOutdated, "the page says nothing about 0.9.5")
+        input.kextVersion = build("096")
+        suite.expect(!input.kextOutdated, "the page says nothing about 0.9.6")
         input.kextVersion = build("090")
         suite.expect(!input.kextOutdated, "the page says nothing about 0.9.0")
         input.kextVersion = nil

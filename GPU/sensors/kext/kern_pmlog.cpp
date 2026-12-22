@@ -11,14 +11,16 @@
 //
 //  Which ids the library fills is fixed once, when the power management starts:
 //  a list for the chip that leaves the memory and VR temperatures, the memory
-//  voltage, the throttler status and the video clocks off on the RX 6800 XT,
-//  unless the setting PP_EnableAllPMLogSensors on the GPU's PCI device is not
-//  0. The values themselves are read every second either way (the power
-//  firmware's metrics table). The Navi 21 cards are found when Lilu's patcher
-//  loads (the moment WhateverGreen sets its GPU properties); once the PMLog
-//  function is routed, before the power management starts, this file sets that
-//  property to 1 on each of them that does not have it already. -gpusensnoall
-//  leaves it alone. The setting has no other use in the library.
+//  voltage, the throttler status and the video clocks off on Navi 21 and
+//  Navi 23, unless the setting PP_EnableAllPMLogSensors on the GPU's PCI device
+//  is not 0. The values themselves are read every second either way (the power
+//  firmware's metrics table). The Navi 21 and Navi 23 cards are found when
+//  Lilu's patcher loads (the moment WhateverGreen sets its GPU properties);
+//  once the PMLog function is routed, before the power management starts, this
+//  file sets that property to 1 on each of them that does not have it already.
+//  -gpusensnoall leaves it alone. The setting has no other use in the library.
+//  Which cards, and why Navi 22 is not one of them: canFillAll in
+//  pmlog_logic.hpp.
 //
 //  This file routes the library's _PEM_CWDDEPM_QueryPMLogData. The route calls
 //  the original first, with the same arguments, and returns its result
@@ -131,15 +133,18 @@ static_assert(arrsize(kHWLibs) == 2, "one wrapper per library");
 static void* const kWrappers[]{reinterpret_cast<void*>(wrapQuery<0>),
                                reinterpret_cast<void*>(wrapQuery<1>)};
 
-// The Navi 21 cards, found when the patcher loads and kept (retained) until
-// one of the libraries is routed. Lilu calls the patcher callbacks before any
-// kext callback; findGpus also handles the other order. A card's reference is
-// only given back once the property is set: a library that fails to route may
-// be followed by the other one, and a device kept for the whole uptime costs
-// nothing.
+// The Navi 21 and Navi 23 cards, found when the patcher loads and kept
+// (retained) until one of the libraries is routed. Lilu calls the patcher
+// callbacks before any kext callback; findGpus also handles the other order. A
+// card's reference is only given back once the property is set: a library that
+// fails to route may be followed by the other one, and a device kept for the
+// whole uptime costs nothing.
 constexpr size_t kMaxGpus = 4;
 static IORegistryEntry* gGpus[kMaxGpus]{};
 static size_t gGpuCount{0};
+// A Navi 23 is here, which has one video engine: the second one's clocks are
+// not published (isReading). Written once by findGpus, during boot.
+static bool gOneVideoEngine{false};
 
 // The value an existing PP_EnableAllPMLogSensors holds, read the way the
 // driver's registry callback reads it: a number, a boolean, or the first bytes
@@ -178,13 +183,14 @@ static void requestAllSensors() {
 }
 
 static void findGpus(void*, KernelPatcher&) {
-  if (checkKernelArgument("-gpusensnoall")) {
+  bool leave = checkKernelArgument("-gpusensnoall");
+  if (leave) {
     gAllSensors = "off: -gpusensnoall";
     SYSLOG("gpusens", "all sensors: %s", gAllSensors);
-    return;
   }
   auto info = DeviceInfo::create();
   if (info == nullptr) {
+    if (leave) return;
     gAllSensors = "not set: no list of devices";
     SYSLOG("gpusens", "all sensors: %s", gAllSensors);
     return;
@@ -195,8 +201,10 @@ static void findGpus(void*, KernelPatcher&) {
     uint32_t device = 0;
     if (gpu.video == nullptr || gpu.vendor != WIOKit::VendorID::ATIAMD ||
         !WIOKit::getOSDataValue(gpu.video, "device-id", device) ||
-        !gpusens::isNavi21(device))
+        !gpusens::canFillAll(device))
       continue;
+    if (gpusens::isNavi23(device)) gOneVideoEngine = true;
+    if (leave) continue;
     // A value from the OpenCore DeviceProperties is left as it is.
     uint32_t value = 0;
     auto existing = gpu.video->getProperty(gpusens::kEnableAllKey);
@@ -211,6 +219,7 @@ static void findGpus(void*, KernelPatcher&) {
     }
   }
   DeviceInfo::deleter(info);
+  if (leave) return;
   if (gGpuCount != 0) {
     if (gStatus == PMLogCopy::Status::Active)
       requestAllSensors();
@@ -222,7 +231,7 @@ static void findGpus(void*, KernelPatcher&) {
   }
   gAllSensors = off  ? "off: set to 0 in the OpenCore DeviceProperties"
                 : on ? "already set (OpenCore DeviceProperties)"
-                     : "not set: no Navi 21 card found";
+                     : "not set: no Navi 21 or Navi 23 card found";
   SYSLOG("gpusens", "all sensors: %s", gAllSensors);
 }
 
@@ -319,6 +328,8 @@ PMLogCopy::Status PMLogCopy::status() { return gStatus; }
 const char* PMLogCopy::library() { return gLibrary; }
 
 const char* PMLogCopy::allSensors() { return gAllSensors; }
+
+bool PMLogCopy::oneVideoEngine() { return gOneVideoEngine; }
 
 const char* PMLogCopy::statusText() { return statusText(gStatus); }
 

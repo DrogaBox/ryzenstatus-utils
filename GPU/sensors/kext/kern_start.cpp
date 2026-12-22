@@ -11,7 +11,7 @@
 //  Boot arguments: -gpusensoff turns it off, -gpusensnoall leaves the driver's
 //  list of sensors as it is, -gpusensdbg logs more, -gpusensbeta lets it start
 //  on a kernel newer than the last one checked. GPU control (kern_control.cpp):
-//  gpuprofile=0|2|16 sets the power profile at boot, -gpuctloff turns the
+//  gpuprofile=0|1|2|4|16 sets the power profile at boot, -gpuctloff turns the
 //  control off and keeps the sensors, -gpumpt allows a start-up limit outside
 //  the card's own window (MorePowerTool tables).
 //

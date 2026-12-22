@@ -35,12 +35,14 @@ same generation, but nothing in this repository has run on a Navi 23 card:
   card. `install/encoder.sh` stops on a non-Navi-21 GPU (no `--force` flag); the package's
   own `encode/dist/VCNEncodeFix-<version>/install.sh` also stops unless `--force` is passed
   to skip the GPU check.
-- **GPU sensors (`sensors/`):** `install/sensors.sh` stops on a non-Navi-21 GPU. Inside
-  `GPUSensors.kext`, `PP_EnableAllPMLogSensors` is only set on Navi 21 cards; if the kext
-  is loaded by hand on a Navi 23 card that uses `AMDRadeonX6000HWLibs` or
-  `AMDRadeonX6800HWLibs`, the PMLog hook itself does not check the GPU model and would only
-  copy whatever default table the driver fills (never tested on Navi 23). Since 0.9.5 GPU
-  control reads Navi 23 cards read-only; writing stays off.
+- **GPU sensors (`sensors/`):** `install/sensors.sh` stops on a non-Navi-21 GPU, so on Navi 23
+  the kext has to be put on the EFI by hand. Since 0.9.6 it sets `PP_EnableAllPMLogSensors` on
+  Navi 23 too and gets the same readings as on Navi 21, except the clocks of a second video
+  engine, which this chip does not have. This was read in Apple's driver and has never run on a
+  Navi 23. It needs `AMDRadeonX6000HWLibs`, the library macOS loads when the card has no Apple
+  name; with NootRX, or with the `@0,name` property set to `ATY,Henbury`, macOS loads
+  `AMDRadeonX6810HWLibs`, which the kext does not follow. Since 0.9.5 GPU control reads
+  Navi 23 cards read-only; writing stays off.
 - **Loader kext (`decode/loader/`):** `VCNVTLoader.kext` and `install/loader.sh` do not
   check the GPU model or touch the AMD driver; the kext only handles AMFI library
   validation for the decoder plug-ins.
@@ -53,6 +55,6 @@ your rescue USB EFI): `-vcnflooroff` (encoding kext), `-gpusensoff` (GPU sensors
 
 | Cards | Why |
 |---|---|
-| RX 6700, 6700 XT, 6750 XT (Navi 22) | Apple has no driver for this chip; only third-party kexts make it work, and whether they enable the video block is unknown |
+| RX 6700, 6700 XT, 6750 XT (Navi 22) | Apple has no driver for this chip; only third-party kexts make it work, and whether they enable the video block is unknown. `GPUSensors.kext` does not ask for its readings: see [sensors/README.md](../sensors/README.md#navi-23-and-why-not-navi-22) |
 | RX 6400, 6500 XT (Navi 24), RX 7000, RX 9000 | no Apple driver |
 | RX 5500 to 5700 XT (Navi 10 and 14) | the video block has no AV1 decoding; the encoding fix was not studied there |

@@ -152,6 +152,15 @@ $SN install --efi-folder $T/m > $T/m.out 2>&1 && [[ -d $T/m/EFI/OC/Kexts/GPUSens
   ok "the sensors kext installs next to the loader" || bad "sensors install: $(cat $T/m.out)"
 $SN check --efi-folder $T/m 2>&1 | grep -q "config entry ok; kext the one in build/GPUSensors.kext" &&
   $L check --efi-folder $T/m 2>&1 | grep -q "config entry ok" && ok "both kexts are seen in place" || bad "both in place"
+# the cards sensors.sh takes: Navi 21 and Navi 23 (canFillAll in sensors/kext/pmlog_logic.hpp)
+cards=""
+for id in 73a5 73af 73bf 73e0 73e3 73e8 73ed 73ef 73ff; do
+  VCNVT_FAKE_GPU="AMD Radeon (0x$id)" $SN check --efi-folder $T/m 2>&1 | grep -q "only for Navi 21" && cards+=" $id refused"
+done
+for id in 7310 73c0 73df 73e4 73ee 73f0 743f; do
+  VCNVT_FAKE_GPU="AMD Radeon (0x$id)" $SN check --efi-folder $T/m 2>&1 | grep -q "only for Navi 21" || cards+=" $id taken"
+done
+[[ -z $cards ]] && ok "the sensors kext goes on Navi 21 and Navi 23 only" || bad "sensors cards:$cards"
 # an older GPUSensors runs (VCNVT_FAKE_RUNNING, honoured only with --efi-folder) and this
 # version is on the EFI: the next boot loads it, so check offers no update. With another
 # build on the EFI it does.

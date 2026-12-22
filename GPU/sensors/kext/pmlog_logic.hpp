@@ -1,6 +1,7 @@
 //
 //  pmlog_logic.hpp - what GPUSensors knows about AMD's PMLog, the table of
-//  sensor readings the power management library of the Navi 21 driver fills.
+//  sensor readings the power management library of the Navi 21 and Navi 23
+//  driver fills.
 //  No kernel headers here, so the tests build it as ordinary C++.
 //
 //  Layout (read in AMDRadeonX6000HWLibs, Phw_CommPMLog_QueryPMLogData, and in
@@ -116,14 +117,16 @@ struct Sensor {
   Unit unit;
 };
 
-// The ids the Navi 21 filler can write a reading to, named after ADL_PMLOG and
-// Print_PMLog (Phw_CommPMLog_QueryPMLogData and smu_11_0_7_query_pm_log,
-// 26.7.3). Left out: ids the filler marks supported but never gives a value
-// (6 VCE clock, 7 VCN clock, 17 SOC power, 18 SOC current, 28 GFX temperature,
-// 29 SOC temperature, 30 GFX power, 31 GFX current, 32-34, 38, 39, 45, and 12
-// and 24, which it fills with 0), and 11, which it never marks. With the
-// driver's default list only 12 of these come back on an RX 6800 XT; with
-// PP_EnableAllPMLogSensors (see kEnableAllKey) the rest do too.
+// The ids the filler can write a reading to, named after ADL_PMLOG and
+// Print_PMLog (Phw_CommPMLog_QueryPMLogData, with smu_11_0_7_query_pm_log on
+// Navi 21 and smu_11_0_11_query_pm_log on Navi 23, 26.7.3). Left out: ids the
+// filler marks supported but never gives a value (6 VCE clock, 7 VCN clock,
+// 17 SOC power, 18 SOC current, 28 GFX temperature, 29 SOC temperature, 30 GFX
+// power, 31 GFX current, 32-34, 45, and 12 and 24, which it fills with 0), 11,
+// which it never marks, and 38 and 39, which Navi 21 never fills and Navi 23
+// fills with SmartShift shares, 0 without a laptop's shared power budget. With
+// the driver's default list only 12 of these come back, the same 12 on both
+// chips; with PP_EnableAllPMLogSensors (see kEnableAllKey) the rest do too.
 constexpr Sensor kSensors[] = {
     {1, "GFX clock", Unit::MHz},
     {2, "Memory clock", Unit::MHz},
@@ -161,18 +164,63 @@ inline bool published(size_t id) {
   return false;
 }
 
+// The voltages (16, 21, 22) are not in the metrics table: the filler reads the
+// regulator's code from a register and gives 1550 mV less 6.25 per step
+// (PhwNavi21_GetCurrentVDDC, on both chips). Code 0 means the regulator sends
+// nothing for that rail, and it comes out as 1550; Linux drops a code 0 too
+// (sienna_cichlid_get_gpu_metrics). Codes past 0 V wrap to about 65500 on 16
+// and 22. No rail of these cards runs that high, so 1550 and above is no
+// reading.
+constexpr uint32_t kNoRailMv = 1550;
+
+// Whether the value of a marked id is a reading of this card. Navi 23 has one
+// video engine and Navi 21 two (Linux vcn_v3_0.c), but the filler copies the
+// second engine's clocks (36, 37) on both, so on Navi 23 they describe an
+// engine that is not there.
+inline bool isReading(size_t id, uint32_t value, bool oneVideoEngine) {
+  if (id == 16 || id == 21 || id == 22) return value < kNoRailMv;
+  if (id == 36 || id == 37) return !oneVideoEngine;
+  return true;
+}
+
 // The driver setting that makes the filler use every id it knows instead of
-// its fixed list for the chip (_smu_11_0_7_supported_sensors, which leaves the
-// memory and VR temperatures, the memory and SOC voltages, the throttler status
-// and the video, SOC and fabric clocks off on the RX 6800 XT). Read once, when
-// the power management starts (Phw_CommPMLog_Initialize), from the GPU's PCI
-// device; the values come from the power firmware's metrics table, which the
-// driver copies every second anyway.
+// its fixed list for the chip (_smu_11_0_7_supported_sensors on Navi 21 and
+// _smu_11_0_11_supported_sensors on Navi 23, which leave the memory and VR
+// temperatures, the memory and SOC voltages, the throttler status and the
+// video, SOC and fabric clocks off). Read once, when the power management
+// starts (Phw_CommPMLog_Initialize), from the GPU's PCI device, and only added
+// to that list; the values come from the power firmware's metrics table, which
+// the driver copies every second anyway, and the SOC and memory voltages from
+// the registers next to the one it reads for the GFX voltage.
 constexpr const char* kEnableAllKey = "PP_EnableAllPMLogSensors";
 
-// Navi 21 device ids: 0x73a0 to 0x73af and 0x73bf (the cards the kext is for).
+// Navi 21 device ids: 0x73a0 to 0x73af and 0x73bf.
 inline bool isNavi21(uint32_t deviceId) {
   return (deviceId & 0xfff0) == 0x73a0 || deviceId == 0x73bf;
+}
+
+// Navi 23 device ids (RX 6600, 6600 XT, 6650 XT, Pro W6600), as Linux lists
+// them (amdgpu_drv.c, CHIP_DIMGREY_CAVEFISH).
+inline bool isNavi23(uint32_t deviceId) {
+  return (deviceId >= 0x73e0 && deviceId <= 0x73e3) ||
+         (deviceId >= 0x73e8 && deviceId <= 0x73ed) || deviceId == 0x73ef ||
+         deviceId == 0x73ff;
+}
+
+// The cards kEnableAllKey is set on: Navi 21 and Navi 23, whose fillers write
+// the same ids at the same places. Read in AMDRadeonX6000HWLibs and
+// AMDRadeonX6810HWLibs of 15.8.2, 15.8.3, 26.7.3 and 26.7.4: SMU 11.0.12
+// (Navi 23) gets smu_11_0_11_pm_log, which reads the firmware's table with the
+// layout Linux uses for the version Apple ships (0x3b2400, SmuMetrics_V2).
+//
+// Navi 22 (0x73c0 to 0x73c3 and 0x73da to 0x73df) stays out. Apple has no
+// driver for it: no id in its match lists and no power firmware in these
+// libraries. Under NootRX it loads AMDRadeonX6810HWLibs, which this kext does
+// not follow, so the setting would never be made. And there SMU 11.0.11 is
+// given Navi 21's filler, which reads the PCIe speed and lanes two bytes past
+// where Linux finds them in Navi 22's table.
+inline bool canFillAll(uint32_t deviceId) {
+  return isNavi21(deviceId) || isNavi23(deviceId);
 }
 
 inline const char* unitName(Unit u) {

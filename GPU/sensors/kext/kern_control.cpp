@@ -6,12 +6,12 @@
 //     PP_WorkLoadPolicyMask = 16 onto the GPU when its controller starts, and
 //     the power management reads it once when it starts (ppInitialize ->
 //     PP_InitializeEX -> PhwNavi21_Initialize). With the boot argument
-//     gpuprofile=N (N = 0, 2 or 16), this file sets the property to N on the
-//     card right before ppInitialize runs, which is after the framebuffer's
+//     gpuprofile=N (N = 0, 1, 2, 4 or 16), this file sets the property to N on
+//     the card right before ppInitialize runs, which is after the framebuffer's
 //     copy. 0 is "automatic": the library then uses what its own clients ask
 //     for (the video profile while a video session runs, the firmware's
-//     default otherwise) instead of replacing it. 2 is power saving. Without
-//     the boot argument nothing is set.
+//     default otherwise) instead of replacing it. 1 is 3D full screen, 2 is
+//     power saving, 4 is video. Without the boot argument nothing is set.
 //
 //  2. Watching. Phw_SwSmu_WorkLoadPolicyManager gets the profile the clients
 //     ask for; this file keeps the last one, every bit seen and a count, and
@@ -1716,7 +1716,9 @@ void GPUControl::init() {
   }
   // The kernel's number parser: decimal, 0x hex, a leading 0 for octal (020
   // is 16, 016 is 14 and refused), k/m/g suffixes. Whatever it reads, only 0,
-  // 2 and 16 are taken; a text value lands as bytes and is refused.
+  // 1, 2, 4 and 16 are taken; a text value lands as bytes and is refused. A
+  // bare "gpuprofile" with no value reads as 1, as the kernel does for any
+  // argument, so it asks for 3D full screen.
   uint64_t value = ~0ULL;
   if (PE_parse_boot_argn("gpuprofile", &value, sizeof(value))) {
     if (value <= 0xff && gpuctl::profileAllowed(static_cast<uint32_t>(value))) {
@@ -1763,6 +1765,9 @@ void GPUControl::onLibrary(KernelPatcher& patcher, size_t index,
     return;
   }
   if (gGpuCount == 0) {
+    // None of the cards in deviceReadable. The app knows this case only by how
+    // this text starts (GPUControlStatus.noSupportedCardPrefix), so it keeps
+    // naming the two cards the control can write on.
     gStatus = "off: no RX 6800 XT or RX 6900 XT (73BF rev C1 or C0) found";
     SYSLOG("gpuctl", "%s", gStatus);
     offFor(gpuctl::WriteOff::NotOneCard);
@@ -1844,7 +1849,7 @@ bool GPUControl::power(PowerWatch* out) {
 
 const char* GPUControl::profileText() {
   if (gOff) return "off";
-  if (gRefused) return "refused: gpuprofile must be 0, 2 or 16";
+  if (gRefused) return "refused: gpuprofile must be 0, 1, 2, 4 or 16";
   if (!gAsked) return "not asked: macOS keeps its 16 (compute)";
   if (!gTried) return "asked: waiting for the driver's library";
   if (gMissedScan) return "not set: the library loaded before the card scan";

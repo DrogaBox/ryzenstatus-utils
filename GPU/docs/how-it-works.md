@@ -418,9 +418,10 @@ GPU or its firmware anything itself.
 The table is 2052 bytes: a header, then for each of 256 ids a "supported" flag and a value,
 in AMD's ADL_PMLOG numbering (`sensors/kext/pmlog_logic.hpp`). On an RX 6800 XT the driver
 fills 12 ids by default. The kext also sets the driver's own setting
-`PP_EnableAllPMLogSensors` to 1 on each Navi 21 card before the power management starts, so
-the driver keeps the values it already reads every second; a value given in the OpenCore
-DeviceProperties is left alone, and `-gpusensnoall` leaves the setting alone.
+`PP_EnableAllPMLogSensors` to 1 on each Navi 21 card, and since 0.9.6 on each Navi 23 card,
+before the power management starts, so the driver keeps the values it already reads every
+second; a value given in the OpenCore DeviceProperties is left alone, and `-gpusensnoall`
+leaves the setting alone.
 [sensors/README.md](../sensors/README.md) explains why the driver fills only 12 values and
 what each one is.
 

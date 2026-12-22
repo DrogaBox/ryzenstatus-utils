@@ -102,7 +102,8 @@ sudo install/decoders.sh repair           # only if check tells you to
 
 The MPEG-2, VC-1 and MPEG-4 plug-ins are built and the loader kext lists them, but they are
 installed only with `--legacy` (or `VCNVT_LEGACY_DECODERS=1`; `install.sh
---with-legacy-decoders` passes it on). They have not run through VideoToolbox on a GPU yet.
+--with-legacy-decoders` passes it on). They work with the video drivers of macOS 15.8.2, 15.8.3
+and 26.7.2 to 26.7.4, and have not run through VideoToolbox on a GPU yet.
 With `--legacy`, `check` also looks at the `legacy` column of `validated-builds.json`, and
 `install` puts all five plug-ins in place. Without `--legacy`, `install` and `repair` take off
 the three if an earlier install with `--legacy` left them, and `check` reports them (a warning,
@@ -445,8 +446,8 @@ too. Where it is not, `check` says to run them by their full path.
 It puts the kext on the EFI the same way `loader.sh` does (the code is shared:
 `efikext.zsh`), with the same choice of EFI, the same backup of `config.plist` and the same
 rescue (boot-arg `-gpusensoff`; see [Undo everything](#undo-everything)). Before anything is
-changed it also checks that the card is a Navi 21, and that the driver function the kext
-reads from starts on this Mac as the kext expects.
+changed it also checks that the card is a Navi 21 or a Navi 23, and that the driver function
+the kext reads from starts on this Mac as the kext expects.
 
 ## The encoding fix
 
