@@ -39,6 +39,11 @@
 //                          released after the submit; gpu: fill one of 8 kept
 //                          buffers on the GPU with a Metal blit (gpusrc.m, NV12
 //                          only)
+//   --ir-mode N            VCNEncodeFix intra refresh mode (0 none, 1 rows,
+//   2 columns; default: control not set)
+//   --ir-offset N          VCNEncodeFix intra refresh offset (CTB rows or
+//   columns)
+//   --ir-region N          VCNEncodeFix intra refresh region size (CTB)
 //   --pause SEC            sleep after the session is prepared (time to attach
 //   a debugger to VTEncoderXPCService)
 //   --quiet                no per-second progress lines
@@ -290,10 +295,27 @@ static void set_prop(VTSessionRef s, CFStringRef key, CFTypeRef val,
   if (st) printf("  set %s -> error %d\n", name, (int)st);
 }
 
+// A control command rides in AverageBitRate (a key VideoToolbox forwards to the
+// plug-in setter): its top 16 bits are 0x5643, then 4 bits of command and 12
+// bits of value.  The watcher's hook consumes it and returns success.
+static int control_value(int cmd, int value) {
+  return 0x56430000 | ((cmd & 0xf) << 12) | (value & 0xfff);
+}
+
+static void set_control(VTSessionRef s, const char* name, int cmd, int value) {
+  int v = control_value(cmd, value);
+  CFNumberRef n = num_i(v);
+  OSStatus st = VTSessionSetProperty(
+      s, kVTCompressionPropertyKey_AverageBitRate, n);
+  if (st) printf("  set %s -> error %d\n", name, (int)st);
+  CFRelease(n);
+}
+
 static int cmd_encode(int argc, char** argv, int propsOnly) {
   int w = 1920, h = 1080, fps = 60, frames = 300, pace = 1, realtime = -1,
       reorder = 0, keyint = -1;
   int allowSW = 0, lowlat = 0, quiet = 0, pauseSec = 0, source = 0;
+  int irMode = -1, irOffset = -1, irRegion = -1;
   double mbps = 20;
   const char *codec = "hevc", *profile = NULL, *fmtName = "nv12",
              *outPath = NULL, *csvPath = NULL;
@@ -342,6 +364,12 @@ static int cmd_encode(int argc, char** argv, int propsOnly) {
                : !strcmp(v, "gpu")      ? 6
                                         : 0,
       i++;
+    else if (!strcmp(a, "--ir-mode"))
+      irMode = atoi(v), i++;
+    else if (!strcmp(a, "--ir-offset"))
+      irOffset = atoi(v), i++;
+    else if (!strcmp(a, "--ir-region"))
+      irRegion = atoi(v), i++;
     else if (!strcmp(a, "--pause"))
       pauseSec = atoi(v), i++;
     else if (!strcmp(a, "--quiet"))
@@ -469,6 +497,13 @@ static int cmd_encode(int argc, char** argv, int propsOnly) {
       return 2;
     }
     set_prop(s, kVTCompressionPropertyKey_ProfileLevel, p, "ProfileLevel");
+  }
+  if (irMode >= 0 || irOffset >= 0 || irRegion >= 0) {
+    // Give the watcher time to patch the encoder service this session created.
+    usleep(200000);
+    if (irMode >= 0) set_control(s, "IntraRefreshMode", 0, irMode);
+    if (irOffset >= 0) set_control(s, "IntraRefreshOffset", 1, irOffset);
+    if (irRegion >= 0) set_control(s, "IntraRefreshRegionSize", 2, irRegion);
   }
   t0 = now_ms();
   st = VTCompressionSessionPrepareToEncodeFrames(s);

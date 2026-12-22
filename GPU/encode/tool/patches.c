@@ -162,6 +162,7 @@
 #include <mach-o/loader.h>
 #include <stdio.h>
 #include <string.h>
+#include "controls_template.h"
 
 const char* const kPresetImage =
     "/System/Library/Extensions/AMDRadeonVADriver2.bundle/Contents/MacOS/"
@@ -1293,10 +1294,144 @@ const char* const kLlrcImage[kLlrcImages] = {
     "/System/Library/Extensions/AMDRadeonVADriver2.bundle/Contents/MacOS/"
     "AMDRadeonVADriver2"};
 
-// 26.7.3 (25G342): read in IDA and checked in a test process. 26.7.4 (25G429):
-// mapped from 26.7.3 instruction by instruction (the same code, only rel32 and
-// rip displacements differ) and found by llrc_locate in the installer's cache.
+// The same addresses, byte patterns and header slack, checked in the extracted
+// images of every stable build: 14.8.9 (23J631), 15.8.2/15.8.3 (24H232/24H241),
+// 26.7.3 (25G342), 26.7.4 (25G422) and 26.7.4 (25G429). The 14.8.9 VideoToolbox
+// site is the same key lookup with another register and store; its jump lands
+// on the flag's store at 0x7FF80F8CFF4C. 14.8.9 VideoProcessing forces its own
+// jz to the common continuation at 0x7FF90A30361E. 15.8.2 and 15.8.3 are the
+// same binary (same four UUIDs). 25G422 has the 25G429 code shapes at other
+// addresses; its AppleGVA owner vtable is 0x7FFA413B0268.
 static const LlrcBuild kLlrcBuilds[] = {
+    {"14.8.9 (23J631)",
+     {"8302B205-B77B-3775-BDE0-80D17E1AC060",   // VideoToolbox
+      "C987BB49-6BDA-3222-AF6E-20CDE9235DEB",   // VideoProcessing
+      "49FAB7CE-70CC-377E-8134-130B27851023",   // AppleGVA
+      "C637BF67-BF58-39FE-937A-827486BE9BFB"},  // AMDRadeonVADriver2
+     {
+         // VideoToolbox VTCompressionSessionCreateWithOptions at
+         // 0x7FF80F8CFEF0; the lea is the EnableLowLatencyRateControl lookup
+         // and the jmp lands on the flag's store at 0x7FF80F8CFF4C.
+         {{0x4c, 0x8b, 0xbd, 0xf0, 0xfe, 0xff, 0xff,  // mov r15,[rbp-110h]
+           0x48, 0x8d, 0x05, 0xba, 0xe4, 0xd4, 0x32,  // lea rax, Enable..
+           0x48, 0x8b, 0x30,                          // mov rsi, [rax]
+           0x4c, 0x89, 0xff,                          // mov rdi, r15
+           0xe8, 0xab, 0x50, 0x59},                   // call CFDictionaryGetValue
+          7,
+          {0xeb, 0x53},
+          0x5c,
+          {0x44, 0x89, 0xa5,  // mov [rbp-144h], r12d
+           0xbc, 0xfe}},
+
+         // VideoProcessing VCPRateControlSessionCreate at 0x7FF90A3035AD
+         {{0x4c, 0x89, 0xee,              // mov rsi, r13 (the key)
+           0xe8, 0x1d, 0x8d, 0x1d, 0x00,  // call CFDictionaryContainsKey
+           0x84, 0xc0,                    // test al, al
+           0x74, 0x65,                    // jz +65h (no key: flag off)
+           0x4c, 0x89, 0xe7,              // mov rdi, r12
+           0x4c, 0x89, 0xee,              // mov rsi, r13
+           0xe8, 0x38, 0x8d, 0x1d, 0x00,  // call CFDictionaryGetValue
+           0x48},
+          10,
+          {0xeb, 0x65},
+          0x71,
+          {0x41, 0x80, 0xbe, 0xa2, 0x01}},  // cmpb [r14+1A2h], 0
+     },
+     0x7FFA00334768,
+     {0x55,                                      // push rbp
+      0x48, 0x89, 0xe5,                          // mov rbp, rsp
+      0x8b, 0x46, 0x08,                          // mov eax, [rsi+8] (frame QP)
+      0x89, 0x47, 0x10,                          // mov [rdi+10h], eax
+      0x89, 0x57, 0x04,                          // mov [rdi+4], edx
+      0xc7, 0x07, 0x00, 0x00, 0x00, 0x00,        // mov dword [rdi], 0 (none)
+      0xc7, 0x47, 0x08, 0x0e, 0x00, 0x00, 0x00,  // mov dword [rdi+8], 14
+      0xff, 0xc9,                                // dec ecx
+      0x89, 0x4f, 0x3c,                          // mov [rdi+3Ch], ecx
+      0x5d, 0xc3},                               // pop rbp; ret
+     0x7FFA00334DE1,  // call *0x118(%rbx) in the encoder's per-frame setup
+     0x7FFA40017D38,  // Branch_Encoder1_AMD2 (ctor sub_7FFA00316338)
+     "20Branch_Encoder1_AMD2",
+     -0x1EF490,  // its builder: sub_7FFA00330F29(this + 0x1EF490, 0)
+     0xF00,      // load commands end at 0xF00, __text starts at 0x1910
+     0x7FFB033E21EC,
+     {0x55,                                // push rbp
+      0x48, 0x89, 0xe5,                    // mov rbp, rsp
+      0x41, 0x57, 0x41, 0x56, 0x41, 0x54,  // push r15; push r14; push r12
+      0x53,                                // push rbx
+      0x48, 0x89, 0xfb,                    // mov rbx, rdi
+      0x4c, 0x8b, 0x66, 0x20,              // mov r12, [rsi+20h]
+      0x85, 0xc9,                          // test ecx, ecx
+      0x74, 0x20,                          // jz
+      0x49, 0x8b, 0x94, 0x24, 0x28},       // mov rdx, [r12+328h]
+     0x7FFB40DD9D98,
+     0x7FFB033EB9E4,
+     0x920},  // load commands end at 0x920, __text starts at 0x1390
+    {"15.8.2 / 15.8.3 (24H232 / 24H241)",
+     {"BDE8B3B5-A5DD-309C-A9BC-CD116D0D6DF6",   // VideoToolbox
+      "7B6360AC-5775-3F01-B253-5F199DD57F7C",   // VideoProcessing
+      "BCB9A0BE-8EB3-361A-B5B1-24767FFC1774",   // AppleGVA
+      "5D90FED3-BCBF-3475-9F4B-8FC00026D3AB"},  // AMDRadeonVADriver2
+     {
+         // VideoToolbox at 0x7FF812CD5B95 (the encoder specification's
+         // low-latency keys); the flag's store is at 0x7FF812CD5BE2.
+         {{0x41, 0x89, 0xc6,                    // mov r14d, eax (Required..)
+           0xeb, 0x03,                          // jmp +3
+           0x45, 0x31, 0xf6,                    // xor r14d, r14d
+           0x48, 0x8d, 0x05, 0xb4, 0x24, 0x94,  // lea rax, EnableLowLatency..
+           0x2e,                                //   RateControl
+           0x48, 0x8b, 0x30,                    // mov rsi, [rax]
+           0x4c, 0x89, 0xff,                    // mov rdi, r15
+           0xe8, 0x71, 0xc8},                   // call CFDictionaryGetValue
+          8,
+          {0xeb, 0x43},
+          0x4d,
+          {0x44, 0x88, 0x33,  // mov [rbx], r14b (the flag's store)
+           0x5b, 0x41}},      // pop rbx; pop r12
+
+         // VideoProcessing VCPRateControlSessionCreate at 0x7FF90E423538
+         {{0x4c, 0x89, 0xfe,              // mov rsi, r15 (the key)
+           0xe8, 0x72, 0x20, 0x27, 0x00,  // call CFDictionaryContainsKey
+           0x84, 0xc0,                    // test al, al
+           0x74, 0x1f,                    // jz +1Fh (no key: flag off)
+           0x4c, 0x89, 0xf7,              // mov rdi, r14
+           0x4c, 0x89, 0xfe,              // mov rsi, r15
+           0xe8, 0x8d, 0x20, 0x27, 0x00,  // call CFDictionaryGetValue
+           0x48},
+          10,
+          {0xeb, 0x1f},
+          0x2b,
+          {0x31, 0xdb,          // xor ebx, ebx (the flag off)
+           0x48, 0x8b, 0x05}},  // mov rax, [next key]
+     },
+     0x7FFA067224F0,
+     {0x55,                                      // push rbp
+      0x48, 0x89, 0xe5,                          // mov rbp, rsp
+      0x8b, 0x46, 0x08,                          // mov eax, [rsi+8] (frame QP)
+      0x89, 0x47, 0x10,                          // mov [rdi+10h], eax
+      0x89, 0x57, 0x04,                          // mov [rdi+4], edx
+      0xc7, 0x07, 0x00, 0x00, 0x00, 0x00,        // mov dword [rdi], 0 (none)
+      0xc7, 0x47, 0x08, 0x0e, 0x00, 0x00, 0x00,  // mov dword [rdi+8], 14
+      0xff, 0xc9,                                // dec ecx
+      0x89, 0x4f, 0x3c,                          // mov [rdi+3Ch], ecx
+      0x5d, 0xc3},                               // pop rbp; ret
+     0x7FFA06722B73,  // call *0x118(%rbx) in the encoder's per-frame setup
+     0x7FFA40A26C28,  // Branch_Encoder1_AMD2 (ctor sub_7FFA0670D84C)
+     "20Branch_Encoder1_AMD2",
+     -0x1EF490,  // its builder: sub_7FFA06721AAC(this + 0x1EF490, 0)
+     0xEB0,      // load commands end at 0xEB0, __text starts at 0xF40
+     0x7FFB0864A7E2,
+     {0x55,                                // push rbp
+      0x48, 0x89, 0xe5,                    // mov rbp, rsp
+      0x41, 0x57, 0x41, 0x56, 0x41, 0x54,  // push r15; push r14; push r12
+      0x53,                                // push rbx
+      0x48, 0x89, 0xfb,                    // mov rbx, rdi
+      0x4c, 0x8b, 0x66, 0x20,              // mov r12, [rsi+20h]
+      0x85, 0xc9,                          // test ecx, ecx
+      0x74, 0x20,                          // jz
+      0x49, 0x8b, 0x94, 0x24, 0x28},       // mov rdx, [r12+328h]
+     0x7FFB412B1E08,
+     0x7FFB08653F20,
+     0x968},  // load commands end at 0x968, __text starts at 0x9E0
     {"26.7.3 (25G342)",
      {"4D2D150C-A1D1-32EC-A6A8-13644471BE15",   // VideoToolbox
       "3EE0D5DE-F382-3E55-B793-03DCA33EB76E",   // VideoProcessing
@@ -1413,6 +1548,72 @@ static const LlrcBuild kLlrcBuilds[] = {
       0x5d, 0xc3},                               // pop rbp; ret
      0x7FFA0C6771C7,  // in sub_7FFA0C676FD4 (the builder's per-frame setup)
      0x7FFA413B02B8,  // Branch_Encoder1_AMD2 (ctor sub_7FFA0C65984C)
+     "20Branch_Encoder1_AMD2",
+     -0x1EF490,  // its builder: sub_7FFA0C676AAC(this + 0x1EF490, 0)
+     0xEB0,      // load commands end at 0xEB0, __text starts at 0xF40
+     0x7FFB10B47956,
+     {0x55,                                // push rbp
+      0x48, 0x89, 0xe5,                    // mov rbp, rsp
+      0x41, 0x57, 0x41, 0x56, 0x41, 0x54,  // push r15; push r14; push r12
+      0x53,                                // push rbx
+      0x48, 0x89, 0xfb,                    // mov rbx, rdi
+      0x4c, 0x8b, 0x66, 0x20,              // mov r12, [rsi+20h]
+      0x85, 0xc9,                          // test ecx, ecx
+      0x74, 0x20,                          // jz
+      0x49, 0x8b, 0x94, 0x24, 0x28},       // mov rdx, [r12+328h]
+     0x7FFB41BE8E30,
+     0x7FFB10B50FB4,
+     0x968},  // load commands end at 0x968, __text starts at 0x9E0
+    {"26.7.4 (25G422)",
+     {"D9520D62-3FA5-368F-A563-CE92B319E44D",   // VideoToolbox
+      "A3828DC1-1253-3CDF-94C5-1C871734F361",   // VideoProcessing
+      "392C7A0E-CF7C-323E-A088-4B4A1E744EDF",   // AppleGVA
+      "F7D8F584-9EC1-39DB-857C-769697294957"},  // AMDRadeonVADriver2
+     {
+         // VideoToolbox at 0x7FF8158448D4; the flag's store is at
+         // 0x7FF815844921.
+         {{0x41, 0x89, 0xc6,                    // mov r14d, eax (Required..)
+           0xeb, 0x03,                          // jmp +3
+           0x45, 0x31, 0xf6,                    // xor r14d, r14d
+           0x48, 0x8d, 0x05, 0x6d, 0xca, 0x09,  // lea rax, EnableLowLatency..
+           0x2c,                                //   RateControl
+           0x48, 0x8b, 0x30,                    // mov rsi, [rax]
+           0x4c, 0x89, 0xff,                    // mov rdi, r15
+           0xe8, 0x18, 0xe2},                   // call CFDictionaryGetValue
+          8,
+          {0xeb, 0x43},
+          0x4d,
+          {0x44, 0x88, 0x33,  // mov [rbx], r14b (the flag's store)
+           0x5b, 0x41}},      // pop rbx; pop r12
+
+         // VideoProcessing VCPRateControlSessionCreate at 0x7FF912F87985
+         {{0x4c, 0x89, 0xee,              // mov rsi, r13 (the key)
+           0xe8, 0x81, 0xe2, 0x27, 0x00,  // call CFDictionaryContainsKey
+           0x84, 0xc0,                    // test al, al
+           0x74, 0x1f,                    // jz +1Fh (no key: flag off)
+           0x4c, 0x89, 0xf7,              // mov rdi, r14
+           0x4c, 0x89, 0xee,              // mov rsi, r13
+           0xe8, 0xa2, 0xe2, 0x27, 0x00,  // call CFDictionaryGetValue
+           0x48},
+          10,
+          {0xeb, 0x1f},
+          0x2b,
+          {0x31, 0xdb,          // xor ebx, ebx (the flag off)
+           0x48, 0x8b, 0x05}},  // mov rax, [next key]
+     },
+     0x7FFA0C675B44,
+     {0x55,                                      // push rbp
+      0x48, 0x89, 0xe5,                          // mov rbp, rsp
+      0x8b, 0x46, 0x08,                          // mov eax, [rsi+8] (frame QP)
+      0x89, 0x47, 0x10,                          // mov [rdi+10h], eax
+      0x89, 0x57, 0x04,                          // mov [rdi+4], edx
+      0xc7, 0x07, 0x00, 0x00, 0x00, 0x00,        // mov dword [rdi], 0 (none)
+      0xc7, 0x47, 0x08, 0x0e, 0x00, 0x00, 0x00,  // mov dword [rdi+8], 14
+      0xff, 0xc9,                                // dec ecx
+      0x89, 0x4f, 0x3c,                          // mov [rdi+3Ch], ecx
+      0x5d, 0xc3},                               // pop rbp; ret
+     0x7FFA0C6761C7,  // call *0x118(%rbx) in the encoder's per-frame setup
+     0x7FFA413B0268,  // Branch_Encoder1_AMD2 (ctor sub_7FFA0C65984C)
      "20Branch_Encoder1_AMD2",
      -0x1EF490,  // its builder: sub_7FFA0C676AAC(this + 0x1EF490, 0)
      0xEB0,      // load commands end at 0xEB0, __text starts at 0xF40
@@ -1860,4 +2061,124 @@ const LlrcApp* llrc_match(const LlrcAppList* l, const char* id,
     return a;
   }
   return NULL;
+}
+
+// ---- controls: HEVC intra refresh ----
+static const uint8_t kControlsSetterOrig[6] = {0x55, 0x48, 0x89, 0xe5,
+                                                0x41, 0x57};
+static const ControlsBuild kControlsBuilds[kControlsBuildCount] = {
+    {"26.7.4 (25G429)", "E64B9957-1F58-3134-94D3-A16B74AB2C03", 0x47AF,
+     0xA532, 0x333C8, 0x333E8, 0x33460},
+    {"26.7.4 (25G422)", "01F6B94A-A77D-3549-B18B-CBA81F4630B3", 0x47AF,
+     0xA532, 0x333C8, 0x333E8, 0x33460},
+    {"26.7.3 (25G342)", "D2B848E1-ACD9-396B-8948-0882C65F601F", 0x47AF,
+     0xA532, 0x333C8, 0x333E8, 0x33460},
+    {"15.8.2 (24H232), 15.8.3 (24H241)",
+     "FD24EB7C-0B0E-3438-A43B-133E93E94EFA", 0x48BC, 0xA6C8, 0x333C8,
+     0x333E8, 0x33460},
+    {"14.8.9 (23J631)", "0FD1FA9F-5DF9-3E5F-A316-21AF738EBBAD", 0x501B,
+     0xAD12, 0x340A0, 0x340C0, 0x34138},
+};
+
+const ControlsBuild* controls_build(const char* uuid) {
+  for (size_t i = 0; i < kControlsBuildCount; i++)
+    if (!strcmp(kControlsBuilds[i].uuid, uuid)) return &kControlsBuilds[i];
+  return NULL;
+}
+
+const ControlsBuild* controls_build_at(size_t i) {
+  return i < kControlsBuildCount ? &kControlsBuilds[i] : NULL;
+}
+
+bool controls_check(const ControlsBuild* b, const uint8_t* image, size_t size,
+                    char* why, size_t whyLen) {
+  if (!b || b->setterOff + 6 > size ||
+      memcmp(image + b->setterOff, kControlsSetterOrig, 6) != 0) {
+    snprintf(why, whyLen,
+             "HEVC plug-in: the controls setter bytes differ at 0x%x",
+             b ? b->setterOff : 0);
+    return false;
+  }
+  if (b->setupOff + sizeof(kControlsOrig) > size ||
+      memcmp(image + b->setupOff, kControlsOrig, sizeof(kControlsOrig)) != 0) {
+    snprintf(why, whyLen,
+             "HEVC plug-in: the controls serializer bytes differ at 0x%x",
+             b->setupOff);
+    return false;
+  }
+  return true;
+}
+
+static bool controls_fix(uint8_t* code, uint32_t placeholder, uint64_t target,
+                         uint64_t cave, int want) {
+  int seen = 0;
+  for (size_t i = 0; i + 4 <= kControlsCodeLen; i++) {
+    uint32_t v;
+    memcpy(&v, code + i, 4);
+    if (v != placeholder) continue;
+    int64_t d = (int64_t)target - (int64_t)(cave + i + 4);
+    if (d != (int32_t)d) return false;
+    int32_t x = (int32_t)d;
+    memcpy(code + i, &x, 4);
+    seen++;
+  }
+  return seen == want;
+}
+
+// One RIP-relative displacement with `post` extra bytes (an immediate) before
+// the next instruction.
+static bool controls_fix_at(uint8_t* code, size_t off, uint64_t target,
+                            uint64_t cave, size_t post) {
+  int64_t d = (int64_t)target - (int64_t)(cave + off + 4 + post);
+  if (d != (int32_t)d) return false;
+  int32_t x = (int32_t)d;
+  memcpy(code + off, &x, 4);
+  return true;
+}
+
+bool controls_make(const ControlsBuild* b, uint64_t image, uint64_t cave,
+                   uint8_t outCode[kControlsCodeLen],
+                   uint8_t outData[kControlsDataLen]) {
+  if (!b) return false;
+  memset(outCode, 0xCC, kControlsCodeLen);
+  memset(outData, 0, kControlsDataLen);
+  memcpy(outCode, kControlsTemplate, sizeof(kControlsTemplate));
+  memcpy(outCode + 0x280, kControlsOrig, sizeof(kControlsOrig));
+  // Carrier keys VideoToolbox already forwards to the plug-in setter.  A
+  // control command is a magic AverageBitRate value; other values pass through.
+  static const char* const names[3] = {
+      "AverageBitRate",
+      "ContentLightLevelInfo",
+      "DataRateLimits",
+  };
+  for (int i = 0; i < 3; i++) {
+    size_t n = strlen(names[i]) + 1;
+    if (n > 0x40) return false;
+    memcpy(outData + 0x40 + i * 0x40, names[i], n);
+  }
+  const uint64_t data = cave + kControlsDataOff;
+  bool ok = true;
+  ok &= controls_fix(outCode, 0x4A1B2C01, image + b->gotEqual, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C02, image + b->gotNumGet, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C03, image + b->gotStrCreate, cave, 3);
+  ok &= controls_fix(outCode, 0x4A1B2C31, data + 0x00, cave, 3);
+  ok &= controls_fix(outCode, 0x4A1B2C32, data + 0x08, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C33, data + 0x10, cave, 1);
+  // The two cmp [rip+disp], 0 instructions have an imm8 after the
+  // displacement; fix their displacements again with that extra byte.
+  ok &= outCode[0x12] == 0x48 && outCode[0x13] == 0x83 &&
+        outCode[0x14] == 0x3D && outCode[0x19] == 0x00;
+  ok &= controls_fix_at(outCode, 0x15, data + 0x00, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C43, data + 0x20, cave, 2);
+  ok &= outCode[0x1A0] == 0x83 && outCode[0x1A1] == 0x3D &&
+        outCode[0x1A6] == 0x00;
+  ok &= controls_fix_at(outCode, 0x1A2, data + 0x20, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C44, data + 0x20, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C41, data + 0x24, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C42, data + 0x28, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C45, data + 0x40, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C46, data + 0x80, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C47, data + 0xC0, cave, 1);
+  ok &= controls_fix(outCode, 0x4A1B2C99, image + b->setterOff + 6, cave, 1);
+  return ok;
 }

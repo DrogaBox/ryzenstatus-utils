@@ -90,9 +90,9 @@ The properties of `DrogaBoxGPUSensors` are:
 | `ProfileRequests` | `{ Last, Seen, Calls }`: the profile the driver's own clients asked for (before `PP_WorkLoadPolicyMask` replaces it), every bit seen since boot, and how many times |
 | `Power` | the power watch (0.4.0): `watching the power limit, sleep and wake`, `watching in part: see PowerWatch`, `waiting for ...`, or `off...` with the reason |
 | `PowerWatch` | `BootW` (the limit the card booted with, as the framebuffer read it), `LastReadW` and `Reads` (it reads again after each wake), `Sent`, `LastSentW`, `LastSentSource`, `LastSentResult` (limits sent to the power firmware by anyone; result 0 = sent), `Sleeps`, `Wakes`; each only when its function is watched, `BootW` and `LastReadW` once read, `LastSent*` once `Sent` is above 0 |
-| `Write` | the power limit write path (0.5.0): `off until restart: see WriteState`, `read only: this card can only be read (see WriteState)` (0.8.0; the RX 6900 XT until 0.9.4, no card since), `waiting for ...`, `closed: sudo gpucontrol arm opens it until restart`, or `armed: ...` (nothing held, a program holds a lower limit, a program holds a fan or clock change (see `OD8Write`), a program is setting a limit, going back, between sleep and wake) |
+| `Write` | the power limit write path (0.5.0): `off until restart: see WriteState`, `read only: this card can only be read (see WriteState)` (0.8.0; the RX 6900 XT until 0.9.4; the RX 6800, RX 6900 XT XTXH, RX 6950 XT and Navi 23 since 0.9.5), `waiting for ...`, `closed: sudo gpucontrol arm opens it until restart`, or `armed: ...` (nothing held, a program holds a lower limit, a program holds a fan or clock change (see `OD8Write`), a program is setting a limit, going back, between sleep and wake) |
 | `WriteState` | `WriteOff` and `WriteOffText` (why writing is off, 0 and empty when it is not; 15 = `ReadOnlyCard` since 0.8.0), `Armed`, `Owned`, `HeldW` (the limit now: the start-up one when nothing is held), `Changes` and `Reverts` (confirmed since boot), `LastReply` (the last `set`'s answer, numbered as in `control_logic.hpp`) |
-| `PowerRangeState` | the card's power range (0.8.0): `from the card: start-up limit less its OD8 power percent`, `not known yet: waiting for a clean OD8 read`, `not known: ...` (the start-up limit is not read or not believable, or the OD8 power entry is not as expected), `the card offers no lower power limit: only the start-up limit`, `waiting for the driver's library` or `off...` |
+| `PowerRangeState` | the card's power range (0.8.0): `from the card: start-up limit less its OD8 power percent`, `not known yet: waiting for a clean OD8 read`, `not known: ...` (the start-up limit is not read or not believable for that card's window, or the OD8 power entry is not as expected), `the card offers no lower power limit: only the start-up limit`, `waiting for the driver's library` or `off...` |
 | `PowerRange` | (0.8.0) `Known` (1 once the floor is known), `FloorW` and `MaxW` (the lowest and highest limit `set` takes, W; only when known; equal when the card offers nothing lower), `CeilW` (0.9.0: the highest limit `set`'s raise form takes; `MaxW` when the card offers nothing higher; 261 on the test card), `StepW` (10), `PercentMin` and `PercentMax` (the card's OD8 power percent, signed 32-bit like the OD8 settings: -6 and 9 on the test RX 6800 XT; once OD8 was read). Published on a read-only card too (its own floor, for reading only: nothing is taken there). See [The power limit](#the-power-limit-050) |
 | `OD8State` | OD8, read only (0.6.0): `read`, `read, but an entry is not as expected`, `not available: ...`, `no data: ...`, `not read: ...`, `stopped: ...`, `waiting ...` or `off: ...` |
 | `OD8` | once tried: `Reads`, `Tries`, `LastResult`, `LastReadAgeS`, `Caps`, `NotAllowed`, `StockOdd`, `DefaultsMoved`, `CurrentMoved`, `FanCurveStock`, `FanCurve` (five [C, %] pairs) and `Settings` by name (`Feature`, `Min`, `Max`, `Stock`, `Current`); `OddEntry` and `OddEscape` when an answer was not as expected. See [OD8, read only](#od8-read-only-060) |
@@ -182,9 +182,14 @@ What the kext lets a program do, and nothing else:
   `-gpuctloff` keeps it closed for good, and so does anything the kext cannot check:
   writing needs exactly one AMD GPU and it must be an RX 6800 XT (73BF rev C1),
   `AMDRadeonX6000HWLibs`, every 0.4.0 watcher routed, `ppCWDDE` starting with the 24 bytes
-  it expects, and the start-up limit read and between 200 and 300 W (a check of the read,
-  not the floor). A second PowerPlay object or hwmgr also turns it off until restart.
-  `WriteState` says why.
+  it expects, and the start-up limit inside the card's own window (a check of the read,
+  not the floor): RX 6800 160-260 W, RX 6800 XT and RX 6900 XT 200-300 W, RX 6900 XT
+  XTXH 230-350 W, RX 6950 XT 230-360 W, RX 6600 / RX 6600 XT 80-220 W, RX 6650 XT
+  90-240 W, other Navi 23 ids 80-250 W (`CardPowerWindow` in `control_logic.hpp`). The
+  raise ceiling is also cut at the card's absolute ceiling (260, 320, 330, 380, 400,
+  230, 250 and 270 W). A MorePowerTool table outside the window stays refused unless
+  the Mac boots with `-gpumpt`; even then the card's ceiling stays in force. A second
+  PowerPlay object or hwmgr also turns it off until restart. `WriteState` says why.
 - The RX 6900 XT (73BF rev C0) is read exactly like the RX 6800 XT since 0.8.0 (the same
   routes, the start-up limit, the OD8 table and the stock values, and `PowerRange`), and from
   0.9.4 it is also written like it: every limit comes from the card itself, so the same
@@ -198,6 +203,18 @@ What the kext lets a program do, and nothing else:
   worker cannot start, a second power object, teardown), `WriteOff` shows that reason
   instead of 15; the card stays read only. A C0 next to another Navi 21 is two cards:
   `WriteOff` 2 (`NotOneCard`), and the senders still refuse.
+- The RX 6800 (73BF rev C3), the RX 6900 XT XTXH (73AF), the RX 6950 XT (73A5)
+  and Navi 23 (73E0-73EF, 73FF: RX 6600, 6600 XT, 6650 XT) are read-only since
+  0.9.5: the kext routes and reads exactly as on the RX 6800 XT, and writing never
+  opens (`WriteOff` 15, `ReadOnlyCard`), with the card named in `WriteOffText`.
+  Checked statically in the kernel collections: in 15.8.2, 15.8.3, 26.7.3,
+  26.7.4 (25G422, 25G429) the write path starts the same in both libraries, but
+  `set_power_limit`, `set_od_table` and `write_smc_table` use `+0x3f0` / `+0x3d0`
+  in `AMDRadeonX6000HWLibs` and `+0x380` / `+0x360` in `AMDRadeonX6800HWLibs`,
+  so X6800 keeps writing off. 14.8.9 has a stripped symbol table (no
+  `smu_11_0_7_set_power_limit`), so its routes cannot be checked. No clock or
+  fan setter was proven for any of these cards on a real GPU, so all stay read
+  only until one is.
 
 How it sends: the only driver function it calls is `AtiPowerPlayServices::ppCWDDE`, the one
 the framebuffer uses for its own escapes, with two escapes: 0x2a (is the GPU up) and then

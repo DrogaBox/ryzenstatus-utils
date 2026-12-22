@@ -49,15 +49,87 @@ inline bool deviceAllowed(uint32_t vendor, uint32_t device, uint32_t revision) {
          (revision == 0xC0 || revision == 0xC1);
 }
 // The cards the control reads (0.8.0): the RX 6800 XT and the RX 6900 XT
-// (73BF rev 0xC0). On a card that is readable but not allowed the kext routes
-// and reads exactly as on the RX 6800 XT (the OD8 table, the start-up limit,
-// the stock values) and writing never opens: WriteOff::ReadOnlyCard. From
-// 0.9.4 both readable cards are allowed, so no card is read-only; the state
-// stays for a card added here before its writes are allowed.
+// (73BF rev 0xC0); from 0.9.5 also the RX 6800 (73BF rev 0xC3), the RX 6900 XT
+// XTXH (73AF), the RX 6950 XT (73A5) and Navi 23 (73E0-73EF, 73FF). On a card
+// that is readable but not allowed the kext routes and reads exactly as on the
+// RX 6800 XT (the OD8 table, the start-up limit, the stock values) and writing
+// never opens: WriteOff::ReadOnlyCard. From 0.9.4 the RX 6800 XT and RX 6900 XT
+// are both allowed; the cards added in 0.9.5 stay read-only until their write
+// path is proven for each build.
 inline bool deviceReadable(uint32_t vendor, uint32_t device,
                            uint32_t revision) {
-  return vendor == kVendorAMD && device == 0x73BF &&
-         (revision == 0xC0 || revision == 0xC1);
+  if (vendor != kVendorAMD) return false;
+  if (device == 0x73BF)
+    return revision == 0xC0 || revision == 0xC1 || revision == 0xC3;
+  if (device == 0x73AF || device == 0x73A5) return revision == 0xC0;
+  // Navi 23: RX 6600, 6600 XT, 6650 XT and the other ids of the family.
+  return (device >= 0x73E0 && device <= 0x73EF) || device == 0x73FF;
+}
+
+// The cards whose start-up power limit has its own window. The RX 6600 and
+// RX 6600 XT share device 0x73FF, so they share one window; the RX 6650 XT is
+// 0x73EF. Navi 22 and Navi 24 have no entry and no window.
+enum class CardKind : uint32_t {
+  Unknown = 0,
+  RX6800,       // 0x73BF rev 0xC3
+  RX6800XT,     // 0x73BF rev 0xC1
+  RX6900XT,     // 0x73BF rev 0xC0
+  RX6900XTXTXH, // 0x73AF rev 0xC0
+  RX6950XT,     // 0x73A5 rev 0xC0
+  RX6600,       // 0x73FF (RX 6600 / RX 6600 XT)
+  RX6650XT,     // 0x73EF
+  Navi23Other,  // other 0x73E0..0x73EE ids: read only
+};
+inline CardKind cardKind(uint32_t vendor, uint32_t device, uint32_t revision) {
+  if (vendor != kVendorAMD) return CardKind::Unknown;
+  if (device == 0x73BF) {
+    if (revision == 0xC3) return CardKind::RX6800;
+    if (revision == 0xC1) return CardKind::RX6800XT;
+    if (revision == 0xC0) return CardKind::RX6900XT;
+  }
+  if (device == 0x73AF && revision == 0xC0) return CardKind::RX6900XTXTXH;
+  if (device == 0x73A5 && revision == 0xC0) return CardKind::RX6950XT;
+  if (device == 0x73FF) return CardKind::RX6600;
+  if (device == 0x73EF) return CardKind::RX6650XT;
+  if (device >= 0x73E0 && device <= 0x73EE) return CardKind::Navi23Other;
+  return CardKind::Unknown;
+}
+
+// Start-up power windows from the official board data (AMD typical board
+// power: RX 6800 250 W, RX 6800 XT / RX 6900 XT 300 W, RX 6950 XT 335 W,
+// RX 6600 132 W, RX 6600 XT 160 W, RX 6650 XT 180 W) and the chip limits
+// Linux amdgpu reads from each card's PPTable (SocketPowerLimitAc[0]).
+// The ceiling is the highest power limit the control may ever send to that
+// card, below the +15 % overdrive cut. MorePowerTool tables outside the
+// window are refused unless -gpumpt is given.
+struct CardPowerWindow {
+  const char* name;
+  uint32_t minBootW;
+  uint32_t maxBootW;
+  uint32_t maxCeilW;
+};
+inline CardPowerWindow cardWindow(CardKind kind) {
+  switch (kind) {
+    case CardKind::RX6800:
+      return {"RX 6800", 160, 260, 260};
+    case CardKind::RX6800XT:
+      return {"RX 6800 XT", 200, 300, 320};
+    case CardKind::RX6900XT:
+      return {"RX 6900 XT", 200, 300, 330};
+    case CardKind::RX6900XTXTXH:
+      return {"RX 6900 XT XTXH", 230, 350, 380};
+    case CardKind::RX6950XT:
+      return {"RX 6950 XT", 230, 360, 400};
+    case CardKind::RX6600:
+      return {"RX 6600 / RX 6600 XT", 80, 220, 230};
+    case CardKind::RX6650XT:
+      return {"RX 6650 XT", 90, 240, 250};
+    case CardKind::Navi23Other:
+      return {"Navi 23", 80, 250, 270};
+    case CardKind::Unknown:
+      break;
+  }
+  return {"unknown card", 0, 0, 0};
 }
 
 // ---------------------------------------------------------- driver entries --
@@ -193,12 +265,14 @@ inline bool parseProfileArg(const char* text, uint32_t* out) {
 // ------------------------------------------------------------------- power --
 
 constexpr uint32_t kStepW = 10;
-// A start-up value is believed only between these (a read check, not a floor
-// for requests). Above 300 no RX 6800 XT or 6900 XT start-up value is
-// believable (reference boards 300 W total board power, 255 W chip; the
-// owner's stock table 264 W); below 200 the read went wrong.
-constexpr uint32_t kMinBootW = 200;
-constexpr uint32_t kMaxBootW = 300;
+// With -gpumpt a table outside the card's window is still taken, between a
+// wide sanity range; the card's own ceiling stays in force.
+constexpr uint32_t kMptMinBootW = 50;
+constexpr uint32_t kMptMaxBootW = 1000;
+// Wide range that covers every supported card window (RX 6600 at 80 W up to
+// the RX 6950 XT at 360 W); the app uses it for the same read check.
+constexpr uint32_t kAnyMinBootW = 80;
+constexpr uint32_t kAnyMaxBootW = 360;
 
 enum class PowerCheck : uint32_t {
   Ok = 0,
@@ -211,8 +285,13 @@ enum class PowerCheck : uint32_t {
   AboveCeiling,  // 0.9.0: raise flag, but above the card's own ceiling
 };
 
-inline bool bootValuePlausible(uint32_t bootW) {
-  return bootW >= kMinBootW && bootW <= kMaxBootW;
+inline bool bootValuePlausible(uint32_t bootW,
+                               CardKind card = CardKind::RX6800XT,
+                               bool allowMpt = false) {
+  if (allowMpt)
+    return bootW >= kMptMinBootW && bootW <= kMptMaxBootW;
+  CardPowerWindow w = cardWindow(card);
+  return w.maxBootW != 0 && bootW >= w.minBootW && bootW <= w.maxBootW;
 }
 
 // A request is taken only between the card's floor and the start-up value,
@@ -224,8 +303,11 @@ inline bool bootValuePlausible(uint32_t bootW) {
 // up to that ceiling, in 10 W steps or the ceiling itself; ceilW 0, or not
 // above the start-up value, is AboveBoot as before.
 inline PowerCheck checkPower(uint32_t bootW, uint32_t floorW, uint32_t requestW,
-                             uint32_t ceilW = 0) {
-  if (!bootValuePlausible(bootW)) return PowerCheck::NoBootValue;
+                             uint32_t ceilW = 0,
+                             CardKind card = CardKind::RX6800XT,
+                             bool allowMpt = false) {
+  if (!bootValuePlausible(bootW, card, allowMpt))
+    return PowerCheck::NoBootValue;
   if (requestW == bootW) return PowerCheck::Ok;
   if (requestW > bootW) {
     if (ceilW <= bootW) return PowerCheck::AboveBoot;  // floor known or not
@@ -244,8 +326,11 @@ inline PowerCheck checkPower(uint32_t bootW, uint32_t floorW, uint32_t requestW,
 // (that is going back: Owner::release, never a change), or a change.
 enum class SetRoute : uint32_t { Refuse, Release, Change };
 inline SetRoute routeSet(uint32_t bootW, uint32_t floorW, uint32_t requestW,
-                         uint32_t ceilW = 0) {
-  if (checkPower(bootW, floorW, requestW, ceilW) != PowerCheck::Ok)
+                         uint32_t ceilW = 0,
+                         CardKind card = CardKind::RX6800XT,
+                         bool allowMpt = false) {
+  if (checkPower(bootW, floorW, requestW, ceilW, card, allowMpt) !=
+      PowerCheck::Ok)
     return SetRoute::Refuse;
   return requestW == bootW ? SetRoute::Release : SetRoute::Change;
 }
@@ -286,9 +371,12 @@ inline AccessOut accessAnswer() { return AccessOut{sizeof(AccessOut), 0, 0}; }
 // The 0x6e request, built only for a value checkPower takes: the range is
 // checked again where the bytes are made, whatever the caller checked.
 inline bool makeSetLimit(uint32_t bootW, uint32_t floorW, uint32_t watts,
-                         SetLimitIn* out, uint32_t ceilW = 0) {
+                         SetLimitIn* out, uint32_t ceilW = 0,
+                         CardKind card = CardKind::RX6800XT,
+                         bool allowMpt = false) {
   if (out == nullptr ||
-      checkPower(bootW, floorW, watts, ceilW) != PowerCheck::Ok)
+      checkPower(bootW, floorW, watts, ceilW, card, allowMpt) !=
+          PowerCheck::Ok)
     return false;
   *out =
       SetLimitIn{EscapeHeader{kEscapeHeaderSize,
@@ -670,16 +758,23 @@ struct PowerRange {
 };
 // The ceiling for a known entry: the start-up value plus its percent, the
 // percent cut at +15. Not above the start-up value when nothing is offered.
-inline uint32_t powerCeiling(uint32_t bootW, int32_t percentMax) {
+inline uint32_t powerCeiling(uint32_t bootW, int32_t percentMax,
+                             CardKind card = CardKind::RX6800XT) {
   if (percentMax <= 0) return bootW;
   int32_t up =
       percentMax < kMaxPowerPercentUp ? percentMax : kMaxPowerPercentUp;
-  return bootW * static_cast<uint32_t>(100 + up) / 100;
+  uint32_t ceil =
+      bootW * static_cast<uint32_t>(100 + up) / 100;
+  CardPowerWindow w = cardWindow(card);
+  if (w.maxCeilW != 0 && ceil > w.maxCeilW) ceil = w.maxCeilW;
+  return ceil < bootW ? bootW : ceil;
 }
 inline PowerRange powerRange(uint32_t bootW, bool haveStock, bool stockOdd,
-                             const Od8InitialOut& stock) {
+                             const Od8InitialOut& stock,
+                             CardKind card = CardKind::RX6800XT,
+                             bool allowMpt = false) {
   PowerRange r{FloorState::NoBootValue, 0, 0, 0, 0, 0};
-  if (!bootValuePlausible(bootW)) return r;
+  if (!bootValuePlausible(bootW, card, allowMpt)) return r;
   r.maxW = bootW;
   if (!haveStock) {
     r.state = FloorState::NotRead;
@@ -704,7 +799,7 @@ inline PowerRange powerRange(uint32_t bootW, bool haveStock, bool stockOdd,
   }
   r.state = FloorState::Known;
   r.floorW = bootW * static_cast<uint32_t>(100 + e.min) / 100;
-  r.ceilW = powerCeiling(bootW, e.max);
+  r.ceilW = powerCeiling(bootW, e.max, card);
   return r;
 }
 inline const char* floorStateText(FloorState s) {
@@ -1173,8 +1268,9 @@ enum class WriteOff : uint32_t {
   Routes,           // a watched function is not routed
   Cwdde,            // ppCWDDE not found or not as expected
   SecondObject,     // a second PowerPlay object or hwmgr showed up
-  BootImplausible,  // the start-up limit read is outside 200..300 W (a read
-                    // check: the floor for requests is the card's, PowerRange)
+  BootImplausible,  // the start-up limit read is outside the card's start-up
+                    // window (CardPowerWindow; a read check: the floor for
+                    // requests is the card's, PowerRange)
   Start,            // the worker or a notification could not be set up
   SendFailed,       // a change was not confirmed
   RevertFailed,     // a way back did not take
@@ -1182,7 +1278,8 @@ enum class WriteOff : uint32_t {
   Od8Failed,        // an OD8 change did not read back as sent
   Od8Watchdog,      // the fan watchdog took the curve back
   ReadOnlyCard,     // 0.8.0: a card the kext reads but never writes (the
-                    // RX 6900 XT until 0.9.4; none since)
+                    // RX 6900 XT until 0.9.4; RX 6800, XTXH, 6950 XT and
+                    // Navi 23 since 0.9.5)
   PowerWatchdog,    // 0.9.0: the watchdog put the start-up limit back over
                     // a raised one (95 C, or no readings)
 };
@@ -1247,7 +1344,8 @@ inline WriteOff keptReason(WriteOff kept, WriteOff why) {
   if (kept == WriteOff::ReadOnlyCard && readsStop(why)) return why;
   return kept;
 }
-inline const char* writeOffText(WriteOff w) {
+inline const char* writeOffText(WriteOff w,
+                                CardKind card = CardKind::Unknown) {
   switch (w) {
     case WriteOff::None:
       return "";
@@ -1280,7 +1378,20 @@ inline const char* writeOffText(WriteOff w) {
     case WriteOff::Od8Watchdog:
       return "the fan watchdog put the stock fan back";
     case WriteOff::ReadOnlyCard:
-      return "this card can only be read: writing never opens on it";
+      switch (card) {
+        case CardKind::RX6800:
+          return "RX 6800 (73BF rev C3) can only be read: power, clock and fan writes are not proven on it";
+        case CardKind::RX6900XTXTXH:
+          return "RX 6900 XT XTXH (73AF) can only be read: power, clock and fan writes are not proven on it";
+        case CardKind::RX6950XT:
+          return "RX 6950 XT (73A5) can only be read: power, clock and fan writes are not proven on it";
+        case CardKind::RX6600:
+        case CardKind::RX6650XT:
+        case CardKind::Navi23Other:
+          return "Navi 23 can only be read: its write path is not proven";
+        default:
+          return "this card can only be read: writing never opens on it";
+      }
     case WriteOff::PowerWatchdog:
       return "the watchdog put the start-up power limit back over a raised "
              "one";

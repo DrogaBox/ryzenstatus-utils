@@ -95,10 +95,12 @@ enum GPUControlWire {
     /// these steps, to the card's own floor (`GPUControlPowerRange`, never a
     /// number written here). The start-up value itself is the way back.
     static let powerStepW = 10
-    /// `kMinBootW` and `kMaxBootW`: a start-up value outside these is not
-    /// believed as read. A check of the read only, never a floor for requests.
-    static let minBootW = 200
-    static let maxBootW = 300
+    /// `kAnyMinBootW` and `kAnyMaxBootW`: wide range across the supported
+    /// cards (RX 6600 at 80 W to RX 6950 XT at 360 W) for a start-up value
+    /// read. The kext applies the finer per-card window; this is a check of
+    /// the read only, never a floor for requests.
+    static let minBootW = 80
+    static let maxBootW = 360
     /// The GFX maximum clock is never taken below this (`kOd8GfxFloorMHz`).
     static let gfxFloorMHz = 1_500
     /// The fan watchdog takes the curve back after this long hot
@@ -249,7 +251,7 @@ enum GPUControlWriteOff: UInt64, CaseIterable, Sendable {
     case od8Failed = 13
     case od8Watchdog = 14
     /// 0.8.0: a card the kext reads but never writes (the RX 6900 XT until
-    /// GPUSensors 0.9.4, no card since). Off from boot; the reads still run.
+    /// GPUSensors 0.9.4; RX 6800, XTXH, 6950 XT and Navi 23 since 0.9.5). Off from boot; the reads still run.
     case readOnlyCard = 15
     /// 0.9.0: the watchdog put the start-up power limit back over a raised
     /// one (95 C, or no readings).

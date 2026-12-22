@@ -260,10 +260,15 @@ actor ProcessorModel {
         private let lock = NSLock()
         private var _cpuWatts: Double = 0
         private var _gpuWatts: Double = 0
+        private var _gpuEntryID: UInt64?
         private var _cpuTemp: Double = 0
 
         var cpuWatts: Double {
             lock.lock(); defer { lock.unlock() }; return _cpuWatts
+        }
+        /// The registry entry id of the card `gpuWatts` belongs to, when known.
+        var gpuEntryID: UInt64? {
+            lock.lock(); defer { lock.unlock() }; return _gpuEntryID
         }
         var gpuWatts: Double {
             lock.lock(); defer { lock.unlock() }; return _gpuWatts
@@ -276,9 +281,10 @@ actor ProcessorModel {
             _cpuWatts = max(0, w)
             lock.unlock()
         }
-        func setGPU(_ w: Double) {
+        func setGPU(_ w: Double, entryID: UInt64? = nil) {
             lock.lock()
             _gpuWatts = max(0, w)
+            _gpuEntryID = entryID
             lock.unlock()
         }
         func setCPUTemp(_ t: Double) {
@@ -290,6 +296,7 @@ actor ProcessorModel {
             lock.lock()
             _cpuWatts = 0
             _gpuWatts = 0
+            _gpuEntryID = nil
             _cpuTemp = 0
             lock.unlock()
         }
@@ -358,6 +365,8 @@ actor ProcessorModel {
     }
     /// Latest GPU total power in Watts. Thread-safe, no await needed.
     nonisolated var lastGPUPowerWatts: Double { powerCache.gpuWatts }
+    /// The card that power belongs to, by registry entry id. Nil when unknown.
+    nonisolated var lastGPUEntryID: UInt64? { powerCache.gpuEntryID }
     /// Latest CPU package temperature in °C. Thread-safe, no await needed.
     nonisolated var lastCPUTemperature: Double {
         let cached = powerCache.cpuTemp
@@ -400,6 +409,7 @@ actor ProcessorModel {
         private var _temperatures: [Double] = []
         private var _powers: [Double] = []
         private var _capabilities: [UInt8] = []
+        private var _entryIDs: [UInt64] = []
 
         var count: Int {
             lock.lock(); defer { lock.unlock() }; return _count
@@ -410,15 +420,29 @@ actor ProcessorModel {
         var powers: [Double] {
             lock.lock(); defer { lock.unlock() }; return _powers
         }
-        var capabilities: [UInt8] {
-            lock.lock(); defer { lock.unlock() }; return _capabilities
+        /// The kext's GPUs, one snapshot each, in its order.
+        var devices: [GPUDeviceSnapshot] {
+            lock.lock(); defer { lock.unlock() }
+            return (0..<_count).map { i in
+                let power = i < _powers.count ? _powers[i] : 0
+                // Capabilities bitmap (selector 30), bit 0 = supportsPower.
+                // Falls back to the power > 0 heuristic when the loaded
+                // kext does not report capabilities (older kext without
+                // selector 30 returns an empty array).
+                let supportsPower = i < _capabilities.count ? (_capabilities[i] & 0x01) != 0 : power > 0
+                return GPUDeviceSnapshot(id: i, temperature: i < _temperatures.count ? _temperatures[i] : 0,
+                                         power: power, supportsPower: supportsPower,
+                                         registryEntryID: i < _entryIDs.count ? _entryIDs[i] : nil)
+            }
         }
-        func update(count: Int, temperatures: [Double], powers: [Double], capabilities: [UInt8] = []) {
+        func update(count: Int, temperatures: [Double], powers: [Double], capabilities: [UInt8] = [],
+                    entryIDs: [UInt64] = []) {
             lock.lock()
             _count = count
             _temperatures = temperatures
             _powers = powers
             _capabilities = capabilities
+            _entryIDs = entryIDs
             lock.unlock()
         }
     }
@@ -1553,9 +1577,16 @@ actor ProcessorModel {
         return raw.map { UInt8(truncatingIfNeeded: $0) }
     }
 
+    /// The registry entry ids of the kext's GPUs, looked up once per GPU
+    /// count: the kext makes its list when it starts and keeps it.
+    private var kextGPUEntryIDs: (count: Int, ids: [UInt64]) = (0, [])
+
     /// Refresh cached kext GPU data. Call from actor context.
     func refreshKextGPUStats() {
         let count = getKextGPUCount()
+        if kextGPUEntryIDs.count != count {
+            kextGPUEntryIDs = (count, AMDKextGPUCards.entryIDs(kextCount: count))
+        }
         guard count > 0 else {
             gpuCache.update(count: 0, temperatures: [], powers: [])
             return
@@ -1566,7 +1597,8 @@ actor ProcessorModel {
         let powers = getKextGPUPowers().map(Double.init)
         let capabilities = getKextGPUCapabilities()
 
-        gpuCache.update(count: min(count, 16), temperatures: temps, powers: powers, capabilities: capabilities)
+        gpuCache.update(count: min(count, 16), temperatures: temps, powers: powers, capabilities: capabilities,
+                        entryIDs: kextGPUEntryIDs.ids)
     }
 
     // MARK: - GPU Statistics (via IOAcceleratorCache — single shared IOKit iterator)
@@ -1575,19 +1607,40 @@ actor ProcessorModel {
     /// The cache throttles IOKit walks to once per 500ms; this call is cheap
     /// when called more frequently (returns cached snapshot).
     private func updateGPUStatsCache() async {
-        let s   = await IOAcceleratorCache.shared.snapshot().values
-        let temp  = (s["Temperature(C)"] as? NSNumber)?.floatValue ?? (s["Temperature(C)"] as? Float) ?? 0
-        let power = (s["Total Power(W)"] as? NSNumber)?.floatValue ?? (s["Total Power(W)"] as? Float) ?? 0
-        let util  = (s["Device Utilization %"] as? NSNumber)?.floatValue ?? 0
-        let vram  = (s["inUseVidMemoryBytes"] as? NSNumber)?.floatValue ?? 0
-        let freq  = (s["Core Clock(MHz)"] as? NSNumber)?.floatValue ?? 0
-        let rawFan = (s["Fan Speed(RPM)"] as? NSNumber)?.floatValue ?? 0
+        let primary = AMDGPUPerformanceService.shared.readingsIfNeeded().first?.filled(from: gpuCache.devices)
+        let temp: Float
+        let power: Float
+        let util: Float
+        let freq: Float
+        let rawFan: Float
+        let vram: Float
+        // Every value comes from one card: with several GPUs the first reading
+        // and the shared cache's accelerator can be different ones.
+        if let primary {
+            // The family-aware reader hides values IDA proved wrong (Polaris
+            // and Vega power, Vega 20 clocks, Vega 12 activity); the kext's
+            // reading of the same card fills the temperature and power.
+            temp = Float(primary.temperature ?? 0)
+            power = Float(primary.powerWatts ?? 0)
+            util = Float(primary.deviceUtilizationPercent ?? primary.activityPercent ?? 0)
+            freq = Float(primary.coreClockMHz ?? 0)
+            rawFan = Float(primary.fanRPM ?? 0)
+            vram = Float(primary.vramUsedBytes ?? 0)
+        } else {
+            let s = await IOAcceleratorCache.shared.snapshot().values
+            temp = (s["Temperature(C)"] as? NSNumber)?.floatValue ?? (s["Temperature(C)"] as? Float) ?? 0
+            power = (s["Total Power(W)"] as? NSNumber)?.floatValue ?? (s["Total Power(W)"] as? Float) ?? 0
+            util = (s["Device Utilization %"] as? NSNumber)?.floatValue ?? 0
+            freq = (s["Core Clock(MHz)"] as? NSNumber)?.floatValue ?? 0
+            rawFan = (s["Fan Speed(RPM)"] as? NSNumber)?.floatValue ?? 0
+            vram = (s["inUseVidMemoryBytes"] as? NSNumber)?.floatValue ?? 0
+        }
         // Show the real reading whenever it is plausible.
         // The old temp<50 gate fabricated "0 RPM" for GPUs idling below 50 °C.
-        let fan   = (rawFan > 0 && rawFan < 10_000) ? rawFan : 0
+        let fan = (rawFan > 0 && rawFan < 10_000) ? rawFan : 0
 
         cachedGPUStats = (temp, power, util, vram, fan, freq, Date())
-        powerCache.setGPU(Double(power))
+        powerCache.setGPU(Double(power), entryID: primary?.id)
     }
 
     func getGPUTemp() async -> Float {
@@ -1819,8 +1872,8 @@ actor ProcessorModel {
     /// Also refreshes kext GPU data (selectors 27-30).
     func refreshPowerCache() async {
         loadMetric()              // updates powerCache.cpu via setCPU
-        await updateGPUStatsCache()  // updates powerCache.gpu via setGPU
         refreshKextGPUStats()    // updates gpuCache via kext selectors 27-30
+        await updateGPUStatsCache()  // updates powerCache.gpu via setGPU, filled from gpuCache
     }
 
     // MARK: - CPU Details (sysctl)

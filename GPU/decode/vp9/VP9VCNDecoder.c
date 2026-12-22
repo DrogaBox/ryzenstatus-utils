@@ -101,6 +101,10 @@ typedef struct {
   bool invalidated;
   CVPixelBufferRef
       lastFrame;  // retained shown frame of the chunk being decoded
+  VcnGeometry lastGeom;  // active and render size of that frame
+  // kVTDecompressionPropertyKey_PropagatePerFrameHDRDisplayMetadata set to
+  // false: no per-frame HDR metadata or stream geometry on the pictures.
+  bool noPerFrameHDR;  // under meta
   pthread_mutex_t lock;
   // What canAcceptFormatDescription reads, under meta. A decode holds lock
   // for as long as the GPU takes; meta is never held across a driver call.
@@ -331,6 +335,11 @@ static CFStringRef base_copy_debug_description(CMBaseObjectRef obj) {
                                   obj);
 }
 
+static State* state_of_object(CMBaseObjectRef obj) {
+  Storage* st = CMBaseObjectGetDerivedStorage(obj);
+  return st ? __atomic_load_n(&st->state, __ATOMIC_ACQUIRE) : NULL;
+}
+
 static OSStatus base_copy_property(CMBaseObjectRef obj, CFStringRef key,
                                    CFAllocatorRef alloc, void* out) {
   if (!key || !out) return kVTParameterErr;
@@ -340,11 +349,36 @@ static OSStatus base_copy_property(CMBaseObjectRef obj, CFStringRef key,
     *(CFTypeRef*)out = CFRetain(kCFBooleanTrue);
     return noErr;
   }
+  if (CFEqual(
+          key,
+          kVTDecompressionPropertyKey_PropagatePerFrameHDRDisplayMetadata)) {
+    State* s = state_of_object(obj);
+    if (!s) return kVTInvalidSessionErr;
+    pthread_mutex_lock(&s->meta);
+    bool off = s->noPerFrameHDR;
+    pthread_mutex_unlock(&s->meta);
+    *(CFTypeRef*)out = CFRetain(off ? kCFBooleanFalse : kCFBooleanTrue);
+    return noErr;
+  }
   return kVTPropertyNotSupportedErr;
 }
 
 static OSStatus base_set_property(CMBaseObjectRef obj, CFStringRef key,
                                   CFTypeRef value) {
+  if (!key) return kVTParameterErr;
+  if (CFEqual(
+          key,
+          kVTDecompressionPropertyKey_PropagatePerFrameHDRDisplayMetadata)) {
+    if (!value || CFGetTypeID(value) != CFBooleanGetTypeID())
+      return kVTParameterErr;
+    State* s = state_of_object(obj);
+    if (!s) return kVTInvalidSessionErr;
+    pthread_mutex_lock(&s->meta);
+    // True by default, as VideoToolbox documents it.
+    s->noPerFrameHDR = !CFBooleanGetValue((CFBooleanRef)value);
+    pthread_mutex_unlock(&s->meta);
+    return noErr;
+  }
   return kVTPropertyNotSupportedErr;
 }
 
@@ -463,6 +497,22 @@ static void on_output(void* ctx, CVPixelBufferRef frame, const VP9Parser* p,
   // that rule.
   if (s->lastFrame) CVPixelBufferRelease(s->lastFrame);
   s->lastFrame = CVPixelBufferRetain(frame);
+  memset(&s->lastGeom, 0, sizeof(s->lastGeom));
+  if (p) {
+    uint32_t rw = w, rh = h;
+    if (p->fh.show_existing_frame) {
+      const VP9Ref* r = &p->ref[p->fh.frame_to_show];
+      rw = r->render_width;
+      rh = r->render_height;
+    } else {
+      rw = p->fh.render_width;
+      rh = p->fh.render_height;
+    }
+    s->lastGeom.frameW = w;
+    s->lastGeom.frameH = h;
+    s->lastGeom.renderW = rw;
+    s->lastGeom.renderH = rh;
+  }
 }
 
 static double now_ms(void) {
@@ -605,7 +655,17 @@ static void decode_and_emit(State* s, VTVideoDecoderFrame frame,
     // The container first (start_session), then what color_space
     // names.
     vt_color_merge(&c, &s->fmtColor, &c);
+    pthread_mutex_lock(&s->meta);
+    bool noHDR = s->noPerFrameHDR;
+    pthread_mutex_unlock(&s->meta);
+    if (noHDR) {
+      c.has_hdr10plus = false;
+      c.has_dvrpu = false;
+    }
     vt_color_attach(out, &c);
+    // lastGeom is of the last shown frame: a hidden frame alone can have
+    // another size, so its picture gets no geometry.
+    vt_geometry_attach(out, noHDR || !shown ? NULL : &s->lastGeom);
   }
   double decode = now_ms() - started;
   // A sample with only a hidden frame carries another frame's time: it is
@@ -698,12 +758,24 @@ static OSStatus dec_copy_supported_properties(VTVideoDecoderRef dec,
       CFDictionaryCreate(NULL, k, v, 2, &kCFTypeDictionaryKeyCallBacks,
                          &kCFTypeDictionaryValueCallBacks);
   if (!hw) return kVTAllocationFailedErr;
+  const void* rwKeys[] = {kVTPropertyTypeKey, kVTPropertyReadWriteStatusKey};
+  const void* rwVals[] = {kVTPropertyType_Boolean,
+                          kVTPropertyReadWriteStatus_ReadWrite};
+  CFDictionaryRef rw =
+      CFDictionaryCreate(NULL, rwKeys, rwVals, 2, &kCFTypeDictionaryKeyCallBacks,
+                         &kCFTypeDictionaryValueCallBacks);
+  if (!rw) {
+    CFRelease(hw);
+    return kVTAllocationFailedErr;
+  }
   const void* keys[] = {
-      kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder};
-  const void* vals[] = {hw};
-  *out = CFDictionaryCreate(NULL, keys, vals, 1, &kCFTypeDictionaryKeyCallBacks,
+      kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+      kVTDecompressionPropertyKey_PropagatePerFrameHDRDisplayMetadata};
+  const void* vals[] = {hw, rw};
+  *out = CFDictionaryCreate(NULL, keys, vals, 2, &kCFTypeDictionaryKeyCallBacks,
                             &kCFTypeDictionaryValueCallBacks);
   CFRelease(hw);
+  CFRelease(rw);
   return *out ? noErr : kVTAllocationFailedErr;
 }
 

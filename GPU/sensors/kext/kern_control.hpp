@@ -83,6 +83,8 @@ gpuctl::Reply release(uint64_t client);
 bool closed(uint64_t client, uint32_t* closedFlag);
 // For ioreg.
 const char* writeText();
+// Why writing is off, with the card's own words when it is read only.
+const char* writeOffReason();
 struct WriteState {
   gpuctl::WriteOff off;
   bool armed, owned;

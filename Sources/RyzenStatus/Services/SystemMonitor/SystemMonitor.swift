@@ -99,6 +99,10 @@ struct SystemSnapshot {
     var gpuDevices: [GPUDeviceSnapshot] = []
     /// Readings from the optional GPUSensors.kext; nil without it.
     var gpuSensors: GPUSensorsSample?
+    /// AMD GPUs read from their IOAccelerator PerformanceStatistics when
+    /// GPUSensors.kext is not giving a reading (Polaris, Vega, RX 5000, or
+    /// RX 6000 without the kext).
+    var legacyGPUReadings: [AMDGPUReading] = []
     /// When `gpuSensors` was read (system uptime), so consumers can tell a
     /// fresh sample from one carried over between strides.
     var gpuSensorsTakenAt: TimeInterval?
@@ -269,6 +273,7 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
     /// The last GPUSensors.kext reading and when it was taken, bridged like
     /// the other temperatures so a stride-skipped tick does not blank it.
     private var gpuSensorsCache: (sample: GPUSensorsSample, at: TimeInterval)?
+    private var legacyGPUReadingsCache: [AMDGPUReading] = []
     /// Wake observer token — see invalidateTickBaseline().
     private var wakeObserver: Any?
     private var tickCount = 0
@@ -365,6 +370,7 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
             self.previousCoreTicksAt = nil
             // A reading from before the sleep is not current.
             self.gpuSensorsCache = nil
+            self.legacyGPUReadingsCache = []
         }
     }
 
@@ -1370,6 +1376,13 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
                 self.gpuSensorsCache = carried
                 next.gpuSensors = carried?.sample
                 next.gpuSensorsTakenAt = carried?.at
+                // The same one-second cached read the GPU section uses.
+                let legacy = AMDGPUPerformanceService.shared.readingsIfNeeded()
+                if legacy != self.legacyGPUReadingsCache {
+                    self.legacyGPUReadingsCache = legacy
+                    sampledAnything = true
+                }
+                next.legacyGPUReadings = legacy
             }
             if plan.needBatteryTemperature {
                 if temperatureDue {
@@ -1398,33 +1411,17 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
                 if gpuW > 0 { next.gpuPower = gpuW }
 
                 // Build GPU device snapshots from kext (selectors 27-30)
-                let gpuCount = ProcessorModel.shared.lastKextGPUCount
-                if gpuCount > 0 {
-                    let temps = ProcessorModel.shared.gpuCache.temperatures
-                    let powers = ProcessorModel.shared.gpuCache.powers
-                    let capabilities = ProcessorModel.shared.gpuCache.capabilities
-                    var devices: [GPUDeviceSnapshot] = []
-                    for i in 0..<gpuCount {
-                        let temp = i < temps.count ? temps[i] : 0
-                        let power = i < powers.count ? powers[i] : 0
-                        // Capabilities bitmap (selector 30), bit 0 = supportsPower.
-                        // Falls back to the power > 0 heuristic when the loaded
-                        // kext does not report capabilities (older kext without
-                        // selector 30 returns an empty array).
-                        let supportsPower = i < capabilities.count
-                            ? (capabilities[i] & 0x01) != 0
-                            : power > 0
-                        devices.append(GPUDeviceSnapshot(id: i, temperature: temp, power: power, supportsPower: supportsPower))
-                    }
+                let devices = ProcessorModel.shared.gpuCache.devices
+                if !devices.isEmpty {
                     next.gpuDevices = devices
 
                     // Use kext GPU temp/power as primary source (overrides IOAccelerator)
-                    if let d0 = devices.first {
-                        if d0.temperature > 0 {
-                            next.gpuTemperature = d0.temperature
+                    if let main = AMDKextGPUCards.main(of: devices, readingID: ProcessorModel.shared.lastGPUEntryID) {
+                        if main.temperature > 0 {
+                            next.gpuTemperature = main.temperature
                             gpuTemperatureRead = temperatureDue
                         }
-                        if d0.power > 0 { next.gpuPower = d0.power }
+                        if main.power > 0 { next.gpuPower = main.power }
                     }
                 }
             }

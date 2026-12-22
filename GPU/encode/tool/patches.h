@@ -208,6 +208,39 @@ bool async_make(const AsyncBuild* b, uint64_t image, uint64_t cave,
                 uint8_t outCave[kAsyncCaveLen],
                 uint8_t outSite[kAsyncSites][kAsyncMaxSite]);
 
+// ---- controls: HEVC intra refresh (off unless --encode-controls) ----
+// AppleGVAHEVCEncoder's VT property setter accepts three private keys and
+// stores the values in an allocated cave. A wrapper around the plug-in's
+// sub_A532 (the FFmpeg/VA config serializer) adds the intra refresh struct to
+// the encoder configuration id 3 request; the driver then sends VCN packet 0x10
+// (intra refresh) with the mode, offset and region size.
+enum {
+  kControlsBuildCount = 5,
+  kControlsCodeLen = 0x2E4,  // code page: setter stub, wrapper, original copy
+  kControlsDataOff = 0x1000, // data page: keys + values + CFStrings
+  kControlsDataLen = 0x1000,
+  kControlsWrapperOff = 0x180
+};
+typedef struct {
+  const char* macos;
+  const char* uuid;
+  uint32_t setterOff;     // the property setter entry
+  uint32_t setupOff;      // sub_A532 (config serializer)
+  uint32_t gotEqual;      // GOT slots of the plug-in
+  uint32_t gotNumGet;
+  uint32_t gotStrCreate;
+} ControlsBuild;
+const ControlsBuild* controls_build(const char* uuid);
+const ControlsBuild* controls_build_at(size_t i);
+// Checks that the image has the original setter and sub_A532 bytes at the
+// table offsets. false and *why on a mismatch.
+bool controls_check(const ControlsBuild* b, const uint8_t* image, size_t size,
+                    char* why, size_t whyLen);
+// Fills the two cave pages. false if a 32-bit branch does not fit.
+bool controls_make(const ControlsBuild* b, uint64_t image, uint64_t cave,
+                   uint8_t outCode[kControlsCodeLen],
+                   uint8_t outData[kControlsDataLen]);
+
 // ---- llrc: low-latency H.264 for chosen apps (off unless --llrc) ----
 // Two halves that work together, for the apps on the list only:
 //   client  in each process of such an app: VideoToolbox and VideoProcessing

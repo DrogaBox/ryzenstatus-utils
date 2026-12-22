@@ -44,6 +44,8 @@
 //      AV1 takes the stream's values before the format description's, VP9
 //      the format description's before the stream's, each value on its own;
 //      a picture with no colour from either loses what an earlier one left.
+//      A sample of only a hidden frame does not get the geometry of the last
+//      shown frame.
 //
 // usage: plugintest   (exit status 0 = pass)
 #include <CoreFoundation/CoreFoundation.h>
@@ -217,6 +219,11 @@ static int configureResult;
 #endif
 static CVPixelBufferRef picture;
 static bool hiddenOnly;  // the last decode decoded only a hidden frame
+#if defined(TEST_AV1)
+static AV1Parser fake_av1;
+#elif defined(TEST_VP9)
+static VP9Parser fake_vp9;
+#endif
 
 // Decodes running in the stand-in session; a session destroyed while one runs
 // sets destroyedWhileDecoding. A session is freed when it is destroyed, so a
@@ -273,7 +280,8 @@ int vcnav1_decode(VcnAV1* d, const uint8_t* tu, size_t size, int64_t tag,
   (void)size;
   fake_decode_begin(d);
   if (tu[0] == 5) slow_decode();
-  if (tu[0] == 1 || tu[0] == 2 || tu[0] == 5) fn(ctx, picture, NULL, tag);
+  if (tu[0] == 1 || tu[0] == 2 || tu[0] == 5)
+    fn(ctx, picture, &fake_av1, tag);
   hiddenOnly = tu[0] == 6;
   lastFailure = fake_failure(tu[0]);
   fake_decode_end();
@@ -368,7 +376,7 @@ int vcnvp9_decode(VcnVP9* d, const uint8_t* chunk, size_t size, int64_t tag,
   fake_decode_begin(d);
   if (chunk[0] == 5) slow_decode();
   if (chunk[0] == 1 || chunk[0] == 2 || chunk[0] == 5)
-    fn(ctx, picture, NULL, 16, 16, tag);
+    fn(ctx, picture, &fake_vp9, 16, 16, tag);
   hiddenOnly = chunk[0] == 6;
   lastFailure = fake_failure(chunk[0]);
   fake_decode_end();
@@ -661,6 +669,91 @@ static void color_tests(void) {
           has_name(kCVImageBufferYCbCrMatrixKey, NULL) &&
           has_bytes(kCVImageBufferMasteringDisplayColorVolumeKey, NULL, 24) &&
           has_bytes(kCVImageBufferContentLightLevelInfoKey, NULL, 4));
+
+  // Per-frame HDR metadata and stream geometry follow the standard VT
+  // property; it is on by default and a picture without them clears them.
+  static const uint8_t hpBytes[9] = {0xB5, 0x00, 0x3C, 0x00, 0x01,
+                                    0x04, 0x01, 0x40, 0x00};
+  static const uint8_t dvBytes[6] = {0x19, 0x01, 0x00, 0x00, 0x03, 0x00};
+#ifdef TEST_AV1
+  fake_av1.fh.UpscaledWidth = 16;
+  fake_av1.fh.FrameWidth = 16;
+  fake_av1.fh.FrameHeight = 16;
+  fake_av1.fh.RenderWidth = 32;
+  fake_av1.fh.RenderHeight = 16;
+#else
+  fake_vp9.fh.render_width = 32;
+  fake_vp9.fh.render_height = 16;
+#endif
+  vcn_color_clear(&streamColor);
+  streamColor.has_hdr10plus = true;
+  memcpy(streamColor.hdr10plus, hpBytes, sizeof(hpBytes));
+  streamColor.hdr10plus_len = sizeof(hpBytes);
+  streamColor.has_dvrpu = true;
+  memcpy(streamColor.dvrpu, dvBytes, sizeof(dvBytes));
+  streamColor.dvrpu_len = sizeof(dvBytes);
+  decode_with(none);
+  CFStringRef key = kVTDecompressionPropertyKey_PropagatePerFrameHDRDisplayMetadata;
+  CFTypeRef val = NULL;
+  OSStatus gs = base_copy_property((CMBaseObjectRef)dec, key, NULL, &val);
+  expect("per-frame HDR metadata and PAR are attached by default",
+         has_bytes(CFSTR("HDR10PlusData"), hpBytes, sizeof(hpBytes)) &&
+             has_bytes(CFSTR("DolbyVisionRPUData"), dvBytes, sizeof(dvBytes)) &&
+             gs == noErr && val == kCFBooleanTrue);
+  if (val) CFRelease(val);
+  CFDictionaryRef par = (CFDictionaryRef)CVBufferCopyAttachment(
+      picture, kCVImageBufferPixelAspectRatioKey, NULL);
+  expect("a render size of 32x16 on a 16x16 picture gives PAR 2:1", par &&
+             CFDictionaryGetValue(
+                 par, kCVImageBufferPixelAspectRatioHorizontalSpacingKey) &&
+             CFDictionaryGetValue(
+                 par, kCVImageBufferPixelAspectRatioVerticalSpacingKey));
+  if (par) CFRelease(par);
+  // The stand-in's shown and hidden frames share one buffer, so what the
+  // shown frame left on it is there when the hidden one is handed back.
+  CMSampleBufferRef hiddenAlone = sample(6);
+  dec_decode_frame(dec, NULL, hiddenAlone, 0, NULL);
+  CFRelease(hiddenAlone);
+  expect("a sample of only a hidden frame gets no geometry of the last shown one",
+         has_bytes(kCVImageBufferPixelAspectRatioKey, NULL, 0) &&
+             has_bytes(kCVImageBufferCleanApertureKey, NULL, 0));
+  CFDictionaryRef sup = NULL;
+  dec_copy_supported_properties(dec, &sup);
+  expect("the supported properties list it as read-write",
+         sup && CFDictionaryGetValue(sup, key));
+  if (sup) CFRelease(sup);
+  expect("the property refuses a value that is not a boolean",
+         base_set_property((CMBaseObjectRef)dec, key, CFSTR("no")) ==
+             kVTParameterErr);
+  expect("the property can be turned off",
+         base_set_property((CMBaseObjectRef)dec, key, kCFBooleanFalse) ==
+             noErr);
+  decode_with(none);
+  expect("off: no HDR10+, Dolby Vision or stream geometry on the picture",
+         has_bytes(CFSTR("HDR10PlusData"), NULL, 0) &&
+             has_bytes(CFSTR("DolbyVisionRPUData"), NULL, 0) &&
+             !CVBufferCopyAttachment(picture, kCVImageBufferPixelAspectRatioKey,
+                                     NULL));
+  expect("the property reads back off",
+         base_copy_property((CMBaseObjectRef)dec, key, NULL, &val) == noErr &&
+             val == kCFBooleanFalse);
+  if (val) CFRelease(val);
+  expect("the property can be turned on again",
+         base_set_property((CMBaseObjectRef)dec, key, kCFBooleanTrue) == noErr);
+  decode_with(none);
+  expect("on again: HDR10+ and Dolby Vision are back",
+         has_bytes(CFSTR("HDR10PlusData"), hpBytes, sizeof(hpBytes)) &&
+             has_bytes(CFSTR("DolbyVisionRPUData"), dvBytes, sizeof(dvBytes)));
+  vcn_color_clear(&streamColor);
+#ifdef TEST_AV1
+  memset(&fake_av1, 0, sizeof(fake_av1));
+#else
+  memset(&fake_vp9, 0, sizeof(fake_vp9));
+#endif
+  decode_with(none);
+  expect("a picture with no per-frame metadata clears HDR10+ and DV",
+         has_bytes(CFSTR("HDR10PlusData"), NULL, 0) &&
+             has_bytes(CFSTR("DolbyVisionRPUData"), NULL, 0));
   CFRelease(sdr);
   CFRelease(pqOnly);
   CFRelease(none);

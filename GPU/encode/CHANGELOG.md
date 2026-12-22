@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.5.4: optional HEVC intra refresh control
+
+The service has a new off-by-default `--encode-controls` switch for `watch` and `patch` (not written by `install.sh`). On the validated AppleGVAHEVCEncoder builds it patches the property setter and the config serializer, and accepts a small command in sentinel values of the public `AverageBitRate` property (top bits `0x5643`); ordinary bitrate values pass through unchanged. Only intra refresh (mode, offset and region) is wired. VCN 3 HEVC has no QP-map rate-control call in its data processor and no temporal-layer path in the plug-in or driver, and the private keys still return -12900.
+
+Tested on an RX 6800 XT with macOS 26.7.4 (25G429), 300 frames at 1080p: one IDR, no later IDR, and the stream changes with mode, offset and region. With the switch off the output is byte-identical to the unpatched encoder. The idea and the earlier VCN encode work are Izzy's.
+
+## 1.5.3: optional clock floor and encoder control probe
+
+The service has a new off-by-default `clock-floor` command. It requests the VCN clock floor with selector 258 on the video user client, checks the temperature while it holds the floor, releases the hold when the process exits, and keeps separate tables for Navi 21 and Navi 23. Unit tests use a mock transport and send no command to the GPU.
+
+`tests/controls_test.c` encodes a short clip through public VideoToolbox and checks the private temporal-layer, reference-buffer, QP-map and temporal setting results on AMD.
+
+## 1.5.2: low-latency H.264 on every stable build
+
+llrc knows all six builds now: 14.8.9 (23J631), 15.8.2/15.8.3 (24H232/24H241), 26.7.3 (25G342) and 26.7.4 (25G422, 25G429). Each has its own addresses, byte patterns and header slack, checked against the extracted images and covered by `tests/llrc_test.c`. Only 26.7.3 has run on a GPU; elsewhere `status` says which image differs.
+
 ## 1.5.1: macOS 26.7.4 final (25G429)
 
 - Kext: the HWLibs of 25G429 are the ones of 25G422 (`X6000HWLibs` `F8070234`, `X6800HWLibs`

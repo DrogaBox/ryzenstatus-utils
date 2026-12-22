@@ -153,6 +153,21 @@ enum GPUInstallerDMGTests {
         suite.expect(wrong.isEmpty, "every file of the parts matches SHA256SUMS: \(wrong)")
         suite.expect(links(under: parts).isEmpty, "the parts hold no links")
 
+        // Every plug-in and kext the installer offers is in the parts, and make-dmg.sh asks
+        // for each one too: a package built without its optional decoders does not ship.
+        let must = ["AV1", "VP9", "MPEG2", "VC1", "MPEG4", "JPEG"].map { "decode/build/\($0)VCNDecoder.bundle" }
+            + ["decode/build/VCNVTLoader.kext", "sensors/build/GPUSensors.kext", "jpeg/build/VCNJpeg.kext"]
+        let version = text(root, "GPU/encode/VERSION").trimmingCharacters(in: .whitespacesAndNewlines)
+        let absent = (must + ["encode/dist/VCNEncodeFix-\(version)/Kexts/VCNEncodeFloor.kext"]).filter { path in
+            let name = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+            return !present.contains("./\(path)/Contents/MacOS/\(name)") || !present.contains("./\(path)/Contents/Info.plist")
+        }
+        suite.expect(absent.isEmpty, "the parts hold every plug-in and kext that ships; missing: \(absent)")
+        let list = first("GPU_MUST_SHIP=\\(([^)]*)\\)", in: script) ?? ""
+        suite.expect(must.allSatisfy(list.contains) && list.contains("Kexts/VCNEncodeFloor.kext")
+                         && script.contains("for gpu_part in \"${GPU_MUST_SHIP[@]}\"; do"),
+                     "make-dmg.sh refuses parts without one of the plug-ins or kexts that ship")
+
         // The scripts and lists in the parts are the repository's: a change to them needs a
         // new zip (Tools/build-gpu-assets.sh), or the DMG would ship the old ones.
         let gpu = root.appendingPathComponent("GPU")

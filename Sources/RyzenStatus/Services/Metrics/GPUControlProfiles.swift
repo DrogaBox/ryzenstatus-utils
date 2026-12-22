@@ -539,10 +539,20 @@ enum GPUControlCardDevice {
         return (value as? NSNumber)?.uint32Value
     }
 
-    private static func deviceID(from entry: io_registry_entry_t, depth: Int) -> UInt32? {
+    static func deviceID(from entry: io_registry_entry_t, depth: Int = 4) -> UInt32? {
+        card(from: entry, depth: depth)?.deviceID
+    }
+
+    /// The AMD card at or above an entry: its PCI device id and the registry
+    /// entry id of its PCI node. Two cards of one model share the first and
+    /// never the second.
+    static func card(from entry: io_registry_entry_t, depth: Int = 4) -> (deviceID: UInt32, entryID: UInt64)? {
         if let id = number("device-id", of: entry) {
             // The node with the PCI ids: only an AMD card counts.
-            return number("vendor-id", of: entry) == amdVendor ? id : nil
+            var entryID: UInt64 = 0
+            guard number("vendor-id", of: entry) == amdVendor,
+                  IORegistryEntryGetRegistryEntryID(entry, &entryID) == KERN_SUCCESS else { return nil }
+            return (id, entryID)
         }
         guard depth > 0 else { return nil }
         var parent: io_registry_entry_t = 0
@@ -550,6 +560,6 @@ enum GPUControlCardDevice {
             return nil
         }
         defer { IOObjectRelease(parent) }
-        return deviceID(from: parent, depth: depth - 1)
+        return card(from: parent, depth: depth - 1)
     }
 }

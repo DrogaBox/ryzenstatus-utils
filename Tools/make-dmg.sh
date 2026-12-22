@@ -24,7 +24,7 @@ GPU_ZIP="ReleaseAssets/GPU-Package.zip"
 # Tools/build-gpu-assets.sh prints it; refresh it in the same commit as the zip.
 # The zip's own hash is not pinned: ditto stores modification times, so the same
 # files give another zip (the same lesson as the kext zip below).
-GPU_PAYLOAD_SUMS_SHA256="4bf4df497a42222d2302e65cc8e5b89f9be7bd4b657e712e4123aaed72b5d1c1"
+GPU_PAYLOAD_SUMS_SHA256="51ae2f312f2d1d2aeb9af1fbce05345f92cd1a6ea2f512eb4f75b9b395ea047b"
 STAGING=""
 WORK=""
 MOUNT=""
@@ -101,13 +101,13 @@ kext_source_fingerprint() {
         | xargs -0 shasum -a 256 | shasum -a 256 | awk '{print $1}'
 }
 KEXT_PAIR_SOURCES=(SMCAMDProcessor_Source/AMDRyzenCPUPowerManagement SMCAMDProcessor_Source/SMCAMDProcessor SMCAMDProcessor_Source/Config)
-KEXT_PAIR_SOURCE_SHA="d3c756ed1890c8d6451bc42abe5e33e06c037c7298b767674ccc3d478ad351f5"
+KEXT_PAIR_SOURCE_SHA="47c75916d2b70f967fea659cc5091b5b820194863a5d8f434db4c9015b6608be"
 KEXT_CCD_SOURCES=(SMCAMDProcessor_Source/AMDCCDScheduler/AMDCCDScheduler.cpp SMCAMDProcessor_Source/AMDCCDScheduler/Info.plist SMCAMDProcessor_Source/AMDCCDScheduler/build.sh)
 KEXT_CCD_SOURCE_SHA="4e70bbd76bc79329bdfa5505923d5fec5a3f65b33a5b9a8eefe4ebde5fa3d07d"
-KEXT_PIN_DRIVER_MACHO="e716320b9fa7d8bccefb78e02f7705fb84be839363704a8eb424c2c58f04037c"
-KEXT_PIN_DRIVER_PLIST="b95404e21722ae944e55c601ceada641a4cb19c15b4502df6e4c0609a69f8477"
-KEXT_PIN_PLUGIN_MACHO="a122ab8e357ec182cd26f0afd11f7b60d6bc25071566539eeebfbf0814789efe"
-KEXT_PIN_PLUGIN_PLIST="4221984d3c32fe0fc492f160b608229ed4356dfa904e78c9b1b21ef574f09640"
+KEXT_PIN_DRIVER_MACHO="df2173a6a1c1eb4fbd91a5ef1165610cda875ad31babb3a92d71771bc2faa784"
+KEXT_PIN_DRIVER_PLIST="b38aa50c8f4705e7ab9d09a497d4fe2a01ad0bc3b063e334f68508e11377450b"
+KEXT_PIN_PLUGIN_MACHO="9c095357346d15224e79478529b001942c917df209e459d8bf8f086d90373f44"
+KEXT_PIN_PLUGIN_PLIST="fd72cb38731d467831459dc833b3649bec9a028fd1ef9f6760ccf24b00b876e6"
 if [[ ! -d "$KEXT_DRIVER" || ! -d "$KEXT_PLUGIN" ]] && [[ -f "ReleaseAssets/AMDRyzenCPUPowerManagement-Kexts.zip" ]]; then
     # Structural pre-check: assert the archive's top level is exactly the two
     # kext bundles. Unlike a hash this never needs updating on a rebuild, and it
@@ -438,6 +438,37 @@ if [[ -n "$GPU_STALE" ]]; then
     echo "  zip with the GPU_PAYLOAD_SUMS_SHA256 it prints." >&2
     exit 1
 fi
+# Every plug-in and kext the installer offers must be in the parts. A package
+# built without the JPEG, MPEG-2, VC-1 and MPEG-4 decoders is consistent with its
+# own SHA256SUMS and its pin, so nothing above notices what it lacks.
+GPU_ENC="encode/dist/VCNEncodeFix-$(cat "$GPU_PARTS/encode/VERSION")"
+GPU_MUST_SHIP=(
+    decode/build/AV1VCNDecoder.bundle
+    decode/build/VP9VCNDecoder.bundle
+    decode/build/MPEG2VCNDecoder.bundle
+    decode/build/VC1VCNDecoder.bundle
+    decode/build/MPEG4VCNDecoder.bundle
+    decode/build/JPEGVCNDecoder.bundle
+    decode/build/VCNVTLoader.kext
+    sensors/build/GPUSensors.kext
+    jpeg/build/VCNJpeg.kext
+    "$GPU_ENC/Kexts/VCNEncodeFloor.kext"
+)
+GPU_MISSING=""
+for gpu_part in "${GPU_MUST_SHIP[@]}"; do
+    gpu_name="${gpu_part##*/}"
+    if [[ ! -f "$GPU_PARTS/$gpu_part/Contents/MacOS/${gpu_name%.*}" ]] \
+        || ! codesign --verify --strict "$GPU_PARTS/$gpu_part" 2>/dev/null; then
+        echo "    $gpu_part is missing or its signature does not verify" >&2
+        GPU_MISSING="1"
+    fi
+done
+if [[ -n "$GPU_MISSING" ]]; then
+    echo "✗ Error: $GPU_ZIP lacks parts that must ship." >&2
+    echo "  Rebuild it with Tools/build-gpu-assets.sh and commit the zip with the" >&2
+    echo "  GPU_PAYLOAD_SUMS_SHA256 it prints." >&2
+    exit 1
+fi
 mkdir "$STAGING/$GPU_FOLDER"
 GPU_APP="$STAGING/$GPU_FOLDER/$GPU_APP_NAME.app"
 ditto "$GPU_APP_BUILD" "$GPU_APP"
@@ -467,7 +498,6 @@ echo "  ✓ $GPU_FOLDER/$GPU_APP_NAME.app, parts verified against the pinned SHA
 # hand, with the license and notices that must travel with them (Lilu's BSD
 # 3-Clause, compiled into all three, is in NOTICE.md). Copied from the verified parts.
 mkdir -p "$STAGING/Kexts"
-GPU_ENC="encode/dist/VCNEncodeFix-$(cat "$GPU_PARTS/encode/VERSION")"
 for gpu_kext in sensors/build/GPUSensors.kext decode/build/VCNVTLoader.kext "$GPU_ENC/Kexts/VCNEncodeFloor.kext"; do
     ditto "$GPU_PARTS/$gpu_kext" "$STAGING/Kexts/${gpu_kext:t}"
     codesign --verify --deep --strict "$STAGING/Kexts/${gpu_kext:t}"

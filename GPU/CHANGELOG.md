@@ -2,6 +2,16 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Decoders 0.3.15, loader 1.1.3, encoding fix 1.5.4, GPU sensors 0.9.5 and VCNJpeg 1.0.3
+
+The video decoders 0.3.15 attach Dolby Vision RPU and HDR10+ metadata in AV1 and CleanAperture and pixel aspect ratio in AV1 and VP9 to each shown picture, and clear them when `PropagatePerFrameHDRDisplayMetadata` is false. The libaom and libvpx test vectors pass at 242 of 244 AV1 and 304 of 318 VP9 bit-exact, with 2 AV1 and 13 VP9 streams refused and one more VP9 stream, damaged on purpose, failing as expected. The loader kext 1.1.3 lists the new plug-in builds.
+
+The encoding fix 1.5.4 adds an off-by-default `--encode-controls` switch for HEVC intra refresh, using sentinel values on the public `AverageBitRate` property; QP map and temporal layers have no HEVC path and the private keys still return -12900. It also adds the optional `clock-floor` command with selector 258, covered by mock-transport unit tests only. On an RX 6800 XT with macOS 26.7.4 (25G429), 300 frames at 1080p had one IDR and no later IDR, and the switch-off output was byte-identical to the unpatched encoder. The low-latency H.264 table covers all six stable builds.
+
+GPU sensors 0.9.5 reads Polaris, Vega, Radeon VII and RX 5000 cards from PerformanceStatistics without GPUSensors.kext, keeps a start-up power window and ceiling per card, and rejects a MorePowerTool table outside it unless `-gpumpt` is set. Writes stay only on the RX 6800 XT and RX 6900 XT. VCNJpeg 1.0.3 knows five macOS builds; AMD kexts 3.46.1 read every Nuvoton NCT67xx chip and are packaged with these parts.
+
+The video prototypes in `GPU/extras/videotools` add HEVC with alpha and MV-HEVC stereo from ordinary VCN HEVC streams, and a GPU float DIS-like optical flow and interpolation engine on Metal with a C twin. Thanks to Izzy for the ideas and the reference work.
+
 ## Decoders 0.3.14 and loader 1.1.2: AV1 and VP9 pass the libaom and libvpx test vectors
 
 The decoders were run against the official test vectors of libaom and libvpx, 244 AV1 and 318
@@ -36,6 +46,18 @@ and checks each against `tools/diag/vectors-sha256.txt`; `tools/diag/decode.py -
 their MD5 lists, and counts a stream the decoder declines when the session is made as refused,
 not failed. `vtvp9test` reads libvpx's MD5 lists and decodes a file that ends inside a block up
 to its last complete one. The loader is 1.1.2 because it lists the new plug-ins.
+
+## Kexts 3.46.1, GPU sensors 0.9.5, VCNJpeg 1.0.3 and encoding fix 1.5.2
+
+Nothing in this entry was installed, loaded or run on a GPU. The checks are host tests, comparisons in IDA against the extracted kernel collections and code builds from this source.
+
+AMD kexts 3.46.1 read every Nuvoton NCT67xx chip that Linux nct6775 lists: the chip ID is read with its mask, fan mode comes from bits 7:4, the channel 7 check is kept, and the fan and voltage tables follow Linux. The GPU control command shows `(raised)` or `(lowered)` when the held power limit differs from the start-up one. Selector 96 checks the fan number before narrowing it. With several AMD GPUs, the fan curves follow the card that drives the display or has the fan sensors, never a Navi 24, an unsupported card, or a Navi 22 that drives no display.
+
+GPU sensors 0.9.5 keeps a start-up power window and an absolute ceiling per card, from the RX 6800 to Navi 23, and rejects a MorePowerTool table outside the window unless the Mac boots with `-gpumpt`. It reads the RX 6800 (73BF rev C3), RX 6900 XT XTXH (73AF), RX 6950 XT (73A5) and Navi 23 (73E0-73EF, 73FF) read-only, with the reason in the app. Writes stay open only on the RX 6800 XT and RX 6900 XT (73BF rev C0 and C1), where the write path was already proven. In IDA the write functions start the same in both libraries, but `set_power_limit`, `set_od_table` and `write_smc_table` use `+0x3f0` / `+0x3d0` in `AMDRadeonX6000HWLibs` and `+0x380` / `+0x360` in `AMDRadeonX6800HWLibs`; 14.8.9 has no local symbols for those functions. Those cards and builds stay read-only.
+
+VCNJpeg 1.0.3 knows 14.8.9 (23J631), 15.8.2 (24H232), 15.8.3 (24H241), 26.7.3 (25G342) and 26.7.4 (25G422, 25G429). The 14.8.9 library is stripped, so its table uses offsets checked in IDA and the kext hooks by address. The other builds keep the code and offsets of 26.7.3. Only 26.7.3 ran on a GPU; the other builds are `untested-on-gpu`.
+
+Encoding fix 1.5.2 extends the low-latency H.264 table to all six builds with their own byte patterns and addresses, checked in IDA and in `llrc_test` on the CPU. Only 26.7.3 ran on a GPU. Decoders stay at 0.3.13; the legacy MPEG-2, VC-1 and MPEG-4 decoders stay off on 14.8.9, 15.8.2 and 15.8.3 because their decode paths differ from 26.7.4.
 
 ## Decoders 0.3.13, loader 1.1.1, VCNJpeg 1.0.2 and encoding fix 1.5.1: macOS 26.7.4 final (25G429)
 

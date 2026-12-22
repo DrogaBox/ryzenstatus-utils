@@ -10,7 +10,7 @@
       "av1": false,
       "vp9": false,
       "legacy": false,
-      "jpeg": false,
+      "jpeg": "untested-on-gpu",
       "encode": true
     },
     {
@@ -21,7 +21,7 @@
       "av1": true,
       "vp9": true,
       "legacy": false,
-      "jpeg": false,
+      "jpeg": "untested-on-gpu",
       "encode": true
     },
     {
@@ -32,7 +32,7 @@
       "av1": "untested-on-gpu",
       "vp9": "untested-on-gpu",
       "legacy": false,
-      "jpeg": false,
+      "jpeg": "untested-on-gpu",
       "encode": true
     },
     {
@@ -76,7 +76,7 @@
       "av1": "untested-on-gpu",
       "vp9": "untested-on-gpu",
       "legacy": "untested-on-gpu",
-      "jpeg": false,
+      "jpeg": "untested-on-gpu",
       "encode": true
     },
     {

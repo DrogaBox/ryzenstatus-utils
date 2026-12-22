@@ -11,6 +11,10 @@
 #
 #   Tools/build-gpu-assets.sh
 #
+# The parts hold every plug-in and kext, the JPEG, MPEG-2, VC-1 and MPEG-4 decoders included:
+# Tools/make-dmg.sh refuses a zip without one of them. VCNVT_JPEG_DECODER=0 or
+# VCNVT_LEGACY_DECODERS=0 leaves those out, for a package that is not for the DMG.
+#
 # Then commit ReleaseAssets/GPU-Package.zip and, in the same commit, the new
 # GPU_PAYLOAD_SUMS_SHA256 in Tools/make-dmg.sh (this script prints it). The zip itself is not
 # pinned: ditto stores each file's modification time, so the same files give another zip.
@@ -32,6 +36,7 @@ cd "${0:A:h:h}"
 ROOT=$PWD
 G=$ROOT/GPU
 OUT=ReleaseAssets/GPU-Package.zip
+export VCNVT_JPEG_DECODER=${VCNVT_JPEG_DECODER:-1} VCNVT_LEGACY_DECODERS=${VCNVT_LEGACY_DECODERS:-1}
 STAGE=""
 CHECK=""
 cleanup() {
@@ -68,18 +73,18 @@ zsh $G/build.sh
 print "▸ Every symbol the kexts import exists here (GPU/tools/kextlinks.sh)"
 ENC=$G/encode/dist/VCNEncodeFix-$(cat $G/encode/VERSION)
 KEXTS=($G/sensors/build/GPUSensors.kext $G/decode/build/VCNVTLoader.kext $ENC/Kexts/VCNEncodeFloor.kext)
-# The JPEG plug-in and its kext ship only with VCNVT_JPEG_DECODER=1 (GPU/tools/package.sh).
+# GPU/tools/package.sh adds the JPEG plug-in and its kext only with VCNVT_JPEG_DECODER=1.
 JPEG=()
-if [[ ${VCNVT_JPEG_DECODER:-0} == 1 ]]; then
+if [[ $VCNVT_JPEG_DECODER == 1 ]]; then
   KEXTS+=($G/jpeg/build/VCNJpeg.kext)
   JPEG=($G/decode/build/JPEGVCNDecoder.bundle)
 fi
 zsh $G/tools/kextlinks.sh $KEXTS || fail "a kext imports a symbol this Mac's kernel and Lilu do not export"
 
 print "▸ Signatures"
-# The MPEG-2, VC-1 and MPEG-4 plug-ins ship only with VCNVT_LEGACY_DECODERS=1 (GPU/tools/package.sh).
+# GPU/tools/package.sh adds the MPEG-2, VC-1 and MPEG-4 plug-ins only with VCNVT_LEGACY_DECODERS=1.
 LEGACY=()
-[[ ${VCNVT_LEGACY_DECODERS:-0} == 1 ]] &&
+[[ $VCNVT_LEGACY_DECODERS == 1 ]] &&
   LEGACY=($G/decode/build/MPEG2VCNDecoder.bundle $G/decode/build/VC1VCNDecoder.bundle $G/decode/build/MPEG4VCNDecoder.bundle)
 for signed in $G/decode/build/AV1VCNDecoder.bundle $G/decode/build/VP9VCNDecoder.bundle $LEGACY $JPEG \
               $G/decode/build/lvprobe $G/decode/build/kextentry $KEXTS \

@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.95.12] — 2026-12-21 — kexts 3.46.1
+
+The app now reads 1.95.12 and comes with new kexts, so the ones on your EFI need an update this time: 3.46.1 for the AMD processor kexts, 0.9.5 for GPUSensors, 1.0.3 for VCNJpeg and 1.1.3 for the decoder loader.
+
+If you have a Polaris, Vega, Radeon VII or RX 5000 card, the app can now show its temperature, fan, clocks and load, and on most of them the power too. You don't need GPUSensors.kext for this: Apple's driver already publishes those numbers once a second and the app reads them. On Polaris and Vega 10 the power comes from the AMD processor kext, and Vega 12 and Radeon VII don't show it. I don't own any of these cards, so if you do, please tell me whether the values look right.
+
+The processor kexts now read every Nuvoton NCT67xx chip that Linux knows, so more boards should show their fans and voltages. If the power limit was raised or lowered from its start-up value, the app says so. With more than one AMD GPU, the fan curves follow the card that drives the display or has the fan sensors.
+
+GPUSensors now knows the normal power range of each RX 6000 card instead of using the RX 6800 XT range for all of them. Changing the power limit, clocks or fans still works only on the RX 6800 XT and RX 6900 XT, the two cards where it was tried. The others are read only, and the app says why. If you use a MorePowerTool table outside the normal range of your card, start the Mac with `-gpumpt`.
+
+The GPU video decoders are now 0.3.15. Dolby Vision and HDR10+ data in AV1 videos reaches the player with every frame. I checked it on eight test clips and on a real Dolby Vision profile 10 file. AV1 and VP9 videos with a crop or non-square pixels also carry that information now. The official test videos give the same results as in 1.95.11.
+
+The encoding fix is now 1.5.4. It has two new options, both off unless you turn them on from the command line. One spreads HEVC key frames over several pictures, which avoids the bitrate jumps that hurt live streaming. The other keeps the video engine from dropping to low clocks while it encodes. The first one was tested on an RX 6800 XT with 26.7.4; the second one has not run on a real card yet.
+
+The source also has new video tools to try, which are not part of the app. They make HEVC video with transparency and 3D video with the AMD encoder, and turn 24 fps video into 60 fps on the GPU. Thanks to Izzy for the video ideas and the reference work behind all this.
+
 ## [1.95.11] — 2026-12-18 — kexts 3.46.0
 
 The app now reads 1.95.11. The AMD processor kexts stay at 3.46.0, so the CPU kexts on your EFI need no change.

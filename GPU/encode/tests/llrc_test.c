@@ -65,19 +65,31 @@ static int gFails;
     }                      \
   } while (0)
 
-// Where the pieces are in each build (unslid; 26.7.3 read in IDA, 26.7.4 mapped
-// from it instruction by instruction), and the header slack there. Keyed by
-// the VideoToolbox UUID.
+// Where the pieces are in each build (unslid; checked against the extracted
+// images of all six stable builds), and the header slack there. Keyed by the
+// VideoToolbox UUID.
 typedef struct {
   const char* vt;
   uint64_t client[kLlrcClientSites];
   uint32_t textA, textB;  // __text's offset in AppleGVA's / the driver's __TEXT
 } Where;
 static const Where kWheres[] = {
+    {"8302B205-B77B-3775-BDE0-80D17E1AC060",
+     {0x7FF80F8CFEF0, 0x7FF90A3035AD},
+     0x1910,
+     0x1390},  // 14.8.9 (23J631)
+    {"BDE8B3B5-A5DD-309C-A9BC-CD116D0D6DF6",
+     {0x7FF812CD5B95, 0x7FF90E423538},
+     0xF40,
+     0x9E0},  // 15.8.2 / 15.8.3 (24H232 / 24H241)
     {"4D2D150C-A1D1-32EC-A6A8-13644471BE15",
      {0x7FF8158438D4, 0x7FF912F7F985},
      0xF40,
      0x9E0},  // 26.7.3 (25G342)
+    {"D9520D62-3FA5-368F-A563-CE92B319E44D",
+     {0x7FF8158448D4, 0x7FF912F87985},
+     0xF40,
+     0x9E0},  // 26.7.4 (25G422)
     {"77355447-71A9-3825-BC86-616EC46C91EC",
      {0x7FF8158468D4, 0x7FF912F89985},
      0xF40,

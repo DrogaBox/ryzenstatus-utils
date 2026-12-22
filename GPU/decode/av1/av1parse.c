@@ -1387,11 +1387,15 @@ static int tile_group(AV1Parser* p, const uint8_t* data, size_t sz,
   return 0;
 }
 
-// 5.8 metadata_obu, for the two HDR types; every other type is skipped. The
+// 5.8 metadata_obu, for the HDR types; every other type is skipped. The
 // payload is whatever the file holds: every read is checked against its size,
 // and a metadata OBU too short for its type changes nothing (it is not an
 // error: a damaged metadata OBU must not stop the pictures).
-enum { METADATA_TYPE_HDR_CLL = 1, METADATA_TYPE_HDR_MDCV = 2 };
+enum {
+  METADATA_TYPE_HDR_CLL = 1,
+  METADATA_TYPE_HDR_MDCV = 2,
+  METADATA_TYPE_ITUT_T35 = 4,
+};
 static uint32_t be(const uint8_t* d, int n) {
   uint32_t v = 0;
   for (int i = 0; i < n; i++) v = v << 8 | d[i];
@@ -1420,6 +1424,92 @@ static void metadata_obu(AV1Parser* p, const uint8_t* d, size_t n) {
     m->luminance_max = be(d + 16, 4);
     m->luminance_min = be(d + 20, 4);
     m->has_mdcv = true;
+  } else if (type == METADATA_TYPE_ITUT_T35) {
+    // Spec 5.8.2 / 6.7.2: country_code (1 byte; 0xFF then one more), then
+    // provider_code (2 bytes) and the provider's payload.
+    //
+    // The payload ends before the OBU trailing bits (5.3.4): a one bit and
+    // zeros to the end of the OBU, which for a whole-byte T.35 payload is a
+    // 0x80 byte and zero bytes after it. An OBU written without trailing bits
+    // keeps every byte.
+    size_t len = n;
+    while (len > 0 && d[len - 1] == 0) len--;
+    len = len > 0 && d[len - 1] == 0x80 ? len - 1 : n;
+    // SMPTE ST 2094-40 (HDR10+): country 0xB5, provider 0x003C, oriented
+    // 0x0001, app_id 0x04, app_ver 0x01, num_windows 1 (top two bits of byte 7
+    // equal 01), length 9..512 bytes.
+    if (len >= 9 && len <= AV1_MAX_HDR10PLUS_BYTES && d[0] == 0xB5 &&
+        d[1] == 0x00 && d[2] == 0x3C && d[3] == 0x00 && d[4] == 0x01 &&
+        d[5] == 0x04 && d[6] == 0x01 && (d[7] & 0xC0u) == 0x40u) {
+      memcpy(m->hdr10plus, d, len);
+      m->hdr10plus_len = len;
+      m->has_hdr10plus = true;
+      m->hdr10plus_shown = false;
+    } else if (n >= 7 && d[0] == 0xB5 && d[1] == 0x00 && d[2] == 0x3B) {
+      // Dolby Vision Profile 10 RPU in an ITU-T T.35 EMDF payload (ETSI TS
+      // 103 572): country 0xB5, provider 0x003B, oriented 0x00000800,
+      // emdf_version 0, key_id 6, payload_id payload (31, 6 + more, 1 + end),
+      // four zero flags, discard_unknown_payload 1, variable payload size
+      // (one or two 8-bit chunks, 1..1018 bytes), the RPU bytes, end
+      // payload_id 0, protection_length_primary 1, secondary 0 and 8 zero
+      // protection bits. The result is CoreMedia's: 0x19 prefix followed by
+      // the RPU with an emulation-prevention 0x03 inserted before 0x00..0x03
+      // after two 0x00 bytes.
+      BR b = {d + 1, n - 1, 0, false};
+      if (f(&b, 16) == 0x003Bu && f(&b, 32) == 0x00000800u && f(&b, 2) == 0 &&
+          f(&b, 3) == 6 && f(&b, 5) == 31 && f(&b, 5) == 6 && f(&b, 1) == 1 &&
+          f(&b, 5) == 1 && f(&b, 1) == 0 && f(&b, 1) == 0 && f(&b, 1) == 0 &&
+          f(&b, 1) == 0 && f(&b, 1) == 0 && f(&b, 1) == 1 && !b.overrun) {
+        uint32_t rpu_size = 0;
+        bool ok = false;
+        for (int iter = 0; iter < 4; iter++) {
+          uint32_t chunk = f(&b, 8);
+          uint32_t more = f(&b, 1);
+          if (b.overrun) break;
+          rpu_size += chunk;
+          if (!more) {
+            ok = true;
+            break;
+          }
+          if (rpu_size > 16u) break;
+          rpu_size = (rpu_size << 8) + 0x100u;
+        }
+        if (ok && rpu_size >= 1 && rpu_size <= 1018) {
+          uint8_t tmp[AV1_MAX_DVRPU_BYTES];
+          size_t out_n = 0;
+          tmp[out_n++] = 0x19;
+          int zeros = 0;
+          for (uint32_t i = 0; i < rpu_size; i++) {
+            uint8_t byte = (uint8_t)f(&b, 8);
+            if (b.overrun) {
+              ok = false;
+              break;
+            }
+            if (zeros == 2 && (byte & 0xFCu) == 0) {
+              if (out_n >= sizeof(tmp)) {
+                ok = false;
+                break;
+              }
+              tmp[out_n++] = 0x03;
+              zeros = 0;
+            }
+            if (out_n >= sizeof(tmp)) {
+              ok = false;
+              break;
+            }
+            tmp[out_n++] = byte;
+            zeros = byte == 0 ? zeros + 1 : 0;
+          }
+          if (ok && f(&b, 5) == 0 && f(&b, 2) == 1 && f(&b, 2) == 0 &&
+              f(&b, 8) == 0 && !b.overrun) {
+            memcpy(m->dvrpu, tmp, out_n);
+            m->dvrpu_len = out_n;
+            m->has_dvrpu = true;
+            m->dvrpu_shown = false;
+          }
+        }
+      }
+    }
   }
 }
 
@@ -1458,6 +1548,25 @@ bool av1_hdr_cll(const AV1HdrMetadata* m, uint8_t out[4]) {
   if (!m || !m->has_cll) return false;
   put_be(out, m->max_cll, 2);
   put_be(out + 2, m->max_fall, 2);
+  return true;
+}
+bool av1_hdr_hdr10plus(const AV1HdrMetadata* m, uint8_t* out, size_t cap,
+                       size_t* outLen) {
+  if (!m || !m->has_hdr10plus || m->hdr10plus_len == 0 ||
+      m->hdr10plus_len > AV1_MAX_HDR10PLUS_BYTES || !out ||
+      m->hdr10plus_len > cap)
+    return false;
+  memcpy(out, m->hdr10plus, m->hdr10plus_len);
+  if (outLen) *outLen = m->hdr10plus_len;
+  return true;
+}
+bool av1_hdr_dvrpu(const AV1HdrMetadata* m, uint8_t* out, size_t cap,
+                   size_t* outLen) {
+  if (!m || !m->has_dvrpu || m->dvrpu_len == 0 ||
+      m->dvrpu_len > AV1_MAX_DVRPU_BYTES || !out || m->dvrpu_len > cap)
+    return false;
+  memcpy(out, m->dvrpu, m->dvrpu_len);
+  if (outLen) *outLen = m->dvrpu_len;
   return true;
 }
 
@@ -1529,6 +1638,8 @@ static int parse_obus(AV1Parser* p, const uint8_t* data, size_t size,
         }
         if (p->fh.show_existing_frame) {
           p->have_frame_header = false;
+          p->hdr.hdr10plus_shown = true;
+          p->hdr.dvrpu_shown = true;
           if (!cb) return -1;
           int r = cb(ctx, p, AV1_PARSE_SHOW_EXISTING);
           if (r) return r;
@@ -1547,6 +1658,10 @@ static int parse_obus(AV1Parser* p, const uint8_t* data, size_t size,
           if (tile_group(p, payload + hb, obu_size - hb, &last)) return -1;
           if (last) {
             p->have_frame_header = false;
+            if (p->fh.show_frame) {
+              p->hdr.hdr10plus_shown = true;
+              p->hdr.dvrpu_shown = true;
+            }
             if (!cb) return -1;
             int r = cb(ctx, p, AV1_PARSE_FRAME_READY);
             if (r) return r;
@@ -1560,6 +1675,10 @@ static int parse_obus(AV1Parser* p, const uint8_t* data, size_t size,
         if (tile_group(p, payload, obu_size, &last)) return -1;
         if (last) {
           p->have_frame_header = false;
+          if (p->fh.show_frame) {
+            p->hdr.hdr10plus_shown = true;
+            p->hdr.dvrpu_shown = true;
+          }
           if (!cb) return -1;
           int r = cb(ctx, p, AV1_PARSE_FRAME_READY);
           if (r) return r;
@@ -1580,6 +1699,18 @@ int av1_parse_temporal_unit(AV1Parser* p, const uint8_t* data, size_t size,
                             AV1FrameCallback cb, void* ctx) {
   if (!p || (!data && size)) return -1;
   p->missing_ref = false;
+  // HDR10+ and Dolby Vision RPU belong to a frame: once a frame has been
+  // shown with one, a later temporal unit without its own has none.
+  if (p->hdr.hdr10plus_shown) {
+    p->hdr.has_hdr10plus = false;
+    p->hdr.hdr10plus_len = 0;
+    p->hdr.hdr10plus_shown = false;
+  }
+  if (p->hdr.dvrpu_shown) {
+    p->hdr.has_dvrpu = false;
+    p->hdr.dvrpu_len = 0;
+    p->hdr.dvrpu_shown = false;
+  }
   int r = parse_obus(p, data, size, cb, ctx);
   if (r) {
     // Never let a later tile group complete a frame whose header or tiles

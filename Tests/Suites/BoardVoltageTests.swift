@@ -107,6 +107,32 @@ enum BoardVoltageTests {
                      "ITE parts")
         suite.expect([0xC560, 0xD42B, 0xD802, 0xD806].allSatisfy { SuperIOVoltageFamily(chipID: $0) == .nuvoton },
                      "Nuvoton parts")
+        // Every Linux nct6775 id base and arbitrary steppings inside 0xFFF8.
+        let nuvotonIDs: [UInt16] = [
+            0xB470, 0xB477, 0xC330, 0xC337, 0xC450, 0xC457,
+            0xC560, 0xC567, 0xC800, 0xC807, 0xC910, 0xC917,
+            0xD120, 0xD127, 0xD280, 0xD281, 0xD282, 0xD283, 0xD284, 0xD287,
+            0xD2A0, 0xD2A7, 0xD350, 0xD357, 0xD420, 0xD427,
+            0xD428, 0xD429, 0xD42A, 0xD42B, 0xD42F, 0xD450, 0xD457,
+            0xD800, 0xD802, 0xD806, 0xD807, 0xC452,
+        ]
+        suite.expect(nuvotonIDs.allSatisfy { SuperIOVoltageFamily(chipID: $0) == .nuvoton },
+                     "every Linux NCT67XX id and stepping is recognized through the 0xFFF8 mask")
+        suite.expect(SuperIOVoltageFamily(chipID: 0xD418) == nil && SuperIOVoltageFamily(chipID: 0xD458) == nil
+                         && SuperIOVoltageFamily(chipID: 0xB478) == nil && SuperIOVoltageFamily(chipID: 0xC338) == nil,
+                     "ids outside the Linux NCT67XX ranges have no family")
+        let nuvotonNames: [UInt16: String] = [
+            0xB471: "Nuvoton NCT6775F", 0xC331: "Nuvoton NCT6776D/F",
+            0xC451: "Nuvoton NCT6106D", 0xD281: "Nuvoton NCT6116D",
+            0xD283: "Nuvoton NCT6126D", 0xD2A1: "Nuvoton NCT6122D/NCT6126D",
+            0xC561: "Nuvoton NCT6779D", 0xC801: "Nuvoton NCT6791D",
+            0xC912: "Nuvoton NCT6792D", 0xD122: "Nuvoton NCT6793D",
+            0xD353: "Nuvoton NCT6795D", 0xD421: "Nuvoton NCT6796D",
+            0xD429: "Nuvoton NCT6798D", 0xD452: "Nuvoton NCT6797D",
+            0xD801: "Nuvoton NCT6799D",
+        ]
+        suite.expect(nuvotonNames.allSatisfy { SuperIOVoltageFamily.chipName($0.key) == $0.value },
+                     "a stepping gets its Linux class name")
         suite.expect(SuperIOVoltageFamily(chipID: 0xB27F) == .nct668x && SuperIOVoltageFamily(chipID: 0xC732) == .nct668x
                          && SuperIOVoltageFamily(chipID: 0xD592) == .nct668x,
                      "NCT668X parts, NCT6687D included, by their masked id")
@@ -349,6 +375,8 @@ enum BoardVoltageTests {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let dir = root.appendingPathComponent("SMCAMDProcessor_Source/AMDRyzenCPUPowerManagement")
         guard let nct = try? String(contentsOf: dir.appendingPathComponent("SuperIO/ISSuperIONCT67XXFamily.hpp"), encoding: .utf8),
+              let nctModel = try? String(contentsOf: dir.appendingPathComponent("SuperIO/ISSuperIONCT67XXModel.hpp"), encoding: .utf8),
+              let nctCpp = try? String(contentsOf: dir.appendingPathComponent("SuperIO/ISSuperIONCT67XXFamily.cpp"), encoding: .utf8),
               let ite = try? String(contentsOf: dir.appendingPathComponent("SuperIO/ISSuperIOIT86XXEFamily.hpp"), encoding: .utf8),
               let base = try? String(contentsOf: dir.appendingPathComponent("SuperIO/ISSuperIOSMCFamily.hpp"), encoding: .utf8),
               let uc = try? String(contentsOf: dir.appendingPathComponent("AMDRyzenCPUPMUserClient.cpp"), encoding: .utf8),
@@ -362,6 +390,21 @@ enum BoardVoltageTests {
                          && nct.contains("0x488, 0x489, 0x48a, 0x48b, 0x48c, 0x48d, 0x48e, 0x48f,")
                          && nct.contains("0x470, 0x471 };"),
                      "Nuvoton inputs at bank 4 0x480-0x48F, then 0x470/0x471")
+        suite.expect(nctModel.contains("chipIntel & 0xFFF8")
+                         && ["0xC450", "0xD280", "0xD283", "0xD284", "0xD2A0", "0xB470",
+                             "0xC330", "0xC560", "0xC800", "0xC910", "0xD120", "0xD350",
+                             "0xD420", "0xD450", "0xD428", "0xD800"].allSatisfy { nctModel.contains($0) },
+                     "the NCT67XX model lists every Linux nct6775 id with the 0xFFF8 mask")
+        suite.expect(nctModel.contains("(modeReg >> 4) & 0x07") && nctModel.contains("modeReg & 0x0F")
+                         && nctCpp.contains("NCT67XXModel::fanAutoMode") && nctCpp.contains("manualModeValue"),
+                     "NCT fan mode is bits 7:4 on read, bits 3:0 preserved on manual write")
+        suite.expect(nctModel.contains("pinMasks(Kind kind")
+                         && nctModel.contains("Kind::NCT6796") && nctModel.contains("fan7")
+                         && nctModel.contains("pwm7") && nctCpp.contains("NCT67XXModel::pinMasks(kind, pins)"),
+                     "the pin check covers every Linux chip branch including channel 7")
+        suite.expect(!nctCpp.contains("if (*chipIntel == CHIP_NCT6799D)")
+                         && !nctCpp.contains("case CHIP_NCT6779D:"),
+                     "probe and constructor do not use an exact-id switch")
         suite.expect(ite.contains("0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2f, 0x2c, 0x2d, 0x2e };")
                          && ite.contains("kVOLTAGE_DOUBLED_MASK = (1u << 7) | (1u << 8) | (1u << 9);"),
                      "ITE inputs and its doubled 3VSB, VBAT, AVCC3")

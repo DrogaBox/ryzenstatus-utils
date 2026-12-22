@@ -874,8 +874,11 @@ final class FakeGPUControlKext: @unchecked Sendable {
         return body()
     }
 
+    /// The fake card is the RX 6800 XT: the kext checks its own window
+    /// (200-300 W, `cardWindow` in control_logic.hpp), not the wide range
+    /// the app uses to read a start-up value from any supported card.
     private static func bootPlausible(_ watts: UInt32) -> Bool {
-        watts >= UInt32(GPUControlWire.minBootW) && watts <= UInt32(GPUControlWire.maxBootW)
+        watts >= 200 && watts <= 300
     }
 
     private enum Route { case refuse(GPUControlReply), release, change }

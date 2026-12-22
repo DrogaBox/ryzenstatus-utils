@@ -14832,6 +14832,7 @@ struct MetricsTests {
                 ("NotchMascotRuntimeTests", NotchMascotRuntimeTests.run),
                 ("LeakHistoryTests", LeakHistoryTests.run),
                 ("GPUSensorsTests", GPUSensorsTests.run),
+                ("AMDLegacyGPUTests", AMDLegacyGPUTests.run),
                 ("BoardVoltageTests", BoardVoltageTests.run),
                 ("KextSelectorBoundsTests", KextSelectorBoundsTests.run),
                 ("AwdlActivityTests", AwdlActivityTests.run),

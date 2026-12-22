@@ -17,7 +17,7 @@ the parts installed. The second part is for whoever adds support for a new build
 | VCNVTLoader | your OpenCore EFI | Still there. It acts only if AMFI's function starts as it expects |
 | Encoding fix | the service in `/usr/local/libexec` and `/Library/LaunchDaemons`, the kext on your EFI | Still there. Both halves stay off on a build they were not validated for |
 | GPU sensors | your OpenCore EFI | Still there. It acts only if the driver's function starts as it expects |
-| JPEG decoder (optional) | the kext on your EFI, the plug-in on the system volume | The plug-in is gone like the decoders. The kext stays off: it knows 26.7.3 (25G342) only |
+| JPEG decoder (optional) | the kext on your EFI, the plug-in on the system volume | The plug-in is gone like the decoders. The kext stays off on a build it does not know; VCNJpeg 1.0.3 knows 14.8.9, 15.8.2, 15.8.3, 26.7.3 and 26.7.4 (25G422, 25G429) |
 
 **The decoders are lost.** `install/decoders.sh install` put them into a changed copy of
 the system volume and booted from a new snapshot of it. A macOS update writes a new system
@@ -278,14 +278,18 @@ as macOS for the readings both publish (see [testing.md](testing.md)).
 
 The kext knows the builds of its table: `jpeg/kext/hwlibs_expect.hpp` holds, for each one,
 the LC_UUID of `AMDRadeonX6000HWLibs` and `AMDRadeonX6000`, and the offset and first 16 bytes
-of the 20 functions it calls or routes. Each `AMDRadeonX6000` entry names the HWLibs entry of
-its own build, and the kext refuses a mix (`off: AMDRadeonX6000 and HWLibs come from different
-builds`). Today: 26.7.3 (25G342), read in IDA, and 26.7.4 (25G429), whose HWLibs has all
-11923 symbols at the same offsets with the same code as 26.7.3's (only pointers in the data
-differ) and whose two `AMDRadeonX6000` functions are the same code, the video context's moved
-by 12 bytes. `jpeg/kext/jpeg_layout.hpp` holds the offsets it reads
-inside the driver's objects. On another build it stays off (`off: AMDRadeonX6000HWLibs
-build not validated`), and the JPEG plug-in finds no decoder, so VideoToolbox uses Apple's.
+of the 18 library functions it calls or routes and the 2 power functions in `AMDRadeonX6000`. Each `AMDRadeonX6000`
+entry names the HWLibs entry of its own build, and the kext refuses a mix (`off:
+AMDRadeonX6000 and HWLibs come from different builds`). VCNJpeg 1.0.3 has 14.8.9 (23J631),
+15.8.2 (24H232) and 15.8.3 (24H241, same library as 15.8.2), 26.7.3 (25G342) and 26.7.4
+(25G422 and 25G429, same library). 15.8.2/15.8.3 and 26.7.4 keep the code of 26.7.3, with
+symbols at the same offsets; 14.8.9 has no local symbols, so its table uses offsets checked
+in IDA and the kext hooks by address. `jpeg/kext/jpeg_layout.hpp` holds the offsets it reads
+inside the driver's objects; all were checked in IDA for each build. On another build it
+stays off (`off: AMDRadeonX6000HWLibs build not validated`), and the JPEG plug-in finds no
+decoder, so VideoToolbox uses Apple's. Only 26.7.3 ran on a GPU (RX 6800 XT); the other
+builds are checked statically and their `jpeg` value in `install/validated-builds.json` is
+`"untested-on-gpu"`.
 
 Adding a build means reading the code that uses each function and offset again in that
 build's KDK (or kernel collection), regenerating the table with `jpeg/tools/gen_expect.py`,
@@ -293,7 +297,11 @@ and a run of `decode/tests/gpu/vtjpegtest` on a card. The table is regenerated i
 
 ```sh
 python3 jpeg/tools/gen_expect.py jpeg/kext/hwlibs_expect.hpp \
+  --build "14.8.9 (23J631)" kc=<SystemKernelExtensions.kc of 23J631> \
+  --build "15.8.2 (24H232)" kc=<SystemKernelExtensions.kc of 24H232> \
+  --build "15.8.3 (24H241)" kc=<SystemKernelExtensions.kc of 24H241> \
   --build "26.7.3 (25G342)" kc=<SystemKernelExtensions.kc of 25G342> \
+  --build "26.7.4 (25G422)" kc=<SystemKernelExtensions.kc of 25G422> \
   --build "26.7.4 (25G429)" kc=<SystemKernelExtensions.kc of 25G429>
 ```
 

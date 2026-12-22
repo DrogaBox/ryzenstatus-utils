@@ -425,7 +425,12 @@ struct GPUControlPageContent: View {
     /// read-only card shows nothing to change; that another program changed
     /// the GPU (security review S-5).
     private var stateDetail: String? {
-        if case .readOnlyCard? = input.state { return s.readOnlyDetail }
+        if case .readOnlyCard? = input.state {
+            if let reason = input.facts?.writeOffText, !reason.isEmpty {
+                return s.readOnlyDetail + " " + reason
+            }
+            return s.readOnlyDetail
+        }
         // Our own gpucontrol holding a curve is not news, and not a problem.
         if case .heldByOther? = input.state { return input.holderIsOwnTool ? nil : s.otherProgramChanged }
         guard case .writingOff(let reason, let text, let restart)? = input.state else { return nil }

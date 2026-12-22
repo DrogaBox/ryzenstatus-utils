@@ -12,12 +12,15 @@ public struct GPUDeviceSnapshot: Identifiable, Equatable {
     public let power: Double
     /// Whether this GPU supports power reading.
     public let supportsPower: Bool
+    /// The registry entry id of the card's PCI device; nil when it is not known.
+    public let registryEntryID: UInt64?
 
-    public init(id: Int, temperature: Double, power: Double, supportsPower: Bool) {
+    public init(id: Int, temperature: Double, power: Double, supportsPower: Bool, registryEntryID: UInt64? = nil) {
         self.id = id
         self.temperature = temperature
         self.power = power
         self.supportsPower = supportsPower
+        self.registryEntryID = registryEntryID
     }
 }
 

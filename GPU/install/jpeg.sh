@@ -1,8 +1,8 @@
 #!/bin/zsh
 # jpeg.sh - puts VCNJpeg.kext on your OpenCore EFI or takes it off, and checks whether it
 # works. VCNJpeg lets the JPEG and Motion JPEG plug-in (decoders.sh --jpeg) decode on the JPEG
-# block of the GPU; see jpeg/README.md. It is optional, off by default, and only for macOS
-# 26.7.3 (25G342) and 26.7.4 (25G429) on a Navi 21 card.
+# block of the GPU; see jpeg/README.md. It is optional, off by default, and only for the
+# macOS builds in jpeg/kext/hwlibs_expect.hpp (14.8.9 through 26.7.4) on a Navi 21 card.
 #
 #   install/jpeg.sh check [--json]                  look at this Mac; changes nothing, no sudo
 #   sudo install/jpeg.sh install [--efi diskNsM]    copy the kext and add its entry to
@@ -135,7 +135,7 @@ preflight() {
   case $JPEG_VALUE in
     true)            add_check jpeg-macos "macOS build" ok "$JPEG_BUILD" ;;
     untested-on-gpu) add_check jpeg-macos "macOS build" warn "$JPEG_BUILD: the kext was made for this build, but this version has not decoded on a GPU yet" ;;
-    *)               add_check jpeg-macos "macOS build" fail "${JPEG_BUILD:-unknown}: the kext only knows macOS 26.7.3 (25G342) and 26.7.4 (25G429) and would stay off"
+    *)               add_check jpeg-macos "macOS build" fail "${JPEG_BUILD:-unknown}: the kext does not know this macOS build and would stay off"
                      CAN_INSTALL=0 ;;
   esac
 

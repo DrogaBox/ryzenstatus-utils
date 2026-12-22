@@ -51,7 +51,7 @@ static void on_add(const struct mach_header* mh, intptr_t slide) {
     return;
   const char* want = getenv("VCN_ASYNC");
   bool async = want && !strcmp(want, "1");
-  setup(false, kPresetSpeed, true, async, false, false);
+  setup(false, kPresetSpeed, true, async, false, false, false);
   char msg[300];
   task_t self = mach_task_self();
   if (!gWide.available || do_wide(self, false, msg, sizeof(msg)) != 0) {

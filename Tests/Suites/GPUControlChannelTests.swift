@@ -873,8 +873,9 @@ enum GPUControlChannelTests {
         }
         // No start-up limit the kext believes: the kext opens nothing, so a
         // power value equal to what `status` shows as `bootW` is not taken as
-        // the way back; it ends as "closed", never "not confirmed".
-        for boot: UInt32 in [0, 350] {
+        // the way back; it ends as "closed", never "not confirmed". Outside
+        // every supported card's window (80-360 W across the cards).
+        for boot: UInt32 in [0, 361] {
             let h = Harness { $0.bootW = boot }
             h.engine.choose(.power(watts: boot == 0 ? 240 : boot))
             h.run(ms: 0)
@@ -1396,15 +1397,15 @@ enum GPUControlChannelTests {
     /// (`GPU/sensors/kext/control_logic.hpp`, GPUSensors 0.8.0) and compared
     /// with the app's, so a change on either side fails here.
     /// Not the power floor: since 0.8.0 the floor is the card's own
-    /// (`PowerRange`), and `kMinBootW` only checks the start-up read.
+    /// (`PowerRange`), and `kAnyMinBootW`/`kAnyMaxBootW` only check the start-up read.
     private static func kextConstants(_ suite: TestSuite) {
         let path = FileManager.default.currentDirectoryPath + "/GPU/sensors/kext/control_logic.hpp"
         let source = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
         suite.expect(!source.isEmpty, "S-6: GPU/sensors/kext/control_logic.hpp is read from the repo root")
         let mirrored: [(String, UInt64)] = [
             ("kChannelVersion", GPUControlWire.channelVersion),
-            ("kMaxBootW", UInt64(GPUControlWire.maxBootW)),
-            ("kMinBootW", UInt64(GPUControlWire.minBootW)),
+            ("kAnyMaxBootW", UInt64(GPUControlWire.maxBootW)),
+            ("kAnyMinBootW", UInt64(GPUControlWire.minBootW)),
             ("kStepW", UInt64(GPUControlWire.powerStepW)),
             ("kOd8GfxFloorMHz", UInt64(GPUControlWire.gfxFloorMHz)),
             ("kOd8DogHoldMs", GPUControlWire.od8DogHoldMs),
