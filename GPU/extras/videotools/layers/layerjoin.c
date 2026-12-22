@@ -192,6 +192,7 @@ typedef struct {
     int idc, level;      
     int soi;             
     int64_t dpb_minus1, reorder, latency; 
+    uint8_t ptl[12];     /* general_profile_tier_level, 96 bits, as coded */
 } vpsbody_t;
 
 static vpsbody_t vps_parse(const nal_t *v)
@@ -206,6 +207,8 @@ static vpsbody_t vps_parse(const nal_t *v)
     t.max_sub = (int)ru(&b, 3);
     t.nesting = (int)rb(&b);
     ru(&b, 16);
+    br_t raw = b;
+    for (size_t i = 0; i < sizeof(t.ptl); i++) t.ptl[i] = (uint8_t)ru(&raw, 8);
     ptl_read(&b, 1, t.max_sub, &t.idc, &t.level);
     t.soi = (int)rb(&b);
     
@@ -223,7 +226,27 @@ typedef struct {
     int dep10;           
     int w, h, chroma, bd;
     int idc, level;      
+    int conf[4];         /* conformance window offsets, stereo rep_format */
 } vpsext_t;
+
+/*
+ * profile_tier_level() of the second eye. Multiview Main (H.265 G.11.1.1):
+ * profile 6 and compatibility flag 6, the 12/10/8-bit, 4:2:2, 4:2:0 and
+ * lower-bit-rate constraint flags set. The source flags (progressive,
+ * interlaced, non-packed, frame-only) and the level stay as encoded.
+ */
+static void put_multiview_ptl(bw_t *w, const uint8_t *base_ptl)
+{
+    bput(w, base_ptl[0] >> 5, 3);        /* profile_space, tier */
+    bput(w, 6, 5);
+    bput(w, 1u << (31 - 6), 32);
+    bput(w, base_ptl[5] >> 4, 4);
+    bput(w, 0x1F, 5);                    /* max 12/10/8 bit, 4:2:2, 4:2:0 */
+    bput(w, 0, 3);                       /* monochrome, intra, one picture */
+    bput(w, 1, 1);                       /* lower bit rate */
+    bput(w, 0, 35);
+    bput(w, base_ptl[11], 8);
+}
 
 static uint8_t *vps_build(const nal_t *base_vps, const vpsext_t *e, size_t *out_n)
 {
@@ -237,16 +260,20 @@ static uint8_t *vps_build(const nal_t *base_vps, const vpsext_t *e, size_t *out_
     bput(&w, t.nesting, 1);
     bput(&w, 0xffff, 16);
     
-    bput(&w, 0, 2);           
-    bput(&w, 0, 1);           
-    bput(&w, e ? e->idc : 1, 5);  
-    bput(&w, 0x60000000, 32); 
-    bput(&w, 1, 1);           
-    bput(&w, 0, 1);           
-    bput(&w, 0, 1);           
-    bput(&w, 1, 1);           
-    bput(&w, 0, 43); bput(&w, 0, 1); 
-    bput(&w, (e && e->level) ? e->level : t.level, 8); 
+    if (e && !e->is_aux) {
+        for (size_t i = 0; i < sizeof(t.ptl); i++) bput(&w, t.ptl[i], 8);
+    } else {
+        bput(&w, 0, 2);           
+        bput(&w, 0, 1);           
+        bput(&w, e ? e->idc : 1, 5);  
+        bput(&w, 0x60000000, 32); 
+        bput(&w, 1, 1);           
+        bput(&w, 0, 1);           
+        bput(&w, 0, 1);           
+        bput(&w, 1, 1);           
+        bput(&w, 0, 43); bput(&w, 0, 1); 
+        bput(&w, (e && e->level) ? e->level : t.level, 8); 
+    }
     bput(&w, 1, 1);           
     bwe(&w, t.dpb_minus1);
     bwe(&w, t.reorder);
@@ -307,47 +334,50 @@ static uint8_t *vps_build(const nal_t *base_vps, const vpsext_t *e, size_t *out_
         bput(&w, 0, 1);     
         bput(&w, 0, 1);     
     } else {
-        
-        for (int i = 0; i < 16; i++) bput(&w, (i == 1), 1);
-        bput(&w, 2 - 1, 3); 
-        bput(&w, 1, 1);     
-        bput(&w, 1, 6);     
-        bput(&w, 1, 2);     
-        bput(&w, 1, 4);     
-        bput(&w, 0, 1);     
-        bput(&w, 1, 1);     
-        bput(&w, e ? e->dep10 : 1, 1); 
-        bput(&w, 0, 1);     
-        bput(&w, 0, 1);     
-        bput(&w, 1, 1);     
-        bwe(&w, 2);         
-        bput(&w, 1, 1);     
-        bput(&w, 0, 2); bput(&w, 0, 1); bput(&w, 1, 5);
-        bput(&w, 0x60000000, 32);
-        bput(&w, 1, 1); bput(&w, 0, 1); bput(&w, 0, 1); bput(&w, 1, 1);
-        bput(&w, 0, 43); bput(&w, 0, 1);
-        bput(&w, (e && e->level) ? e->level : t.level, 8);
-        bwe(&w, 0);         
-        bput(&w, 0, 2);     
-        bput(&w, 1, 2);     
-        bput(&w, 2, 2);     
-        bwe(&w, 0);         
+        /* MV-HEVC stereo, H.265 F.7.3.2.1.1. An independent second layer
+           (dep 0) carries two syntax elements a dependent one does not:
+           num_add_layer_sets and poc_lsb_not_present_flag. */
+        int dep = e ? e->dep10 : 1;
+        for (int i = 0; i < 16; i++) bput(&w, (i == 1), 1); /* ViewOrderIdx */
+        bput(&w, 0, 3);     /* dimension_id_len_minus1 */
+        bput(&w, 1, 1);     /* vps_nuh_layer_id_present_flag */
+        bput(&w, 1, 6);     /* layer_id_in_nuh[1] */
+        bput(&w, 1, 1);     /* dimension_id[1][0] */
+        bput(&w, 1, 4);     /* view_id_len */
+        bput(&w, 0, 1);     /* view_id_val[0], left */
+        bput(&w, 1, 1);     /* view_id_val[1], right */
+        bput(&w, (uint64_t)dep, 1); /* direct_dependency_flag[1][0] */
+        if (!dep) bwe(&w, 0);       /* num_add_layer_sets */
+        bput(&w, 0, 1);     /* vps_sub_layers_max_minus1_present_flag */
+        bput(&w, 0, 1);     /* max_tid_ref_present_flag */
+        bput(&w, 1, 1);     /* default_ref_layers_active_flag */
+        bwe(&w, 2);         /* vps_num_profile_tier_level_minus1 */
+        bput(&w, 1, 1);     /* vps_profile_present_flag[2] */
+        put_multiview_ptl(&w, t.ptl);
+        bwe(&w, 0);         /* num_add_olss */
+        bput(&w, 0, 2);     /* default_output_layer_idc: output both */
+        bput(&w, 1, 2);     /* profile_tier_level_idx[1][0] */
+        bput(&w, 2, 2);     /* profile_tier_level_idx[1][1] */
+        bwe(&w, 0);         /* vps_num_rep_formats_minus1 */
         bput(&w, e->w, 16); bput(&w, e->h, 16);
-        bput(&w, 1, 1);     
+        bput(&w, 1, 1);     /* chroma_and_bit_depth_vps_present_flag */
         bput(&w, e->chroma, 2);
         bput(&w, e->bd - 8, 4); bput(&w, e->bd - 8, 4);
-        bput(&w, 0, 1);     
-        bput(&w, 1, 1);     
-        bput(&w, 0, 1);     
-        bput(&w, 0, 1);     
-        bwe(&w, t.dpb_minus1); bwe(&w, t.reorder); bwe(&w, t.latency);
-        bwe(&w, t.dpb_minus1); bwe(&w, t.reorder); bwe(&w, t.latency);
-        bwe(&w, 0);         
-        bput(&w, 1, 1);     
-        bput(&w, 2, 2);     
-        bwe(&w, 0);         
-        bput(&w, 0, 1);     
-        bput(&w, 0, 1);     
+        int crop = e->conf[0] || e->conf[1] || e->conf[2] || e->conf[3];
+        bput(&w, (uint64_t)crop, 1); /* conformance_window_vps_flag */
+        if (crop) for (int i = 0; i < 4; i++) bwe(&w, e->conf[i]);
+        bput(&w, 1, 1);     /* max_one_active_ref_layer_flag */
+        bput(&w, 0, 1);     /* vps_poc_lsb_aligned_flag */
+        if (!dep) bput(&w, 0, 1);    /* poc_lsb_not_present_flag[1] */
+        bput(&w, 0, 1);     /* sub_layer_flag_info_present_flag */
+        bwe(&w, t.dpb_minus1); bwe(&w, t.dpb_minus1); /* one per layer */
+        bwe(&w, t.reorder); bwe(&w, t.latency);       /* one per set */
+        bwe(&w, 0);         /* direct_dep_type_len_minus2 */
+        bput(&w, (uint64_t)dep, 1); /* direct_dependency_all_layers_flag */
+        if (dep) bput(&w, 2, 2);    /* sample and motion prediction */
+        bwe(&w, 0);         /* vps_non_vui_extension_length */
+        bput(&w, 0, 1);     /* vps_vui_present_flag */
+        bput(&w, 0, 1);     /* vps_extension2_flag */
     }
     
     bput(&w, 1, 1);
@@ -610,6 +640,184 @@ static nal_t remap_sps(const nal_t *s, int new_layer, int new_id)
     return sps_remap_range(s, new_layer, new_id, 0, 0);
 }
 
+/* ---------- stereo SPS ---------- */
+
+/* Bit positions of the parts of an SPS that change between layers. */
+typedef struct {
+    int ext_form;               /* MultiLayerExtSpsFlag */
+    size_t rep, poc, dpb, tools; /* chroma..bit depth, POC length, DPB, rest */
+    size_t vui_flag;
+    int vui;
+    size_t sig, sig_end;        /* video_signal_type_present_flag and body */
+    size_t ext_flag;            /* sps_extension_present_flag */
+    int sig_present, video_format, full_range, colour_present;
+    int colour[3];
+    int w, h, chroma, bd, conf[4], ctb_log2;
+} spsmap_t;
+
+static size_t brpos(const br_t *b) { return b->bp * 8 + (size_t)b->b; }
+
+static void sps_map(const uint8_t *r, size_t rn, int layer, spsmap_t *m)
+{
+    memset(m, 0, sizeof(*m));
+    br_t b = { r, rn, 0, 0 };
+    ru(&b, 4);
+    int sub = (int)ru(&b, 3);
+    m->ext_form = layer > 0 && sub == 7;
+    if (!m->ext_form) {
+        if (sub != 0) die("SPS temporal sub-layers not supported");
+        rb(&b);
+        ptl_read(&b, 1, 0, NULL, NULL);
+    }
+    rue(&b);
+    m->rep = brpos(&b);
+    if (m->ext_form) {
+        if (rb(&b)) ru(&b, 8);
+        m->poc = brpos(&b);
+        rue(&b);
+        m->dpb = m->tools = brpos(&b);
+    } else {
+        m->chroma = (int)rue(&b);
+        if (m->chroma == 3) die("4:4:4 not supported");
+        m->w = (int)rue(&b); m->h = (int)rue(&b);
+        if (rb(&b)) for (int i = 0; i < 4; i++) m->conf[i] = (int)rue(&b);
+        m->bd = (int)rue(&b) + 8;
+        rue(&b);
+        m->poc = brpos(&b);
+        rue(&b);
+        m->dpb = brpos(&b);
+        rb(&b); rue(&b); rue(&b); rue(&b);
+        m->tools = brpos(&b);
+    }
+    m->ctb_log2 = 3 + (int)rue(&b);
+    m->ctb_log2 += (int)rue(&b);
+    rue(&b); rue(&b);
+    rue(&b); rue(&b);
+    if (rb(&b)) die("SPS scaling lists not supported");
+    rb(&b); rb(&b);
+    if (rb(&b)) die("PCM not supported");
+    spsinfo_t rps;
+    memset(&rps, 0, sizeof(rps));
+    rps.nb_st_rps = (int)rue(&b);
+    if (rps.nb_st_rps < 0 || rps.nb_st_rps > 64) die("bad nb_st_rps");
+    for (int i = 0; i < rps.nb_st_rps; i++)
+        rps.st_rps_numdelta[i] = rps_parse(&b, &rps, i, 0);
+    if (rb(&b)) die("long_term_ref_pics not supported");
+    rb(&b); rb(&b);
+    m->vui_flag = brpos(&b);
+    m->vui = rb(&b);
+    m->video_format = 5;
+    if (m->vui) {
+        if (rb(&b) && ru(&b, 8) == 255) ru(&b, 32);
+        if (rb(&b)) rb(&b);
+        m->sig = brpos(&b);
+        m->sig_present = rb(&b);
+        if (m->sig_present) {
+            m->video_format = (int)ru(&b, 3);
+            m->full_range = rb(&b);
+            m->colour_present = rb(&b);
+            if (m->colour_present)
+                for (int i = 0; i < 3; i++) m->colour[i] = (int)ru(&b, 8);
+        }
+        m->sig_end = brpos(&b);
+        if (rb(&b)) { rue(&b); rue(&b); }
+        ru(&b, 3);
+        if (rb(&b)) for (int i = 0; i < 4; i++) rue(&b);
+        if (rb(&b)) {
+            ru(&b, 32); ru(&b, 32);
+            if (rb(&b)) rue(&b);
+            if (rb(&b)) die("SPS HRD parameters not supported");
+        }
+        if (rb(&b)) { ru(&b, 3); for (int i = 0; i < 5; i++) rue(&b); }
+    }
+    m->ext_flag = brpos(&b);
+    if (m->ext_flag >= rn * 8) die("SPS too short");
+}
+
+static void copy_bits(bw_t *w, const uint8_t *r, size_t from, size_t to)
+{
+    for (size_t i = from; i < to; i++)
+        bput(w, (r[i / 8] >> (7 - (i % 8))) & 1, 1);
+}
+
+enum { SPS_BASE, SPS_MULTIVIEW, SPS_MULTIVIEW_EXT };
+
+/*
+ * Rewrite an SPS for one layer of a stereo stream, or back.
+ *   SPS_BASE           single-layer SPS, profile from ptl
+ *   SPS_MULTIVIEW      full SPS with the Multiview Main profile: the form
+ *                      H.265 F.7.4.3.2.1 requires for an independent layer
+ *   SPS_MULTIVIEW_EXT  sps_ext_or_max_sub_layers_minus1 = 7: the form it
+ *                      requires for a layer that depends on another; size,
+ *                      crop and DPB come from the VPS
+ * base supplies the size and DPB fields when s has the short form. With
+ * colour set, the VUI states a colour description (BT.709 when s has none)
+ * and colour returns it.
+ */
+static nal_t stereo_sps(const nal_t *s, const nal_t *base, int layer, int id,
+                        int form, int *colour)
+{
+    size_t rn, bn; uint8_t *r = to_rbsp(s->d, s->n, &rn);
+    uint8_t *q = to_rbsp(base->d, base->n, &bn);
+    spsmap_t m, bm;
+    sps_map(r, rn, s->layer, &m);
+    sps_map(q, bn, base->layer, &bm);
+    if (bm.ext_form) die("base layer SPS expected");
+    const uint8_t *g = m.ext_form ? q : r;
+    const spsmap_t *gm = m.ext_form ? &bm : &m;
+    uint8_t ptl[12];
+    for (size_t i = 0; i < sizeof(ptl); i++) ptl[i] = q[1 + i];
+
+    bw_t w; bwinit(&w);
+    copy_bits(&w, r, 0, 4);
+    if (form == SPS_MULTIVIEW_EXT) {
+        bput(&w, 7, 3);
+        bwe(&w, id);
+        bput(&w, 0, 1);      /* update_rep_format_flag */
+        copy_bits(&w, r, m.poc, m.dpb);
+    } else {
+        copy_bits(&w, q, 4, 8);
+        if (form == SPS_MULTIVIEW) put_multiview_ptl(&w, ptl);
+        else for (size_t i = 0; i < sizeof(ptl); i++) bput(&w, ptl[i], 8);
+        bwe(&w, id);
+        copy_bits(&w, g, gm->rep, gm->poc);
+        copy_bits(&w, r, m.poc, m.dpb);
+        copy_bits(&w, g, gm->dpb, gm->tools);
+    }
+    copy_bits(&w, r, m.tools, m.vui_flag);
+    if (!colour) {
+        copy_bits(&w, r, m.vui_flag, m.ext_flag);
+    } else {
+        for (int i = 0; i < 3; i++)
+            colour[i] = m.colour_present ? m.colour[i] : 1;
+        colour[3] = m.full_range;
+        bput(&w, 1, 1);
+        if (m.vui) copy_bits(&w, r, m.vui_flag + 1, m.sig);
+        else bput(&w, 0, 2); /* no aspect ratio, no overscan info */
+        bput(&w, 1, 1);
+        bput(&w, (uint64_t)m.video_format, 3);
+        bput(&w, (uint64_t)m.full_range, 1);
+        bput(&w, 1, 1);
+        for (int i = 0; i < 3; i++) bput(&w, (uint64_t)colour[i], 8);
+        if (m.vui) copy_bits(&w, r, m.sig_end, m.ext_flag);
+        else bput(&w, 0, 7);
+    }
+    if (form == SPS_BASE) {
+        bput(&w, 0, 1);
+    } else {
+        /* sps_multilayer_extension with inter_view_mv_vert_constraint_flag,
+           which G.11.1.1 requires to be 1 for the second view. */
+        bput(&w, 1, 1);
+        bput(&w, 0x40, 8);
+        bput(&w, 1, 1);
+    }
+    bput(&w, 1, 1);
+    size_t on = w.n + (w.b ? 1 : 0);
+    nal_t x = from_rbsp(33, layer, w.d, on);
+    free(w.d); free(r); free(q);
+    return x;
+}
+
 static nal_t remap_pps(const nal_t *p, int new_layer, int new_id, int new_sps_id)
 {
     size_t rn; uint8_t *r = to_rbsp(p->d, p->n, &rn);
@@ -788,10 +996,12 @@ static nal_t alpha_sei_build(void)
 }
 
 
+/* three_dimensional_reference_displays_info, H.265 G.14.2.3. The HEVC payload
+   type is 176; 51 is the number of the H.264 message. */
 static nal_t tdrdi_sei_build(int left_view, int right_view)
 {
     bw_t w; bwinit(&w);
-    bput(&w, 51, 8);
+    bput(&w, 176, 8);
     bw_t p; bwinit(&p);
     bwe(&p, 31);
     bput(&p, 0, 1);
@@ -802,6 +1012,7 @@ static nal_t tdrdi_sei_build(int left_view, int right_view)
     bput(&p, 0, 1);
     bput(&p, 0, 1);
     bput(&p, 0, 1);
+    if (bwnbits(&p) % 8) bput(&p, 1, 1); /* payload_bit_equal_to_one */
     size_t pn = p.n + (p.b ? 1 : 0);
     bput(&w, (uint64_t)pn, 8);
     for (size_t i = 0; i < pn; i++) bput(&w, p.d[i], 8);
@@ -950,7 +1161,8 @@ static int mode_join(const char *base_p, const char *mv_p, const char *out_p)
     return 0;
 }
 
-static int mode_simulcast(const char *l_p, const char *r_p, const char *out_p, int dep)
+static int mode_simulcast(const char *l_p, const char *r_p, const char *out_p, int dep,
+                          int *colour)
 {
     size_t ln, rn;
     nal_t *L = read_annexb(l_p, &ln);
@@ -970,8 +1182,26 @@ static int mode_simulcast(const char *l_p, const char *r_p, const char *out_p, i
     int ris0 = find_first(L, ln, 33, 0, 0);
     int rip0 = find_first(L, ln, 34, 0, 0);
     if (ris < 0 || rip < 0 || ris0 < 0 || rip0 < 0) die("missing parameter sets");
-    nal_t sps0 = sps_remap_range(&L[ris0], 0, 0, 0, 1);
-    nal_t sps1 = sps_remap_range(&R[ris], 1, 1, 0, 1);
+    spsmap_t ml, mr;
+    {
+        size_t xn; uint8_t *x = to_rbsp(L[ris0].d, L[ris0].n, &xn);
+        sps_map(x, xn, 0, &ml);
+        free(x);
+        x = to_rbsp(R[ris].d, R[ris].n, &xn);
+        sps_map(x, xn, 0, &mr);
+        free(x);
+    }
+    if (ml.w != mr.w || ml.h != mr.h || ml.chroma != mr.chroma ||
+        ml.bd != mr.bd || ml.ctb_log2 != mr.ctb_log2 ||
+        memcmp(ml.conf, mr.conf, sizeof(ml.conf)))
+        die("the two eyes differ in size, crop, bit depth or CTB size");
+    int cl[4], cr[4];
+    nal_t sps0 = stereo_sps(&L[ris0], &L[ris0], 0, 0, SPS_BASE, cl);
+    nal_t sps1 = stereo_sps(&R[ris], &L[ris0], 1, 1,
+                            dep ? SPS_MULTIVIEW_EXT : SPS_MULTIVIEW, cr);
+    if (memcmp(cl, cr, sizeof(cl)))
+        die("the two eyes differ in colour description or range");
+    if (colour) memcpy(colour, cl, sizeof(cl));
     nal_t pps1 = remap_pps(&R[rip], 1, 1, 1);
     
     vpsext_t e;
@@ -980,6 +1210,7 @@ static int mode_simulcast(const char *l_p, const char *r_p, const char *out_p, i
     e.dep10 = dep;
     e.w = w; e.h = h; e.chroma = chroma; e.bd = bd;
     e.level = lv; e.idc = 1;
+    memcpy(e.conf, ml.conf, sizeof(e.conf));
     size_t vn;
     uint8_t *vps = vps_build(&L[find_first(L, ln, 32, 0, 0)], &e, &vn);
     nal_t vps_nal = { vps, vn, 32, 0 };
@@ -1009,7 +1240,7 @@ static int mode_simulcast(const char *l_p, const char *r_p, const char *out_p, i
         ib++; im++;
     }
     fclose(o);
-    printf("layerjoin simulcast: VPS(ext, dep=%d) + SPS0/PPS0 left + SPS1/PPS1 right + SEI 51 + VCL interleaved\n", dep);
+    printf("layerjoin simulcast: VPS(ext, dep=%d) + SPS0/PPS0 left + SPS1/PPS1 right + SEI 176 + VCL interleaved\n", dep);
     return 0;
 }
 
@@ -1092,10 +1323,14 @@ static int mode_split(const char *in_p, const char *ob_p, const char *ol_p)
     int is1 = find_first(V, n, 33, 1, 0);
     int ip1 = find_first(V, n, 34, 1, 0);
     if (is1 < 0 || ip1 < 0) die("split: missing layer 1 SPS/PPS");
-    sps_info(&V[is1], &si);
+    int aux = vps_ext_is_aux(&V[find_first(V, n, 32, 0, 0)]);
+    int is0 = find_first(V, n, 33, 0, 0);
+    if (is0 < 0) die("split: missing layer 0 SPS");
+    nal_t own1 = aux == 0 ? stereo_sps(&V[is1], &V[is0], 0, 0, SPS_BASE, NULL)
+                          : remap_sps(&V[is1], 0, 0);
+    sps_info(&own1, &si);
     pps_info(&V[ip1], &pi);
     
-    int aux = vps_ext_is_aux(&V[find_first(V, n, 32, 0, 0)]);
     int src_idr_poc = (aux == 0) ? 1 : 0;
     int iv = find_first(V, n, 32, 0, 0);
     if (iv < 0) die("missing VPS");
@@ -1126,11 +1361,12 @@ static int mode_split(const char *in_p, const char *ob_p, const char *ol_p)
     put_nal(ol, &vps1, 1);
     for (size_t i = 0; i < n; i++) {
         if (V[i].layer != 1) continue;
-        if (V[i].type == 33) { nal_t x = remap_sps(&V[i], 0, 0); put_nal(ol, &x, 0); free(x.d); }
+        if (V[i].type == 33) put_nal(ol, &own1, 0);
         else if (V[i].type == 34) { nal_t x = remap_pps(&V[i], 0, 0, 0); put_nal(ol, &x, 0); free(x.d); }
         else if (nal_is_vcl(V[i].type)) { nal_t x = remap_slice(&V[i], 0, 0, &si, &pi, src_idr_poc, 0); put_nal(ol, &x, 0); free(x.d); }
         else put_nal(ol, &V[i], 0);
     }
+    free(own1.d);
     fclose(ob); fclose(ol);
     printf("layerjoin split: layer 0 -> %s; layer 1 (single layer) -> %s\n", ob_p, ol_p);
     return 0;
@@ -1143,7 +1379,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "join") && argc == 5)
         return mode_join(argv[2], argv[3], argv[4]);
     if (!strcmp(argv[1], "simulcast") && (argc == 5 || (argc == 6 && !strcmp(argv[5], "--dep"))))
-        return mode_simulcast(argv[2], argv[3], argv[4], argc == 6);
+        return mode_simulcast(argv[2], argv[3], argv[4], argc == 6, NULL);
     if (!strcmp(argv[1], "alpha") && argc == 5)
         return mode_alpha(argv[2], argv[3], argv[4]);
     if (!strcmp(argv[1], "split") && argc == 5)
@@ -1161,9 +1397,10 @@ int join_alpha_streams(const char *color_hevc, const char *alpha_hevc, const cha
 {
     return mode_alpha(color_hevc, alpha_hevc, out_hevc);
 }
-int join_stereo_streams(const char *left_hevc, const char *right_hevc, const char *out_hevc, int dep)
+int join_stereo_streams(const char *left_hevc, const char *right_hevc, const char *out_hevc, int dep,
+                        int colour[4])
 {
-    return mode_simulcast(left_hevc, right_hevc, out_hevc, dep);
+    return mode_simulcast(left_hevc, right_hevc, out_hevc, dep, colour);
 }
 int split_layers(const char *in_hevc, const char *out_base, const char *out_layer1)
 {

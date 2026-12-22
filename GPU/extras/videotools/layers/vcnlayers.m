@@ -31,10 +31,11 @@
 #include <stdio.h>
 
 extern int join_alpha_streams(const char *, const char *, const char *);
-extern int join_stereo_streams(const char *, const char *, const char *, int);
+extern int join_stereo_streams(const char *, const char *, const char *, int, int *);
 extern int split_layers(const char *, const char *, const char *);
 extern int mov_write_alpha(const char *, const char *, int);
-extern int mov_write_stereo(const char *, const char *, int, int, int, int);
+extern int mov_write_stereo(const char *, const char *, int, int, int, int,
+                            const int *);
 
 static void fail(NSString *msg)
 {
@@ -715,11 +716,12 @@ int main(int argc, char **argv)
             if (600 % f) fail(@"fps must divide 600");
             NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:
                 [NSString stringWithFormat:@"vcnlayers-join-%@.hevc", NSUUID.UUID.UUIDString]];
+            int colour[4] = {1, 1, 1, 0};
             int rc = join_stereo_streams(pos[0].UTF8String, pos[1].UTF8String,
-                                         tmp.UTF8String, 0);
+                                         tmp.UTF8String, 0, colour);
             if (rc == 0)
                 rc = mov_write_stereo(tmp.UTF8String, pos[2].UTF8String, f,
-                                      baseline, dadj, hfov_milli);
+                                      baseline, dadj, hfov_milli, colour);
             [[NSFileManager defaultManager] removeItemAtPath:tmp error:nil];
             return rc;
         }
@@ -834,11 +836,12 @@ int main(int argc, char **argv)
             rc = join_alpha_streams(p1.UTF8String, p2.UTF8String, pj.UTF8String);
             if (rc == 0) rc = mov_write_alpha(pj.UTF8String, outPath.UTF8String, f);
         } else {
+            int colour[4] = {1, 1, 1, 0};
             rc = join_stereo_streams(p1.UTF8String, p2.UTF8String,
-                                     pj.UTF8String, 0);
+                                     pj.UTF8String, 0, colour);
             if (rc == 0)
                 rc = mov_write_stereo(pj.UTF8String, outPath.UTF8String, f,
-                                      baseline, dadj, hfov_milli);
+                                      baseline, dadj, hfov_milli, colour);
         }
         if (keep.length) {
             printf("vcnlayers: kept streams in %s\n", work.UTF8String);

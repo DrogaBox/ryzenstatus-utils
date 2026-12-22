@@ -48,16 +48,21 @@ if (( have_ffmpeg )); then
 fi
 
 # MV-HEVC stereo (simulcast): two eye layers, lhvC + vexu + hfov boxes.
+clang -O2 -Wall -Wextra -fobjc-arc check_stereo.m -framework Foundation \
+    -framework AVFoundation -framework CoreMedia -framework CoreVideo \
+    -o "$TMP/check_stereo"
 "$BIN" stereo testdata/left testdata/right "$TMP/stereo.mov" --fps=12 \
     --bitrate=600000 --keyint=4 --keep="$TMP/stereo_work" >"$TMP/stereo.log"
 [[ -s "$TMP/stereo.mov" ]] || fail "stereo MOV not written"
 [[ -s "$TMP/stereo_work/left.hevc" && -s "$TMP/stereo_work/right.hevc" ]] || fail "stereo streams missing"
-for tag in hvc1 lhvC vexu hfov; do
+for tag in hvc1 lhvC colr vexu proj hfov; do
     LC_ALL=C grep -aq "$tag" "$TMP/stereo.mov" || fail "stereo MOV lacks $tag"
 done
+"$TMP/check_stereo" "$TMP/stereo.mov" || fail "stereo MOV does not read as stereo MV-HEVC"
 "$BIN" join-stereo "$TMP/stereo_work/left.hevc" "$TMP/stereo_work/right.hevc" \
     "$TMP/stereo_join.mov" --fps=12 >/dev/null
 [[ -s "$TMP/stereo_join.mov" ]] || fail "join-stereo MOV not written"
+"$TMP/check_stereo" "$TMP/stereo_join.mov" || fail "join-stereo MOV does not read as stereo MV-HEVC"
 if (( have_ffmpeg )); then
     left_sep=$(ffmpeg -v error -f hevc -i "$TMP/stereo_work/left.hevc" \
         -pix_fmt yuv420p -f rawvideo - | md5raw)
@@ -70,6 +75,25 @@ if (( have_ffmpeg )); then
     l=$(ffmpeg -v error -f hevc -i "$TMP/stereo_l.hevc" -pix_fmt yuv420p -f rawvideo - | md5raw)
     r=$(ffmpeg -v error -f hevc -i "$TMP/stereo_r.hevc" -pix_fmt yuv420p -f rawvideo - | md5raw)
     [[ $l == "$left_sep" && $r == "$right_sep" ]] || fail "split stereo views differ"
+    # The same layers with a declared dependency (short SPS form).
+    clang -O2 -Wall -Wextra layerjoin.c -o "$TMP/layerjoin"
+    clang -O2 -Wall -Wextra movwrite.c -o "$TMP/movwrite"
+    "$TMP/layerjoin" simulcast "$TMP/stereo_work/left.hevc" \
+        "$TMP/stereo_work/right.hevc" "$TMP/dep.hevc" --dep >/dev/null
+    "$TMP/movwrite" stereo "$TMP/dep.hevc" "$TMP/dep.mov" --fps=12 >/dev/null
+    "$TMP/check_stereo" "$TMP/dep.mov" || fail "dependent-layer MOV does not read as stereo MV-HEVC"
+    "$TMP/layerjoin" split "$TMP/dep.hevc" "$TMP/dep_l.hevc" "$TMP/dep_r.hevc" >/dev/null
+    dl=$(ffmpeg -v error -f hevc -i "$TMP/dep_l.hevc" -pix_fmt yuv420p -f rawvideo - | md5raw)
+    dr=$(ffmpeg -v error -f hevc -i "$TMP/dep_r.hevc" -pix_fmt yuv420p -f rawvideo - | md5raw)
+    [[ $dl == "$left_sep" && $dr == "$right_sep" ]] || fail "split dependent-layer views differ"
+    # A multiview decoder must get both eyes out of the MOV itself.
+    if ffmpeg -hide_banner -h decoder=hevc 2>/dev/null | grep view_ids >/dev/null; then
+        for mov in stereo dep; do
+            vr=$(ffmpeg -v error -i "$TMP/$mov.mov" -map 0:v:view:1 \
+                -pix_fmt yuv420p -f rawvideo - | md5raw)
+            [[ $vr == "$right_sep" ]] || fail "$mov MOV: right eye differs from separate decode"
+        done
+    fi
     # Two eye videos as input (AVFoundation reader path).
     "$BIN" stereo "$TMP/alpha.mov" "$TMP/alpha.mov" "$TMP/stereo_video.mov" \
         --fps=12 --bitrate=600000 --keyint=4 >/dev/null
