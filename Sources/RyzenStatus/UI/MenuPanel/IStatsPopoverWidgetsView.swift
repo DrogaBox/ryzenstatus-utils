@@ -221,6 +221,15 @@ struct IStatsPopoverWidgetsView: View {
         // The lists used to read only when they appeared, so they showed
         // whatever ran while the panel opened. The monitor's beat keeps them
         // current, and only while the panel is on this section.
+        .onReceive(monitor.resumedAfterPause) {
+            cpuProcesses = []
+            memProcesses = []
+            gpuProcesses = []
+            // The panel says which section it shows only after it opened, so
+            // the readings that follow this would leave the lists for the
+            // next tick.
+            refreshProcesses(force: true)
+        }
         .onReceive(monitor.$snapshot) { _ in
             refreshProcesses()
         }
