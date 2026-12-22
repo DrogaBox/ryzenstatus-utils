@@ -4,7 +4,7 @@
 
 The app now reads 1.95.12 and comes with new kexts, so the ones on your EFI need an update this time: 3.46.1 for the AMD processor kexts, 0.9.5 for GPUSensors, 1.0.3 for VCNJpeg and 1.1.3 for the decoder loader.
 
-If you have a Polaris, Vega, Radeon VII or RX 5000 card, the app can now show its temperature, power, fan, clocks and load. You don't need GPUSensors.kext for this: Apple's driver already publishes those numbers once a second and the app reads them. I don't own any of these cards, so if you do, please tell me whether the values look right.
+If you have a Polaris, Vega, Radeon VII or RX 5000 card, the app can now show its temperature, fan, clocks and load, and on most of them the power too. You don't need GPUSensors.kext for this: Apple's driver already publishes those numbers once a second and the app reads them. On Polaris and Vega 10 the power comes from the AMD processor kext, and Vega 12 and Radeon VII don't show it. I don't own any of these cards, so if you do, please tell me whether the values look right.
 
 The processor kexts now read every Nuvoton NCT67xx chip that Linux knows, so more boards should show their fans and voltages. If the power limit was raised or lowered from its start-up value, the app says so. With more than one AMD GPU, the fan curves follow the card that drives the display or has the fan sensors.
 
