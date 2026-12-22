@@ -24,8 +24,17 @@ final class PanelMonitorFeed: ObservableObject {
 
     @Published private(set) var snapshot: SystemSnapshot
 
+    /// Sent before the first snapshot of an opening that comes after a pause
+    /// longer than `keepsListsFor`. The sections drop their process lists on
+    /// it: nothing refreshed them meanwhile, and measuring again takes from a
+    /// moment to several seconds, with the old names and rates on screen.
+    let resumedAfterPause = PassthroughSubject<Void, Never>()
+    /// A quick reopen keeps the lists.
+    static let keepsListsFor: TimeInterval = 10
+
     private let monitor: SystemMonitor
     private var surfaces = 0
+    private var pausedAt: Date?
     private var subscription: AnyCancellable?
 
     init(monitor: SystemMonitor = .shared) {
@@ -37,9 +46,10 @@ final class PanelMonitorFeed: ObservableObject {
     var isLive: Bool { subscription != nil }
 
     /// A surface is about to show the sections. Paired with `surfaceHidden`.
-    func surfaceShown() {
+    func surfaceShown(now: Date = Date()) {
         surfaces += 1
         guard subscription == nil else { return }
+        if let pausedAt, now.timeIntervalSince(pausedAt) > Self.keepsListsFor { resumedAfterPause.send() }
         // What changed while nothing showed it is not news to animate.
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
@@ -49,9 +59,11 @@ final class PanelMonitorFeed: ObservableObject {
         subscription = monitor.$snapshot.dropFirst().sink { [weak self] in self?.snapshot = $0 }
     }
 
-    func surfaceHidden() {
+    func surfaceHidden(now: Date = Date()) {
         surfaces = max(0, surfaces - 1)
-        if surfaces == 0 { subscription = nil }
+        guard surfaces == 0, subscription != nil else { return }
+        subscription = nil
+        pausedAt = now
     }
 }
 

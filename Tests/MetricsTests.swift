@@ -14897,6 +14897,7 @@ struct MetricsTests {
                 ("SmoothScrollGlideTests", SmoothScrollGlideTests.run),
                 ("SingleInstanceTests", SingleInstanceTests.run),
                 ("IdleCostTests", IdleCostTests.run),
+                ("PanelReopenTests", PanelReopenTests.run),
                 ("SingleInstanceHandOverTests", SingleInstanceHandOverTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }

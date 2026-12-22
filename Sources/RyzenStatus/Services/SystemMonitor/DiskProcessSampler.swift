@@ -17,15 +17,20 @@ struct DiskProcessDeltaTracker {
     private var previous: [pid_t: DiskProcessTotals] = [:]
     private var previousTime: TimeInterval?
 
+    /// Past this the last call is no baseline: with the panel closed nobody
+    /// asks, and the first rates of the next opening would be the average of
+    /// all that time. The per-app GPU use has the same limit.
+    static let maximumGap: TimeInterval = 30
+
     /// Read and write rates in bytes per second since the last call, or nil on
-    /// the first call and when no time has passed.
+    /// the first call, when no time has passed and after `maximumGap`.
     mutating func rates(_ totals: [pid_t: DiskProcessTotals],
                         at time: TimeInterval) -> [pid_t: (read: Double, write: Double)]? {
         defer {
             previous = totals
             previousTime = time
         }
-        guard let previousTime, time > previousTime else { return nil }
+        guard let previousTime, time > previousTime, time - previousTime < Self.maximumGap else { return nil }
         let elapsed = time - previousTime
         var rates: [pid_t: (read: Double, write: Double)] = [:]
         for (pid, now) in totals {

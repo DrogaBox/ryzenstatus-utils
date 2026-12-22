@@ -61,6 +61,10 @@ struct NetworkSection: View {
             refreshAppRows(force: true, delay: 0.2)
             updateAwdlWatching(onScreen: true)
         }
+        .onReceive(monitor.resumedAfterPause) {
+            appRows = []
+            appRowsLoading = true
+        }
         .onReceive(monitor.$snapshot) { _ in
             refreshAppRows(force: false, delay: 0.2)
         }

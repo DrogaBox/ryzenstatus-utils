@@ -72,6 +72,10 @@ struct DiskSection: View {
             refreshNetworkVolumes()
             refreshAppRows(force: true)
         }
+        .onReceive(monitor.resumedAfterPause) {
+            appRows = []
+            appRowsLoading = true
+        }
         .onReceive(monitor.$snapshot) { _ in
             refreshNetworkVolumes()
             refreshAppRows(force: false)

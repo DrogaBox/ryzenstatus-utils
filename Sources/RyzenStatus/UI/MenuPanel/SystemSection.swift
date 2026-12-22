@@ -100,6 +100,10 @@ struct SystemSection: View {
             }
             .panelCard()
         }
+        .onReceive(monitor.resumedAfterPause) {
+            breakdownRows = [:]
+            breakdownLoading = Dictionary(uniqueKeysWithValues: expandedKinds.map { ($0, true) })
+        }
         .onReceive(monitor.$snapshot) { _ in
             guard !expandedKinds.isEmpty else { return }
             refreshBreakdown()
