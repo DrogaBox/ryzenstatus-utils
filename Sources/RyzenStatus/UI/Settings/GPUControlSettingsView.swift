@@ -26,7 +26,10 @@ struct GPUControlSettingsView: View {
             actions: GPUControlPageActions(
                 choosePower: { service.choosePower($0) },
                 backToStartUp: { service.backToStartUp() },
-                openWriting: { service.openWriting(prompt: FeatureStrings.gpuControlPage(l10n.language).armPrompt) },
+                openWriting: {
+                    service.openWriting(prompt: FeatureStrings.gpuControlPage(l10n.language).armPrompt,
+                                        renewPrompt: FeatureStrings.gpuControlBoot(l10n.language).promptOn)
+                },
                 setRemember: { service.remember = $0 },
                 setBootArm: { on in
                     let boot = FeatureStrings.gpuControlBoot(l10n.language)
