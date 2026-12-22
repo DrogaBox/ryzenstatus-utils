@@ -9,8 +9,8 @@
 #                  or code-signing identifiers, comma-separated; --llrc alone means chrome,discord,whatsapp).
 #                  The choice is kept as the service's arguments in its launchd plist; --no-llrc (or an install
 #                  without --llrc) turns it off again. macOS 26.7.3 only.
-#   --widedec      also hardware HEVC decode wider than 4096, up to 8192x4320 (off by default; not yet compared with a
-#                  CPU decode on a card, see README). Kept and turned off like --llrc.
+#   --widedec      also hardware HEVC decode wider than 4096, up to 8192x4320 (off by default; run on one
+#                  card so far, see README). Kept and turned off like --llrc.
 # Remove everything with ./uninstall.sh. Nothing here touches the macOS system volume.
 #
 # Everything that can refuse (the GPU, the patches, the EFI: OpenCore, Lilu and its version, the config entry,

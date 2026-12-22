@@ -4,6 +4,7 @@
 //
 //   widedec_gpu_test --software CLIP REF
 //   widedec_gpu_test --hardware CLIP REF [--warm SMALL --patcher VCNENCODEFIX]
+//                    [--speed ROUNDS]
 //
 // REF holds one MD5 per picture in presentation order: the Y, U and V planes,
 // 8-bit as bytes and 10-bit as 16-bit little-endian samples (FFmpeg's framemd5
@@ -13,6 +14,8 @@
 // --hardware requires it. With --patcher the clip SMALL is opened first, which
 // makes launchd start this process's own VTDecoderXPCService; only that process
 // is patched (`vcnencodefix patch PID --widedec`) and it is restored at the end.
+// --speed decodes the clip ROUNDS times without looking at the pictures, as a
+// player does: the pictures/s of the comparison are mostly the MD5's.
 // Exit status: 0 every picture equal, 1 usage or setup, 2 no hardware session,
 // 3 a picture took more than 15 s, 4 a picture is wrong or missing.
 // The picture hash follows wh0ami7's tools/vtbitexact.c (MIT, see NOTICE.md).
@@ -68,7 +71,7 @@ static int run(const char* tool, const char* verb, pid_t pid) {
 typedef struct {
   char md5[33];
   int pictures;
-  bool ten, bad;
+  bool ten, bad, count;
 } Out;
 
 static void picture(void* ref, void* frame, OSStatus st, VTDecodeInfoFlags fl,
@@ -81,6 +84,7 @@ static void picture(void* ref, void* frame, OSStatus st, VTDecodeInfoFlags fl,
     printf("  picture error %d\n", (int)st);
     return;
   }
+  if (o->count) return;
   CVPixelBufferLockBaseAddress(img, kCVPixelBufferLock_ReadOnly);
   const size_t w = CVPixelBufferGetWidth(img), h = CVPixelBufferGetHeight(img),
                cw = (w + 1) / 2, ch = (h + 1) / 2;
@@ -184,9 +188,11 @@ int main(int argc, char** argv) {
   @autoreleasepool {
     setvbuf(stdout, NULL, _IOLBF, 0);
     const char *mode = argc > 3 ? argv[1] : "", *warm = NULL, *tool = NULL;
+    int rounds = 0;
     for (int i = 4; i + 1 < argc; i += 2) {
       if (!strcmp(argv[i], "--warm")) warm = argv[i + 1];
       if (!strcmp(argv[i], "--patcher")) tool = argv[i + 1];
+      if (!strcmp(argv[i], "--speed")) rounds = atoi(argv[i + 1]);
     }
     const bool hardware = !strcmp(mode, "--hardware");
     if ((!hardware && strcmp(mode, "--software")) || (!warm != !tool) ||
@@ -263,6 +269,30 @@ int main(int argc, char** argv) {
     const double cpu0 = cpu(gService);
     const CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
     int equal = 0, rc = 0;
+    if (rounds > 0) {
+      out.count = true;
+      for (int k = 0; k < rounds && !rc; k++) {
+        alarm(15);
+        for (id p in clip)
+          if (!rc && VTDecompressionSessionDecodeFrame(
+                         s, (__bridge CMSampleBufferRef)p,
+                         kVTDecodeFrame_EnableAsynchronousDecompression, NULL,
+                         NULL))
+            rc = 4;
+        if (VTDecompressionSessionWaitForAsynchronousFrames(s) || out.bad)
+          rc = 4;
+      }
+      const double took = CFAbsoluteTimeGetCurrent() - t0;
+      if (out.pictures != rounds * (int)clip.count) rc = 4;
+      printf("  %s, %s: %d of %d pictures, %.1f pictures/s, decoder service "
+             "%.0f %% of a core\n",
+             mode + 2, out.ten ? "10-bit" : "8-bit", out.pictures,
+             rounds * (int)clip.count, out.pictures / took,
+             gService ? 100 * (cpu(gService) - cpu0) / took : 0);
+      VTDecompressionSessionInvalidate(s);
+      if (small) VTDecompressionSessionInvalidate(small);
+      return finish(rc);
+    }
     for (NSUInteger i = 0; i < clip.count && !rc; i++) {
       alarm(15);
       const int had = out.pictures;

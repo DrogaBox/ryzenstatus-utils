@@ -6,7 +6,10 @@
 #   zsh tests/widedec_gpu.sh --gpu [FILE ...]     then decodes them on the GPU, and the first 48 pictures of each
 #                                                 FILE (HEVC 4:2:0, up to 8192x4320)
 #
-# RISK: above 4096 wide nobody has compared a picture yet. If the video engine does not take a stream, the GPU can
+#   zsh tests/widedec_gpu.sh --speed              after a --gpu run that passed: the speed alone, each clip ten
+#                                                 times and no picture looked at
+#
+# RISK: it passes on an RX 6800 XT (26.7.4), the only card that has run it. If the video engine does not take a stream, the GPU can
 # hang and the Mac may need a hard reset. Save your work and close what matters first.
 #
 # It installs nothing and changes no other app. The test process gets its own VTDecoderXPCService, only that one is
@@ -21,11 +24,12 @@ emulate -L zsh
 setopt no_unset pipe_fail
 here=${0:A:h:h}
 FFMPEG=${FFMPEG:-ffmpeg}
-gpu=0 files=()
+gpu=0 speed=0 files=()
 while (( $# )); do
   case $1 in
     --gpu) gpu=1; shift ;;
-    -*) print "usage: zsh tests/widedec_gpu.sh [--gpu [FILE ...]]"; exit 1 ;;
+    --speed) gpu=1 speed=1; shift ;;
+    -*) print "usage: zsh tests/widedec_gpu.sh [--gpu [FILE ...] | --speed]"; exit 1 ;;
     *) files+=(${1:A}); shift ;;
   esac
 done
@@ -73,12 +77,13 @@ for f in $files; do
 done
 
 print "== macOS's software decoder (what widedec replaces)"
-for s in $steps; do
+(( speed )) || for s in $steps; do
   print "$s"
   $test --software $d/$s.mp4 $d/$s.md5 || fail "the check itself does not hold for $s" 1
 done
 (( gpu )) || { print "clips and hashes are right; nothing was sent to the GPU (--gpu does that)"; exit 0; }
 
+if (( speed )); then steps=(${steps:#one-*}); fi
 print "== GPU"
 cp $here/build/vcnencodefix $d/vcnencodefix &&
   codesign -f -s - --entitlements $here/tests/llrc_debugger.entitlements -i com.droga.vcnencodefix $d/vcnencodefix 2>/dev/null ||
@@ -96,12 +101,15 @@ $test --hardware $d/one-8.mp4 $d/one-8.md5
 rc=$?
 if (( rc == 0 )); then print "  not refused: the installed service already has widedec on"
 elif (( rc != 2 )); then fail "stopped: the control ended with $rc" 2; fi
+extra=""
+(( speed )) && extra="--speed 10"
 for s in $steps; do
   print "$s"
-  $test --hardware $d/$s.mp4 $d/$s.md5 --warm $d/small.mp4 --patcher $d/vcnencodefix
+  $test --hardware $d/$s.mp4 $d/$s.md5 --warm $d/small.mp4 --patcher $d/vcnencodefix ${=extra}
   rc=$?
   found=$(restarts)
   [[ -z $found ]] || fail "stopped: the kernel reported a GPU problem"$'\n'"$found" 2
   (( rc == 0 )) || fail "stopped at $s (exit $rc)" 2
 done
+(( speed )) && { print "speed only; the kernel reported no GPU restart"; exit 0; }
 print "every picture is equal to the CPU decode and the kernel reported no GPU restart"

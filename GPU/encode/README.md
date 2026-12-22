@@ -284,10 +284,12 @@ sudo ./install.sh                # without --widedec: off again
 It acts on the videos an app opens after the change. Turning it off does not undo it in a decoder process that is
 already running: `sudo vcnencodefix unpatch <pid>` does, or closing the app.
 
-**Not tested on a card.** The change was read in IDA on 15.8.3 and 26.7.4 and checked on the CPU against the driver of
-every build in the list. Izzy opened hardware sessions at 5120x2880 and 7680x4320 on Sequoia; nobody has compared the
-pictures yet. `tests/widedec_gpu.sh` in the source does it: it decodes 4104x2304 to 8192x4320 in 8 and 10 bits and
-stops at the first picture that differs from FFmpeg's.
+**Tested on one card**, an RX 6800 XT on 26.7.4 (25G429): 24 pictures each of 4104x2304, 5120x2880, 6144x3456, 7680x4320
+and 8192x4320, in 8 and 10 bits, all equal to FFmpeg's decode, with no GPU restart. The same clips (heavy noise, 3
+reference pictures) decode at 48 pictures per second at 7680x4320 in 8 bits and 44 in 10 bits, so 8K at 30 plays and 8K
+at 60 may not. Izzy opened hardware sessions at 5120x2880 and 7680x4320 on Sequoia. On the other builds in the list the
+change was checked on the CPU against their driver, and no picture has been compared there: `tests/widedec_gpu.sh` in the
+source does it on your card.
 
 ## How it works
 

@@ -37,7 +37,7 @@ Inc.
 | VP9 decoder (`decode/vp9/`) | 0.3.16 | 0.3.14 on RX 6800 XT (Tahoe 26.7.4, 304 of 318 libvpx test vectors bit-exact, 13 refused, 1 damaged on purpose); 0.3.11 on RX 6900 XT (Tahoe 26.7.3, user report); 0.3.3 on RX 6800 XT (Tahoe 26.7.3); 0.2 on RX 6900 XT (Sequoia 15.8.2) |
 | Loader kext (`decode/loader/`) | 1.1.4 | RX 6800 XT (Tahoe 26.7.3) with AMFIPass off; RX 6900 XT (Tahoe 26.7.3, no AMFIPass, user report); not run on Sequoia |
 | Encoding fix kext (`encode/kext/`) | 1.5.6 | RX 6800 XT (Tahoe 26.7.3); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); Navi 23 static only |
-| Encoding fix service (`encode/tool/`) | 1.5.6 | RX 6800 XT (Tahoe 26.7.3; FaceTime encoder part in a test process); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); cc decoder part run with an iPhone camera on RX 6900 XT (15.8.2); llrc only run on 26.7.3; widedec (HEVC decode wider than 4096, off by default) not run on a card |
+| Encoding fix service (`encode/tool/`) | 1.5.6 | RX 6800 XT (Tahoe 26.7.3; FaceTime encoder part in a test process); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); cc decoder part run with an iPhone camera on RX 6900 XT (15.8.2); llrc only run on 26.7.3; widedec (HEVC decode wider than 4096, off by default) only run on an RX 6800 XT (26.7.4) |
 | GPU sensors kext (`sensors/`) | 0.9.6 | 0.8.0 on RX 6800 XT (Tahoe 26.7.3); 0.9.4 has readings on RX 6900 XT (Tahoe 26.7.3, user report); 0.9.5 and 0.9.6 not run on a card |
 | JPEG decoder kext (`jpeg/`) | 1.0.3 | RX 6800 XT (Tahoe 26.7.3), one product test (1.0.2 code); other builds checked statically only |
 
