@@ -131,6 +131,7 @@ enum SingleInstance {
     /// Written on the main thread only: at launch, before the app exists, and
     /// when it quits.
     nonisolated(unsafe) private static var lock: Lock?
+    nonisolated(unsafe) private static var lateClaim: Timer?
 
     /// First thing a plain launch does. Returns only when this copy may run.
     static func claimOrExit(arguments: [String] = CommandLine.arguments) {
@@ -139,24 +140,58 @@ enum SingleInstance {
         let lock = Lock(path: folder.appendingPathComponent("instance.lock").path)
         switch decide(claim: lock.claim, holder: lock.holder, pause: { Thread.sleep(forTimeInterval: $0) }) {
         case .start:
-            lock.write(.running(getpid()))
             self.lock = lock
+            if !settle(lock) { settleLater() }
         case .handOver(let pid):
             Logger(subsystem: Bundle.main.bundleIdentifier ?? "ryzenstatus", category: "launch")
                 .notice("another copy runs (pid \(pid)): showing it and leaving")
-            show(pid)
+            if shows(launchedWith: arguments) { show(pid) }
             exit(0)
         }
     }
 
+    /// Writes this copy in the file. False while another copy still has the
+    /// lock: one that never finished quitting within `quittingWait`.
+    static func settle(_ lock: Lock) -> Bool {
+        guard lock.claim() != .taken else { return false }
+        lock.write(.running(getpid()))
+        return true
+    }
+
+    /// Started beside an old copy that is stuck while quitting: until that one
+    /// is gone this one has no lock, and past it a third copy would find
+    /// nobody. Takes the lock when it comes free.
+    private static func settleLater() {
+        let timer = Timer(timeInterval: 5, repeats: true) { timer in
+            if lock.map(settle) ?? true { timer.invalidate() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        lateClaim = timer
+    }
+
     /// From here on a new copy waits for this one instead of leaving.
-    static func noteQuitting() { lock?.write(.quitting) }
+    static func noteQuitting() {
+        lateClaim?.invalidate()
+        lock?.write(.quitting)
+    }
+
+    /// Marks a launch that comes from `show`. macOS drops it when it finds the
+    /// running copy, and passes it when it starts another one instead: that
+    /// happens when the app was replaced on disk while it ran (a new version
+    /// dragged over it), because the bundle at that path is no longer the one
+    /// that runs. Without the mark that copy would show the running one the
+    /// same way, and the next one too, twice a second without end.
+    static let shownArgument = "-shownByAnotherCopy"
+    static let showCommand = "sleep 0.3; exec /usr/bin/open \"$1\" --args \(shownArgument) YES"
+
+    static func shows(launchedWith arguments: [String]) -> Bool {
+        !arguments.contains(shownArgument)
+    }
 
     /// Opening the bundle that runs is what a person does to get its panel
     /// back. After this process is gone, so that macOS finds only that one.
     private static func show(_ pid: pid_t) {
         guard let path = NSRunningApplication(processIdentifier: pid)?.bundleURL?.path else { return }
-        _ = try? DetachedProcess.spawn("/bin/sh", ["-c", "sleep 0.3; exec /usr/bin/open \"$1\"",
-                                                   "ryzenstatus-show", path])
+        _ = try? DetachedProcess.spawn("/bin/sh", ["-c", showCommand, "ryzenstatus-show", path])
     }
 }
