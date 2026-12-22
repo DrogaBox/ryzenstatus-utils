@@ -43,7 +43,9 @@ final class ScreenshotSelectionController {
         case failed
     }
 
-    private var panels: [ScreenshotOverlayPanel] = []
+    private var panels: [ScreenshotOverlayPanel] = [] {
+        didSet { Self.publishLoupe() }
+    }
 
     var protectedWindowIDs: Set<CGWindowID> {
         Set(panels.compactMap { $0.windowNumber > 0 ? CGWindowID($0.windowNumber) : nil })
@@ -131,6 +133,7 @@ final class ScreenshotSelectionController {
     }
     fileprivate var loupeEnabled = false {
         didSet {
+            Self.publishLoupe()
             panels.forEach {
                 $0.overlayView.refreshCaptureGuide()
                 $0.overlayView.refreshPointerState()
@@ -153,13 +156,28 @@ final class ScreenshotSelectionController {
     /// dim over dim and split the keyboard between them, so whichever feature
     /// asks second is turned away.
     private(set) static var isSessionOnScreen = false
-    private static weak var activeSession: ScreenshotSelectionController?
+    private static weak var activeSession: ScreenshotSelectionController? {
+        didSet { publishLoupe() }
+    }
+
+    /// The loupe as the wheel tap sees it: the session's windows while it is
+    /// on, nil while it is off. The session belongs to the main thread and the
+    /// tap runs on its own, so what it asks is copied out on every change.
+    private static var loupeWindowNumbers: Set<Int>?
+    private static let loupeLock = NSLock()
+
+    private static func publishLoupe() {
+        let numbers = activeSession.flatMap { session in
+            session.loupeEnabled ? Set(session.panels.map(\.windowNumber)) : nil
+        }
+        loupeLock.withLock { loupeWindowNumbers = numbers }
+    }
 
     /// Step mode needs the physical wheel event immediately. Fast mode keeps
     /// the normal smooth-scroll packet train, which is what gives it its
     /// deliberately accelerated sweep through the zoom range.
     static func steppedLoupeNeedsRawWheel(optionPressed: Bool) -> Bool {
-        guard activeSession?.loupeEnabled == true else { return false }
+        guard loupeLock.withLock({ loupeWindowNumbers != nil }) else { return false }
         return ScreenshotSupport.captureLoupeUsesSteppedZoom(
             steppedByDefault: UserDefaults.standard.bool(
                 forKey: DefaultsKey.screenshotLoupeSteppedZoomByDefault),
@@ -167,8 +185,7 @@ final class ScreenshotSelectionController {
     }
 
     static func isActiveLoupeWindow(_ windowNumber: Int) -> Bool {
-        guard let session = activeSession, session.loupeEnabled else { return false }
-        return session.panels.contains { $0.windowNumber == windowNumber }
+        loupeLock.withLock { loupeWindowNumbers?.contains(windowNumber) ?? false }
     }
 
     private let strings = FeatureStrings.screenshot(L10n.shared.language)
@@ -864,6 +881,9 @@ final class ScreenshotSelectionController {
         if !finished {
             Self.isSessionOnScreen = false
             if Self.activeSession === self { Self.activeSession = nil }
+            // The weak reference is already empty here, so the line above does
+            // not run and the wheel tap has to be told on its own.
+            Self.publishLoupe()
         }
     }
 

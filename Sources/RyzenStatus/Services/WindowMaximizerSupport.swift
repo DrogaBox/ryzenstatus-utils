@@ -5,6 +5,33 @@ import CoreGraphics
 import Foundation
 
 enum WindowMaximizerSupport {
+    /// How far below a window's top edge its buttons can sit: the same reach
+    /// the traffic light lookup gives them, whatever the window's title bar.
+    private static let buttonBand: CGFloat = 46
+
+    /// Whether a press here could be on a green button at all, asked of the
+    /// window server's list alone so the tap can let every other click go
+    /// without the main thread. A yes is only a reason to look properly.
+    ///
+    /// The app's own windows answer for their whole title bar: their buttons
+    /// are found through AppKit, on whichever side the layout puts them.
+    static func mayPressGreenButton(at point: CGPoint,
+                                    windows: [[String: Any]],
+                                    ownProcessID: pid_t) -> Bool {
+        let overOwnTitleBar = windows.contains { window in
+            guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == ownProcessID,
+                  let bounds = WindowServerSupport.bounds(from: window),
+                  bounds.insetBy(dx: -2, dy: -2).contains(point) else { return false }
+            return point.y <= bounds.minY + buttonBand
+        }
+        return overOwnTitleBar
+            || WindowServerSupport.trafficLightCandidate(in: windows,
+                                                         at: point,
+                                                         button: .zoom,
+                                                         ownProcessID: ownProcessID,
+                                                         pidIsEligible: { _ in true }) != nil
+    }
+
     /// An app on the exception list keeps the green button's own behavior, so
     /// a game, an emulator or a player can still enter macOS full screen.
     static func excludes(bundleIdentifier: String?, excludedBundleIdentifiers: [String]) -> Bool {

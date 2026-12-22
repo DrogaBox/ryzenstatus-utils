@@ -5,7 +5,6 @@ import AppKit
 import ApplicationServices
 import Combine
 import CoreGraphics
-import QuartzCore
 
 /// Turns the mouse wheel's discrete jumps into short glides: a tap swallows
 /// each wheel tick and replays its distance as a stream of continuous pixel
@@ -17,8 +16,13 @@ import QuartzCore
 /// The tap sits at the head, so the original tick is swallowed before the
 /// inverter (appended at the tail) can see it and the flip, like linear
 /// scrolling's cap, is applied here instead; the glide carries a mark that
-/// keeps the inverter off it. Nothing (tap or timer) exists while the
+/// keeps the inverter off it. Nothing (tap or glide) exists while the
 /// feature is off. Requires Accessibility.
+///
+/// The tap holds every wheel event of the login session until it answers, so
+/// it is served by the wheel thread and the frames come from a thread of their
+/// own (`SmoothScrollGlide`). On the main run loop, anything this app was busy
+/// with made every scroll in every app stutter.
 final class SmoothScrollService: ObservableObject {
     static let shared = SmoothScrollService()
 
@@ -27,34 +31,13 @@ final class SmoothScrollService: ObservableObject {
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var displayLink: CADisplayLink?
-    private var frameTimer: Timer?
-    private var schedulerDisplayID: CGDirectDisplayID?
+    /// Lives exactly as long as the tap that feeds it.
+    private var glide: SmoothScrollGlide?
+    /// Guards the three above: the callback runs on the wheel thread while the
+    /// main thread arms and tears the tap down.
+    private let tapStateLock = NSLock()
     private var screenObserver: NSObjectProtocol?
     private var sleepObserver: NSObjectProtocol?
-    /// Pure per-axis distance engine. The tap callback and timer both live on
-    /// the main run loop, so no lock is needed around its state.
-    private var engine = SmoothScrollSupport.Engine()
-    private var targetLatch = SmoothScrollSupport.TargetLatch()
-    /// Preserve the window server's routing data, including the window-local
-    /// position. Recreating an event and posting it at an old HID location
-    /// moves the pointer; an annotated copy can go straight to its receiver.
-    private var targetEvent: CGEvent?
-    private var lastFrameTimestamp: TimeInterval?
-    private var currentResponse = SmoothScrollSupport.defaultResponse
-    private var currentCoast = SmoothScrollSupport.defaultCoast
-    /// Sub-pixel leftovers kept between frames, so a wheel that moves in
-    /// fractions of a pixel still travels its full distance.
-    private var carryVertical: Double = 0
-    private var carryHorizontal: Double = 0
-    /// Modifiers of the wheel event that started or fed the glide, replayed on
-    /// the synthetic events so apps can still react to them.
-    private var currentFlags: CGEventFlags = []
-    private var currentScrollRedirected = false
-    /// Whether the glide is being fed by continuous wheel events. The two
-    /// kinds measure their distance differently, so switching devices
-    /// mid-glide drops the tail rather than mixing the two budgets.
-    private var glideFromContinuous = false
     /// This process's own id, compared against the one every event carries.
     /// The glide's mark is the first thing that keeps a replayed frame out of
     /// this tap; this is the second lock on the same door, because the only
@@ -63,7 +46,8 @@ final class SmoothScrollService: ObservableObject {
     /// glide that never ends.
     private static let ownProcessID = Int64(getpid())
     /// Timestamp (ns, event clock) of the last event carrying a gesture phase —
-    /// only touch devices emit those. Read/written solely on the tap callback.
+    /// only touch devices emit those. Read/written solely on the tap callback,
+    /// which is the wheel thread and nothing else.
     private var lastGesturePhaseTimestamp: UInt64?
     private var tapCreationRetryUsed = false
     private var tapCreationRetryWork: DispatchWorkItem?
@@ -96,10 +80,8 @@ final class SmoothScrollService: ObservableObject {
 
     private func start() {
         ScrollWheelHIDStage.shared.setWatching(true, for: .smoothScroll)
-        guard tap == nil else {
-            if let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            }
+        if let port = tapStateLock.withLock({ tap }) {
+            CGEvent.tapEnable(tap: port, enable: true)
             installScreenObserver()
             installSleepObserver()
             MouseAppExceptions.shared.setSourceTracking(true, for: .smoothScroll)
@@ -107,6 +89,11 @@ final class SmoothScrollService: ObservableObject {
             return
         }
         MouseAppExceptions.shared.setSourceTracking(true, for: .smoothScroll)
+        // The callback asks these for every wheel event. They are built here,
+        // on the main thread and before a tap exists to hold an event for them.
+        _ = ScrollInverter.shared
+        _ = AppSwitcher.shared
+        _ = ScrollWheelTarget.shared
         guard let tap = CGEvent.tapCreate(
             tap: ScrollWheelSupport.tapLocation,
             place: .headInsertEventTap,
@@ -138,12 +125,17 @@ final class SmoothScrollService: ObservableObject {
         tapCreationRetryUsed = false
         tapCreationRetryWork?.cancel()
         tapCreationRetryWork = nil
-        self.tap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        runLoopSource = source
-        // Its isRunning is read from the tap callback, so it is built off the event path.
-        _ = ScrollInverter.shared
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        let glide = SmoothScrollGlide(post: Self.post)
+        glide.start()
+        tapStateLock.withLock {
+            self.tap = tap
+            runLoopSource = source
+            self.glide = glide
+        }
+        if let source {
+            WheelTapRunLoop.add(source)
+        }
         CGEvent.tapEnable(tap: tap, enable: true)
         installScreenObserver()
         installSleepObserver()
@@ -158,21 +150,26 @@ final class SmoothScrollService: ObservableObject {
         ScrollWheelHIDStage.shared.setWatching(false, for: .smoothScroll)
         removeScreenObserver()
         removeSleepObserver()
-        if let tap {
-            CGEvent.tapEnable(tap: tap, enable: false)
+        let (port, source, glide) = tapStateLock.withLock {
+            () -> (CFMachPort?, CFRunLoopSource?, SmoothScrollGlide?) in
+            let current = (tap, runLoopSource, self.glide)
+            tap = nil
+            runLoopSource = nil
+            self.glide = nil
+            return current
         }
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+        if let port {
+            CGEvent.tapEnable(tap: port, enable: false)
         }
         // Hand the tap back rather than only switching it off: a disabled tap
         // keeps its place in the chain, and a session that is switched away
         // has to stop being an event tap owner outright.
-        if let tap {
-            CFMachPortInvalidate(tap)
+        if let source {
+            WheelTapRunLoop.remove(source, invalidating: port)
         }
-        tap = nil
-        runLoopSource = nil
-        stopGlide()
+        // A callback still running finds the glide closed and lets its tick
+        // through, so nothing here waits for it.
+        glide?.close()
         isRunning = false
     }
 
@@ -180,8 +177,9 @@ final class SmoothScrollService: ObservableObject {
         // macOS disables taps that stall or when the session locks; re-arm,
         // unless this session is the one that was switched away from, where
         // the stall is the reason the tap was disabled and re-arming feeds it.
+        let (port, currentGlide) = tapStateLock.withLock { (tap, glide) }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            stopGlide()
+            currentGlide?.cancel()
             let wanted = AppFeature.smoothScroll.isAvailable
                 && UserDefaults.standard.bool(forKey: DefaultsKey.smoothScrollEnabled)
             let shouldRearm = SessionActivitySupport.tapShouldRun(
@@ -189,17 +187,24 @@ final class SmoothScrollService: ObservableObject {
                 accessibilityGranted: AXIsProcessTrusted(),
                 sessionIsActive: SessionActivity.shared.isActive
             )
-            if shouldRearm, let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            } else {
+            // stop() lets go of the port before it switches the tap off, and
+            // that switch-off arrives here as well. A suspension has to
+            // outlast it, so only a tap still held is recovered.
+            switch SessionActivitySupport.disabledTapRecovery(tapHeld: port != nil,
+                                                              tapShouldRun: shouldRearm) {
+            case .rearm:
+                if let port { CGEvent.tapEnable(tap: port, enable: true) }
+            case .tearDown:
                 DispatchQueue.main.async { [weak self] in
                     self?.stop()
                     self?.syncWithPreferences()
                 }
+            case .leaveStopped:
+                break
             }
             return Unmanaged.passUnretained(event)
         }
-        guard type == .scrollWheel else { return Unmanaged.passUnretained(event) }
+        guard type == .scrollWheel, let glide = currentGlide else { return Unmanaged.passUnretained(event) }
         // A remote screen's scroll, posted below the HID stage, was already
         // scrolled the controlling computer's way. It leaves a local glide
         // running, as it did when this tap sat at the HID stage.
@@ -207,7 +212,7 @@ final class SmoothScrollService: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
         if AppSwitcher.shared.scrollNavigationActive {
-            stopGlide()
+            glide.cancel()
             return Unmanaged.passUnretained(event)
         }
         // Our own glide stream coming back through the tap.
@@ -222,7 +227,7 @@ final class SmoothScrollService: ObservableObject {
         // glide, including when Option temporarily swaps the two modes.
         if ScreenshotSelectionController.steppedLoupeNeedsRawWheel(
             optionPressed: event.flags.contains(.maskAlternate)) {
-            stopGlide()
+            glide.cancel()
             return Unmanaged.passUnretained(event)
         }
         // Touch devices are already smooth; only mouse wheels glide. The
@@ -244,7 +249,7 @@ final class SmoothScrollService: ObservableObject {
         guard ScrollWheelSupport.isMouseWheel(traits,
                                               secondsSinceLastGesturePhase: secondsSinceGesturePhase)
         else {
-            stopGlide()
+            glide.cancel()
             return Unmanaged.passUnretained(event)
         }
         // Apps on this feature's exception list get their wheel raw: the
@@ -255,7 +260,7 @@ final class SmoothScrollService: ObservableObject {
                 .smoothScroll,
                 at: event.location,
                 sourceProcessID: sourceProcessID) else {
-            stopGlide()
+            glide.cancel()
             return Unmanaged.passUnretained(event)
         }
 
@@ -267,7 +272,7 @@ final class SmoothScrollService: ObservableObject {
             sourceProcessID: sourceProcessID
         )
         if !scrollTargetExcluded, direction.zoom.action(for: event) != nil {
-            stopGlide()
+            glide.cancel()
             if ScrollInverter.shared.consumeZoom(event, direction: direction) { return nil }
             if !ScrollWheelTarget.shared.contains(event.location) { return Unmanaged.passUnretained(event) }
         }
@@ -281,7 +286,7 @@ final class SmoothScrollService: ObservableObject {
         guard !SmoothScrollSupport.targetsOwnWindow(
             targetProcessID: event.getIntegerValueField(.eventTargetUnixProcessID),
             ownProcessID: Self.ownProcessID) else {
-            stopGlide()
+            glide.cancel()
             return Unmanaged.passUnretained(event)
         }
 
@@ -295,7 +300,7 @@ final class SmoothScrollService: ObservableObject {
               let template = event.copy(),
               let windowNumber = NSEvent(cgEvent: template)?.windowNumber, windowNumber > 0,
               Int64(processID) != Self.ownProcessID || ScreenshotSelectionController.isActiveLoupeWindow(windowNumber) else {
-            stopGlide()
+            glide.cancel()
             return Unmanaged.passUnretained(event)
         }
         // The head tap swallows the tick before the inverter's tail tap can
@@ -307,7 +312,7 @@ final class SmoothScrollService: ObservableObject {
         // the inverter's tap running with the direction features uninstalled
         // and their switches left on, so the flip itself comes from
         // ScrollDirectionPreferences, which reads each one's availability.
-        let wheelTapRunning = ScrollInverter.shared.isRunning
+        let wheelTapRunning = ScrollInverter.shared.isTapInstalled
         let adjustDirectionHere = wheelTapRunning && !scrollTargetExcluded
         let horizontalModifier = adjustDirectionHere ? direction.horizontalModifier : nil
         let speed = ScrollSpeedPreferences(defaults: defaults)
@@ -326,7 +331,7 @@ final class SmoothScrollService: ObservableObject {
         var glideFlags = event.flags
         if let speedKey { glideFlags.remove(speedKey.flag) }
         guard !glideFlags.contains(.maskControl) else {
-            stopGlide()
+            glide.cancel()
             return Unmanaged.passUnretained(event)
         }
         let invertVertical = adjustDirectionHere && direction.invertVertical ? -1.0 : 1.0
@@ -418,127 +423,25 @@ final class SmoothScrollService: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
-        let retargeted = targetLatch.update(.init(
-            point: event.location, processID: processID, windowNumber: windowNumber))
-        targetEvent = template
-
-        // Switching Shift while a glide is active changes the intended axis,
-        // and switching between a discrete and a continuous wheel changes the
-        // sign handling. Drop the old tail instead of fighting it.
-        if currentFlags.contains(.maskShift) != shiftPressed
-            || currentScrollRedirected != redirected
-            || glideFromContinuous != traits.isContinuous || retargeted {
-            engine.reset()
-            carryVertical = 0
-            carryHorizontal = 0
-        }
         let speedScale = speedKey == nil ? 1.0 : Double(speed.multiplier)
-        let verticalDistance = vertical * step * speedScale
-        let horizontalDistance = horizontal * step * speedScale
-        carryVertical = SmoothScrollSupport.carry(carryVertical, continuing: verticalDistance)
-        carryHorizontal = SmoothScrollSupport.carry(carryHorizontal, continuing: horizontalDistance)
-        engine.add(vertical: verticalDistance, horizontal: horizontalDistance)
-        currentFlags = glideFlags
-        currentScrollRedirected = redirected
-        currentResponse = SmoothScrollSupport.sanitizedResponse(
-            defaults.integer(forKey: DefaultsKey.smoothScrollResponse)
-        )
-        currentCoast = SmoothScrollSupport.sanitizedCoast(
-            defaults.integer(forKey: DefaultsKey.smoothScrollCoast)
-        )
-        glideFromContinuous = traits.isContinuous
-        startGlideIfNeeded()
-        // The tick itself is swallowed; the glide replays its distance.
-        return nil
+        let taken = glide.add(.init(
+            vertical: vertical * step * speedScale,
+            horizontal: horizontal * step * speedScale,
+            target: .init(point: event.location, processID: processID, windowNumber: windowNumber),
+            template: template,
+            flags: glideFlags,
+            redirected: redirected,
+            isContinuous: traits.isContinuous,
+            response: SmoothScrollSupport.sanitizedResponse(
+                defaults.integer(forKey: DefaultsKey.smoothScrollResponse)),
+            coast: SmoothScrollSupport.sanitizedCoast(
+                defaults.integer(forKey: DefaultsKey.smoothScrollCoast))))
+        // The tick itself is swallowed; the glide replays its distance. One
+        // that arrives as the feature stops has no glide left to replay it.
+        return taken ? nil : Unmanaged.passUnretained(event)
     }
 
     // MARK: - Glide
-
-    private func startGlideIfNeeded() {
-        let screen = NSScreen.withMouse
-        var displayID: CGDirectDisplayID?
-        if let candidate = screen?.displayID, candidate != 0 {
-            displayID = candidate
-        }
-        if displayLink != nil, displayID == schedulerDisplayID { return }
-        if frameTimer != nil, displayID == nil { return }
-
-        stopFrameScheduler()
-        if let screen, let displayID {
-            let displayLink = screen.displayLink(
-                target: self,
-                selector: #selector(displayLinkDidFire(_:))
-            )
-            self.displayLink = displayLink
-            schedulerDisplayID = displayID
-            displayLink.add(to: .main, forMode: .common)
-            return
-        }
-
-        lastFrameTimestamp = ProcessInfo.processInfo.systemUptime - SmoothScrollSupport.frameInterval
-        let timer = Timer(timeInterval: SmoothScrollSupport.frameInterval, repeats: true) { [weak self] _ in
-            self?.emitTimerFrame()
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        frameTimer = timer
-        emitTimerFrame()
-    }
-
-    private func stopGlide() {
-        stopFrameScheduler()
-        engine.reset()
-        targetLatch.reset()
-        targetEvent = nil
-        carryVertical = 0
-        carryHorizontal = 0
-    }
-
-    private func stopFrameScheduler() {
-        // A scheduled display link retains its target until invalidated.
-        displayLink?.invalidate()
-        displayLink = nil
-        frameTimer?.invalidate()
-        frameTimer = nil
-        schedulerDisplayID = nil
-        lastFrameTimestamp = nil
-    }
-
-    @objc private func displayLinkDidFire(_ sender: CADisplayLink) {
-        guard let displayLink, sender === displayLink else { return }
-        let firstElapsed = sender.duration > 0 ? sender.duration : SmoothScrollSupport.frameInterval
-        emitFrame(at: sender.timestamp, firstElapsed: firstElapsed)
-    }
-
-    private func emitTimerFrame() {
-        emitFrame(
-            at: ProcessInfo.processInfo.systemUptime,
-            firstElapsed: SmoothScrollSupport.frameInterval
-        )
-    }
-
-    private func emitFrame(at timestamp: TimeInterval, firstElapsed: TimeInterval) {
-        let elapsed: TimeInterval
-        if let lastFrameTimestamp {
-            elapsed = timestamp - lastFrameTimestamp
-        } else {
-            elapsed = firstElapsed
-        }
-        lastFrameTimestamp = timestamp
-        let frame = engine.advance(elapsed: elapsed, response: currentResponse, coast: currentCoast)
-
-        // The frame that empties the budget is the glide's last, so it spends
-        // the leftovers rather than saving them for a frame that never comes.
-        if frame.vertical != 0 || frame.horizontal != 0 {
-            post(vertical: frame.vertical, horizontal: frame.horizontal, landing: frame.finished)
-        }
-        if frame.finished {
-            stopFrameScheduler()
-            targetLatch.reset()
-            targetEvent = nil
-            carryVertical = 0
-            carryHorizontal = 0
-        }
-    }
 
     private func installScreenObserver() {
         guard screenObserver == nil else { return }
@@ -547,8 +450,8 @@ final class SmoothScrollService: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard self?.engine.isActive == true else { return }
-            self?.startGlideIfNeeded()
+            guard let self else { return }
+            self.tapStateLock.withLock { self.glide }?.displaysDidChange()
         }
     }
 
@@ -566,7 +469,8 @@ final class SmoothScrollService: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.stopGlide()
+            guard let self else { return }
+            self.tapStateLock.withLock { self.glide }?.cancel()
         }
     }
 
@@ -577,22 +481,15 @@ final class SmoothScrollService: ObservableObject {
         sleepObserver = nil
     }
 
-    private func post(vertical: Double, horizontal: Double, landing: Bool) {
-        let up = landing
-            ? (pixels: SmoothScrollSupport.finalPixels(vertical, carry: carryVertical), carry: 0)
-            : SmoothScrollSupport.wholePixels(vertical, carry: carryVertical)
-        let across = landing
-            ? (pixels: SmoothScrollSupport.finalPixels(horizontal, carry: carryHorizontal), carry: 0)
-            : SmoothScrollSupport.wholePixels(horizontal, carry: carryHorizontal)
-        carryVertical = up.carry
-        carryHorizontal = across.carry
-        guard up.pixels != 0 || across.pixels != 0 else { return }
-        guard let target = targetLatch.target, let event = targetEvent?.copy(),
+    /// Sends one frame to the app the wheel turned over. Runs on the glide's
+    /// thread.
+    private static func post(_ output: SmoothScrollSupport.Glide.Output) {
+        guard let event = output.template.copy(),
               let pixels = CGEvent(scrollWheelEvent2Source: nil,
                                   units: .pixel,
                                   wheelCount: 2,
-                                  wheel1: Self.pixelField(up.pixels),
-                                  wheel2: Self.pixelField(across.pixels),
+                                  wheel1: pixelField(output.vertical),
+                                  wheel2: pixelField(output.horizontal),
                                   wheel3: 0) else { return }
         // Keep the original routing metadata, but replace every wheel field
         // with the same continuous pixel event the glide generated before.
@@ -610,10 +507,10 @@ final class SmoothScrollService: ObservableObject {
             event.setDoubleValueField(field, value: pixels.getDoubleValueField(field))
         }
         event.setIntegerValueField(.eventSourceUserData, value: ScrollWheelSupport.syntheticTag)
-        event.setIntegerValueField(.eventSourceUnixProcessID, value: Self.ownProcessID)
-        event.flags = currentFlags
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: ownProcessID)
+        event.flags = output.flags
         event.timestamp = pixels.timestamp
-        event.postToPid(target.processID)
+        event.postToPid(output.target.processID)
     }
 
     /// A frame's distance as the event field wants it, never trapping on a

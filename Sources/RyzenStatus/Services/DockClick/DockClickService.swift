@@ -41,10 +41,18 @@ final class DockClickService {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var dockPIDCache: pid_t?
+    /// Under `pressLock`, like the strips below: both are read on the pointer
+    /// thread, where the tap answers.
     private var pendingClick: PendingClick?
+    /// Where the Dock sits on each display, in the coordinates of the events.
+    private var dockStrips: [DockClickSupport.StripScreen] = []
+    private var stripRefreshPending = false
+    private let pressLock = NSLock()
+    private var screenObserver: NSObjectProtocol?
     /// Last handled click per app: follow-up clicks toggle from this record
-    /// instead of re-deriving from ambiguous mid-animation AX state. The tap
-    /// runs on the main run loop, so both dictionaries are main-thread-only.
+    /// instead of re-deriving from ambiguous mid-animation AX state. Clicks are
+    /// decided and committed on the main thread, which alone touches both
+    /// dictionaries.
     private var lastAction: [pid_t: ActionRecord] = [:]
     /// Each app's windows front-to-back the instant before we minimized them.
     /// A restore cannot recover this later — minimized windows are off screen
@@ -102,17 +110,20 @@ final class DockClickService {
             callback: { _, type, event, userInfo in
                 guard let userInfo else { return Unmanaged.passUnretained(event) }
                 let service = Unmanaged<DockClickService>.fromOpaque(userInfo).takeUnretainedValue()
-                return MainActor.assumeIsolated {
-                    service.handle(type: type, event: event)
-                }
+                return service.handle(type: type, event: event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else { return }
 
         self.tap = tap
+        pressLock.withLock { pendingClick = nil }
+        refreshDockStrips()
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil, queue: .main) { [weak self] _ in self?.refreshDockStrips() }
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        if let source { PointerTapRunLoop.add(source) }
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
@@ -121,26 +132,76 @@ final class DockClickService {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
         if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+            PointerTapRunLoop.remove(runLoopSource, invalidating: tap)
+        } else if let tap {
+            CFMachPortInvalidate(tap)
         }
-        if let tap { CFMachPortInvalidate(tap) }
         tap = nil
         runLoopSource = nil
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        screenObserver = nil
         for (_, sweep) in pendingSweeps { sweep.cancel() }
         pendingSweeps = [:]
         lastAction = [:]
         minimizeZOrder = [:]
-        pendingClick = nil
+        pressLock.withLock { pendingClick = nil }
     }
 
-    @MainActor
+    private func recoverDisabledTap() {
+        // Our own stop() is reported like a disable by the system. A tap
+        // already let go of has nothing to recover.
+        guard let tap else { return }
+        if SessionActivity.shared.isActive, AXIsProcessTrusted() {
+            CGEvent.tapEnable(tap: tap, enable: true)
+        } else {
+            syncWithPreferences()
+        }
+    }
+
+    /// Takes the displays' Dock strips again for the pointer thread, which
+    /// cannot ask AppKit for them.
+    private func refreshDockStrips() {
+        let primaryHeight = NSScreen.screens.first?.frame.maxY ?? 0
+        let strips = NSScreen.screens.map {
+            DockClickSupport.StripScreen(frame: Self.axRect($0.frame, primaryHeight: primaryHeight),
+                                         visibleFrame: Self.axRect($0.visibleFrame, primaryHeight: primaryHeight))
+        }
+        pressLock.withLock {
+            dockStrips = strips
+            stripRefreshPending = false
+        }
+    }
+
+    /// Whether a press may be on the Dock, going by the last strips taken. One
+    /// that missed them close to an edge the Dock can live on has them taken
+    /// again, so a Dock that moved or grew unannounced costs one native click
+    /// at most.
+    private func mayPressDock(at point: CGPoint) -> Bool {
+        let (gate, refreshes) = pressLock.withLock { () -> (DockClickSupport.StripGate, Bool) in
+            let gate = DockClickSupport.stripGate(point, screens: dockStrips)
+            guard gate == .nearDockEdge, !stripRefreshPending else { return (gate, false) }
+            stripRefreshPending = true
+            return (gate, true)
+        }
+        if refreshes {
+            PointerTapQuestion.tell { [weak self] in self?.refreshDockStrips() }
+        }
+        // With the Dock hidden the strip is a wide band along three edges of
+        // every display, full of ordinary clicks. None of them is on the Dock
+        // unless its window is on screen there.
+        return gate == .insideStrip
+            && DockClickSupport.dockMayBeAt(point,
+                                            windows: WindowServerSupport.onScreenWindows(),
+                                            dockLayer: Int(CGWindowLevelForKey(.dockWindow)),
+                                            ownProcessID: getpid())
+    }
+
+    /// Runs on the pointer thread. Clicks away from the Dock are settled here,
+    /// and so are the drags and the release of a press already taken; only a
+    /// press on the Dock strip waits for the main thread to say whose it is.
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            } else {
-                DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
-            }
+            PointerTapQuestion.tell { [weak self] in self?.recoverDisabledTap() }
             return Unmanaged.passUnretained(event)
         }
         // The replayed down of a press that became a drag: the Dock must
@@ -170,42 +231,72 @@ final class DockClickService {
 
         // A fresh press always starts clean; a stale pending click (the tap
         // missed an up during a timeout) must never block the new one.
-        pendingClick = nil
+        pressLock.withLock { pendingClick = nil }
 
         // Modifier clicks keep the Dock's native shortcuts (⌘ reveal, ⌥ hide…).
         guard event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty
         else { return Unmanaged.passUnretained(event) }
 
         let isMiddleClick = type == .otherMouseDown
+        let point = event.location
+        guard Self.wantsPress(isMiddleClick: isMiddleClick), mayPressDock(at: point) else {
+            return Unmanaged.passUnretained(event)
+        }
+        let verdict = PointerTapQuestion.ask(within: PointerTapQuestion.pressLimit) {
+            MainActor.assumeIsolated { self.decidePress(at: point, isMiddleClick: isMiddleClick) }
+        } ?? .passThrough
+        switch verdict {
+        case .passThrough:
+            return Unmanaged.passUnretained(event)
+        case .swallow:
+            return nil
+        case .hold(let click):
+            pressLock.withLock { pendingClick = click }
+            return nil
+        }
+    }
+
+    /// Whether any Dock click setting that is on answers this button.
+    private static func wantsPress(isMiddleClick: Bool) -> Bool {
+        let defaults = UserDefaults.standard
+        if isMiddleClick {
+            return DockClickSupport.middleClickAction(
+                hasModifiers: false,
+                newWindowEnabled: defaults.bool(forKey: DefaultsKey.dockClickNewWindow)) == .newWindow
+        }
+        return defaults.bool(forKey: DefaultsKey.dockClickCycleWindows)
+            || defaults.bool(forKey: DefaultsKey.dockClickMinimize)
+            || defaults.bool(forKey: DefaultsKey.dockClickHide)
+    }
+
+    private enum PressVerdict {
+        /// Not ours: the Dock gets the press.
+        case passThrough
+        /// Part of a click already handled; nobody gets it.
+        case swallow
+        /// Ours, once the button lifts without having moved.
+        case hold(PendingClick)
+    }
+
+    /// Whose press this is. Main thread: the Dock, its icons and the app's
+    /// windows are all asked here.
+    @MainActor
+    private func decidePress(at point: CGPoint, isMiddleClick: Bool) -> PressVerdict {
+        guard tap != nil else { return .passThrough }
         let cycleEnabled = UserDefaults.standard.bool(forKey: DefaultsKey.dockClickCycleWindows)
         let minimizeEnabled = UserDefaults.standard.bool(forKey: DefaultsKey.dockClickMinimize)
         let hideEnabled = UserDefaults.standard.bool(forKey: DefaultsKey.dockClickHide)
-        let newWindowEnabled = UserDefaults.standard.bool(forKey: DefaultsKey.dockClickNewWindow)
-        if isMiddleClick {
-            guard DockClickSupport.middleClickAction(hasModifiers: false,
-                                                     newWindowEnabled: newWindowEnabled) == .newWindow else {
-                return Unmanaged.passUnretained(event)
-            }
-        } else {
-            guard cycleEnabled || minimizeEnabled || hideEnabled else {
-                return Unmanaged.passUnretained(event)
-            }
-        }
-
-        let point = event.location
-        guard Self.insideDockStrip(point) else {
-            return Unmanaged.passUnretained(event)
-        }
+        guard Self.insideDockStrip(point) else { return .passThrough }
 
         // A Dock Preview panel can dip into the Dock's edge band; those clicks
         // belong to its cards, not to the icons underneath.
         guard !DockPreviewService.shared.panelCovers(axPoint: point) else {
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
 
         // Accessibility gone (e.g. reset): an AX hit-test would hang inside
         // the tap and freeze clicks, so let the click through untouched.
-        guard AXIsProcessTrusted() else { return Unmanaged.passUnretained(event) }
+        guard AXIsProcessTrusted() else { return .passThrough }
 
         // The edge band exists on every display and with auto-hide even while
         // the Dock is off screen, but the AX item frames below keep reporting
@@ -231,26 +322,25 @@ final class DockClickService {
                     guard AXUIElementGetPid(element, &pid) == .success else { return nil }
                     return pid
                 }) else {
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
 
         guard let target = dockTileTarget(at: point) else {
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
         if isMiddleClick, case .unlaunchedApp(let url) = target {
             let bundleID = Bundle(url: url)?.bundleIdentifier
             guard !DockClickSupport.isOwnBundleIdentifier(bundleID) else {
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             }
-            pendingClick = PendingClick(pid: 0, app: nil, bundleURL: url, button: .center,
-                                        origin: point, action: .newWindow,
-                                        unminimized: [], minimized: [], priorRecord: nil)
-            return nil
+            return .hold(PendingClick(pid: 0, app: nil, bundleURL: url, button: .center,
+                                      origin: point, action: .newWindow,
+                                      unminimized: [], minimized: [], priorRecord: nil))
         }
         guard case .running(let app) = target,
               app.processIdentifier != getpid(),
               !DockClickSupport.isOwnBundleIdentifier(app.bundleIdentifier)
-        else { return Unmanaged.passUnretained(event) }
+        else { return .passThrough }
 
         let pid = app.processIdentifier
         let now = CFAbsoluteTimeGetCurrent()
@@ -258,13 +348,12 @@ final class DockClickService {
         let record = lastAction[pid]
         let decision = DockClickSupport.repeatDecision(lastAction: record?.kind,
                                                        elapsed: record.map { now - $0.time })
-        if decision == .swallow { return nil }
+        if decision == .swallow { return .swallow }
 
         if isMiddleClick {
-            pendingClick = PendingClick(pid: pid, app: app, bundleURL: app.bundleURL, button: .center,
-                                        origin: point, action: .newWindow,
-                                        unminimized: [], minimized: [], priorRecord: record)
-            return nil
+            return .hold(PendingClick(pid: pid, app: app, bundleURL: app.bundleURL, button: .center,
+                                      origin: point, action: .newWindow,
+                                      unminimized: [], minimized: [], priorRecord: record))
         }
 
         // Launcher-style apps can misreport isActive; the workspace's idea of
@@ -332,13 +421,12 @@ final class DockClickService {
         // re-activate on minimize, open a brand-new window on restore), but
         // the action only commits when the button lifts without moving: the
         // press may still turn out to be the start of an icon drag.
-        guard action != .passThrough else { return Unmanaged.passUnretained(event) }
-        pendingClick = PendingClick(pid: pid, app: app, bundleURL: app.bundleURL, button: .left,
-                                    origin: point, action: action,
-                                    unminimized: windows.unminimized,
-                                    minimized: windows.minimized,
-                                    priorRecord: record)
-        return nil
+        guard action != .passThrough else { return .passThrough }
+        return .hold(PendingClick(pid: pid, app: app, bundleURL: app.bundleURL, button: .left,
+                                  origin: point, action: action,
+                                  unminimized: windows.unminimized,
+                                  minimized: windows.minimized,
+                                  priorRecord: record))
     }
 
     /// Movement while a click is pending: past the slop the press is a Dock
@@ -346,12 +434,15 @@ final class DockClickService {
     /// through) and the Dock takes over; jitter below the slop stays part of
     /// the pending click.
     private func handleDragged(_ event: CGEvent, button: CGMouseButton) -> Unmanaged<CGEvent>? {
-        guard let pending = pendingClick, pending.button == button else {
-            return Unmanaged.passUnretained(event)
-        }
         let point = event.location
-        if DockClickSupport.isDragMovement(from: pending.origin, to: point) {
+        let (held, isDrag) = pressLock.withLock { () -> (Bool, Bool) in
+            guard let pending = pendingClick, pending.button == button else { return (false, false) }
+            guard DockClickSupport.isDragMovement(from: pending.origin, to: point) else { return (true, false) }
             pendingClick = nil
+            return (true, true)
+        }
+        guard held else { return Unmanaged.passUnretained(event) }
+        if isDrag {
             guard button == .left,
                   let down = CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState),
                                      mouseType: .leftMouseDown,
@@ -366,11 +457,18 @@ final class DockClickService {
     /// A clean release commits the pending action; the up is swallowed like
     /// the down was, so the Dock never sees half a click.
     private func handleUp(_ event: CGEvent, button: CGMouseButton) -> Unmanaged<CGEvent>? {
-        guard let pending = pendingClick, pending.button == button else {
-            return Unmanaged.passUnretained(event)
+        let released = pressLock.withLock { () -> PendingClick? in
+            guard let pending = pendingClick, pending.button == button else { return nil }
+            pendingClick = nil
+            return pending
         }
-        pendingClick = nil
-        commit(pending)
+        guard let released else { return Unmanaged.passUnretained(event) }
+        // The release is ours whatever comes of it, so it waits for nobody. A
+        // click that follows at once is decided after this one has committed.
+        PointerTapQuestion.tell { [weak self] in
+            guard let self, self.tap != nil else { return }
+            self.commit(released)
+        }
         return nil
     }
 

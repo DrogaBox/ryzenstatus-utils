@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 
 /// The run loop that serves the event taps standing in the path of ordinary
-/// clicks and wheel events.
+/// clicks.
 ///
 /// An active tap holds each event it asked for until its callback returns, so a
 /// tap served by the main run loop makes every click in every app wait for
@@ -21,7 +21,7 @@ enum PointerTapRunLoop {
     /// Serves `source` on the pointer thread. The tap callback runs there, so
     /// everything it touches has to be safe away from the main thread.
     static func add(_ source: CFRunLoopSource) {
-        CFRunLoopAddSource(runLoop, source, .commonModes)
+        thread.add(source)
     }
 
     /// Gives the source and its port back on the thread that owns them, once
@@ -31,17 +31,41 @@ enum PointerTapRunLoop {
     /// only invalidated after the tap has been switched off, so nothing arrives
     /// once the block has run.
     static func remove(_ source: CFRunLoopSource, invalidating port: CFMachPort?) {
-        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) {
-            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, .commonModes)
-            if let port {
-                CFMachPortInvalidate(port)
-            }
-        }
-        CFRunLoopWakeUp(runLoop)
+        thread.remove(source, invalidating: port)
     }
 
     /// Built on first use: a feature that never runs never starts the thread.
-    private static let runLoop: CFRunLoop = {
+    private static let thread = TapThread(name: "RyzenStatus Pointer Input")
+}
+
+/// The run loop that serves the taps every wheel event passes through.
+///
+/// It is not the pointer one because a tap there may have a question only the
+/// main thread can answer, about a press on the Dock or a media key, and holds
+/// its whole thread until the answer comes. A wheel tap on that thread would
+/// wait behind it, and scrolling would stop in every app for as long as this
+/// one is busy. Nothing served here may wait for the main thread, for any
+/// reason.
+enum WheelTapRunLoop {
+    /// As `PointerTapRunLoop.add`, on the wheel thread.
+    static func add(_ source: CFRunLoopSource) {
+        thread.add(source)
+    }
+
+    /// As `PointerTapRunLoop.remove`, on the wheel thread.
+    static func remove(_ source: CFRunLoopSource, invalidating port: CFMachPort?) {
+        thread.remove(source, invalidating: port)
+    }
+
+    /// Built on first use, like the pointer thread.
+    private static let thread = TapThread(name: "RyzenStatus Wheel Input")
+}
+
+/// A thread that runs its run loop for the taps handed to it and nothing else.
+private final class TapThread {
+    private let runLoop: CFRunLoop
+
+    init(name: String) {
         var started: CFRunLoop?
         let ready = DispatchSemaphore(value: 0)
         let thread = Thread {
@@ -54,11 +78,25 @@ enum PointerTapRunLoop {
                 CFRunLoopRunInMode(.defaultMode, .greatestFiniteMagnitude, false)
             }
         }
-        thread.name = "RyzenStatus Pointer Input"
+        thread.name = name
         thread.qualityOfService = .userInteractive
         thread.start()
         // The wait orders the write above against the read below.
         ready.wait()
-        return started!
-    }()
+        runLoop = started!
+    }
+
+    func add(_ source: CFRunLoopSource) {
+        CFRunLoopAddSource(runLoop, source, .commonModes)
+    }
+
+    func remove(_ source: CFRunLoopSource, invalidating port: CFMachPort?) {
+        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) {
+            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, .commonModes)
+            if let port {
+                CFMachPortInvalidate(port)
+            }
+        }
+        CFRunLoopWakeUp(runLoop)
+    }
 }
