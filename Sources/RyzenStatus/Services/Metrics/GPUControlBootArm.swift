@@ -127,6 +127,23 @@ enum GPUControlBootArm {
         return info.kind == .regular && info.uid == 0
     }
 
+    /// The daemon on the disk runs another script than this version's: an
+    /// earlier version put it there. A list that cannot be read counts too.
+    static func isOutdated(read: (String) -> Data? = { FileManager.default.contents(atPath: $0) }) -> Bool {
+        let plist = read(plistPath).flatMap {
+            try? PropertyListSerialization.propertyList(from: $0, format: nil)
+        } as? [String: Any]
+        return plist?["ProgramArguments"] as? [String] != ["/bin/sh", "-c", script()]
+    }
+
+    /// Allows changes now, as the button always does, and puts this version's
+    /// daemon in the place of the earlier one, with the same password. The
+    /// result is the button's: a daemon that could not be renewed shows in the
+    /// switch, which reads the disk.
+    static var armAndRenewCommand: String {
+        "\(GPUControlArmTool.armCommand); armed=$?; (\(installCommand)); exit $armed"
+    }
+
     /// One shell word, in single quotes.
     static func shellQuoted(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"

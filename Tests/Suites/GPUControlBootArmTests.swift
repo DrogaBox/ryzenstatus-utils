@@ -12,6 +12,7 @@ enum GPUControlBootArmTests {
     static func run(_ suite: TestSuite) {
         plistAndCommands(suite)
         installedCheck(suite)
+        renewal(suite)
         scriptRuns(suite)
         toolChangesBetweenTries(suite)
         pageRules(suite)
@@ -74,6 +75,30 @@ enum GPUControlBootArmTests {
                      "someone else's file: off")
         suite.expect(!GPUControlBootArm.isInstalled(lookup: lookup(Info(kind: .symlink, uid: 0, permissions: 0o755))),
                      "a link: off")
+    }
+
+    /// The button renews a daemon that an earlier version left behind.
+    private static func renewal(_ suite: TestSuite) {
+        suite.expect(!GPUControlBootArm.isOutdated(read: { _ in GPUControlBootArm.plistData() }), "this version's list: current")
+        suite.expect(GPUControlBootArm.isOutdated(read: { _ in GPUControlBootArm.plistData(script: "exit 0") }),
+                     "another script: outdated")
+        suite.expect(GPUControlBootArm.isOutdated(read: { _ in Data("no list".utf8) }) && GPUControlBootArm.isOutdated(read: { _ in nil }),
+                     "a list that cannot be read: outdated")
+
+        let command = GPUControlBootArm.armAndRenewCommand
+        suite.expect(command == GPUControlArmTool.armCommand + "; armed=$?; (" + GPUControlBootArm.installCommand + "); exit $armed",
+                     "it allows changes now, renews the daemon and keeps the button's result")
+        // The shape of the command, run for real with stand-ins for its two halves.
+        for (arm, install, expected) in [("true", "true", 0), ("true", "false || { exit 1; }", 0), ("(exit 3)", "true", 3)] {
+            let shape = command.replacingOccurrences(of: GPUControlBootArm.installCommand, with: install)
+                .replacingOccurrences(of: GPUControlArmTool.armCommand, with: arm)
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", shape]
+            try? process.run()
+            process.waitUntilExit()
+            suite.expect(process.terminationStatus == Int32(expected), "arm \(arm), renew \(install): exit \(expected)")
+        }
     }
 
     /// The real script with its paths moved to a folder of this user, and a

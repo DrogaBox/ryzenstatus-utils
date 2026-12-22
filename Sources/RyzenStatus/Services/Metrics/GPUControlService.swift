@@ -345,8 +345,10 @@ final class GPUControlService: ObservableObject {
     }
 
     /// "Open writing…": the administrator dialog runs the installed tool's
-    /// fixed command, only when the owner presses the button.
-    func openWriting(prompt: String) {
+    /// fixed command, only when the owner presses the button. If the start-up
+    /// daemon is on and comes from an earlier version, the same password
+    /// renews it; the dialog then says that it is also for every start-up.
+    func openWriting(prompt: String, renewPrompt: String) {
         guard !kextOutdated else { return }
         guard !isArming else { return }
         if let fake {
@@ -358,11 +360,17 @@ final class GPUControlService: ObservableObject {
         guard armTool == .button else { return }
         isArming = true
         armFailed = false
-        AdminShell.run(GPUControlArmTool.armCommand, prompt: prompt) { ok in
+        let renews = GPUControlBootArm.isInstalled() && GPUControlBootArm.isOutdated()
+        AdminShell.run(renews ? GPUControlBootArm.armAndRenewCommand : GPUControlArmTool.armCommand,
+                       prompt: renews ? renewPrompt : prompt) { ok in
             Task { @MainActor in
                 let service = GPUControlService.shared
                 service.isArming = false
                 service.armFailed = !ok
+                if renews {
+                    service.refreshBootArm()
+                    service.bootArmFailed = !service.bootArm
+                }
                 service.refreshNow()
             }
         }
