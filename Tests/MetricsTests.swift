@@ -14847,6 +14847,7 @@ struct MetricsTests {
                 ("PointerTapRoutingTests", PointerTapRoutingTests.run),
                 ("MainThreadGateTests", MainThreadGateTests.run),
                 ("EventTapTests", EventTapTests.run),
+                ("FinderCutPasteTests", FinderCutPasteTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),

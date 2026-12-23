@@ -12,9 +12,11 @@ import SwiftUI
 /// shortcuts only while Finder is frontmost and no text field is being edited,
 /// so renaming and text editing keep working untouched.
 ///
-/// The decision to swallow a keystroke is made synchronously (in-memory marks +
-/// the pasteboard change count + a fast Accessibility role check); the slow
-/// parts (reading the Finder selection, moving files) run off the tap thread.
+/// The decision to swallow a keystroke is made synchronously: the tap thread
+/// settles every key that is not for Finder's files, with a fast Accessibility
+/// role check as its last question, and the main thread adds the marks and the
+/// pasteboard change count. The slow parts (reading the Finder selection,
+/// moving files) run off both.
 /// Requires Accessibility, and Automation consent for Finder on first use.
 final class FinderCutPaste: ObservableObject {
     static let shared = FinderCutPaste()
@@ -48,7 +50,12 @@ final class FinderCutPaste: ObservableObject {
     }
 
     /// Files currently held for a move; drives the feedback HUD.
-    @Published private(set) var marked: [MarkedItem] = []
+    @Published private(set) var marked: [MarkedItem] = [] {
+        didSet {
+            let hasCut = !marked.isEmpty
+            tapLifecycleLock.withLock { tapHasCut = hasCut }
+        }
+    }
     /// Set briefly after a paste so the HUD can confirm the move.
     @Published private(set) var lastResult: MoveResult?
     /// Set only while a cross-volume move is running; nil for instant moves.
@@ -72,22 +79,32 @@ final class FinderCutPaste: ObservableObject {
     private var resultDismiss: DispatchWorkItem?
     private var operationGeneration = 0
     private var moveInProgress = false
-    private var cutPasteEnabled = false
+    private var cutPasteEnabled = false {
+        didSet { tapLifecycleLock.withLock { tapCutsFiles = cutPasteEnabled } }
+    }
     private var showHUD = true
-    private var pasteImageAsFileEnabled = false
+    private var pasteImageAsFileEnabled = false {
+        didSet {
+            tapLifecycleLock.withLock {
+                tapPastesImages = pasteImageAsFileEnabled
+                // Cut may keep the same tap alive across an off/on cycle.
+                if !pasteImageAsFileEnabled { pasteGeneration &+= 1 }
+            }
+        }
+    }
+    // What the tap thread needs to let a key go by itself, and the number of
+    // the last key typed, which a paste handed back to Finder must still be.
+    // Under `tapLifecycleLock`.
+    private var tapCutsFiles = false
+    private var tapHasCut = false
+    private var tapPastesImages = false
+    private var pasteGeneration = 0
     private var imagePasteInProgress = false
     private var appObserver: NSObjectProtocol?
 
     private static let finderBundleID = "com.apple.finder"
     private static let syntheticPasteMarker: Int64 = 0x52595249
     private static let maxRawImageBytes = 64 * 1024 * 1024
-
-    // ANSI virtual key codes.
-    private enum Key {
-        static let x: Int64 = 7
-        static let c: Int64 = 8
-        static let v: Int64 = 9
-    }
 
     private init() {
         SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
@@ -178,6 +195,7 @@ final class FinderCutPaste: ObservableObject {
         let snapshot = tapLifecycleLock.withLock {
             () -> (runLoop: CFRunLoop?, tap: CFMachPort?, threadExists: Bool) in
             shouldStopTapThread = true
+            pasteGeneration &+= 1
             pendingTapRestart = false
             return (tapRunLoop, tap, tapThread != nil)
         }
@@ -252,8 +270,9 @@ final class FinderCutPaste: ObservableObject {
     }
 
     /// Runs on the tap thread. Every key except plain Command-X/C/V returns
-    /// after reading only the event itself; the rare candidate is handed to
-    /// the main thread where the service's UI and pasteboard state live.
+    /// after reading only the event itself, and those do too unless Finder is
+    /// in front and there is something for this service to do. The rare one
+    /// left is put to the main thread, where its UI and pasteboard state live.
     private func route(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // removeTap() switches the tap off itself, and that is reported
@@ -271,99 +290,105 @@ final class FinderCutPaste: ObservableObject {
               event.getIntegerValueField(.eventSourceUserData) != Self.syntheticPasteMarker
         else { return Unmanaged.passUnretained(event) }
 
-        let flags = event.flags
-        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-        guard flags.contains(.maskCommand),
-              !flags.contains(.maskControl), !flags.contains(.maskAlternate),
-              keyCode == Key.x || keyCode == Key.c || keyCode == Key.v
+        // A later key can start a rename, go somewhere else or repeat the
+        // paste before the pasteboard has answered for the first one.
+        let interest = tapLifecycleLock.withLock { () -> (cutsFiles: Bool, hasCut: Bool, pastesImages: Bool) in
+            pasteGeneration &+= 1
+            return (tapCutsFiles, tapHasCut, tapPastesImages)
+        }
+        guard let command = FinderCutPasteKeySupport.command(
+                  forKeyCode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags),
+              FinderCutPasteKeySupport.mayTake(command, cutsFiles: interest.cutsFiles, hasCut: interest.hasCut,
+                                               pastesImages: interest.pastesImages),
+              let finder = NSWorkspace.shared.frontmostApplication,
+              finder.bundleIdentifier == Self.finderBundleID,
+              // Accessibility gone (e.g. reset): the focus check below would
+              // hang inside the tap and freeze the keyboard.
+              AXIsProcessTrusted(),
+              Self.focusIsOnFiles()
         else { return Unmanaged.passUnretained(event) }
 
         // The main thread gets a limited time to decide. A keystroke it does
-        // not answer for goes on to its app as typed, instead of holding the
-        // keyboard of every app until the main thread is free.
-        let outcome = MainThreadGate.main.run { self.handle(event: event) }
-        guard case .completed(let verdict) = outcome else { return Unmanaged.passUnretained(event) }
-        return verdict
+        // not answer for goes on to Finder as typed, and what it would have
+        // done is not done later either.
+        let consumed = MainThreadGate.main.runDeciding { pending, commit in
+            self.handle(command: command, finder: finder, pending: pending, commit: commit)
+        }
+        return consumed ? nil : Unmanaged.passUnretained(event)
     }
 
     /// Runs on the main thread, so reading `marked` and the pasteboard here is
-    /// race-free.
-    private func handle(event: CGEvent) -> Unmanaged<CGEvent>? {
-        // Accessibility gone (e.g. reset): the AX focus check below would hang
-        // inside the tap and freeze the keyboard, so pass the keystroke through.
-        // Cached here to keep a live TCC round-trip off the per-keystroke path;
-        // the live check sits right before the AX focus lookup, where it runs
-        // only for an actual ⌘X/C/V in Finder.
-        guard Permissions.shared.accessibility else { return Unmanaged.passUnretained(event) }
+    /// race-free. Nothing is done before `commit` accepts the verdict.
+    private func handle(command: FinderCutPasteKeySupport.Command, finder: NSRunningApplication,
+                        pending: () -> Bool, commit: (Bool) -> Bool) {
+        guard pending() else { return }
+        func confirm(consume: Bool) -> Bool {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier
+                && SessionActivity.shared.isActive
+                && tapLifecycleLock.withLock { tap != nil && !shouldStopTapThread }
+                && commit(consume)
+        }
 
-        let flags = event.flags
-        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-
-        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.finderBundleID,
-              AXIsProcessTrusted(),
-              !isEditingText()
-        else { return Unmanaged.passUnretained(event) }
-
-        switch keyCode {
-        case Key.x:
-            guard cutPasteEnabled else { return Unmanaged.passUnretained(event) }
+        let count = NSPasteboard.general.changeCount
+        let step = FinderCutPasteKeySupport.step(
+            command, cutsFiles: cutPasteEnabled, hasCut: !marked.isEmpty,
+            clipboardIsTheCut: count == markedChangeCount,
+            pastesImages: pasteImageAsFileEnabled && !imagePasteInProgress)
+        switch step {
+        case .leave:
+            break
+        case .cut:
             // Finder has no native cut for files, so swallowing ⌘X is safe.
-            cutAsync()
-            return nil
-        case Key.c:
-            // Copying something else supersedes a pending cut; let Finder copy.
-            if cutPasteEnabled, !marked.isEmpty { clearMarks() }
-            return Unmanaged.passUnretained(event)
-        case Key.v:
-            if cutPasteEnabled, !marked.isEmpty {
-                if NSPasteboard.general.changeCount == markedChangeCount {
-                    guard !moveInProgress else { return nil }
-                    pasteAsync()
-                    return nil
-                }
-                // Something else wrote to the pasteboard since the cut. Drop
-                // the marks, then let the image path below inspect that new
-                // content before falling back to Finder's normal paste.
-                clearMarks()
-            }
-            guard pasteImageAsFileEnabled,
-                  !flags.contains(.maskShift),
-                  !imagePasteInProgress,
-                  let targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
-            else {
-                return Unmanaged.passUnretained(event)
-            }
-            pasteImageAsync(targetPID: targetPID,
-                            expectedChangeCount: NSPasteboard.general.changeCount)
-            return nil
-        default:
-            return Unmanaged.passUnretained(event)
+            if confirm(consume: true) { cutAsync(clipboard: count) }
+        case .move:
+            if confirm(consume: true) { pasteAsync() }
+        case .forgetCut:
+            if confirm(consume: false) { clearMarks() }
+        case .saveImage:
+            guard confirm(consume: true) else { return }
+            pasteImageAsync(finder: finder, expectedChangeCount: count)
+            // Something else wrote to the pasteboard since the cut, if there
+            // was one. The image reader has that new content's count by now.
+            if !marked.isEmpty { clearMarks() }
         }
     }
 
     // MARK: - Paste image as file
 
+    /// A paste with no picture in it, on its way back to Finder.
+    private struct NormalPaste {
+        let finder: NSRunningApplication
+        let delivery: FinderPasteImageSupport.PasteDelivery
+        /// The key press it stands for; any key typed since replaces it.
+        let generation: Int
+    }
+
     /// The event tap only queues the work. Pasteboard decoding, Finder IPC and
     /// disk writes stay off the main run loop; non-image content is handed
     /// back to Finder as the same standard paste shortcut.
-    private func pasteImageAsync(targetPID: pid_t, expectedChangeCount: Int) {
+    private func pasteImageAsync(finder: NSRunningApplication, expectedChangeCount: Int) {
         imagePasteInProgress = true
+        let normalPaste = NormalPaste(finder: finder,
+                                      delivery: .init(changeCount: expectedChangeCount),
+                                      generation: tapLifecycleLock.withLock { pasteGeneration })
         GeneralPasteboardAccess.shared.async { [weak self] in
             let pasteboard = NSPasteboard.general
-            guard pasteboard.changeCount == expectedChangeCount else {
-                DispatchQueue.main.async {
-                    self?.finishImagePaste(targetPID: targetPID, result: .notImage)
-                }
+            let content = FinderPasteImageSupport.read(
+                expectedChangeCount: expectedChangeCount,
+                changeCount: { pasteboard.changeCount },
+                types: { (pasteboard.types ?? []).map(\.rawValue) },
+                data: { pasteboard.data(forType: NSPasteboard.PasteboardType($0)) })
+            guard let content else {
+                // Something else was copied meanwhile. That was not what the
+                // key was pressed for, so nothing is pasted.
+                DispatchQueue.main.async { self?.finishImagePaste() }
                 return
             }
-            let identifiers = (pasteboard.types ?? []).map(\.rawValue)
-            guard let identifier = FinderPasteImageSupport.preferredImageType(in: identifiers) else {
-                DispatchQueue.main.async {
-                    self?.finishImagePaste(targetPID: targetPID, result: .notImage)
-                }
+            guard case .image(let identifier, let bytes) = content else {
+                DispatchQueue.main.async { self?.postNormalPaste(normalPaste) }
                 return
             }
-            guard let source = pasteboard.data(forType: NSPasteboard.PasteboardType(identifier)),
+            guard let source = bytes,
                   source.count <= Self.maxRawImageBytes,
                   let bitmap = NSBitmapImageRep(data: source),
                   let png = identifier == NSPasteboard.PasteboardType.png.rawValue
@@ -371,17 +396,13 @@ final class FinderCutPaste: ObservableObject {
                     : bitmap.representation(using: .png, properties: [:]),
                   png.count <= Self.maxRawImageBytes
             else {
-                DispatchQueue.main.async {
-                    self?.finishImagePaste(targetPID: targetPID, result: .failed)
-                }
+                DispatchQueue.main.async { self?.finishImagePaste(failed: true) }
                 return
             }
 
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 guard let path = FinderBridge.insertionLocationPath() else {
-                    DispatchQueue.main.async {
-                        self?.finishImagePaste(targetPID: targetPID, result: .failed)
-                    }
+                    DispatchQueue.main.async { self?.finishImagePaste(failed: true) }
                     return
                 }
                 let directory = URL(fileURLWithPath: path, isDirectory: true)
@@ -390,85 +411,105 @@ final class FinderCutPaste: ObservableObject {
                                                          fm: FileManager.default)
                 do {
                     try png.write(to: destination, options: .atomic)
-                    DispatchQueue.main.async {
-                        self?.finishImagePaste(targetPID: targetPID, result: .saved)
-                    }
+                    DispatchQueue.main.async { self?.finishImagePaste() }
                 } catch {
-                    DispatchQueue.main.async {
-                        self?.finishImagePaste(targetPID: targetPID, result: .failed)
-                    }
+                    DispatchQueue.main.async { self?.finishImagePaste(failed: true) }
                 }
             }
         }
     }
 
-    private enum ImagePasteResult {
-        case notImage, saved, failed
-    }
-
-    private func finishImagePaste(targetPID: pid_t, result: ImagePasteResult) {
+    private func finishImagePaste(failed: Bool = false) {
         imagePasteInProgress = false
-        switch result {
-        case .notImage:
-            postNormalPaste(ifStillFrontmost: targetPID)
-        case .saved:
-            break
-        case .failed:
-            NSSound.beep()
-        }
+        if failed { NSSound.beep() }
     }
 
-    private func postNormalPaste(ifStillFrontmost targetPID: pid_t) {
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else { return }
-        let source = CGEventSource(stateID: .hidSystemState)
-        source?.userData = Self.syntheticPasteMarker
-        guard let keyDown = CGEvent(keyboardEventSource: source,
-                                    virtualKey: CGKeyCode(Key.v), keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source,
-                                  virtualKey: CGKeyCode(Key.v), keyDown: false)
+    private func postNormalPaste(_ request: NormalPaste) {
+        finishImagePaste()
+        let pid = request.finder.processIdentifier
+        // The key that is ⌘V on this layout: on Dvorak the QWERTY V key is ⌘K.
+        let paste = CGKeyCode(FinderCutPasteKeySupport.keyCode(for: .paste))
+        guard pid > 0, pasteImageAsFileEnabled,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let source = CGEventSource(stateID: .hidSystemState) else { return }
+        source.userData = Self.syntheticPasteMarker
+        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: paste, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: paste, keyDown: false)
         else { return }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
-        keyDown.post(tap: .cghidEventTap)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-            keyUp.post(tap: .cghidEventTap)
+        // The pasteboard is read last. Only the clock and what this service
+        // knows by itself follow that read.
+        GeneralPasteboardAccess.shared.async { [weak self] in
+            guard let self, request.finder.isActive, !request.finder.isTerminated,
+                  let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+                  SessionActivitySupport.isOnConsole(session),
+                  !KeepAwakeAutomationSupport.isScreenLocked(sessionDictionary: session),
+                  FinderCutPasteKeySupport.keyCode(for: .paste) == Int64(paste),
+                  request.delivery.accepts(changeCount: NSPasteboard.general.changeCount),
+                  self.tapLifecycleLock.withLock({
+                      self.tap != nil && !self.shouldStopTapThread && self.pasteGeneration == request.generation
+                  }) else { return }
+            // Straight to Finder and together, so neither another key nor a
+            // busy main thread comes between them.
+            keyDown.postToPid(pid)
+            keyUp.postToPid(pid)
         }
     }
 
-    /// True when the keyboard focus is in an editable text control, so cut/copy/
-    /// paste shortcuts must be left to the system (e.g. renaming a file).
+    /// The longest the focused element may take to say what it is.
     private static let tapAXTimeout: Float = 0.05
 
-    private func isEditingText() -> Bool {
+    /// Where Finder is asked about its focus. The first of the two questions
+    /// has no limit of its own: it goes through the system-wide element, and a
+    /// limit there would be the default for everything this process asks. So
+    /// the key waits a moment for the answer and not for Finder, and neither
+    /// does the main thread.
+    private static let focusGate: MainThreadGate = {
+        let queue = DispatchQueue(label: "RyzenStatus.Finder.focus", qos: .userInteractive)
+        return MainThreadGate(schedule: { queue.async(execute: $0) },
+                              limits: .init(start: 0.25, startAfterStall: 0.25, run: 0.25))
+    }()
+
+    /// False while a text field is being edited (e.g. renaming a file, or
+    /// typing in Spotlight over Finder), so cut/copy/paste are left to the
+    /// system, and while Finder does not answer.
+    private static func focusIsOnFiles() -> Bool {
+        guard case .completed(let editing) = focusGate.run({ isEditingText() }) else { return false }
+        return !editing
+    }
+
+    private static func isEditingText() -> Bool {
         let system = AXUIElementCreateSystemWide()
-        // No cap here: on the system-wide element a timeout is the default for
-        // every question this process asks, whoever asks it.
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, "AXFocusedUIElement" as CFString, &focused) == .success,
-              let focused,
-              // Type-check before casting: this runs inside the event tap, so
-              // an unexpected CF type must degrade gracefully, never crash.
-              CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
-        let element = focused as! AXUIElement
-        // This runs inside the key tap: a slow focused app must not hold every
-        // keystroke in the session for the process-wide default.
-        AXUIElementSetMessagingTimeout(element, Self.tapAXTimeout)
-        var roleRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, "AXRole" as CFString, &roleRef) == .success,
-              let role = roleRef as? String else { return false }
+              let focusedRef = focused,
+              // Type-check before casting: an unexpected CF type must degrade
+              // gracefully, never crash.
+              CFGetTypeID(focusedRef) == AXUIElementGetTypeID() else { return false }
+        let element = focusedRef as! AXUIElement
+        // A slow Finder must not hold the answer for the process-wide default.
+        AXUIElementSetMessagingTimeout(element, tapAXTimeout)
+        var role: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, "AXRole" as CFString, &role) == .success,
+              let role = role as? String else { return false }
         // Stable public AX role strings; literals dodge CFString/String import quirks.
         return ["AXTextField", "AXTextArea", "AXComboBox", "AXSecureTextField"].contains(role)
     }
 
     // MARK: - Cut
 
-    private func cutAsync() {
+    /// `clipboard` is the pasteboard's change count when ⌘X was pressed.
+    private func cutAsync(clipboard: Int) {
         operationGeneration += 1
         let generation = operationGeneration
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let urls = FinderBridge.selectionURLs()
             DispatchQueue.main.async {
-                guard let self, generation == self.operationGeneration else { return }
+                // Finder can take its time to answer. Something copied
+                // meanwhile is newer than this cut and stays.
+                guard let self, generation == self.operationGeneration,
+                      NSPasteboard.general.changeCount == clipboard else { return }
                 self.applyCut(urls)
             }
         }
@@ -497,15 +538,29 @@ final class FinderCutPaste: ObservableObject {
         operationGeneration += 1
         let generation = operationGeneration
         let urls = marked.map(\.url)
+        let clipboard = markedChangeCount
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let destPath = FinderBridge.insertionLocationPath() else {
-                DispatchQueue.main.async {
-                    self?.finishPaste(generation: generation, moved: 0, failed: urls.count,
-                                      stillCut: [])
+            let destination = FinderBridge.insertionLocationPath()
+            DispatchQueue.main.async {
+                // Finder can take its time to say where. A cut that was given
+                // up or replaced by another copy meanwhile no longer moves.
+                guard let self, generation == self.operationGeneration else { return }
+                guard let destination else {
+                    self.finishPaste(generation: generation, moved: 0, failed: urls.count, stillCut: [])
+                    return
                 }
-                return
+                guard NSPasteboard.general.changeCount == clipboard else {
+                    self.finishPaste(generation: generation, moved: 0, failed: 0, stillCut: [])
+                    return
+                }
+                self.move(urls, into: URL(fileURLWithPath: destination, isDirectory: true),
+                          generation: generation)
             }
-            let dir = URL(fileURLWithPath: destPath, isDirectory: true)
+        }
+    }
+
+    private func move(_ urls: [URL], into dir: URL, generation: Int) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let fm = FileManager.default
             let plan = Self.progressPlan(urls: urls, dir: dir)
             var moved = 0, failed = 0

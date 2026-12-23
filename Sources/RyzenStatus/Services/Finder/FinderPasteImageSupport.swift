@@ -8,6 +8,42 @@ enum FinderPasteImageSupport {
     private static let fileURLType = "public.file-url"
     private static let pngType = "public.png"
 
+    enum Content: Equatable {
+        case normalPaste
+        case image(String, Data?)
+    }
+
+    /// A paste handed back to Finder, good for the copy it was pressed for and
+    /// for a second. Later than that it would land in whatever Finder is doing
+    /// by then. Image bytes already read from that copy can still be saved.
+    struct PasteDelivery {
+        let changeCount: Int
+        /// Also runs while the Mac sleeps.
+        let deadline: ContinuousClock.Instant
+
+        init(changeCount: Int, now: ContinuousClock.Instant = .now) {
+            self.changeCount = changeCount
+            deadline = now + .seconds(1)
+        }
+
+        func accepts(changeCount: Int, now: ContinuousClock.Instant = .now) -> Bool {
+            changeCount == self.changeCount && now < deadline
+        }
+    }
+
+    /// A different copy cancels the request, even when both copies offer PNG.
+    /// A missing representation on the original copy is still an image error.
+    static func read(expectedChangeCount: Int, changeCount: () -> Int,
+                     types: () -> [String], data: (String) -> Data?) -> Content? {
+        guard changeCount() == expectedChangeCount else { return nil }
+        let type = preferredImageType(in: types())
+        guard changeCount() == expectedChangeCount else { return nil }
+        guard let type else { return .normalPaste }
+        let bytes = data(type)
+        guard changeCount() == expectedChangeCount else { return nil }
+        return .image(type, bytes)
+    }
+
     /// A copied image file can also advertise image data. File URLs win so a
     /// normal Finder paste is never turned into a newly rendered PNG.
     static func preferredImageType(in typeIdentifiers: [String]) -> String? {
