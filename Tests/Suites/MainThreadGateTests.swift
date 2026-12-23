@@ -53,6 +53,7 @@ enum MainThreadGateTests {
         realMainThread(suite)
         noTapWaitsForever(suite)
         exceptionsNeverWait(suite)
+        aPressIsJudgedForItsOwnWindow(suite)
     }
 
     /// Limits no healthy check comes near.
@@ -285,5 +286,44 @@ enum MainThreadGateTests {
         let answered = done.wait(timeout: .now() + 1) == .success
         suite.expect(answered && !excluded, "a side click is judged without the main thread")
         if !answered { _ = turnMainLoop(until: done) }
+    }
+
+    /// Presses are far apart: no earlier one left the answer for this one, and
+    /// the answer to an old one may name another app in the same place.
+    private static func aPressIsJudgedForItsOwnWindow(_ suite: TestSuite) {
+        let key = MouseExceptionScope.navigation.defaultsKey
+        let before = UserDefaults.standard.object(forKey: key)
+        UserDefaults.standard.set(["com.example.listed"], forKey: key)
+        defer { UserDefaults.standard.set(before, forKey: key) }
+        let point = CGPoint(x: 50, y: 50)
+        let window = MouseAppExceptionSupport.Window(frame: CGRect(x: 0, y: 0, width: 100, height: 100),
+                                                     layer: 0, processID: 4242)
+        var now: TimeInterval = 1
+        var app = "com.example.other"
+        let exceptions = MouseAppExceptions(uptime: { now }, onScreenWindows: { [window] }, receivingWindow: { _ in nil },
+                                            identitiesForProcess: { _ in [app] })
+        func press(holdingMain: Bool = false) -> Bool? {
+            let done = DispatchSemaphore(value: 0)
+            var excluded: Bool?
+            Thread.detachNewThread {
+                excluded = exceptions.excludesActionTarget(.navigation, at: point)
+                done.signal()
+            }
+            if holdingMain { return done.wait(timeout: .now() + 2) == .success ? excluded : nil }
+            return turnMainLoop(until: done) ? excluded : nil
+        }
+        suite.expect(press() == false, "the first side click over a window works, with other apps on the list")
+        now += 60
+        app = "com.example.listed"
+        suite.expect(press() == true, "a listed app keeps its click where another app was a minute ago")
+        now += 60
+        app = "com.example.other"
+        suite.expect(press() == false, "and the app that comes back gets its command at once")
+        now += 60
+        let clock = ContinuousClock()
+        var excluded: Bool?
+        let took = clock.measure { excluded = press(holdingMain: true) }
+        suite.expect(excluded == true && took < .seconds(1),
+                     "with the main thread stuck the click goes on to its app, untouched (\(took))")
     }
 }

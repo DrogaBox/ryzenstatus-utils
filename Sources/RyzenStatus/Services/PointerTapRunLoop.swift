@@ -14,9 +14,9 @@ import Foundation
 /// and, when the wait crosses the system's limit, as events the window server
 /// drops on its way to disabling the tap.
 ///
-/// This thread does nothing else: no UI, no timers, no Accessibility. A tap
-/// served here answers as soon as the event arrives, whatever the rest of the
-/// app is doing.
+/// This thread does nothing else: no UI and no timers, and Accessibility only
+/// for a side button pressed in a browser, a moment at most. A tap served here
+/// answers as soon as the event arrives, whatever the rest of the app is doing.
 enum PointerTapRunLoop {
     /// Serves `source` on the pointer thread. The tap callback runs there, so
     /// everything it touches has to be safe away from the main thread.

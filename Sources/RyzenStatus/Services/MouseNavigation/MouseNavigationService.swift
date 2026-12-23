@@ -207,7 +207,8 @@ final class MouseNavigationService: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
     }
 
-    /// Runs on the pointer thread and never waits for the main one.
+    /// Runs on the pointer thread. Only a side button going down can wait for
+    /// the main one, and only for a limited time.
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         let buttonNumber = event.getIntegerValueField(.mouseEventButtonNumber)
         guard type == .otherMouseDown || type == .otherMouseUp || type == .otherMouseDragged,
@@ -234,8 +235,9 @@ final class MouseNavigationService: ObservableObject {
         return nil
     }
 
-    /// The press to act on, or nil for one that is not ours. Every answer but
-    /// the last comes from memory.
+    /// The press to act on, or nil for one that is not ours. Every answer comes
+    /// from memory but two: the app under the pointer, asked only while the
+    /// exception list names one, and the dialog of a browser.
     private func press(for event: CGEvent, button: Int64) -> SwallowedPress? {
         // A side button claimed as the radial menu's summoner, or carrying a
         // mouse button shortcut, belongs to that feature. This tap runs at
