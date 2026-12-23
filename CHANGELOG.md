@@ -2,7 +2,9 @@
 
 ## [1.96.0] — 2026-12-24 — kexts 3.48.0
 
-The app now reads 1.96.0. This version is mostly about the app getting out of your way: less work in the background, fewer moments where the rest of the Mac has to wait for it, and a long list of small bugs gone.
+The app now reads 1.96.0 and comes with new kexts, so the ones on your EFI need an update too: 3.48.0 for the AMD processor kexts, 0.4.0 for AMDCCDScheduler and 0.10.0 for GPUSensors. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
+
+This version is mostly about the app getting out of your way: less work in the background, fewer moments where the rest of the Mac has to wait for it, and a long list of small bugs gone.
 
 Typing and clicking stay smooth in every app even when RyzenStatus is busy. Quit protection, the mouse's side buttons, Cleaning Mode and shortcut recording used to answer from the app's main thread, so a busy moment there held up your keys and clicks. With the app kept busy on purpose, a key used to wait about 10 ms and now waits less than a tenth of a millisecond.
 
@@ -25,6 +27,14 @@ With a full menu bar, the island no longer disappears for good. It steps aside o
 Recordings end when you pressed Stop and keep their last picture. A five second recording could come out as nine. If you quit right after stopping, the app waits until the video is saved; before, that video could end up unreadable. Videos keep the frame rate they were recorded at, and there is a new quality called Fast, which saves a 60 frames per second recording at 30 for smaller files.
 
 The cleaner no longer selects the device files Xcode keeps for your iPhone, Apple Watch or Apple TV, and doesn't touch Xcode's build files on its own while Xcode is open. Opening a long list no longer freezes the app: it shows the 100 largest items first and more when you ask. The scheduled cleaning no longer gets stuck behind old results nobody was looking at.
+
+With the new processor kexts, a program that wakes up goes back to the core it was using when that core is free, where its data still is. Before, it was often sent to another one. Ryzen 5000 desktop processors now show which of their cores are the best ones, the driver can tell the name of your motherboard without any change in OpenCore, and any app that reads the Mac's sensors gets the motherboard temperature. A fan you give back to the BIOS gets back the speed it had, not only the mode.
+
+On the ASUS ROG Crosshair VII Hero the driver can also read the pump of a water cooler and the temperature of the voltage regulators. The app doesn't show them yet, and I still have to compare them with the BIOS screen.
+
+GPUSensors can now hold a power limit and an undervolt or a fan curve at the same time. For now that works from the `gpucontrol` command, and the app still holds one of the two. If putting the card back to normal fails once, it now tries again. Before, a single error could leave the undervolt on until the next restart.
+
+AMDCCDScheduler has two new rules for processors with two groups of cores, one that uses the fastest cores first and one that lets an app leave a busy group. Both are off, because I only tried them in a simulation. With them off it places programs exactly as before.
 
 The About page has a new face: Carpintosh, DrogaBox's mascot. Tosh for friends.
 

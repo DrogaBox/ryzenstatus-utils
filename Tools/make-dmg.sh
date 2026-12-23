@@ -101,13 +101,13 @@ kext_source_fingerprint() {
         | xargs -0 shasum -a 256 | shasum -a 256 | awk '{print $1}'
 }
 KEXT_PAIR_SOURCES=(SMCAMDProcessor_Source/AMDRyzenCPUPowerManagement SMCAMDProcessor_Source/SMCAMDProcessor SMCAMDProcessor_Source/Config)
-KEXT_PAIR_SOURCE_SHA="47c75916d2b70f967fea659cc5091b5b820194863a5d8f434db4c9015b6608be"
+KEXT_PAIR_SOURCE_SHA="26c3c4d5f353b38b34f8063d7cf4fa91e95117ce5aa1dfbb062ddf91e3883f00"
 KEXT_CCD_SOURCES=(SMCAMDProcessor_Source/AMDCCDScheduler/AMDCCDScheduler.cpp SMCAMDProcessor_Source/AMDCCDScheduler/Info.plist SMCAMDProcessor_Source/AMDCCDScheduler/build.sh)
-KEXT_CCD_SOURCE_SHA="4e70bbd76bc79329bdfa5505923d5fec5a3f65b33a5b9a8eefe4ebde5fa3d07d"
-KEXT_PIN_DRIVER_MACHO="df2173a6a1c1eb4fbd91a5ef1165610cda875ad31babb3a92d71771bc2faa784"
-KEXT_PIN_DRIVER_PLIST="b38aa50c8f4705e7ab9d09a497d4fe2a01ad0bc3b063e334f68508e11377450b"
-KEXT_PIN_PLUGIN_MACHO="9c095357346d15224e79478529b001942c917df209e459d8bf8f086d90373f44"
-KEXT_PIN_PLUGIN_PLIST="fd72cb38731d467831459dc833b3649bec9a028fd1ef9f6760ccf24b00b876e6"
+KEXT_CCD_SOURCE_SHA="e4f5de2c32eb62a2a01c6ccdb41837ed5dd7dae4dea6ceea7da1f85331fde987"
+KEXT_PIN_DRIVER_MACHO="8ea74e7ee30a8d4c12394f2221ce6f7b4b19f880bc941aee77f00a8e6aec8ff8"
+KEXT_PIN_DRIVER_PLIST="b4c8f7bd3aac58bdd71287f2eaca83d8e2b414872e3babf9bf4581fc1f298c72"
+KEXT_PIN_PLUGIN_MACHO="68f272a71cfbeb721ea7ddafadff691cceb585c950ed2862055f743f96eb73c4"
+KEXT_PIN_PLUGIN_PLIST="896d8d32140c43e56f225f293dc9a830b8b50149e1bee74a7d3251aa4480c6e3"
 if [[ ! -d "$KEXT_DRIVER" || ! -d "$KEXT_PLUGIN" ]] && [[ -f "ReleaseAssets/AMDRyzenCPUPowerManagement-Kexts.zip" ]]; then
     # Structural pre-check: assert the archive's top level is exactly the two
     # kext bundles. Unlike a hash this never needs updating on a rebuild, and it
@@ -304,8 +304,8 @@ fi
 # that has the pair but lost this kext is refused, unless ALLOW_NO_CCD_KEXT=1.
 KEXT_CCD_LOCAL="SMCAMDProcessor_Source/build/AMDCCDScheduler/AMDCCDScheduler.kext"
 KEXT_CCD_ZIP="ReleaseAssets/AMDCCDScheduler-Kext.zip"
-KEXT_PIN_CCD_MACHO="bb4c377ae0e99679bc0086e810575a1d7ca42677c77e448242fd888c320fc251"
-KEXT_PIN_CCD_PLIST="e0c8da72ed6ff8cac45188e44b9267dcb1c4bd928d7537aea2314126401257e8"
+KEXT_PIN_CCD_MACHO="a7a4108a769858dd25efc463bed8604a6542d0c578726d043dbde920d9d80788"
+KEXT_PIN_CCD_PLIST="1dc3d05e066e70060609df5a14ebddf2c14890156aef02705bec85342831cd6e"
 if [[ -d "$STAGING/Kexts" ]]; then
     CCD_SOURCE=""
     if [[ "${ALLOW_LOCAL_KEXTS:-0}" == "1" && -d "$KEXT_CCD_LOCAL" ]]; then
