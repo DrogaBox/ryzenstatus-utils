@@ -1,6 +1,9 @@
 // One thread at work, as most of a program's life is: 10 ms of arithmetic, a short wait, and again.
 //
-//   single <pieces>    prints the milliseconds the work took, and the CPUs it ran on by share
+//   single <pieces> [<pieces before>]
+//
+// prints the milliseconds the work took, and the CPUs it ran on by share. The pieces before are the same
+// work and do not count: they give the scheduler time to see what kind of process this is.
 //
 // Build: clang -O2 single.c -o single
 
@@ -18,16 +21,19 @@ static size_t cpuNow(void) {
 }
 
 int main(int argc, char **argv) {
-    const int pieces = argc > 1 ? atoi(argv[1]) : 100;
-    if (pieces < 1) return 2;
+    const int pieces = argc > 1 ? atoi(argv[1]) : 100, before = argc > 2 ? atoi(argv[2]) : 0;
+    if (pieces < 1 || before < 0) return 2;
     static unsigned share[256];
     uint64_t x = 88172645463325252ull, spent = 0;
-    for (int i = 0; i < pieces; i++) {
+    for (int i = -before; i < pieces; i++) {
         const uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         for (int k = 0; k < 8000000; k++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; }
-        spent += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start;
+        const uint64_t took = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start;
         const size_t cpu = cpuNow();
-        if (cpu < 256) share[cpu]++;
+        if (i >= 0) {
+            spent += took;
+            if (cpu < 256) share[cpu]++;
+        }
         usleep(300);
     }
     printf("ms %.1f cpus", (double)spent / 1e6);

@@ -14,7 +14,13 @@ template <typename T, size_t N> constexpr size_t arrsize(const T (&)[N]) { retur
 #define xStringify(x) #x
 #define ADDPR(x) x
 inline int parseModuleVersion(const char *) { return 0; }
-inline bool PE_parse_boot_argn(const char *, void *, int) { return false; }
+struct BootArg { const char *name; int value; };
+static BootArg g_test_boot_args[2];   // set by the test
+inline bool PE_parse_boot_argn(const char *name, void *out, int size) {
+    for (const auto &arg : g_test_boot_args)
+        if (arg.name && !strcmp(arg.name, name) && size == sizeof arg.value) { memcpy(out, &arg.value, sizeof arg.value); return true; }
+    return false;
+}
 
 // The test drives the patcher through the knobs below: solveSymbol reads solveTable, routeMultiple
 // resolves req.from, writes *req.org only when routeWritesOrg asks, returns routeResult and leaves
