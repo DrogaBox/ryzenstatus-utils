@@ -106,6 +106,13 @@ struct MixerEngineRecovery {
     mutating func clearAll() {
         failures.removeAll()
     }
+
+    /// Outputs that were missing are back. A build or a restart that failed
+    /// while one was away, as in the seconds after a wake, says nothing about
+    /// it now, and holding on to it would leave its apps untapped for good.
+    mutating func outputsReturned(_ uids: Set<String>) {
+        failures = failures.filter { !uids.contains($0.value.configuration.outputDeviceUID) }
+    }
 }
 
 /// Arbitrates the refresh passes that read the audio HAL.

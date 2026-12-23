@@ -14802,6 +14802,7 @@ struct MetricsTests {
                 ("MixerLimiterRestTests", MixerLimiterRestTests.run),
                 ("MixerUnityTapTests", MixerUnityTapTests.run),
                 ("MixerVolumeKeyTests", MixerVolumeKeyTests.run),
+                ("MixerRecoveryTests", MixerRecoveryTests.run),
                 ("NotchAudioLevelSilenceTests", NotchAudioLevelSilenceTests.run),
                 ("MixerEffectsTests", MixerEffectsTests.run),
                 ("MixerMeterLevelTests", MixerMeterLevelTests.run),

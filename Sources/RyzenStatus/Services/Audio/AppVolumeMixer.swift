@@ -1882,6 +1882,7 @@ final class AppVolumeMixer: ObservableObject {
             currentSystemSoundOutputDeviceUID = snapshot.systemSoundUID
         }
         if snapshot.outputDevices != outputDevices {
+            engineRecovery.outputsReturned(Set(snapshot.outputDevices.map(\.uid)).subtracting(outputDevices.map(\.uid)))
             outputDevices = snapshot.outputDevices
         }
         applyOutputControlSnapshot(device: snapshot.defaultDeviceID, nativeVolumeSteps: snapshot.volumeStepsNeedNativeKeys,
