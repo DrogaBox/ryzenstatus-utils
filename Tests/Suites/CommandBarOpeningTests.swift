@@ -114,11 +114,15 @@ enum CommandBarOpeningTests {
         walks.forget()
         suite.expect(!kept(), "turning the bar off lets the walk go")
 
+        // `kept` leaves an empty walk behind.
+        walks.forget()
+        var made = false
         _ = walks.walk(for: request) { _ in
+            made = true
             walks.forget()
             return .init(apps: [], seen: [])
         }
-        suite.expect(!kept(), "even one that was being made at that moment")
+        suite.expect(made && !kept(), "even one that was being made at that moment")
     }
 
     private static func spotlightAnswers(_ suite: TestSuite) {
