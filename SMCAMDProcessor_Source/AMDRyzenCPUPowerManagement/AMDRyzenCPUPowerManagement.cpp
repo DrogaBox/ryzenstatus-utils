@@ -926,9 +926,7 @@ void AMDRyzenCPUPowerManagement::stop(IOService *provider){
     if (superIOLock) {
         IOLockLock(superIOLock);
         if (superIO) {
-            for (int i = 0; i < superIO->getNumberOfFans(); i++) {
-                superIO->setDefaultFanControl(i);
-            }
+            FanHandover::giveBackAll(*superIO);
             delete superIO;
             superIO = nullptr;
         }
@@ -1001,6 +999,7 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
         IOLog("AMDRyzenCPUPowerManagement::setPowerState preparing for sleep\n");
         wentToSleep = true;
         stopWorkLoop();
+        suspendFans("sleep");
         forgetSMUSettingsForSleep();
     } else if (1 == powerStateOrdinal && wentToSleep) {
         // Waking up
@@ -1012,6 +1011,15 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
     }
 
     return kIOPMAckImplied;
+}
+
+// Shutdown and restart. The registers of a Super I/O chip outlive a restart
+// until the BIOS writes them, and a header it does not write would keep our
+// duty; the fans go back while the chip is still ours.
+void AMDRyzenCPUPowerManagement::systemWillShutdown(IOOptionBits specifier) {
+    stopWorkLoop();
+    suspendFans("shutdown");
+    IOService::systemWillShutdown(specifier);
 }
 
 void AMDRyzenCPUPowerManagement::fetchOEMBaseBoardInfo(){
@@ -3623,7 +3631,11 @@ bool AMDRyzenCPUPowerManagement::initSuperIO(uint16_t *chipIntel, bool allowUnlo
     if (!superIOLock) return false;
 
     IOLockLock(superIOLock);
-    if (superIO) { delete superIO; superIO = nullptr; }
+    if (superIO) {
+        FanHandover::giveBackAll(*superIO);
+        delete superIO;
+        superIO = nullptr;
+    }
     // The FxAc keys read this cache without the lock; until the new chip
     // (if any) is read, they report 0 like the old locked read did.
     for (size_t i = 0; i < kMAX_FANS; i++) fanRPMCache[i] = 0;
@@ -3691,11 +3703,21 @@ uint32_t AMDRyzenCPUPowerManagement::getHPcpus(){
     return pmRyzen_hpcpus;
 }
 
+// Before a sleep, a shutdown or a restart, with the timers stopped: every fan
+// this driver holds goes back to the firmware as it was found, and no curve
+// tick or client takes one until resumeSuperIO().
+void AMDRyzenCPUPowerManagement::suspendFans(const char *reason) {
+    if (!superIOLock) return;
+    IOLockLock(superIOLock);
+    const int given = fanHandover.suspend(superIO, fanToCurveMap);
+    IOLockUnlock(superIOLock);
+    if (given) IOLog("AMDRyzenCPUPowerManagement: gave %d fan(s) back to the firmware before %s\n", given, reason);
+}
+
 // After a wake: the chip re-applies what its probe set up (16-bit
 // tachometers, I/O-space lock, EC enable), the tachometers are read afresh
-// and every curve fan is written on the next tick whatever it held before
-// sleep, since firmware may have taken the headers back. Manual duties come
-// back with the app's next selector 95 write.
+// and every fan taken before the sleep is taken again: a manual duty here, a
+// curve on the next tick.
 void AMDRyzenCPUPowerManagement::resumeSuperIO() {
     if (!superIOLock) return;
     IOLockLock(superIOLock);
@@ -3716,7 +3738,9 @@ void AMDRyzenCPUPowerManagement::resumeSuperIO() {
             lastPWMAssertMs[i] = 0;
         }
     }
+    const int taken = fanHandover.resume(superIO, fanOwner);
     IOLockUnlock(superIOLock);
+    if (taken) IOLog("AMDRyzenCPUPowerManagement: %d manual fan duty(ies) set again after wake\n", taken);
 }
 
 void AMDRyzenCPUPowerManagement::refreshFanTelemetryIfStale() {
@@ -3783,7 +3807,9 @@ void AMDRyzenCPUPowerManagement::feedFirmwareCPUTemp(float cpuTemp, uint64_t now
 void AMDRyzenCPUPowerManagement::evaluateFanCurves() {
     if (!superIOLock) return;
     IOLockLock(superIOLock);
-    if (!superIO) {
+    // A tick already waiting for the lock when the fans went back must not
+    // take them again.
+    if (!superIO || fanHandover.suspended()) {
         IOLockUnlock(superIOLock);
         return;
     }

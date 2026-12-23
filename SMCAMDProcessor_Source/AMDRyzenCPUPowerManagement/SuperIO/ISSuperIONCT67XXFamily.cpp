@@ -45,10 +45,9 @@ ISSuperIONCT67XXFamily::ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t
     const uint8_t allMask = (uint8_t)((1u << fanCount) - 1u);
     fanPresentMask = (uint8_t)(presentMask & allMask);
 
-    //backup default ctrl mode
-    for (int i = 0; i < activeFansOnSystem; i++) {
-        fanDefaultControlMode[i] = readByte(fanModeRegs[i]);
-    }
+    ISSuperIOAccess access(*this);
+    // What the firmware runs each fan with; read again when a fan is taken.
+    for (int i = 0; i < activeFansOnSystem; i++) readFirmwareFanState(i);
 
     // Analog inputs and scaling follow the Linux driver class, by the id
     // masked with 0xFFF8 (see ISSuperIONCT67XXModel.hpp).
@@ -242,6 +241,31 @@ void ISSuperIONCT67XXFamily::resume(){
     outb(regport, CHIP_SIO_CLOSE);
 }
 
+// Every register access selects its own bank. The bank register is put back
+// to what the firmware left there at the end of a pass: ACPI and SMM code use
+// the same index and data ports.
+void ISSuperIONCT67XXFamily::beginAccess(){
+    if (accessDepth++ > 0) return;
+    outb(chipAddr + CHIP_ADDR_REG_OFFSET, CHIP_BANK_SEL_REG);
+    savedBank = inb(chipAddr + CHIP_DAT_REG_OFFSET);
+}
+
+void ISSuperIONCT67XXFamily::endAccess(){
+    if (accessDepth <= 0 || --accessDepth > 0) return;
+    outb(chipAddr + CHIP_ADDR_REG_OFFSET, CHIP_BANK_SEL_REG);
+    outb(chipAddr + CHIP_DAT_REG_OFFSET, savedBank);
+}
+
+uint8_t ISSuperIONCT67XXFamily::readReg(uint16_t reg){
+    ISSuperIOAccess access(*this);
+    return readByte(reg);
+}
+
+void ISSuperIONCT67XXFamily::writeReg(uint16_t reg, uint8_t val){
+    ISSuperIOAccess access(*this);
+    writeByte(reg, val);
+}
+
 uint8_t ISSuperIONCT67XXFamily::readByte(uint16_t addr){
     outb(chipAddr + CHIP_ADDR_REG_OFFSET, CHIP_BANK_SEL_REG);
     outb(chipAddr + CHIP_DAT_REG_OFFSET, static_cast<uint8_t>(addr >> 8));     // select bank
@@ -316,6 +340,7 @@ uint8_t ISSuperIONCT67XXFamily::getFanThrottle(int fan){
 }
 
 void ISSuperIONCT67XXFamily::updateFanRPMS(){
+    ISSuperIOAccess access(*this);
     //
     // Validate every tachometer word before publishing it.
     //
@@ -387,6 +412,7 @@ void ISSuperIONCT67XXFamily::updateFanRPMS(){
 }
 
 void ISSuperIONCT67XXFamily::updateFanControl(){
+    ISSuperIOAccess access(*this);
     for (int i = 0; i < activeFansOnSystem; i++) {
         fanControlMode[i] = readByte(fanModeRegs[i]);
 
@@ -405,8 +431,21 @@ void ISSuperIONCT67XXFamily::updateFanControl(){
     }
 }
 
+// The registers a fan is given back with. A chip that does not answer reads
+// 0xFF everywhere (no chip has a fan mode 0xF); the last good reading is kept
+// then.
+void ISSuperIONCT67XXFamily::readFirmwareFanState(int fan){
+    const uint8_t mode = readByte(fanModeRegs[fan]);
+    if (mode == 0xFF) return;
+    fanDefaultControlMode[fan] = mode;
+    fanDefaultDuty[fan] = readByte(fanPwmRegs[fan]);
+}
+
 void ISSuperIONCT67XXFamily::overrideFanControl(int fan, uint8_t thr){
     if(fan < 0 || fan >= activeFansOnSystem) return;
+    ISSuperIOAccess access(*this);
+    if (!isFanHeld(fan)) readFirmwareFanState(fan);
+    noteFanTaken(fan, thr);
     // Linux store_pwm_enable(): bits 7:4 are the mode, bits 3:0 belong to
     // the chip and are kept. Manual mode is 0 in bits 7:4.
     const uint8_t mode = readByte(fanModeRegs[fan]);
@@ -414,9 +453,15 @@ void ISSuperIONCT67XXFamily::overrideFanControl(int fan, uint8_t thr){
     writeByte(fanPwmRegs[fan], thr);
 }
 
+// The mode, then the duty, the order LibreHardwareMonitor uses. In an
+// automatic mode the chip works the duty out itself; in manual mode, which
+// some boards leave a header in, the duty is all the fan has.
 void ISSuperIONCT67XXFamily::setDefaultFanControl(int fan){
-    if(fan < 0 || fan >= activeFansOnSystem) return;
+    if(!isFanHeld(fan) || fan >= activeFansOnSystem) return;
+    ISSuperIOAccess access(*this);
     writeByte(fanModeRegs[fan], fanDefaultControlMode[fan]);
+    writeByte(fanPwmRegs[fan], fanDefaultDuty[fan]);
+    noteFanGivenBack(fan);
 }
 
 // One byte per input, in the same pass and under the same lock as the
@@ -427,6 +472,7 @@ void ISSuperIONCT67XXFamily::setDefaultFanControl(int fan){
 // back on the way Linux does at load (the other bits kept), logging once per
 // off episode instead of every pass.
 void ISSuperIONCT67XXFamily::updateVoltages(){
+    ISSuperIOAccess access(*this);
     const uint8_t vbatCtrl = readByte(vbatCtrlRegValue);
     bool vbatOn = (vbatCtrl & 0x01) != 0;
     if (!vbatOn && vbatMonitorWritable) {

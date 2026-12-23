@@ -150,6 +150,27 @@ writes `(reg & 0x0F) | (mode << 4)`. This driver reads BIOS auto control as
 `((mode >> 4) & 7) != 0`, and when it takes a fan to manual it keeps the low
 nibble of the mode register instead of writing a bare 0.
 
+### Taking a fan and giving it back (kext 3.47.0)
+
+`overrideFanControl()` reads what the firmware has in a fan's registers the
+moment it takes the fan, and `setDefaultFanControl()` puts all of it back: the
+control mode, the duty and, on ITE channels 1 to 3, the bit of register `0x13`.
+Until 3.46 the Nuvoton driver gave back only the mode. On a header that the BIOS
+leaves in manual mode that kept our last duty with nobody watching it, for
+example 20 % after the app quit. LibreHardwareMonitor restores the same
+registers in the same order.
+
+A fan goes back when the user sets it to Auto, when the client that set it exits
+or dies (selector 95 to 102 leave an owner behind), when a curve asks for 0,
+before a sleep, before a shutdown or a restart, and before the chip is probed
+again. After a wake a curve takes its fans with its first tick, and a manual duty
+is written again by the kext if its client is still there. A fan nobody took is
+never written.
+
+`SuperIO/tests/run.sh` runs the real drivers against a model of the chip
+(`fake_chip.hpp`) for every chip id: every register must be as it was found, the
+bank register included, and a sensor pass must not write any.
+
 ### Channels the board does not wire
 
 A chip can have more fan channels than the board connects: firmware gives the

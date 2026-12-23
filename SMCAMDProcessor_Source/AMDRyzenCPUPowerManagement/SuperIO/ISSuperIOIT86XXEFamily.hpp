@@ -206,8 +206,12 @@ class ISSuperIOIT86XXEFamily : public ISSuperIOSMCFamily
 
     uint16_t chipAddr = 0;
     uint16_t gpioAddr = 0;
+    // What the firmware had: control mode, duty, and bits 0-2 of register
+    // 0x13 (see readFirmwareFanState).
     uint8_t fanDefaultControlMode[IT86XXE_MAX_NUMFAN]{};
     uint8_t fanDefaultExtControlMode[IT86XXE_MAX_NUMFAN]{};
+    uint8_t fanDefaultMainCtrl = 0;
+    void readFirmwareFanState(int fan);
 
     uint8_t readByte(uint16_t addr);
 

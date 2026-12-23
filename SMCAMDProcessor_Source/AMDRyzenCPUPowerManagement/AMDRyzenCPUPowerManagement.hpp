@@ -29,6 +29,7 @@
 #include "SuperIO/ISSuperIONCT668X.hpp"
 #include "SuperIO/ISSuperIONCT67XXFamily.hpp"
 #include "SuperIO/ISSuperIOIT86XXEFamily.hpp"
+#include "SuperIO/FanHandover.hpp"
 #include "AMDGPU.hpp"
 
 #include "Headers/pmRyzenSymbolTable.h"
@@ -225,6 +226,7 @@ public:
     virtual void stop(IOService *provider) override;
 
     virtual IOReturn setPowerState(unsigned long powerStateOrdinal, IOService* whatDevice) override;
+    virtual void systemWillShutdown(IOOptionBits specifier) override;
 
     void fetchOEMBaseBoardInfo();
 
@@ -1149,5 +1151,12 @@ private:
     void initWorkLoop();
     void stopWorkLoop();
     void resumeWorkLoop();
+
+public:
+    // Which fans go back to the firmware before a sleep or a shutdown, and
+    // which manual duties come back after a wake. Under superIOLock.
+    static_assert(FanHandover::kMAX_FANS == kMAX_FANS, "fan array size mismatch");
+    FanHandover fanHandover {kCURVE_MIN_ACTIVE_PWM, kFAN_STOPPED_RPM};
+    void suspendFans(const char *reason);
 };
 #endif

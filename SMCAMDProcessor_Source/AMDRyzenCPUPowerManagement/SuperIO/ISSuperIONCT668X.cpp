@@ -263,6 +263,7 @@ void ISSuperIONCT668X::overrideFanControl(int fan, uint8_t thr){
     IODelay(50);
     writeByte(static_cast<uint16_t>(FAN_PWMCMD_REGS(fan)), thr);
     writeByte(FAN_CFG_CTRL_REG, FAN_CFG_DONE);
+    noteFanTaken(fan, thr);
 }
 
 void ISSuperIONCT668X::setDefaultFanControl(int fan){
@@ -272,6 +273,7 @@ void ISSuperIONCT668X::setDefaultFanControl(int fan){
     writeByte(static_cast<uint16_t>(FAN_PWMCMD_REGS(fan)), 0);
     writeByte(FAN_CFG_CTRL_REG, FAN_CFG_DONE);
     fanControlMode[fan] = 1;
+    noteFanGivenBack(fan);
 }
 
 // One byte per assigned channel, in the fan pass and under its lock.

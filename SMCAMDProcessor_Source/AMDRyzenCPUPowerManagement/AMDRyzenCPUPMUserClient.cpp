@@ -98,6 +98,7 @@ void AMDRyzenCPUPMUserClient::releaseOwnedState() {
                 if (provider->fanOwner[i] != (const void *)this) continue;
                 provider->fanOwner[i] = nullptr;
                 provider->fanToCurveMap[i] = -1;
+                provider->fanHandover.forget(i);
                 provider->superIO->setDefaultFanControl(i);
                 provider->lastAppliedPWM[i] = 0;
                 provider->lastPWMAssertMs[i] = 0;
@@ -1699,19 +1700,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 IOLockUnlock(provider->superIOLock);
                 return kIOReturnUnsupported;
             }
-            // A duty below kCURVE_MIN_ACTIVE_PWM may not start a stopped rotor,
-            // and nothing would notice: the controller is open loop. So such a
-            // duty is raised to the floor when the tachometer is trusted and
-            // reads a stopped fan. A fan that is already turning keeps the
-            // requested duty (holding speed is safe at low duty, and the app's
-            // guardOnlyPWM path relies on it), and an untrusted reading changes
-            // nothing.
-            if (pwm != 0 && pwm < kCURVE_MIN_ACTIVE_PWM
-                && provider->superIO->getFanRPMValid(fanSel)
-                && provider->superIO->getRPMForFan(fanSel) < kFAN_STOPPED_RPM) {
-                pwm = kCURVE_MIN_ACTIVE_PWM;
-            }
-            provider->superIO->overrideFanControl(fanSel, pwm);
+            // A duty too low to start a stopped rotor is raised there.
+            provider->fanHandover.setManualDuty(*provider->superIO, fanSel, pwm);
             provider->fanOwner[fanSel] = (const void *)this;
             fModifiedFanControl = true;
             IOLockUnlock(provider->superIOLock);
@@ -1745,6 +1735,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 IOLockUnlock(provider->superIOLock);
                 return kIOReturnBadArgument;
             }
+            provider->fanHandover.forget(fanSel);
             provider->superIO->setDefaultFanControl(fanSel);
             provider->fanOwner[fanSel] = (const void *)this;
             fModifiedFanControl = true;
@@ -1775,10 +1766,12 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             }
             int numFan = provider->superIO->getNumberOfFans();
             for (int i = 0; i < numFan; i++) {
-                if(arguments->scalarInput[0])
-                    provider->superIO->overrideFanControl(i, 0xC8);
-                else
+                if(arguments->scalarInput[0]) {
+                    provider->fanHandover.setManualDuty(*provider->superIO, i, 0xC8);
+                } else {
+                    provider->fanHandover.forget(i);
                     provider->superIO->setDefaultFanControl(i);
+                }
                 provider->fanOwner[i] = (const void *)this;
             }
             fModifiedFanControl = true;
@@ -1933,6 +1926,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             }
             provider->fanToCurveMap[fanIdx] = (int8_t)curveIdx;
             provider->fanOwner[fanIdx] = (const void *)this;
+            provider->fanHandover.forget(fanIdx);
             // Whatever the fan held (a manual duty, another curve), the next
             // curve tick writes it.
             provider->lastPWMAssertMs[fanIdx] = 0;
