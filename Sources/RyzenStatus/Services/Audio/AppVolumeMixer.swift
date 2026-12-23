@@ -3193,7 +3193,7 @@ final class AppVolumeMixer: ObservableObject {
     }
 
     /// Whether any of these processes has its output running right now.
-    fileprivate static func isPlaying(_ objects: [AudioObjectID]) -> Bool {
+    static func isPlaying(_ objects: [AudioObjectID]) -> Bool {
         objects.contains { object in
             var running: UInt32 = 0
             return read(object, kAudioProcessPropertyIsRunningOutput, &running) && running != 0

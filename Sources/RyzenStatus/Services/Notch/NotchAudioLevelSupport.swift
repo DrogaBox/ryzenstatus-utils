@@ -27,6 +27,42 @@ enum NotchAudioLevelSupport {
         !heard && elapsed >= silenceGrace
     }
 
+    /// How long a player that was heard may stay silent before its tap stops
+    /// listening. Longer than the gaps inside and between tracks.
+    static let restAfter = 30.0
+
+    /// Follows a player that still says it is playing once its sound is gone,
+    /// as when the music moved to a phone or a speaker of its own. Its tap
+    /// would otherwise go on capturing, and the bars on being worked out thirty
+    /// times a second, until the next pause.
+    struct SilenceWatch {
+        enum Step: Equatable {
+            /// Carry on reading levels.
+            case listen
+            /// Leave the tap waiting for the player's next sound.
+            case rest
+            /// The player holds its output open and sends plain silence, which
+            /// would wake a waiting tap at once: this play is written off.
+            case giveUp
+        }
+
+        private var silentSince: TimeInterval?
+
+        /// `isRunning` says whether the player's output is running. It is asked
+        /// only once the silence has lasted.
+        mutating func step(hasSound: Bool, isRunning: () -> Bool, now: TimeInterval) -> Step {
+            guard !hasSound else {
+                silentSince = nil
+                return .listen
+            }
+            let since = silentSince ?? now
+            silentSince = since
+            guard now - since >= restAfter else { return .listen }
+            silentSince = nil
+            return isRunning() ? .giveUp : .rest
+        }
+    }
+
     /// What a change in the player's audio processes asks of its tap.
     enum TapChange: Equatable {
         case none
