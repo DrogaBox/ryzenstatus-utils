@@ -4749,9 +4749,9 @@ final class NotchService: ObservableObject {
         observe(.default, NSApplication.didChangeScreenParametersNotification) { [weak self] in
             self?.screenParametersDidChange()
         }
-        observe(.default, UserDefaults.didChangeNotification) { [weak self] in
+        observers.append((.default, DefaultsChangeObserver.observe { [weak self] in
             self?.schedulePreferenceSync()
-        }
+        }))
         observe(.default, .menuPanelWillShow) { [weak self] in self?.collapse() }
         observe(.default, .shelfAirDropDidFinish) { [weak self] in self?.airDropDidFinish() }
         observe(.default, NSWindow.didBecomeKeyNotification) { [weak self] in self?.syncPanelKey() }
