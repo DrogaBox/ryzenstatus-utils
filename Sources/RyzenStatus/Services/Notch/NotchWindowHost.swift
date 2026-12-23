@@ -870,6 +870,15 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     private func sampleMissionControl() {
+        // Pushing a dragged file against the top of the screen is macOS's own
+        // way into Mission Control, and the island's drop target sits right
+        // there. While a file it accepted is over it, it stays under the file.
+        guard concealedForMissionControl || !canvas.holdsFileDrop else {
+            // Asked again at the next check rather than a slow probe interval
+            // later, so the island leaves as soon as the file does.
+            lastMissionControlProbe = -.infinity
+            return
+        }
         missionControlFrameProbeCount += 1
         let probe = frameProbe ?? NotchFrameProbe(collectionBehavior: panel.collectionBehavior)
         frameProbe = probe
@@ -1079,6 +1088,29 @@ enum NotchStage {
     /// A stage of `stage` size centred on the top of `bounds`.
     static func frame(_ stage: CGSize, in bounds: CGRect) -> CGRect {
         CGRect(x: bounds.midX - stage.width / 2, y: bounds.minY, width: stage.width, height: stage.height)
+    }
+}
+
+/// Whether a dropped file keeps the island in place while Mission Control
+/// opens around it.
+struct NotchFileDropHold {
+    /// The hold outlasts the file by a moment: the overview arriving, or a
+    /// frame change ordering the panel out and back in, can make AppKit
+    /// report an exit under a file that never left.
+    static let grace: TimeInterval = 0.5
+
+    private(set) var accepted = false
+    private var heldUntil: TimeInterval = -.infinity
+
+    mutating func setAccepted(_ value: Bool, now: TimeInterval) {
+        if accepted, !value { heldUntil = now + Self.grace }
+        accepted = value
+    }
+
+    /// A drag whose end went unreported leaves the acceptance behind, never
+    /// the pressed button.
+    func holds(pressedButtons: Int, now: TimeInterval) -> Bool {
+        accepted && pressedButtons & 1 != 0 || now < heldUntil
     }
 }
 
@@ -1426,7 +1458,15 @@ private final class NotchCanvas: NSView {
     private var coverBridgeSpot: NotchCoverSpot?
     private var coverBridgeGeneration = 0
     private var dropActions: NotchFileDropActions?
-    private var acceptingDrag = false
+    private var dropHold = NotchFileDropHold()
+    private var acceptingDrag: Bool {
+        get { dropHold.accepted }
+        set { dropHold.setAccepted(newValue, now: ProcessInfo.processInfo.systemUptime) }
+    }
+    /// A file the island said yes to is over it, or was a moment ago.
+    var holdsFileDrop: Bool {
+        dropHold.holds(pressedButtons: NSEvent.pressedMouseButtons, now: ProcessInfo.processInfo.systemUptime)
+    }
     private var contentSize: CGSize
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
@@ -1620,6 +1660,14 @@ private final class NotchCanvas: NSView {
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
+        acceptingDrag = false
+        dropActions?.exit()
+    }
+
+    /// A release the island refused, or a drag cancelled over it, can end
+    /// with no exit of its own.
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        guard acceptingDrag else { return }
         acceptingDrag = false
         dropActions?.exit()
     }
