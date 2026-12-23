@@ -70,6 +70,15 @@ enum CleanerPolicy {
     /// only ever offered, never pre checked: the size is the useful part.
     static let precheckScreenshots = false
 
+    /// Rows an open group of results draws at first, and how many more each
+    /// request adds. Few enough that a group of thousands opens at once, and
+    /// more than anybody reviews by eye.
+    static let resultRowPage = 100
+
+    static func resultRowLimit(extraPages: Int) -> Int {
+        resultRowPage * (min(max(0, extraPages), 1_000_000) + 1)
+    }
+
     /// How long a screenshot must go untouched to count as forgotten. Zero
     /// turns the search off.
     static let screenshotAgeChoices = [7, 14, 30, 60, 90]

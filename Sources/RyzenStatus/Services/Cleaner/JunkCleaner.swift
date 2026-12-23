@@ -103,10 +103,21 @@ final class JunkCleaner: ObservableObject {
         items[index].include = include
     }
 
+    /// A whole group in one pass and one published change. One item at a time
+    /// searches the list and publishes it again for each of them, which holds
+    /// the app for seconds on a group of thousands.
+    func setInclude(_ include: Bool, forItems ids: Set<UUID>) {
+        items = Self.selecting(items, include) { ids.contains($0.id) }
+    }
+
     func setInclude(_ include: Bool, forCategory category: CleanerSupport.Category) {
-        for index in items.indices where items[index].category == category {
-            items[index].include = include
-        }
+        items = Self.selecting(items, include) { $0.category == category }
+    }
+
+    static func selecting(_ items: [Item], _ include: Bool, where matches: (Item) -> Bool) -> [Item] {
+        var updated = items
+        for index in updated.indices where matches(updated[index]) { updated[index].include = include }
+        return updated
     }
 
     func reset() {
