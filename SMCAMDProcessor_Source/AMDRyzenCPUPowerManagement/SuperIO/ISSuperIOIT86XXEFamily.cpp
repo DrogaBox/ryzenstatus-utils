@@ -70,6 +70,26 @@ ISSuperIOIT86XXEFamily::ISSuperIOIT86XXEFamily(int psel, uint16_t addr, uint16_t
         }
         IOLog("IT%04XE voltages: AVCC3 %s, register 0x77 0x%02x\n", chipIntel,
               (is8665 || avcc3) ? "on" : "off", temp456);
+
+        // Temperature inputs, as Linux it87 finds them. Six on the IT8665E,
+        // each with a source; ASUS gives several the same sensor, which is
+        // listed once. On the others 4-6 share pins with voltages (register
+        // 0x77). The boards agree on the first ones: 1 CPU and 2 motherboard
+        // on ASUS (IT8665E), 1 system and 3 CPU on Gigabyte (the others).
+        uint16_t sourcesSeen = 0;
+        for (int i = 0; i < kTEMPERATURE_INPUTS; i++) {
+            if (is8665) {
+                const uint8_t pair = readReg(static_cast<uint16_t>(kTEMP_SRC1_REG + i / 2));
+                const uint8_t source = static_cast<uint8_t>((pair >> (4 * (i % 2))) & 0x0f);
+                if (sourcesSeen & (1u << source)) continue;
+                sourcesSeen = static_cast<uint16_t>(sourcesSeen | (1u << source));
+            } else if (i >= 3 && ((temp456 >> (2 * (i - 3))) & 0x03) < 0x02) {
+                continue;
+            }
+            const int cpu = is8665 ? 0 : 2, board = is8665 ? 1 : 0;
+            addTemperature(static_cast<uint16_t>(kTEMP1_REG + i), kTEMPERATURE_NAMES[i],
+                           i == cpu ? kTEMP_CPU : i == board ? kTEMP_BOARD : kTEMP_OTHER);
+        }
     }
 
     if (allowUnlock && chipIntel == CHIP_IT8665E) {
@@ -479,5 +499,14 @@ void ISSuperIOIT86XXEFamily::updateVoltages()
         if (voltageFlags[i] & kVOLTAGE_PRESENT)
             storeVoltage(i, readByte(kVOLTAGE_REGS[i]));
     }
+    leaveBank0(bank);
+}
+
+void ISSuperIOIT86XXEFamily::updateTemperatures()
+{
+    ChipAccess access(*this);
+    const uint8_t bank = enterBank0();
+    for (int i = 0; i < temperatureCount; i++)
+        storeTemperature(i, readByte(temperatureRegs[i]));
     leaveBank0(bank);
 }

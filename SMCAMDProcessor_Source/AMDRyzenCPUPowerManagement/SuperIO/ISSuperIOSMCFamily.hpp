@@ -131,7 +131,63 @@ public:
     // The duty last written to a fan this driver holds.
     uint8_t getHeldDuty(int fan) const { return isFanHeld(fan) ? fanHeldDuty[fan] : 0; }
 
+    // ------------------------------------------------------------------
+    // Board temperatures (kext 3.47.0).
+    //
+    // The constructor of a family lists the chip's temperature inputs with
+    // addTemperature(); updateTemperatures() reads one byte for each, in
+    // degrees Celsius, inside the caller's sensor pass (superIOLock held). An
+    // input nothing is wired to reads a value no running computer has (0,
+    // below 0, or the end of the scale); it reports 0 here, "no reading". An
+    // open thermistor input can also read a believable number, and nothing in
+    // the chip tells that apart, so the names are the chip's own pins and
+    // only the inputs that board makers use alike carry a role.
+    // ------------------------------------------------------------------
+    static constexpr int kMAX_TEMPERATURES = 16;
+    enum TemperatureRole : uint8_t { kTEMP_OTHER = 0, kTEMP_CPU = 1, kTEMP_BOARD = 2 };
+
+    virtual void updateTemperatures();
+
+    int getNumberOfTemperatures() const { return temperatureCount; }
+    // Degrees Celsius, 0 for no reading.
+    uint8_t getTemperature(int input) const {
+        return (input >= 0 && input < temperatureCount) ? temperatures[input] : 0;
+    }
+    const char *getTemperatureName(int input) const {
+        return (input >= 0 && input < temperatureCount) ? temperatureNames[input] : "";
+    }
+    uint8_t getTemperatureRole(int input) const {
+        return (input >= 0 && input < temperatureCount) ? temperatureRoles[input] : (uint8_t)kTEMP_OTHER;
+    }
+    // The motherboard's own temperature, 0 when the chip has none.
+    uint8_t getBoardTemperature() const {
+        for (int i = 0; i < temperatureCount; i++) {
+            if (temperatureRoles[i] == kTEMP_BOARD) return temperatures[i];
+        }
+        return 0;
+    }
+
 protected:
+    int temperatureCount = 0;
+    uint16_t temperatureRegs[kMAX_TEMPERATURES]{};
+    const char *temperatureNames[kMAX_TEMPERATURES]{};
+    uint8_t temperatureRoles[kMAX_TEMPERATURES]{};
+    uint8_t temperatures[kMAX_TEMPERATURES]{};
+
+    void addTemperature(uint16_t reg, const char *name, uint8_t role) {
+        if (temperatureCount >= kMAX_TEMPERATURES) return;
+        temperatureRegs[temperatureCount] = reg;
+        temperatureNames[temperatureCount] = name;
+        temperatureRoles[temperatureCount] = role;
+        temperatureCount++;
+    }
+    // The register is a signed byte. LibreHardwareMonitor drops the same
+    // ends of the scale.
+    void storeTemperature(int i, uint8_t raw) {
+        const int8_t celsius = (int8_t)raw;
+        temperatures[i] = (celsius > 0 && celsius < 125) ? raw : 0;
+    }
+
     bool fanHeld[kMAX_HELD_FANS]{};
     uint8_t fanHeldDuty[kMAX_HELD_FANS]{};
 
@@ -167,5 +223,10 @@ public:
     ISSuperIOAccess(const ISSuperIOAccess &) = delete;
     ISSuperIOAccess &operator=(const ISSuperIOAccess &) = delete;
 };
+
+inline void ISSuperIOSMCFamily::updateTemperatures() {
+    ISSuperIOAccess access(*this);
+    for (int i = 0; i < temperatureCount; i++) storeTemperature(i, readReg(temperatureRegs[i]));
+}
 
 #endif /* ISSuperIOSMCFamily_hpp */

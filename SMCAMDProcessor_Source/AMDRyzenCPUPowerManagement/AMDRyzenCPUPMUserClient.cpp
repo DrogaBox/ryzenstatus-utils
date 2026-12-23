@@ -2080,6 +2080,43 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             break;
         }
 
+        // Board temperatures (3.47.0): the Super I/O's temperature inputs,
+        // read only, no privilege. 24 bytes for each: the chip's name for the
+        // input (16 bytes, zero-terminated), its temperature in degrees
+        // Celsius (uint32, 0 = no reading) and what it is (uint32: 1 CPU,
+        // 2 motherboard, 0 not known). At most kBOARD_TEMP_INTERVAL_MS old.
+        case 107: {
+            if (!provider->superIOLock)
+                return kIOReturnNoDevice;
+
+            struct BoardTemperature {
+                char name[16];
+                uint32_t celsius;
+                uint32_t role;
+            };
+            static_assert(sizeof(BoardTemperature) == 24, "selector 107 layout");
+            arguments->scalarOutputCount = 0;
+            const uint32_t maxLen = arguments->structureOutputSize;
+
+            IOLockLock(provider->superIOLock);
+            const uint32_t count = provider->superIO ? (uint32_t)provider->superIO->getNumberOfTemperatures() : 0;
+            const uint32_t requiredSize = count * (uint32_t)sizeof(BoardTemperature);
+            if (count == 0 || !arguments->structureOutput || maxLen < requiredSize) {
+                IOLockUnlock(provider->superIOLock);
+                return count == 0 ? kIOReturnNoDevice : kIOReturnBadArgument;
+            }
+            arguments->structureOutputSize = requiredSize;
+            BoardTemperature *dataOut = (BoardTemperature *)arguments->structureOutput;
+            bzero(dataOut, requiredSize);
+            for (uint32_t i = 0; i < count; i++) {
+                strlcpy(dataOut[i].name, provider->superIO->getTemperatureName((int)i), sizeof(dataOut[i].name));
+                dataOut[i].celsius = provider->superIO->getTemperature((int)i);
+                dataOut[i].role = provider->superIO->getTemperatureRole((int)i);
+            }
+            IOLockUnlock(provider->superIOLock);
+            break;
+        }
+
         // Get Curve Optimizer offsets
         case 110: {
             if(!provider)

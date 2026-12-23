@@ -77,6 +77,7 @@ class ISSuperIOIT86XXEFamily : public ISSuperIOSMCFamily
     bool feedCPUTemperature(uint8_t celsius) override;
 
     void updateVoltages() override;
+    void updateTemperatures() override;
 
     // Raw access for diagnostics (selectors 98/99). reg 0x000-0x3ff is a
     // hardware-monitor register, bits 9:8 its bank (as Linux it87 numbers
@@ -133,6 +134,11 @@ class ISSuperIOIT86XXEFamily : public ISSuperIOSMCFamily
     static constexpr int kVOLTAGE_INPUTS = 13;
     static constexpr uint16_t kVOLTAGE_DOUBLED_MASK = (1u << 7) | (1u << 8) | (1u << 9);
     static constexpr uint16_t kTEMP456_ENABLE_REG = 0x77;
+
+    // Temperature inputs 1-6, registers 0x29-0x2e, in bank 0 too.
+    static constexpr int kTEMPERATURE_INPUTS = 6;
+    static constexpr const char *kTEMPERATURE_NAMES[] = {
+        "TMPIN1", "TMPIN2", "TMPIN3", "TMPIN4", "TMPIN5", "TMPIN6" };
 
     // The voltage registers are in bank 0 (bank select is bits 6:5 of
     // register 0x06). beginAccess() selects it when it takes the chip from

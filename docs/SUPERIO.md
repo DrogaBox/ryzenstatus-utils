@@ -407,6 +407,49 @@ compare CPU core, +12 V, +5 V, +3.3 V and the battery against the BIOS hardware
 monitor page; without a board, 3VSB, VBAT and AVSB/3VCC should read about
 3.3 V, 3.0 V and 3.3 V at the chip's scale.
 
+## Board temperatures (kext 3.47.0)
+
+The same chips read the temperatures of the board. A family lists its inputs in
+the constructor and `updateTemperatures()` reads one signed byte for each, in
+degrees Celsius.
+
+| Chips | Inputs | Motherboard | CPU |
+|---|---|---|---|
+| NCT6779D to NCT6799D, NCT6701D | `SYSTIN` `0x490`, `CPUTIN` `0x491`, `AUXTIN0`-`3` `0x492`-`0x495`, `AUXTIN4` `0x496` (NCT6796D and later), `AUXTIN5` `0x4A2` (NCT6799D class) | `SYSTIN` | `CPUTIN` |
+| NCT6775F, NCT6776 | `0x027`, `0x150`, `0x250`; `0x621`-`0x623` say which pin each one shows | `SYSTIN` | `CPUTIN` |
+| NCT6106D, NCT6116D, NCT6126D | `0x010`-`0x015`; `0x0B0`-`0x0B5` say which pin | `SYSTIN` | `CPUTIN` |
+| IT8665E | `TMPIN1`-`6` `0x29`-`0x2E`, one for each source in `0x21D`-`0x21F` | `TMPIN2` | `TMPIN1` |
+| IT8686E, IT8688E, IT8689E | `TMPIN1`-`3`, and `4`-`6` where register `0x77` makes the pin a temperature | `TMPIN1` | `TMPIN3` |
+| NCT6681D, NCT6683D, NCT6687D | the monitor channels whose source is `0x01`-`0x18` | not known | not known |
+
+The registers are the ones Linux reads (`nct6775`, `it87`, `nct6683`). The
+motherboard and CPU columns are what LibreHardwareMonitor shows on the boards it
+lists: ASUS for the IT8665E, Gigabyte for the other ITE parts.
+
+**Values that make no sense.** Only 1 to 124 C is a reading. Zero, a negative
+value and the end of the scale report 0, "no reading". An input with nothing
+wired to it can still read a believable number, and the chip gives no way to
+tell: an `AUXTIN` or a `TMPIN3` that never moves is probably that.
+
+**When they are read.** In `refreshFanTelemetryIfStale()`, in the same
+`beginAccess()`/`endAccess()` bracket as the tachometers, once every 5 s, and
+once at the probe. No new timer and nothing written: 3 reads on a Crosshair VII
+Hero, 7 on an NCT6798D.
+
+**Where they show.** `SMCAMDProcessor` publishes the motherboard's as `Tm0P`
+and `Te0D`, only when the chip has one and it reads at boot. RyzenStatus already
+lists `Te0D` as "System environment". Selector 107 returns every input, read
+only and with no privilege, 24 bytes each: the name above (16 bytes), degrees
+Celsius (uint32, 0 = no reading) and its role (uint32: 1 CPU, 2 motherboard, 0
+not known). On a Crosshair VII Hero `TMPIN1` holds the CPU temperature this
+driver writes there for the BIOS fan curves, so it is not a sensor of its own.
+
+The probe logs one line for each input:
+
+```sh
+/usr/bin/log show --last boot --predicate 'eventMessage CONTAINS "board temperature"'
+```
+
 ## NCT6687D on MSI boards (kext 3.44.0)
 
 MSI's AMD boards from B450 to X870 (MAG B550 TOMAHAWK, B550-A PRO, X570 and

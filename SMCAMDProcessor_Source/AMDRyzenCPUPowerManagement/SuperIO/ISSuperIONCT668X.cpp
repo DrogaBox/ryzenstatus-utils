@@ -25,6 +25,10 @@ ISSuperIONCT668X::ISSuperIONCT668X(int psel, uint16_t addr, uint16_t chipIntel, 
     voltageCount = 0;
     for (int ch = 0; ch < kMON_CHANNELS && voltageCount < kMAX_VOLTAGES; ch++) {
         const uint8_t src = static_cast<uint8_t>(readByte(static_cast<uint16_t>(kMON_CFG_REG + ch)) & 0x7f);
+        // Sources 1-0x18 are the chip's own temperature inputs. Which one the
+        // board maker put where is not known, so none carries a role.
+        if (src >= 1 && src <= kTEMPERATURE_SOURCES)
+            addTemperature(static_cast<uint16_t>(kMON_REG + 2 * ch), kTEMPERATURE_SOURCE_NAMES[src - 1], kTEMP_OTHER);
         if (src < kMON_SRC_VOLTAGE_FIRST || src >= kMON_SRC_VOLTAGE_FIRST + kVOLTAGE_SOURCES)
             continue;
         const int n = src - kMON_SRC_VOLTAGE_FIRST;

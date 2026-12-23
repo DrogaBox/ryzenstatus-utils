@@ -3714,6 +3714,16 @@ bool AMDRyzenCPUPowerManagement::initSuperIO(uint16_t *chipIntel, bool allowUnlo
     voltageLastMs = 0;
     firmwareTempLastMs = 0;
     firmwareTempTrustedMs = 0;
+    boardTempCache = 0;
+    // Read now: the SMC plugin asks for the motherboard's when it starts.
+    if (superIO) {
+        refreshBoardTemperatures(getCurrentTimeNs() / 1000000);
+        for (int i = 0; i < superIO->getNumberOfTemperatures(); i++) {
+            IOLog("AMDRyzenCPUPowerManagement: board temperature %s: %u C%s\n", superIO->getTemperatureName(i),
+                  superIO->getTemperature(i),
+                  superIO->getTemperatureRole(i) == ISSuperIOSMCFamily::kTEMP_BOARD ? " (motherboard)" : "");
+        }
+    }
     // Reset per-curve hysteresis state on re-probe
     for (int i = 0; i < MAX_FAN_CURVES; i++) {
         lastAppliedTemp[i] = 0.0f;
@@ -3809,12 +3819,20 @@ void AMDRyzenCPUPowerManagement::refreshFanTelemetryIfStale() {
         superIO->updateVoltages();
         voltageLastMs = now;
     }
+    if (now - boardTempLastMs >= kBOARD_TEMP_INTERVAL_MS) refreshBoardTemperatures(now);
     superIO->endAccess();
 
     int fans = superIO->getNumberOfFans();
     for (int i = 0; i < (int)kMAX_FANS; i++) {
         fanRPMCache[i] = (i < fans && superIO->getFanRPMValid(i)) ? superIO->getRPMForFan(i) : 0;
     }
+}
+
+// Caller holds superIOLock.
+void AMDRyzenCPUPowerManagement::refreshBoardTemperatures(uint64_t nowMs) {
+    superIO->updateTemperatures();
+    boardTempCache = superIO->getBoardTemperature();
+    boardTempLastMs = nowMs;
 }
 
 int AMDRyzenCPUPowerManagement::fanCount() {

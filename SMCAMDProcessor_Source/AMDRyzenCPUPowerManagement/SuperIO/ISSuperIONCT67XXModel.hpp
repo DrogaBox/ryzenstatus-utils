@@ -452,6 +452,44 @@ inline const char *voltageName(Kind kind, int index) {
     return kNames18[index];
 }
 
+// Temperature inputs (Linux nct6775). On the NCT6779D and later every pin has
+// its own register, the reg_temp_alternate table. The older parts have three
+// or six monitoring registers, and firmware picks what each one shows: the
+// source register says which pin (1 SYSTIN, 2 CPUTIN, 3 AUXTIN; higher
+// numbers are SMBus, PECI and chipset values, which are left out).
+struct TemperatureInput {
+    uint16_t reg;
+    uint16_t sourceReg;     // 0: the register belongs to one pin
+    const char *name;       // that pin
+};
+
+inline int temperatureInputs(Kind kind, const TemperatureInput *&inputs) {
+    static constexpr TemperatureInput k6106[] = {
+        { 0x010, 0x0b0, nullptr }, { 0x011, 0x0b1, nullptr }, { 0x012, 0x0b2, nullptr },
+        { 0x013, 0x0b3, nullptr }, { 0x014, 0x0b4, nullptr }, { 0x015, 0x0b5, nullptr } };
+    static constexpr TemperatureInput k6775[] = {
+        { 0x027, 0x621, nullptr }, { 0x150, 0x622, nullptr }, { 0x250, 0x623, nullptr } };
+    static constexpr TemperatureInput k6779[] = {
+        { 0x490, 0, "SYSTIN" }, { 0x491, 0, "CPUTIN" },
+        { 0x492, 0, "AUXTIN0" }, { 0x493, 0, "AUXTIN1" }, { 0x494, 0, "AUXTIN2" }, { 0x495, 0, "AUXTIN3" },
+        { 0x496, 0, "AUXTIN4" },    // NCT6796D and later
+        { 0x4a2, 0, "AUXTIN5" } };  // NCT6799D class
+    inputs = nullptr;
+    switch (kind) {
+        case Kind::NONE: return 0;
+        case Kind::NCT6106:
+        case Kind::NCT6116:
+        case Kind::NCT6126: inputs = k6106; return 6;
+        case Kind::NCT6775:
+        case Kind::NCT6776: inputs = k6775; return 3;
+        case Kind::NCT6796:
+        case Kind::NCT6797:
+        case Kind::NCT6798: inputs = k6779; return 7;
+        case Kind::NCT6799: inputs = k6779; return 8;
+        default: inputs = k6779; return 6;
+    }
+}
+
 } // namespace NCT67XXModel
 
 #endif /* ISSuperIONCT67XXModel_hpp */

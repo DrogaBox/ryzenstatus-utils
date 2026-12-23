@@ -74,6 +74,24 @@ ISSuperIONCT67XXFamily::ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t
           NCT67XXModel::kindName(chipKind), voltageCount, vbatCtrlRegValue,
           (readByte(vbatCtrlRegValue) & 0x01) ? "on" : "off");
 
+    // Temperature inputs. SYSTIN is the motherboard's and CPUTIN the one
+    // next to the CPU on every board LibreHardwareMonitor lists.
+    const NCT67XXModel::TemperatureInput *inputs = nullptr;
+    const int inputCount = NCT67XXModel::temperatureInputs(chipKind, inputs);
+    static constexpr const char *kPins[] = { nullptr, "SYSTIN", "CPUTIN", "AUXTIN" };
+    uint8_t pinsSeen = 0;
+    for (int i = 0; i < inputCount; i++) {
+        const char *name = inputs[i].name;
+        uint8_t pin = static_cast<uint8_t>(i + 1);
+        if (inputs[i].sourceReg) {
+            pin = readByte(inputs[i].sourceReg) & 0x1f;
+            if (pin < 1 || pin > 3 || (pinsSeen & (1u << pin))) continue;
+            pinsSeen = static_cast<uint8_t>(pinsSeen | (1u << pin));
+            name = kPins[pin];
+        }
+        addTemperature(inputs[i].reg, name, pin == 1 ? kTEMP_BOARD : pin == 2 ? kTEMP_CPU : kTEMP_OTHER);
+    }
+
     // One line per input for a tester's log: the RPM register every reading
     // comes from, and the 13-bit count LibreHardwareMonitor reads instead.
     // A stopped fan reads 0 in the first and a saturated 0x1FFF in the

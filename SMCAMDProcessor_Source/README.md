@@ -24,6 +24,7 @@ A third, optional kext lives here too: **`AMDCCDScheduler.kext`** (0.3.1, in `AM
 
 ### Telemetry
 - Package and per-core power (RAPL, MSR `0xC001029A` per core), per-core effective clocks and C0 share, package and per-CCD temperatures, SVI2 voltages where available, and the SMU PM table (socket power, peak temperature, fabric and memory clocks, per-core CC6 residency) on the table versions with a known layout.
+- Motherboard temperature from the Super I/O chip, for any app that reads SMC keys (`Tm0P`, and `Te0D` in RyzenStatus), and every temperature input of the chip by name through selector 107. Values that make no sense are left out (3.47.0).
 - Interrupt-context work never touches the FPU; a checker (`Tools/check-kext-fpu.py`) verifies the built binary.
 
 ### Fans

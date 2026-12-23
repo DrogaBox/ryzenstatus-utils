@@ -1168,6 +1168,16 @@ public:
     FanHandover fanHandover {kCURVE_MIN_ACTIVE_PWM, kFAN_STOPPED_RPM};
     void suspendFans(const char *reason);
 
+    // Board temperatures ride the Super I/O pass too, one byte for each input
+    // every kBOARD_TEMP_INTERVAL_MS: they move slowly. boardTemperature() is
+    // the motherboard's, for the SMC keys: a cached value, no lock, 0 when
+    // there is no reading. Selector 107 lists every input.
+    static constexpr uint64_t kBOARD_TEMP_INTERVAL_MS = 5000;
+    uint64_t boardTempLastMs {0};
+    volatile uint8_t boardTempCache {0};
+    void refreshBoardTemperatures(uint64_t nowMs);
+    uint8_t boardTemperature() const { return boardTempCache; }
+
     // The local APIC id of each CPU, read on that CPU at the first tick.
     uint32_t apicId_perCpu[CPUInfo::MaxCpus] {};
 };

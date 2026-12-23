@@ -4,43 +4,8 @@
 //  pass writes nothing.
 //
 
-#include "fake_chip.hpp"
-#include "../ISSuperIONCT67XXFamily.cpp"
-#undef CHIP_ADDR_REG_OFFSET
-#undef CHIP_DAT_REG_OFFSET
-#include "../ISSuperIOIT86XXEFamily.cpp"
+#include "drivers.hpp"
 #include "../FanHandover.hpp"
-#include <memory>
-
-using Chip = std::unique_ptr<ISSuperIOSMCFamily>;
-
-static const uint16_t kNuvotonIds[] = {
-    0xC452, 0xD281, 0xD283, 0xD2A3, 0xB472, 0xC333, 0xC562, 0xC803, 0xC911, 0xD121,
-    0xD352, 0xD423, 0xD428, 0xD42A, 0xD42B, 0xD451, 0xD802, 0xD806 };
-
-static void resetNuvoton(uint16_t id) {
-    gChip = FakeChip();
-    gChip.maker = Maker::Nuvoton;
-    gChip.setId(id);
-    gChip.setBase(0x0B);
-    gChip.config[0xFF28] = 0x10;    // I/O-space lock, set by the firmware
-    gChip.bankRegister = 0x85;      // whatever the firmware left there, bit 7 included
-    gChip.monitor[0x05D] = gChip.monitor[0x318] = 0x01;     // battery monitor on
-}
-
-// The IT8665E of a ROG Crosshair VII Hero: its EC shares the chip over SMBus.
-static void resetITE(uint16_t id, uint8_t mainControl, bool smbus = true) {
-    gChip = FakeChip();
-    gChip.maker = Maker::ITE;
-    gChip.setId(id);
-    gChip.setBase(0x04);
-    gChip.setBase(0x07, 0x62);
-    gChip.config[0x04F3] = smbus ? 0x17 : 0x11;
-    gChip.bankRegister = 0x46;
-    gChip.monitor[0x013] = mainControl;
-    gChip.monitor[0x00C] = 0x3F;
-    gChip.monitor[0x21D] = 0x1A;
-}
 
 struct FanRegisters { uint16_t mode, duty; };
 
@@ -54,20 +19,6 @@ static FanRegisters iteFan(uint16_t id, int fan) {
     static const uint16_t kMode8665[] = { 0x15, 0x16, 0x17, 0x1E, 0x1F, 0x92 };
     static const uint16_t kDuty[] = { 0x63, 0x6B, 0x73, 0x7B, 0xA3, 0xAB };
     return { id == 0x8665 ? kMode8665[fan] : kMode[fan], kDuty[fan] };
-}
-
-static Chip probe() {
-    uint16_t id = 0;
-    if (gChip.maker == Maker::ITE) return Chip(ISSuperIOIT86XXEFamily::getDevice(&id, true));
-    return Chip(ISSuperIONCT67XXFamily::getDevice(&id, true));
-}
-
-static void sensorPass(ISSuperIOSMCFamily &chip) {
-    chip.beginAccess();
-    chip.updateFanRPMS();
-    chip.updateFanControl();
-    chip.updateVoltages();
-    chip.endAccess();
 }
 
 // MARK: one fan

@@ -1,7 +1,8 @@
 //
 //  A Super I/O chip behind its real ports, for tests of the drivers: the
 //  configuration pair at 0x2E or 0x4E with its unlock keys, and the hardware
-//  monitor at base + 4..6 with its banks. It records every register read and
+//  monitor with its banks at base + 5..6 (an EC chip has pages, at base + 0..2,
+//  the window the driver uses). It records every register read and
 //  written and counts the port accesses, which is what a pass costs on the
 //  LPC bus (about 1 us each).
 //
@@ -74,9 +75,13 @@ struct FakeChip {
         portAccesses++;
         if (port == configPort) return configSelect(value);
         if (port == configPort + 1) return configWrite(value);
-        if (port == kBase + 4) {
-            if (value == 0xFF) pageUnlocked = true;
-            else if (pageUnlocked) { page = value; pageUnlocked = false; }
+        if (maker == Maker::NuvotonEC) {
+            if (port == kBase + 0) {
+                if (value == 0xFF) pageUnlocked = true;
+                else if (pageUnlocked) { page = value; pageUnlocked = false; }
+            }
+            if (port == kBase + 1) index = value;
+            if (port == kBase + 2) monitorWrite(value);
             return;
         }
         if (port == kBase + 5) { index = value; return; }
@@ -90,7 +95,7 @@ struct FakeChip {
             const auto it = config.find(configKey(configIndex));
             return it == config.end() ? 0 : it->second;
         }
-        if (port == kBase + 6) return monitorRead();
+        if (port == kBase + (maker == Maker::NuvotonEC ? 2 : 6)) return monitorRead();
         return 0xFF;
     }
 
