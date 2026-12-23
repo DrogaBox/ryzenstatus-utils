@@ -330,6 +330,7 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
             provider->serviceInitialized = true;
             provider->timerEvent_main->setTimeoutMS(1);
             IOLockUnlock(provider->rendezvousLock);
+            provider->publishCoreRanking();
             return;
         }
 
@@ -2206,6 +2207,20 @@ bool AMDRyzenCPUPowerManagement::readAcpiCapabilities() {
               ranked, best, bestCpu, worst);
     }
     return true;
+}
+
+// AMDCCDScheduler takes the ranking from here to start threads on the best
+// cores. A resource and not a call: either kext may load first, or alone.
+void AMDRyzenCPUPowerManagement::publishCoreRanking() {
+    if (coreRankingPublished || totalNumberOfLogicalCores == 0 || totalNumberOfLogicalCores > CPUInfo::MaxCpus) return;
+    for (uint32_t cpu = 0; cpu < totalNumberOfLogicalCores; cpu++) {
+        if (cppcHighestPerf_perCore[cpu] == 0) return;
+    }
+    OSData *ranking = OSData::withBytes(cppcHighestPerf_perCore, totalNumberOfLogicalCores);
+    if (!ranking) return;
+    IOService::publishResource(kCoreRankingResource, ranking);
+    ranking->release();
+    coreRankingPublished = true;
 }
 
 // Autonomous mode through ACPI CPPC, like amd-pstate shared memory mode: a

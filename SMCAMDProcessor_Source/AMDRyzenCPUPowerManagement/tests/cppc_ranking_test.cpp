@@ -13,7 +13,31 @@
 #include <string.h>
 
 struct CPUInfo { static constexpr uint32_t MaxCpus = 64; };
-struct IOService;
+
+struct OSData {
+    uint8_t bytes[64];
+    unsigned length;
+    int references;
+    static OSData *withBytes(const void *from, unsigned length) {
+        static OSData data;
+        if (length > sizeof(data.bytes)) return nullptr;
+        memcpy(data.bytes, from, length);
+        data.length = length;
+        data.references = 1;
+        return &data;
+    }
+    void release() { references--; }
+};
+static int gPublished;
+static char gResource[64];
+static OSData gRanking;
+struct IOService {
+    static void publishResource(const char *key, OSData *value) {
+        snprintf(gResource, sizeof(gResource), "%s", key);
+        gRanking = *value;
+        gPublished++;
+    }
+};
 
 static uint8_t gChannel[0x4000];
 struct IOMemoryMap {
@@ -40,6 +64,7 @@ class AMDRyzenCPUPowerManagement {
 public:
 #include "cppc_declarations.inc"
     uint32_t apicId_perCpu[CPUInfo::MaxCpus] {};
+    uint32_t totalNumberOfLogicalCores {0};
 };
 
 // MARK: the firmware
@@ -95,12 +120,13 @@ static Kext *boot(uint32_t processors) {
     static Kext kext;
     kext.~AMDRyzenCPUPowerManagement();
     new (&kext) Kext();
+    kext.totalNumberOfLogicalCores = processors;
     memset(gChannel, 0, sizeof(gChannel));
     gChannel[6] = 1;    // command complete: the channel is free
     gFirmware = Firmware::answers;
     gProcessors = processors;
     gLowest = 25; gNonlinear = 76; gNominal = 148;
-    gReads = gWrites = gLogLines = 0;
+    gReads = gWrites = gLogLines = gPublished = 0;
 
     static IOMemoryMap map;
     map.address = (uintptr_t)gChannel;
@@ -204,6 +230,34 @@ int main() {
         CHECK(kext->cppcHighestPerf_perCore[0] == 0 && kext->cppcCapHighest == 0 && gWrites == 0, "and nothing is made up");
         CHECK(gNow - start < 45000000ull, "waits %llu us", (gNow - start) / 1000);
     }
+    // The ranking goes to the rest of the kernel, once and whole.
+    kext = boot(32);
+    rankCores();
+    kext->publishCoreRanking();
+    CHECK(gPublished == 0, "nothing to publish before the read");
+    kext->readAcpiCapabilities();
+    kext->publishCoreRanking();
+    kext->publishCoreRanking();
+    CHECK(gPublished == 1 && !strcmp(gResource, "AMDRyzenCoreRanking"), "published once as %s (%d)", gResource, gPublished);
+    CHECK(gRanking.length == 32, "a byte for each CPU (%u)", gRanking.length);
+    for (uint32_t cpu = 0; cpu < 32; cpu++) {
+        CHECK(gRanking.bytes[cpu] == kCores[cpu / 2], "CPU %u is published as %u", cpu, gRanking.bytes[cpu]);
+    }
+    kext = boot(32);
+    rankCores();
+    gHighest[31] = 0;
+    CHECK(kext->readAcpiCapabilities(), "the read succeeds");
+    kext->publishCoreRanking();
+    CHECK(gPublished == 0, "not with a CPU missing");
+    kext = boot(32);
+    rankCores();
+    kext->readAcpiCapabilities();
+    for (uint32_t cpus : { 0u, 65u, 128u }) {
+        kext->totalNumberOfLogicalCores = cpus;
+        kext->publishCoreRanking();
+    }
+    CHECK(gPublished == 0, "not for a number of CPUs the table cannot hold");
+
     kext = boot(32);
     kext->acpiCppc.supported = false;
     CHECK(!kext->readAcpiCapabilities() && gReads == 0, "no ACPI CPPC, no command");

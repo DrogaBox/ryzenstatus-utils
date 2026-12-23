@@ -439,6 +439,12 @@ public:
     /// One PCC READ, then the CPU's perf range and every CPU's highest perf
     /// from its _CPC. Changes no setting. Caller holds rendezvousLock.
     bool readAcpiCapabilities();
+    /// Hands the ranking to the rest of the kernel, once: IOResources gets
+    /// kCoreRankingResource, one byte a CPU, the higher the better. Nothing is
+    /// published while a CPU's value is missing. Caller holds no lock.
+    void publishCoreRanking();
+    static constexpr const char *kCoreRankingResource = "AMDRyzenCoreRanking";
+    bool coreRankingPublished {false};
     /// The _CPC that describes a CPU, matched by APIC id. nullptr when none.
     const CpcValue *cpcForCpu(uint32_t cpu) const;
     // minLimit/maxLimit: cppcMinPerfLimit/cppcMaxPerfLimit, or 0/0 for the
