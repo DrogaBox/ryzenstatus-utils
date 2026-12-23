@@ -370,6 +370,13 @@ enum MixerRoutingSupport {
         volume < 0.005
     }
 
+    /// The level a volume key steps from. Mute keeps the output's level, so a
+    /// key goes on from it and unmutes, up or down, as macOS does. Only a level
+    /// that is itself silent starts from zero.
+    static func outputKeyStart(volume: Double, muted: Bool?) -> Double {
+        muted == true && mutesOutput(atVolume: volume) ? 0 : volume
+    }
+
     /// Inactive apps with a custom volume, pan or output remain visible so
     /// hiding idle rows can never conceal a setting the user may want to undo.
     static func shouldShowApp(isPlaying: Bool,
