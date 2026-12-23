@@ -26,7 +26,8 @@
 //    Write                         the power limit write path (0.5.0): off,
 //                                  waiting, closed, or armed and what it holds
 //    WriteState                    { WriteOff, WriteOffText, Armed, Owned,
-//                                  HeldW, Changes, Reverts, LastReply }
+//                                  HeldW, Changes, Reverts, LastReply,
+//                                  NotBack (0.10.0: 1 the limit, 2 OD8) }
 //    PowerRangeState               the card's power range (0.8.0): where the
 //                                  floor comes from, or why it is not known
 //    PowerRange                    { FloorW, MaxW, CeilW, StepW,
@@ -77,7 +78,9 @@ static uint8_t gReadLog[gpusens::kLogBytes];
 bool DrogaBoxGPUSensors::start(IOService* provider) {
   if (!IOService::start(provider)) return false;
   if (gReadLock == nullptr) gReadLock = IOLockAlloc();
-  setProperty("VersionInfo", kextVersion);
+  char name[32];
+  gpuctl::buildName(xStringify(MODULE_VERSION), kextVersion, name, sizeof(name));
+  setProperty("VersionInfo", name);
   publish();
   registerService();
   return ADDPR(startSuccess);
@@ -160,7 +163,7 @@ void DrogaBoxGPUSensors::publish() {
   setProperty("Write", GPUControl::writeText());
   GPUControl::WriteState ws;
   if (GPUControl::writeState(&ws)) {
-    auto d = OSDictionary::withCapacity(8);
+    auto d = OSDictionary::withCapacity(9);
     if (d) {
       putNumber(d, "WriteOff", static_cast<uint64_t>(ws.off));
       auto t = OSString::withCString(GPUControl::writeOffReason());
@@ -174,6 +177,7 @@ void DrogaBoxGPUSensors::publish() {
       putNumber(d, "Changes", ws.changes);
       putNumber(d, "Reverts", ws.reverts);
       putNumber(d, "LastReply", static_cast<uint64_t>(ws.lastReply));
+      putNumber(d, "NotBack", ws.left);
       setProperty("WriteState", d);
       d->release();
     }

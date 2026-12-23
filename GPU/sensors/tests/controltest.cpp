@@ -1940,8 +1940,59 @@ static void cardWindows() {
         "without -gpumpt: a 420 W RX 6800 XT table is refused");
 }
 
+// VersionInfo, which the app reads to know whether it knows this kext.
+static void builds() {
+  char name[32];
+  buildName("0.9.6", "REL-096-2026-12-22", name, sizeof(name));
+  check(strcmp(name, "REL-096-2026-12-22") == 0, "0.9.6: Lilu's own name");
+  buildName("0.10.0", "REL-01.-2026-12-23", name, sizeof(name));
+  check(strcmp(name, "REL-0100-2026-12-23") == 0, "0.10.0: all its digits");
+  buildName("0.10.0", "DBG-01.-2026-12-23", name, sizeof(name));
+  check(strcmp(name, "DBG-0100-2026-12-23") == 0, "a debug build says so");
+  char small[8];
+  buildName("0.10.0", "REL-01.-2026-12-23", small, sizeof(small));
+  check(strcmp(small, "REL-010") == 0, "cut, never past the end");
+}
+
+// 0.10.0: the record of what is held, and what goes back first.
+static void held() {
+  Held h;
+  check(!h.any() && !h.both() && nextBack(h, 240, 0) == kPartNone,
+        "nothing held: nothing goes back");
+  h.watts = 230;
+  check(h.power() && !h.both() && nextBack(h, 240, 0) == kPartPower,
+        "a limit alone goes back");
+  h.od8 = true;
+  check(h.both() && nextBack(h, 240, 0) == kPartOd8 &&
+            nextBack(h, 240, kPartOd8) == kPartPower,
+        "a lower limit goes up only after OD8 is at stock");
+  h.od8Back();
+  check(!h.od8 && h.od8Bits == 0 && nextBack(h, 240, 0) == kPartPower,
+        "OD8 struck: the limit is what is left");
+  h.od8 = true;
+  h.watts = 260;
+  check(nextBack(h, 240, 0) == kPartPower &&
+            nextBack(h, 240, kPartPower) == kPartOd8,
+        "a raised limit comes down first");
+  h.watts = 230;
+  h.limitUnknown = true;
+  check(nextBack(h, 240, 0) == kPartPower,
+        "a limit nobody knows goes back first");
+  h.powerBack();
+  check(!h.power() && h.watts == 0 && nextBack(h, 240, 0) == kPartOd8 &&
+            nextBack(h, 240, kPartOd8) == kPartNone,
+        "the limit struck: OD8 is what is left");
+  h = Held{};
+  h.limitUnknown = true;
+  check(h.power() && h.any(), "an unknown limit counts as held");
+  check(kFlagBoth == 4096 && kChannelVersion == 2,
+        "both together: a new flag, the same channel version");
+}
+
 int main() {
   card();
+  builds();
+  held();
   cardWindows();
   profiles();
   power();

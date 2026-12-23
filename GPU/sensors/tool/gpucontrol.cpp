@@ -27,6 +27,10 @@
 //                                            (0.9.0) W may be above the
 //                                            start-up limit, up to the card's
 //                                            ceiling (PowerRange CeilW)
+//   gpucontrol hold power <W> [raise] fan ... -- <command>
+//                                            both together (0.10.0): the power
+//                                            limit first, then any of the
+//                                            words of the other hold
 //
 // The kext only takes the card's own minimum (PowerRange, 0.8.0) up to the
 // limit the card started with (or, with raise, its ceiling), in 10 W steps,
@@ -38,7 +42,9 @@
 // connection close and puts the start-up limit back by itself. While the
 // command runs, hold tells the kext every 5 s that it is still there (30 s
 // without that and the kext goes back). After a sleep the kext goes back by
-// itself; hold then asks again for the same limit.
+// itself; hold then asks again for the same. Of two things a lower limit is
+// asked first and a raised one last; the kext takes one change every 2 s, so
+// the second one comes 2 s later and the command starts after both.
 //
 // Exit status: status, arm and disarm 0 when the kext answered ok, od8 0 when
 // it read OD8, check 0 when the kext would take it; 1 when it refused or is not
@@ -70,12 +76,14 @@ const char* kUsage =
     "       gpucontrol od8\n"
     "       sudo gpucontrol arm\n"
     "       gpucontrol disarm\n"
-    "       gpucontrol hold power <W> [raise] -- <command> [args...]\n"
-    "       gpucontrol hold [fan C:%,C:%,C:%,C:%,C:%] [zerorpm off] [gfxmax "
-    "MHz] [gfxmin MHz] [volt mV] [overclock]"
+    "       gpucontrol hold [power <W> [raise]] [fan C:%,C:%,C:%,C:%,C:%] "
+    "[zerorpm off] [gfxmax MHz] [gfxmin MHz] [volt mV] [overclock]"
     " -- <command> [args...]\n"
     "       gpucontrol check [fan C:%,...] [zerorpm off] [gfxmax MHz] [gfxmin "
     "MHz] [volt mV] [overclock]\n";
+
+// Between two changes: the kext's 2 s and a little.
+constexpr uint64_t kNextPartMs = kMinChangeGapMs + 200;
 
 volatile sig_atomic_t gSignal = 0;
 // A SIGTERM has its own flag: a later Ctrl-C or hangup overwrites gSignal, and
@@ -267,8 +275,19 @@ bool parseWatts(const char* text, uint32_t* out) {
   return true;
 }
 
-// Puts the start-up limit back and waits (5 s at most) to see it done.
-void releaseAndReport(Channel& ch, bool od8) {
+// One thing to hold: a power limit, or an OD8 state (fan curve, zero RPM,
+// clocks, voltage). `hold` asks for one of them, or one of each (0.10.0).
+struct HoldReq {
+  bool od8 = false;
+  uint32_t watts = 0;
+  bool raise = false;  // 0.9.0: watts may be above the start-up limit
+  Od8Want want{};
+};
+
+// Puts everything back and waits (5 s at most) to see it done.
+void releaseAndReport(Channel& ch, const HoldReq* parts, int n) {
+  bool od8 = parts[0].od8 || parts[n - 1].od8;
+  bool limit = !parts[0].od8 || !parts[n - 1].od8;
   Reply r = ch.call(kSelRelease);
   if (r != Reply::Ok) {
     fprintf(stderr, "gpucontrol: release: %s\n",
@@ -283,14 +302,15 @@ void releaseAndReport(Channel& ch, bool od8) {
       fprintf(stderr, "gpucontrol: writing is off until restart: %s%s\n",
               writeOffName(st[kStWriteOff]),
               !(st[kStFlags] & kFlagChanged) ? ""
+              : od8 && limit
+                  ? "; the limit, the fan or a clock may not be back yet"
               : od8 ? "; the fan or clock may not be at stock yet"
                     : "; the limit may still be lower than at start-up");
       return;
     }
     if (!(st[kStFlags] & (kFlagReverting | kFlagChanged))) {
-      if (od8)
-        fprintf(stderr, "gpucontrol: fan and clocks back at stock\n");
-      else
+      if (od8) fprintf(stderr, "gpucontrol: fan and clocks back at stock\n");
+      if (limit)
         fprintf(stderr, "gpucontrol: back at the start-up limit, %llu W\n",
                 st[kStBootW]);
       return;
@@ -301,15 +321,6 @@ void releaseAndReport(Channel& ch, bool od8) {
           "gpucontrol: released; the kext has not confirmed the way back yet "
           "(gpucontrol status)\n");
 }
-
-// What `hold` holds: a power limit, or an OD8 state (fan curve, zero RPM,
-// GFX max). Never both: the kext refuses the second kind.
-struct HoldReq {
-  bool od8 = false;
-  uint32_t watts = 0;
-  bool raise = false;  // 0.9.0: watts may be above the start-up limit
-  Od8Want want{};
-};
 
 // "30:20,50:40,56:60,63:80,68:100": five temperature:speed points.
 bool parseCurve(const char* text, Od8Want* w) {
@@ -472,7 +483,8 @@ void printRefusal(const HoldReq& q, Reply r, uint64_t check) {
             replyText(static_cast<uint64_t>(r)));
 }
 
-int doHold(const HoldReq& q, char** argv) {
+// Holds parts[0..n), asked in that order, while the command runs.
+int doHold(const HoldReq* parts, int n, char** argv) {
   Channel ch;
   if (!ch.open()) return 1;
   uint64_t st[kStatusCount] = {};
@@ -480,13 +492,24 @@ int doHold(const HoldReq& q, char** argv) {
     fprintf(stderr, "gpucontrol: the kext speaks another channel version\n");
     return 1;
   }
-  if (!q.od8 && st[kStBootW] != 0 && q.watts == st[kStBootW]) {
-    fprintf(stderr, "gpucontrol: %u W is the start-up limit: nothing to hold\n",
-            q.watts);
+  if (n > 1 && !(st[kStFlags] & kFlagBoth)) {
+    fprintf(stderr,
+            "gpucontrol: this GPUSensors holds either a power limit or fan and "
+            "clocks (0.10.0 or newer holds both)\n");
     return 1;
   }
-  char what[160];
-  describe(q, what, sizeof(what));
+  char what[320] = "";
+  for (int i = 0; i < n; i++) {
+    if (!parts[i].od8 && st[kStBootW] != 0 && parts[i].watts == st[kStBootW]) {
+      fprintf(stderr,
+              "gpucontrol: %u W is the start-up limit: nothing to hold\n",
+              parts[i].watts);
+      return 1;
+    }
+    size_t used = strlen(what);
+    if (i > 0) used += snprintf(what + used, sizeof(what) - used, "; ");
+    describe(parts[i], what + used, sizeof(what) - used);
+  }
   // The handlers are in place before the limit changes, so a Ctrl-C from
   // here on always reaches the release below.
   struct sigaction sa = {};
@@ -496,16 +519,25 @@ int doHold(const HoldReq& q, char** argv) {
   sigaction(SIGTERM, &sa, nullptr);
   sigaction(SIGHUP, &sa, nullptr);
 
-  uint64_t check = 0;
-  Reply r = sendReq(ch, q, &check);
-  if (r != Reply::Ok) {
-    printRefusal(q, r, check);
-    if (r == Reply::Timeout) ch.call(kSelRelease);
+  for (int i = 0; i < n && gSignal == 0; i++) {
+    // The kext takes one change every 2 s.
+    uint64_t until = i == 0 ? 0 : monoMs() + kNextPartMs;
+    while (monoMs() < until && gSignal == 0) sleepMs(100);
+    if (gSignal != 0) break;
+    uint64_t check = 0;
+    Reply r = sendReq(ch, parts[i], &check);
+    if (r == Reply::Ok) continue;
+    printRefusal(parts[i], r, check);
+    if (i > 0)
+      releaseAndReport(ch, parts, i);
+    else if (r == Reply::Timeout)
+      ch.call(kSelRelease);
     return 1;
   }
-  fprintf(stderr, "gpucontrol: %s while the command runs\n", what);
+  if (gSignal == 0)
+    fprintf(stderr, "gpucontrol: %s while the command runs\n", what);
   if (gSignal != 0) {
-    releaseAndReport(ch, q.od8);
+    releaseAndReport(ch, parts, n);
     return 128 + gSignal;
   }
 
@@ -525,11 +557,12 @@ int doHold(const HoldReq& q, char** argv) {
   if (err != 0) {
     fprintf(stderr, "gpucontrol: cannot start %s: %s\n", argv[0],
             strerror(err));
-    releaseAndReport(ch, q.od8);
+    releaseAndReport(ch, parts, n);
     return err == ENOENT ? 127 : 126;
   }
 
-  bool held = true, released = false, gaveUp = false;
+  int held = n;  // how many of the parts the kext holds now
+  bool released = false, gaveUp = false;
   uint64_t nextAlive = monoMs() + 5000;
   int wstatus = 0;
   for (;;) {
@@ -552,42 +585,46 @@ int doHold(const HoldReq& q, char** argv) {
     if (sig != 0) {
       gSignal = 0;
       if (!released) {
-        releaseAndReport(ch, q.od8);
+        releaseAndReport(ch, parts, n);
         released = true;
       }
     }
     if (!released && !gaveUp && monoMs() >= nextAlive) {
       nextAlive = monoMs() + 5000;
-      if (held) {
+      if (held > 0) {
         Reply a = ch.call(kSelAlive);
         if (a != Reply::Ok) {
-          held = false;
+          held = 0;
           fprintf(stderr,
                   "gpucontrol: the kext went back to stock (sleep, or no "
                   "word for 30 s); asking for %s again\n",
                   what);
         }
       }
-      if (!held) {
+      if (held < n) {
         uint64_t c = 0;
-        Reply s = sendReq(ch, q, &c);
+        Reply s = sendReq(ch, parts[held], &c);
         if (s == Reply::Ok) {
-          held = true;
-          fprintf(stderr, "gpucontrol: %s again\n", what);
+          if (++held == n)
+            fprintf(stderr, "gpucontrol: %s again\n", what);
+          else
+            nextAlive = monoMs() + kNextPartMs;
         } else if (s == Reply::Off || s == Reply::NotArmed ||
                    s == Reply::BadVersion || s == Reply::Failed ||
                    s == Reply::Od8Refused) {
-          printRefusal(q, s, c);
+          printRefusal(parts[held], s, c);
           fprintf(stderr, "gpucontrol: the command goes on\n");
           gaveUp = true;  // nothing more to ask, nothing held
+          if (held > 0) ch.call(kSelRelease);
+          held = 0;
         }
       }
     }
     sleepMs(200);
   }
   if (!released) {
-    if (held)
-      releaseAndReport(ch, q.od8);
+    if (held > 0)
+      releaseAndReport(ch, parts, n);
     else
       ch.call(kSelRelease);  // nothing held: the kext already went back
   }
@@ -840,25 +877,36 @@ int main(int argc, char** argv) {
   if (argc == 2 && strcmp(argv[1], "arm") == 0) return doArm();
   if (argc == 2 && strcmp(argv[1], "disarm") == 0) return doDisarm();
   if (argc == 2 && strcmp(argv[1], "od8") == 0) return doOd8();
-  if (argc >= 6 && strcmp(argv[1], "hold") == 0 &&
-      strcmp(argv[2], "power") == 0 &&
-      (strcmp(argv[4], "--") == 0 ||
-       (argc >= 7 && strcmp(argv[4], "raise") == 0 &&
-        strcmp(argv[5], "--") == 0))) {
-    HoldReq q;
-    if (!parseWatts(argv[3], &q.watts)) {
-      fprintf(stderr, "gpucontrol: %s is not a number of watts\n", argv[3]);
-      return 64;
-    }
-    q.raise = strcmp(argv[4], "raise") == 0;
-    return doHold(q, argv + (q.raise ? 6 : 5));
-  }
   if (argc >= 5 && strcmp(argv[1], "hold") == 0) {
-    HoldReq q;
-    q.od8 = true;
-    int n = parseOd8(argv + 2, argc - 2, &q.want);
-    if (n > 0 && 2 + n + 1 < argc && strcmp(argv[2 + n], "--") == 0)
-      return doHold(q, argv + 2 + n + 1);
+    HoldReq limit, od8;
+    od8.od8 = true;
+    int i = 2;
+    if (strcmp(argv[i], "power") == 0) {
+      if (!parseWatts(argv[i + 1], &limit.watts)) {
+        fprintf(stderr, "gpucontrol: %s is not a number of watts\n",
+                argv[i + 1]);
+        return 64;
+      }
+      i += 2;
+      if (strcmp(argv[i], "raise") == 0) {
+        limit.raise = true;
+        i++;
+      }
+    }
+    bool power = i > 2, more = i < argc && strcmp(argv[i], "--") != 0;
+    int words = more ? parseOd8(argv + i, argc - i, &od8.want) : 0;
+    i += words;
+    if ((power || more) && (!more || words > 0) && i + 1 < argc &&
+        strcmp(argv[i], "--") == 0) {
+      // A lower limit first, a raised one last: never more power with
+      // settings that are on their way.
+      HoldReq parts[2];
+      int n = 0;
+      if (power && !limit.raise) parts[n++] = limit;
+      if (more) parts[n++] = od8;
+      if (power && limit.raise) parts[n++] = limit;
+      return doHold(parts, n, argv + i + 1);
+    }
   }
   if (argc >= 4 && strcmp(argv[1], "check") == 0) {
     Od8Want w{};
