@@ -173,8 +173,13 @@ final class RecorderFeatureStrings: Sendable {
         countdownSecondsFormat: String,
         qualityLabel: String,
         qualitySmall: String,
+        qualityFast: String,
         qualityBalanced: String,
         qualityHigh: String,
+        qualitySmallHintFormat: String,
+        qualityFastHintFormat: String,
+        qualityBalancedHint: String,
+        qualityHighHint: String,
         qualityCaption: String,
         frameRateLabel: String,
         frameRateFormat: String,
@@ -317,8 +322,13 @@ final class RecorderFeatureStrings: Sendable {
         self.countdownSecondsFormat = countdownSecondsFormat
         self.qualityLabel = qualityLabel
         self.qualitySmall = qualitySmall
+        self.qualityFast = qualityFast
         self.qualityBalanced = qualityBalanced
         self.qualityHigh = qualityHigh
+        self.qualitySmallHintFormat = qualitySmallHintFormat
+        self.qualityFastHintFormat = qualityFastHintFormat
+        self.qualityBalancedHint = qualityBalancedHint
+        self.qualityHighHint = qualityHighHint
         self.qualityCaption = qualityCaption
         self.frameRateLabel = frameRateLabel
         self.frameRateFormat = frameRateFormat
