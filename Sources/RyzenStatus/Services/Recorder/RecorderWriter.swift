@@ -482,28 +482,49 @@ final class RecorderWriter {
         return result
     }
 
+    /// How long the encoder may take to accept the frame that closes the file.
+    static let finalFrameWait: Duration = .milliseconds(250)
+
     /// Closes the file. The last frame is written once more at the moment the
     /// person pressed stop, otherwise a recording that ended on a still screen
     /// would be as short as its last change instead of as long as it felt.
-    func finish(at wallClockEnd: CMTime) async -> Bool {
+    ///
+    /// `appendFinalFrame` is how that frame is handed over; a test takes its
+    /// place to act as an encoder that is busy.
+    func finish(at wallClockEnd: CMTime,
+                appendFinalFrame: (AVAssetWriterInput, CMSampleBuffer) -> AppendOutcome = {
+                    guard $0.isReadyForMoreMediaData else { return .notReady }
+                    return $0.append($1) ? .appended : .dropped
+                }) async -> Bool {
+        guard writer.status == .writing else { return false }
         guard started, !failed, hasAnyMedia else {
             writer.cancelWriting()
             return false
         }
+        // Every source has stopped. With the sound closed, the writer takes
+        // the rest of the picture without waiting for more of it.
+        systemAudioInput?.markAsFinished()
+        microphoneInput?.markAsFinished()
         if let lastVideoSample, let videoInput {
+            self.lastVideoSample = nil
             let end = CMTime(
                 seconds: pauseClock.elapsed(at: wallClockEnd.seconds),
                 preferredTimescale: 600_000_000)
-            if end > lastVideoTime, videoInput.isReadyForMoreMediaData,
-               let tail = RecorderSampleTiming.retimed(lastVideoSample, to: end) {
-                videoInput.append(tail)
+            if end > lastVideoTime, let tail = RecorderSampleTiming.retimed(lastVideoSample, to: end) {
+                // The encoder can still be busy with the last burst. It gets a
+                // moment, and the frames it already has are kept either way.
+                // Only a full queue is worth another try: a refusal is final.
+                let deadline = ContinuousClock.now + Self.finalFrameWait
+                while writer.status == .writing, ContinuousClock.now < deadline {
+                    if appendFinalFrame(videoInput, tail) != .notReady { break }
+                    do { try await Task.sleep(for: .milliseconds(5)) } catch { break }
+                }
             }
+            guard writer.status == .writing else { return false }
             writer.endSession(atSourceTime: end)
         }
-        lastVideoSample = nil
         videoInput?.markAsFinished()
-        systemAudioInput?.markAsFinished()
-        microphoneInput?.markAsFinished()
+        guard writer.status == .writing else { return false }
         await writer.finishWriting()
         return writer.status == .completed
     }

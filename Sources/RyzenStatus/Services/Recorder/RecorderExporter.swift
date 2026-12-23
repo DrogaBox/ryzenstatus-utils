@@ -341,13 +341,18 @@ final class RecorderExporter {
             * Double(outputFrameRate)).rounded()))
         let counter = FrameCounter()
         let frameProgress = ProgressThrottle(progress)
+        let picture = RecorderSteadyEnding(timeline: timelineDuration, frameRate: outputFrameRate) {
+            videoOutput.copyNextSampleBuffer()
+        } readToTheEnd: {
+            reader.status == .reading || reader.status == .completed
+        }
 
         await withTaskGroup(of: Void.self) { group in
             group.addTask { [cancelled] in
                 await Self.pump(input: videoInput,
                                 label: "recorder.export.video",
                                 cancelled: cancelled) {
-                    videoOutput.copyNextSampleBuffer()
+                    picture.next()
                 } onAppended: {
                     let done = counter.increment()
                     // Weighted so the bar never parks at almost-done while the
@@ -381,6 +386,7 @@ final class RecorderExporter {
             return readerStatus == .failed ? .readFailed : .writeFailed
         }
         progress(0.95)
+        picture.close(writer)
         await writer.finishWriting()
         guard writer.status == .completed else {
             try? FileManager.default.removeItem(at: destination)
@@ -388,6 +394,31 @@ final class RecorderExporter {
         }
         progress(1)
         return nil
+    }
+
+    /// How many frames at the end of a saved video are always there, one in
+    /// every place that the frame rate has for them.
+    ///
+    /// A recording holds a frame only when the screen changes, and with nothing
+    /// drawn on it, it is saved with those frames alone. Nothing tells the
+    /// writer how long the last one is shown: it takes the gap between two
+    /// frames stored side by side at the end of the file, and an encoder that
+    /// reorders frames can store one up to three places away from where it is
+    /// shown. So a recording that ended on a still screen lost that rest, and
+    /// one whose last changes were far apart ran on for seconds after its
+    /// sound. With the last places filled, the gap is one frame whichever two
+    /// it is read from. Eight is twice as far back as it needs, and eight
+    /// frames of a picture that does not change cost next to nothing.
+    static let steadyEndFrames: Int64 = 8
+
+    /// The places, counted in frames from the start of the file, where the
+    /// frame in place `last` is written again before the one in place `next`.
+    /// `frames` is how many places the file has, and stands in for `next` once
+    /// the recording has no more frames.
+    static func repeatedFrames(after last: Int64, before next: Int64, of frames: Int64) -> Range<Int64> {
+        let lower = max(last + 1, frames - steadyEndFrames)
+        let upper = min(next, frames)
+        return lower < upper ? lower..<upper : lower..<lower
     }
 
     /// One input drained on its own queue, the way AVFoundation asks: append
@@ -678,6 +709,67 @@ private final class Cancellation: @unchecked Sendable {
         lock.lock()
         flag = true
         lock.unlock()
+    }
+}
+
+/// The frames of a saved video as its reader hands them on, with the frame
+/// before a rest written again wherever `RecorderExporter.repeatedFrames`
+/// asks. Used only on the queue that drains the video input.
+final class RecorderSteadyEnding: @unchecked Sendable {
+    private let timeline: CMTime
+    private let scale: CMTimeScale
+    private let frames: Int64
+    private let read: () -> CMSampleBuffer?
+    private let readToTheEnd: () -> Bool
+    private var last: (frame: CMSampleBuffer, place: Int64)?
+    private var waiting: [CMSampleBuffer] = []
+    private var ended = false
+
+    init(timeline: CMTime, frameRate: Int,
+         read: @escaping () -> CMSampleBuffer?, readToTheEnd: @escaping () -> Bool) {
+        self.timeline = timeline
+        scale = CMTimeScale(max(1, frameRate))
+        // A file holds one frame for each that starts before the edit ends.
+        frames = timeline.isNumeric
+            ? CMTimeConvertScale(timeline, timescale: scale, method: .roundAwayFromZero).value : 0
+        self.read = read
+        self.readToTheEnd = readToTheEnd
+    }
+
+    func next() -> CMSampleBuffer? {
+        if !waiting.isEmpty { return waiting.removeFirst() }
+        guard !ended else { return nil }
+        guard let frame = read() else {
+            ended = true
+            // A reader that gave up halfway fails the export, and the file is
+            // not kept.
+            if readToTheEnd() { repeatLast(before: frames) }
+            last = nil
+            return waiting.isEmpty ? nil : waiting.removeFirst()
+        }
+        let time = CMSampleBufferGetPresentationTimeStamp(frame)
+        guard time.isNumeric else { return frame }
+        let place = CMTimeConvertScale(time, timescale: scale, method: .roundHalfAwayFromZero).value
+        repeatLast(before: place)
+        last = (frame, place)
+        guard !waiting.isEmpty else { return frame }
+        waiting.append(frame)
+        return waiting.removeFirst()
+    }
+
+    /// The file ends where the edit does, also between two frames.
+    func close(_ writer: AVAssetWriter) {
+        guard writer.status == .writing, timeline.isNumeric, timeline > .zero else { return }
+        writer.endSession(atSourceTime: timeline)
+    }
+
+    private func repeatLast(before next: Int64) {
+        guard let last else { return }
+        for place in RecorderExporter.repeatedFrames(after: last.place, before: next, of: frames) {
+            guard let again = RecorderSampleTiming.retimed(last.frame, to: CMTime(value: place, timescale: scale))
+            else { continue }
+            waiting.append(again)
+        }
     }
 }
 

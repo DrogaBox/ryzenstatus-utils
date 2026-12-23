@@ -297,9 +297,10 @@ enum RecorderFixtures {
     }
 
     /// Writes a file the way a saved video is written: `frames` with their
-    /// places at `rate`, and silence under all of it when asked.
+    /// places at `rate`, the end that `RecorderSteadyEnding` gives them when
+    /// `steady`, and silence under all of it when asked.
     static func save(_ frames: [(place: Int, pixels: CVPixelBuffer)], rate: Int, seconds: Double, sound: Bool = false,
-                     settings: [String: Any], to url: URL) async throws {
+                     settings: [String: Any], steady: Bool = true, to url: URL) async throws {
         guard let codec = settings[AVVideoCodecKey] as? AVVideoCodecType else { throw Failure.write }
         try requireSoftwareEncoder(codec)
         var settings = settings
@@ -323,7 +324,9 @@ enum RecorderFixtures {
         writer.startSession(atSourceTime: .zero)
 
         var left = try frames.map { try sample($0.pixels, at: CMTime(value: Int64($0.place), timescale: CMTimeScale(rate))) }[...]
-        func nextFrame() -> CMSampleBuffer? { left.popFirst() }
+        let ending = RecorderSteadyEnding(timeline: CMTime(seconds: seconds, preferredTimescale: 600), frameRate: rate,
+                                          read: { left.popFirst() }, readToTheEnd: { true })
+        func nextFrame() -> CMSampleBuffer? { steady ? ending.next() : left.popFirst() }
         var picture = nextFrame()
         var written = 0
         let samples = Int((seconds * 48_000).rounded())
@@ -346,6 +349,7 @@ enum RecorderFixtures {
             }
             if !moved { try await Task.sleep(nanoseconds: 1_000_000) }
         }
+        if steady { ending.close(writer) }
         await writer.finishWriting()
         guard writer.status == .completed else { throw Failure.write }
     }
