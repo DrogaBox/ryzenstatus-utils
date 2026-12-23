@@ -238,6 +238,28 @@ final class RecorderPauseClock {
 /// decided without a stream, a writer or a window, so it can be reasoned about
 /// and tested on its own.
 enum RecorderSupport {
+    /// Calls back once, on the main thread, when `work` is over or `limit`
+    /// seconds of awake time have passed. Reaches the main thread also while
+    /// AppKit waits for the answer to a quit.
+    static func whenDone(_ work: DispatchGroup, limit: TimeInterval?,
+                         _ completion: @escaping () -> Void) {
+        guard work.wait(timeout: .now()) != .success else {
+            completion()
+            return
+        }
+        var called = false
+        let finish = {
+            RecorderWriter.onMainRunLoop {
+                guard !called else { return }
+                called = true
+                completion()
+            }
+        }
+        let queue = DispatchQueue.global(qos: .userInitiated)
+        work.notify(queue: queue, execute: finish)
+        if let limit { queue.asyncAfter(deadline: .now() + limit, execute: finish) }
+    }
+
     static func pendingStartIsAuthorized(requestGeneration: Int,
                                          currentGeneration: Int,
                                          featureIsAvailable: Bool) -> Bool {

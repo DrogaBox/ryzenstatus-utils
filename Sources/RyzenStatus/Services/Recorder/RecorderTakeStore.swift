@@ -245,6 +245,14 @@ final class RecorderTakeStore: @unchecked Sendable {
         }
     }
 
+    /// The app is leaving and nobody is there to try again, so a folder that
+    /// refuses the file (a full disk, a drive that cannot be written) hands it
+    /// to the next one.
+    @discardableResult
+    func saveWhileQuitting(_ take: Take, to destinations: [URL]) -> URL? {
+        destinations.first { (try? saveDirectly(take, to: $0)) != nil }
+    }
+
     /// A completed audio file is its own recovery record. This also finds
     /// legacy audio-only takes named take.mov and fragments readable after
     /// interruption, with no registration gap after AVAssetWriter finishes.

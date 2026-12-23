@@ -45,11 +45,27 @@ final class RecorderWriter {
         }
     }
 
-    /// Audio preparation and finalization must still reach the main thread
-    /// while AppKit is waiting for a deferred termination reply.
-    static func onMainRunLoop(_ work: @escaping () -> Void) {
-        RunLoop.main.perform(inModes: [.default, .modalPanel]) { work() }
+    /// Audio preparation and every finalization must still reach the main
+    /// thread while AppKit is waiting for a deferred termination reply: that
+    /// wait may be nested in a main-queue callback, and then the main queue
+    /// delivers nothing until it ends.
+    static func onMainRunLoop(modes: [RunLoop.Mode] = [.default, .modalPanel],
+                              _ work: @escaping () -> Void) {
+        RunLoop.main.perform(inModes: modes) { work() }
         CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+
+    /// The modes a video uses: also while a menu is open or a window is being
+    /// moved, as the main queue it replaces did.
+    static let videoModes: [RunLoop.Mode] = [.common, .modalPanel]
+
+    static func valueOnMainRunLoop<Value>(_ work: @escaping @MainActor () -> Value) async -> Value {
+        await withCheckedContinuation { continuation in
+            onMainRunLoop(modes: videoModes) {
+                nonisolated(unsafe) let value = MainActor.assumeIsolated { work() }
+                continuation.resume(returning: value)
+            }
+        }
     }
 
     enum AppendOutcome {
