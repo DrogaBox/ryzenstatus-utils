@@ -1308,14 +1308,14 @@ void AMDRyzenCPUPowerManagement::reapplyPerCoreConfig() {
         auto out = static_cast<Outcome*>(obj);
         auto provider = out->provider;
 
-        // HWCR[30] IRPerfEn: the instructions-retired counter behind
-        // kMSR_PERF_IRPC (selectors 5 and 33).
         uint64_t hwConfig;
         if (!provider->read_msr(kMSR_HWCR, &hwConfig)) {
             OSIncrementAtomic(&out->hwcrFailures);
             return;
         }
-        hwConfig |= (1ULL << 30);
+        // HWCR[30] IRPerfEn: the instructions-retired counter behind
+        // kMSR_PERF_IRPC (selectors 5 and 33).
+        if (countsInstructionsRight(provider->cpuFamily, provider->cpuModel)) hwConfig |= (1ULL << 30);
         // HWCR[25] CpbDis: firmware resets it across S3.
         if (provider->cpbRequested == 1) hwConfig &= ~(1ULL << 25);
         else if (provider->cpbRequested == 0) hwConfig |= (1ULL << 25);

@@ -47,6 +47,12 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     -I"$OUT" root_complex_test.cpp -o "$OUT/root_complex_test"
 "$OUT/root_complex_test"
 
+cut_out $DRIVER.hpp "    static constexpr bool countsInstructionsRight(" "    // IRPerfCount" > "$OUT/instruction_counter_check.inc"
+cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::reapplyPerCoreConfig(" "// C0 share" > "$OUT/instruction_counter.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" instruction_counter_test.cpp -o "$OUT/instruction_counter_test"
+"$OUT/instruction_counter_test"
+
 # IOLog has no floating point: a "%.1f" loses its number.
 if grep -rnE '"[^"]*%[-+ #0-9.]*l?[aefgAEFG]' ../.. --include='*.cpp' --include='*.hpp' --include='*.c' \
     --exclude-dir=tests --exclude-dir=Tools; then

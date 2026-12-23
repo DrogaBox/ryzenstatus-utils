@@ -267,6 +267,13 @@ public:
     // idle would span the pause, so it is dropped instead of published.
     void calculateEffectiveFrequency(uint32_t physical, bool seedOnly);
     void updateInstructionDelta(uint32_t cpu, bool seedOnly);
+    // Zen and Zen+ count instructions wrong (erratum 1054, family 17h below
+    // model 30h), and Linux leaves the counter off there. So does the driver:
+    // it stays as firmware left it, and selectors 5 and 33 read 0 when that
+    // is off.
+    static constexpr bool countsInstructionsRight(uint32_t family, uint32_t model) {
+        return !(family == 0x17 && model < 0x30);
+    }
     // IRPerfCount (MSR C000_00E9) is 48 bits wide.
     static constexpr uint64_t kIRPERF_MASK = (1ULL << 48) - 1;
     void applyPowerControl();
