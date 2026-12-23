@@ -20,6 +20,7 @@ enum IslandCostTests {
         fileDrag(suite)
         dragOverlay(suite)
         quickTogglesPanel(suite)
+        fullScreenCheck(suite)
     }
 
     static func source(_ path: String) -> String {
@@ -356,5 +357,40 @@ enum IslandCostTests {
         let ask = toggles.range(of: "guard NotchIslandAlert.run(alert")?.lowerBound
         suite.expect(hold != nil && ask != nil && hold! < ask! && toggles.contains("defer { interaction.isPresentingPopoverModal = heldBefore }"),
                      "the question about the Trash holds the panel while it is asked")
+    }
+
+    // MARK: Full screen, looked for once a second
+
+    private static func fullScreenCheck(_ suite: TestSuite) {
+        var listedOnMain: [Bool] = [], answers: [Set<CGDirectDisplayID>] = []
+        let answered = { answers.append($0) }
+        let listed = DispatchSemaphore(value: 0), go = DispatchSemaphore(value: 0)
+        func check(_ answer: CGDirectDisplayID) {
+            NotchAppFullscreen.checkCoveredDisplays(list: {
+                let main = Thread.isMainThread
+                go.wait()
+                DispatchQueue.main.async { listedOnMain.append(main) }
+                listed.signal()
+                return []
+            }, decide: { $0 == nil ? [] : [answer] }, then: answered)
+        }
+        func settle() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        check(1)
+        check(2)
+        settle()
+        suite.expect(answers.isEmpty && listedOnMain.isEmpty, "the main thread does not wait for the window server")
+        go.signal()
+        listed.wait()
+        settle()
+        suite.expect(listedOnMain == [false] && answers == [[1]],
+                     "one list at a time, read off the main thread (\(listedOnMain), \(answers))")
+        go.signal()
+        check(3)
+        listed.wait()
+        settle()
+        suite.expect(answers == [[1], [3]], "and the next check reads again (\(answers))")
+        let service = source("Services/Notch/NotchService.swift")
+        suite.expect(service.contains("private func readAppFullscreen() {\n        NotchAppFullscreen.checkCoveredDisplays {"),
+                     "the check that repeats is the one off the main thread")
     }
 }

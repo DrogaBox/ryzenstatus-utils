@@ -4860,12 +4860,13 @@ final class NotchService: ObservableObject {
     }
 
     /// Only a change reevaluates the island, so a steady game costs one
-    /// window list read per second.
+    /// window list read per second, off the main thread.
     private func readAppFullscreen() {
-        let covered = NotchAppFullscreen.coveredDisplays()
-        guard covered != appFullscreenDisplays else { return }
-        appFullscreenDisplays = covered
-        fullscreenEnvironmentDidChange()
+        NotchAppFullscreen.checkCoveredDisplays { [weak self] covered in
+            guard let self, self.appFullscreenTimer != nil, covered != self.appFullscreenDisplays else { return }
+            self.appFullscreenDisplays = covered
+            self.fullscreenEnvironmentDidChange()
+        }
     }
 
     private func installObservers() {

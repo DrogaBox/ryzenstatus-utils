@@ -196,7 +196,7 @@ extension NotchOverviewEvents.Dock {
                                 "AXExposeShowDesktop", "AXExposeExit"]
 
     static var live: Self {
-        let queue = DispatchQueue(label: "notch.overview-events", qos: .utility)
+        let queue = DispatchQueue(label: "com.ryzenstatus.notch.overview-events", qos: .utility)
         let supported: Bool
         if #available(macOS 27, *) { supported = false } else { supported = true }
         return Self(
