@@ -446,8 +446,11 @@ final class CommandBarService: ObservableObject {
         // review first is the one cleanup every opening owes it.
         exitUninstallReviewIfNeeded()
         // First, so that what was copied a moment ago is in the list the bar
-        // is about to draw.
-        if isEnabled(.clipboard) { ClipboardHistoryService.shared.readPendingCopy() }
+        // is about to draw. The history loads its file when it is first
+        // asked for, so while the feature is off nobody asks.
+        if isEnabled(.clipboard), AppFeature.clipboardHistory.isAvailable {
+            ClipboardHistoryService.shared.readPendingCopy()
+        }
         let panel = ensurePanel()
         // The window that shows the bar takes the keyboard before anything is
         // prepared, so keys typed right after the shortcut wait in this app

@@ -14,6 +14,9 @@ enum ClipboardHistoryPanelTests {
         let claim = opening.range(of: "claimKeyboard(with: panel)")
         suite.expect(read != nil && claim != nil && read!.lowerBound < claim!.lowerBound,
                      "the bar asks for the last copy before it takes the keyboard")
+        let gate = opening.range(of: "AppFeature.clipboardHistory.isAvailable")
+        suite.expect(gate != nil && read != nil && gate!.upperBound < read!.lowerBound,
+                     "and leaves the history alone while the feature is off")
         level(suite)
         reopening(suite)
         beat(suite)
