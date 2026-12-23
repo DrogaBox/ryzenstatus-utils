@@ -49,6 +49,10 @@ struct FakeChip {
     std::vector<std::string> log;
     void (*onDelay)(FakeChip &, unsigned microseconds) = nullptr;
     long delayedMicroseconds = 0;
+    // An EC chip opens its fan commands 1 ms after a request (0x80 in 0xA01),
+    // and drops any that comes sooner or after the request is closed (0x40).
+    long requestedAt = -1;
+    int droppedCommands = 0;
 
     void forgetHistory() {
         portAccesses = 0;
@@ -140,6 +144,13 @@ struct FakeChip {
         noteSharing();
         if (maker != Maker::NuvotonEC && index == bankRegisterIndex()) { bankRegister = value; return; }
         const uint16_t address = maker == Maker::NuvotonEC ? (uint16_t)(page << 8 | index) : monitorAddress();
+        if (maker == Maker::NuvotonEC) {
+            if (address == 0xA01) requestedAt = value & 0x80 ? delayedMicroseconds : -1;
+            if (address >= 0xA28 && address < 0xA30 && (requestedAt < 0 || delayedMicroseconds - requestedAt < 1000)) {
+                droppedCommands++;
+                return;
+            }
+        }
         monitor[address] = value;
         writes.push_back({ address, value });
     }

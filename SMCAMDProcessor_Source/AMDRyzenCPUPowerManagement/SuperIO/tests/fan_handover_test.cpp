@@ -209,6 +209,34 @@ static void testSensorPass() {
     }
 }
 
+// MARK: the EC chips
+
+static void testNuvotonEC() {
+    for (uint16_t id : { 0xC732, 0xB270 }) {
+        resetNuvotonEC(id);
+        const Chip chip = probe();
+        for (int fan = 0; fan < chip->getNumberOfFans(); fan++) {
+            const uint16_t command = (uint16_t)(0xA28 + fan);
+            chip->overrideFanControl(fan, 0x90);
+            CHECK(gChip.monitor[command] == 0x90, "%04X fan %d takes the duty", id, fan);
+            CHECK(!(gChip.monitor[0xA01] & 0x80), "%04X fan %d: no request left standing", id, fan);
+            CHECK(FanHandover::giveBackAll(*chip) == 1 && gChip.monitor[command] == 0, "%04X fan %d goes back", id, fan);
+            CHECK(!(gChip.monitor[0xA01] & 0x80), "%04X fan %d: no request left standing, going back", id, fan);
+        }
+        CHECK(gChip.droppedCommands == 0, "%04X: the EC dropped %d commands", id, gChip.droppedCommands);
+        gChip.forgetHistory();
+        sensorPass(*chip);
+        CHECK(gChip.writes.empty(), "%04X: a sensor pass writes no register", id);
+    }
+    // The NCT6687D's fans are read only here.
+    resetNuvotonEC(0xD592);
+    const Chip chip = probe();
+    gChip.forgetHistory();
+    chip->overrideFanControl(0, 0x90);
+    chip->setDefaultFanControl(0);
+    CHECK(gChip.writes.empty() && !chip->isFanHeld(0), "D592: no fan command");
+}
+
 int main() {
     for (uint16_t id : kNuvotonIds) {
         testFanGoesBack(id, [id] { resetNuvoton(id); }, nuvotonFan);
@@ -222,6 +250,7 @@ int main() {
     testSleepAndShutdown(0x8665, [] { resetITE(0x8665, 0x75); }, iteFan);
     testStartDuty();
     testSensorPass();
+    testNuvotonEC();
     printf("fan handover: %d checks, %d failures\n", gChecks, gFailures);
     return gFailures ? 1 : 0;
 }

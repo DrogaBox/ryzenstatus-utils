@@ -186,6 +186,9 @@ private:
     uint16_t readWord(uint16_t addr);
 
     void writeByte(uint16_t addr, uint8_t val);
+
+    static constexpr unsigned kFAN_CFG_WAIT_MS = 2;
+    void writeFanCommand(int fan, uint8_t command);
 };
 
 #endif /* ISSuperIONCT668X_hpp */

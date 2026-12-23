@@ -259,23 +259,28 @@ void ISSuperIONCT668X::updateFanControl(){
     }
 }
 
+// The EC takes a fan command only after it has answered a request, and Linux
+// nct6683 gives it 1 to 2 ms for that. After 50 us, the wait there was here,
+// it could still be busy and drop the command. The caller holds superIOLock, a
+// mutex: whoever wants the chip meanwhile waits those 2 ms, and the CPU is
+// free. The last write also takes the request back, as it must: firmware waits
+// for ever on one that is left standing.
+void ISSuperIONCT668X::writeFanCommand(int fan, uint8_t command){
+    writeByte(FAN_CFG_CTRL_REG, FAN_CFG_REQ);
+    IOSleep(kFAN_CFG_WAIT_MS);
+    writeByte(static_cast<uint16_t>(FAN_PWMCMD_REGS(fan)), command);
+    writeByte(FAN_CFG_CTRL_REG, FAN_CFG_DONE);
+}
+
 void ISSuperIONCT668X::overrideFanControl(int fan, uint8_t thr){
     if(fan < 0 || fan >= activeFansOnSystem || !fanWritesAllowed) return;
-    writeByte(FAN_CFG_CTRL_REG, FAN_CFG_REQ);
-    // IODelay (µs) instead of IOSleep (ms): evaluateFanCurves may hold superIOLock;
-    // sleeping while holding the lock stalls concurrent UserClient SuperIO calls.
-    IODelay(50);
-    writeByte(static_cast<uint16_t>(FAN_PWMCMD_REGS(fan)), thr);
-    writeByte(FAN_CFG_CTRL_REG, FAN_CFG_DONE);
+    writeFanCommand(fan, thr);
     noteFanTaken(fan, thr);
 }
 
 void ISSuperIONCT668X::setDefaultFanControl(int fan){
     if(fan < 0 || fan >= activeFansOnSystem || !fanWritesAllowed) return;
-    writeByte(FAN_CFG_CTRL_REG, FAN_CFG_REQ);
-    IODelay(50);
-    writeByte(static_cast<uint16_t>(FAN_PWMCMD_REGS(fan)), 0);
-    writeByte(FAN_CFG_CTRL_REG, FAN_CFG_DONE);
+    writeFanCommand(fan, 0);
     fanControlMode[fan] = 1;
     noteFanGivenBack(fan);
 }
