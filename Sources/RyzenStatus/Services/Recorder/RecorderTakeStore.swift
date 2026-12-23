@@ -262,6 +262,22 @@ final class RecorderTakeStore: @unchecked Sendable {
         }
     }
 
+    /// What a recording that ends while the app is leaving becomes. No editor
+    /// opens any more, and the private copy of a video is swept a day later, so
+    /// a video goes straight to its folder. Sound stays private: the next
+    /// launch offers it again. With the app `uninstalling` there is no next
+    /// launch and the private folder goes too, so sound leaves it as well.
+    func settleWhileQuitting(_ take: Take, written: Bool, uninstalling: Bool, destinations: [URL]) {
+        if take.audioContainer != nil {
+            finishAudioCapture(take, written: written)
+            guard written, uninstalling else { return }
+        } else if !written {
+            delete(take)
+            return
+        }
+        saveWhileQuitting(take, to: destinations)
+    }
+
     /// The app is leaving and nobody is there to try again, so a folder that
     /// refuses the file (a full disk, a drive that cannot be written) hands it
     /// to the next one.

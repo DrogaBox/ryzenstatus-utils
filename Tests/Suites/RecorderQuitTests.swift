@@ -152,6 +152,7 @@ enum RecorderQuitTests {
         suite.expect(!service.isEmpty && !service.contains("MainActor.run"),
                      "closing a recording never asks the main queue, which a quit can hold")
         let uninstall = source("Services/SelfUninstall.swift")
+        suite.expect(uninstall.contains("beginTermination(uninstalling: true)"), "and says that nothing private stays")
         let wait = uninstall.range(of: "afterRecordings {")?.lowerBound
         let removal = uninstall.range(of: "                    removePreferences()")?.lowerBound
         suite.expect(wait != nil && removal != nil && wait! < removal!,
@@ -181,6 +182,33 @@ enum RecorderQuitTests {
             suite.expect(store.saveWhileQuitting(third, to: [gone]) == nil
                          && FileManager.default.fileExists(atPath: third.videoURL.path),
                          "with nowhere to put it, the private copy stays")
+
+            // Whose private copy is found again, and whose is not.
+            func settled(audio: Bool, written: Bool, uninstalling: Bool) throws -> (saved: Bool, kept: Bool) {
+                guard let take = store.makeTake(audioContainer: audio ? .m4a : nil) else { throw RecorderFixtures.Failure.write }
+                try Data([1, 2, 3]).write(to: take.videoURL)
+                let place = folder.appendingPathComponent("\(UUID().uuidString).\(take.videoURL.pathExtension)")
+                store.settleWhileQuitting(take, written: written, uninstalling: uninstalling, destinations: [gone, place])
+                return (FileManager.default.fileExists(atPath: place.path),
+                        FileManager.default.fileExists(atPath: take.videoURL.path))
+            }
+            for uninstalling in [false, true] {
+                suite.expect(try settled(audio: false, written: true, uninstalling: uninstalling) == (true, false),
+                             "a video goes to its folder (\(uninstalling))")
+                suite.expect(try settled(audio: false, written: false, uninstalling: uninstalling) == (false, false),
+                             "one that could not be closed is not kept (\(uninstalling))")
+                suite.expect(try settled(audio: true, written: false, uninstalling: uninstalling) == (false, true),
+                             "sound that could not be closed stays for the next launch to try (\(uninstalling))")
+            }
+            suite.expect(try settled(audio: true, written: true, uninstalling: false) == (false, true),
+                         "finished sound waits for the next launch")
+            suite.expect(try settled(audio: true, written: true, uninstalling: true) == (true, false),
+                         "and leaves the private folder when that folder is about to go")
+
+            let places = ScreenRecorderService.quitDestinations(strings: .enUS, fileExtension: "mov")
+                .map { $0.deletingLastPathComponent().lastPathComponent }
+            suite.expect(places.count == 3 && places.last == "Movies" && places[1] == "Desktop",
+                         "a person who keeps the app out of the Desktop finds the video in Movies (\(places))")
         }
     }
 }

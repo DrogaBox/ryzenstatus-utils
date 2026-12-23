@@ -99,7 +99,8 @@ enum SelfUninstall {
 
     private static func afterRecordings(_ next: @escaping @MainActor () -> Void) {
         DispatchQueue.main.async {
-            guard ScreenRecorderService.isLoaded, ScreenRecorderService.shared.beginTermination() else {
+            guard ScreenRecorderService.isLoaded,
+                  ScreenRecorderService.shared.beginTermination(uninstalling: true) else {
                 next()
                 return
             }

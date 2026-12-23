@@ -369,6 +369,9 @@ final class ScreenRecorderService: ObservableObject {
     private var pendingStartGeneration = 0
     private var isPendingAudioStart = false
     private var isTerminating = false
+    /// The app goes with its private folder, and nothing kept there is found
+    /// again on a next launch.
+    private var isUninstalling = false
     /// Everything that has to end before the app may go: a recording being
     /// closed and put in its folder, or an audio file being copied.
     private let pendingWork = DispatchGroup()
@@ -852,26 +855,16 @@ final class ScreenRecorderService: ObservableObject {
                             cancelsAudioStartup: Bool, reason: String?) {
         self.session = nil
         isFinishing = false
-        if isTerminating, session.isAudioOnly {
-            // A session may have received samples before its start callback
-            // reached the UI. Keep the finalized private master for recovery.
-            if !written, cancelsAudioStartup, session.finalizationFailure == .noMedia {
-                RecorderTakeStore.shared.delete(session.take)
-            } else {
-                RecorderTakeStore.shared.finishAudioCapture(session.take, written: written)
-            }
-            return
-        }
         if isTerminating {
-            // No editor opens in an app that is leaving, and the private master
-            // is swept a day later: the recording goes straight to its folder.
-            if written {
-                RecorderTakeStore.shared.saveWhileQuitting(session.take, to: [false, true].map {
-                    Self.saveDestination(strings: strings, fileExtension: session.take.videoURL.pathExtension,
-                                         ignoringStoredFolder: $0)
-                })
-            } else {
+            // A session may have received samples before its start callback
+            // reached the UI. Only one that is known to be empty is deleted.
+            if session.isAudioOnly, !written, cancelsAudioStartup, session.finalizationFailure == .noMedia {
                 RecorderTakeStore.shared.delete(session.take)
+            } else {
+                RecorderTakeStore.shared.settleWhileQuitting(
+                    session.take, written: written, uninstalling: isUninstalling,
+                    destinations: Self.quitDestinations(strings: strings,
+                                                        fileExtension: session.take.videoURL.pathExtension))
             }
             return
         }
@@ -901,8 +894,9 @@ final class ScreenRecorderService: ObservableObject {
 
     /// The app is about to go. Ends whatever is being recorded and says whether
     /// there is anything to wait for.
-    func beginTermination() -> Bool {
+    func beginTermination(uninstalling: Bool = false) -> Bool {
         isTerminating = true
+        isUninstalling = isUninstalling || uninstalling
         if session != nil { stop() } else { invalidatePendingStart() }
         return pendingWork.wait(timeout: .now()) != .success
     }
@@ -916,6 +910,7 @@ final class ScreenRecorderService: ObservableObject {
 
     func cancelTermination() {
         isTerminating = false
+        isUninstalling = false
         if AppFeature.screenRecorder.isAvailable { refreshRecoverableAudio() }
     }
 
@@ -1030,12 +1025,11 @@ final class ScreenRecorderService: ObservableObject {
     /// uses, so both tools behave the same way about where things land.
     static func saveDestination(strings: RecorderFeatureStrings,
                                 fileExtension: String,
-                                ignoringStoredFolder: Bool = false) -> URL {
+                                in chosen: URL? = nil) -> URL {
         let manager = FileManager.default
-        var folder: URL?
-        let stored = ignoringStoredFolder
-            ? "" : UserDefaults.standard.string(forKey: DefaultsKey.recorderSaveFolder) ?? ""
-        if !stored.isEmpty {
+        var folder = chosen
+        let stored = UserDefaults.standard.string(forKey: DefaultsKey.recorderSaveFolder) ?? ""
+        if folder == nil, !stored.isEmpty {
             let expanded = (stored as NSString).expandingTildeInPath
             var isDirectory: ObjCBool = false
             if manager.fileExists(atPath: expanded, isDirectory: &isDirectory),
@@ -1053,6 +1047,16 @@ final class ScreenRecorderService: ObservableObject {
             manager.fileExists(atPath: destination.appendingPathComponent(candidate).path)
         }
         return destination.appendingPathComponent(unique)
+    }
+
+    /// Where a recording may go when the app is leaving, best first: its usual
+    /// place, the Desktop, and Movies, which the app can write to also when the
+    /// person keeps it out of the Desktop.
+    static func quitDestinations(strings: RecorderFeatureStrings, fileExtension: String) -> [URL] {
+        let others = [FileManager.SearchPathDirectory.desktopDirectory, .moviesDirectory].compactMap {
+            FileManager.default.urls(for: $0, in: .userDomainMask).first
+        }
+        return ([nil] + others).map { saveDestination(strings: strings, fileExtension: fileExtension, in: $0) }
     }
 
     // MARK: - Failures
