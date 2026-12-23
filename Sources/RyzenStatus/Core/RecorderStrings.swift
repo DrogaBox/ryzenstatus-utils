@@ -4,7 +4,8 @@
 import Foundation
 
 /// Localized strings for the screen recorder.
-struct RecorderFeatureStrings {
+/// A class, because every reader of a text would copy a struct this large.
+final class RecorderFeatureStrings: Sendable {
     let pageTitle: String
     let hubDescription: String
     let panelCaption: String
@@ -149,6 +150,296 @@ struct RecorderFeatureStrings {
     /// Spoken name of the editor's play/pause button (RyzenStatus: a11y).
     let playLabel: String
     let pauseLabel: String
+
+    init(
+        pageTitle: String,
+        hubDescription: String,
+        panelCaption: String,
+        audioRecordButton: String,
+        audioNoMedia: String,
+        audioDeviceChangedHUD: String,
+        startButton: String,
+        stopButton: String,
+        fileNamePrefix: String,
+        selectionPurpose: String,
+        indicatorTooltip: String,
+        countdownLabel: String,
+        countdownOff: String,
+        countdownSecondsFormat: String,
+        qualityLabel: String,
+        qualitySmall: String,
+        qualityBalanced: String,
+        qualityHigh: String,
+        qualityCaption: String,
+        frameRateLabel: String,
+        frameRateFormat: String,
+        systemAudioToggle: String,
+        systemAudioCaption: String,
+        folderLabel: String,
+        folderChoose: String,
+        moreOptions: String,
+        copyButton: String,
+        copyGIFButton: String,
+        saveButton: String,
+        discardButton: String,
+        copiedHUD: String,
+        savedHUDFormat: String,
+        recordFailed: String,
+        unsavedAudioTitle: String,
+        audioSaveFailedHUD: String,
+        noSpaceTitle: String,
+        noSpaceMessage: String,
+        stoppedNoSpaceHUD: String,
+        shortcutLabel: String,
+        editorTitle: String,
+        saveVideoButton: String,
+        saveGIFButton: String,
+        exportingLabel: String,
+        cancelButton: String,
+        exportFailed: String,
+        gifTooLongFormat: String,
+        gifSizeLabel: String,
+        gifSizeSmall: String,
+        gifSizeMedium: String,
+        gifSizeLarge: String,
+        gifFrameRateLabel: String,
+        discardTitle: String,
+        discardMessage: String,
+        openEditorToggle: String,
+        openEditorCaption: String,
+        lookLabel: String,
+        lookRaw: String,
+        lookClean: String,
+        lookStudio: String,
+        lookCaption: String,
+        pointerSectionLabel: String,
+        pointerShowToggle: String,
+        pointerSmoothingLabel: String,
+        pointerSmoothingOff: String,
+        pointerSmoothingLight: String,
+        pointerSmoothingSmooth: String,
+        pointerSmoothingCinematic: String,
+        pointerSizeLabel: String,
+        clickRingToggle: String,
+        zoomSectionLabel: String,
+        zoomToggle: String,
+        zoomAmountLabel: String,
+        backgroundSectionLabel: String,
+        shapeLabel: String,
+        shapeOriginal: String,
+        shapeWide: String,
+        shapeSquare: String,
+        shapeVertical: String,
+        noPointerNote: String,
+        zoomLaneEmptyHint: String,
+        addZoomButton: String,
+        removeZoom: String,
+        thisZoomLabel: String,
+        zoomWhereLabel: String,
+        zoomFollowsPointer: String,
+        zoomPickSpot: String,
+        zoomPickSpotHint: String,
+        regenerateZooms: String,
+        backToOptions: String,
+        cutOutButton: String,
+        cutHint: String,
+        addTextButton: String,
+        textLaneEmptyHint: String,
+        thisTextLabel: String,
+        textPlaceholder: String,
+        textContentLabel: String,
+        textSizeLabel: String,
+        textPositionLabel: String,
+        textColorLabel: String,
+        removeText: String,
+        copyAndDeleteButton: String,
+        saveAsButton: String,
+        discardSavedMessage: String,
+        presetsButton: String,
+        savePreset: String,
+        presetNamePlaceholder: String,
+        removePreset: String,
+        zoomEmptyTitle: String,
+        zoomEmptyCaption: String,
+        createAutomaticZooms: String,
+        typingZoomToggle: String,
+        typingZoomCaption: String,
+        microphoneToggle: String,
+        microphoneCaption: String,
+        systemAudioTrackLabel: String,
+        microphoneTrackLabel: String,
+        audioVolumeLabel: String,
+        removeAudio: String,
+        restoreAudio: String,
+        microphoneUnavailableHUD: String,
+        microphonePermissionName: String,
+        microphonePermissionExplain: String,
+        automaticZoomToggle: String,
+        automaticZoomCaption: String,
+        pauseButton: String,
+        resumeButton: String,
+        blurLaneLabel: String,
+        addBlurButton: String,
+        blurLaneEmptyHint: String,
+        thisBlurLabel: String,
+        blurPickArea: String,
+        blurPickAreaHint: String,
+        blurCaption: String,
+        addImageButton: String,
+        imageLaneLabel: String,
+        imageLaneEmptyHint: String,
+        thisImageLabel: String,
+        imageSizeLabel: String,
+        imageOpacityLabel: String,
+        imagePositionLabel: String,
+        imageImportFailed: String,
+        playLabel: String,
+        pauseLabel: String
+    ) {
+        self.pageTitle = pageTitle
+        self.hubDescription = hubDescription
+        self.panelCaption = panelCaption
+        self.audioRecordButton = audioRecordButton
+        self.audioNoMedia = audioNoMedia
+        self.audioDeviceChangedHUD = audioDeviceChangedHUD
+        self.startButton = startButton
+        self.stopButton = stopButton
+        self.fileNamePrefix = fileNamePrefix
+        self.selectionPurpose = selectionPurpose
+        self.indicatorTooltip = indicatorTooltip
+        self.countdownLabel = countdownLabel
+        self.countdownOff = countdownOff
+        self.countdownSecondsFormat = countdownSecondsFormat
+        self.qualityLabel = qualityLabel
+        self.qualitySmall = qualitySmall
+        self.qualityBalanced = qualityBalanced
+        self.qualityHigh = qualityHigh
+        self.qualityCaption = qualityCaption
+        self.frameRateLabel = frameRateLabel
+        self.frameRateFormat = frameRateFormat
+        self.systemAudioToggle = systemAudioToggle
+        self.systemAudioCaption = systemAudioCaption
+        self.folderLabel = folderLabel
+        self.folderChoose = folderChoose
+        self.moreOptions = moreOptions
+        self.copyButton = copyButton
+        self.copyGIFButton = copyGIFButton
+        self.saveButton = saveButton
+        self.discardButton = discardButton
+        self.copiedHUD = copiedHUD
+        self.savedHUDFormat = savedHUDFormat
+        self.recordFailed = recordFailed
+        self.unsavedAudioTitle = unsavedAudioTitle
+        self.audioSaveFailedHUD = audioSaveFailedHUD
+        self.noSpaceTitle = noSpaceTitle
+        self.noSpaceMessage = noSpaceMessage
+        self.stoppedNoSpaceHUD = stoppedNoSpaceHUD
+        self.shortcutLabel = shortcutLabel
+        self.editorTitle = editorTitle
+        self.saveVideoButton = saveVideoButton
+        self.saveGIFButton = saveGIFButton
+        self.exportingLabel = exportingLabel
+        self.cancelButton = cancelButton
+        self.exportFailed = exportFailed
+        self.gifTooLongFormat = gifTooLongFormat
+        self.gifSizeLabel = gifSizeLabel
+        self.gifSizeSmall = gifSizeSmall
+        self.gifSizeMedium = gifSizeMedium
+        self.gifSizeLarge = gifSizeLarge
+        self.gifFrameRateLabel = gifFrameRateLabel
+        self.discardTitle = discardTitle
+        self.discardMessage = discardMessage
+        self.openEditorToggle = openEditorToggle
+        self.openEditorCaption = openEditorCaption
+        self.lookLabel = lookLabel
+        self.lookRaw = lookRaw
+        self.lookClean = lookClean
+        self.lookStudio = lookStudio
+        self.lookCaption = lookCaption
+        self.pointerSectionLabel = pointerSectionLabel
+        self.pointerShowToggle = pointerShowToggle
+        self.pointerSmoothingLabel = pointerSmoothingLabel
+        self.pointerSmoothingOff = pointerSmoothingOff
+        self.pointerSmoothingLight = pointerSmoothingLight
+        self.pointerSmoothingSmooth = pointerSmoothingSmooth
+        self.pointerSmoothingCinematic = pointerSmoothingCinematic
+        self.pointerSizeLabel = pointerSizeLabel
+        self.clickRingToggle = clickRingToggle
+        self.zoomSectionLabel = zoomSectionLabel
+        self.zoomToggle = zoomToggle
+        self.zoomAmountLabel = zoomAmountLabel
+        self.backgroundSectionLabel = backgroundSectionLabel
+        self.shapeLabel = shapeLabel
+        self.shapeOriginal = shapeOriginal
+        self.shapeWide = shapeWide
+        self.shapeSquare = shapeSquare
+        self.shapeVertical = shapeVertical
+        self.noPointerNote = noPointerNote
+        self.zoomLaneEmptyHint = zoomLaneEmptyHint
+        self.addZoomButton = addZoomButton
+        self.removeZoom = removeZoom
+        self.thisZoomLabel = thisZoomLabel
+        self.zoomWhereLabel = zoomWhereLabel
+        self.zoomFollowsPointer = zoomFollowsPointer
+        self.zoomPickSpot = zoomPickSpot
+        self.zoomPickSpotHint = zoomPickSpotHint
+        self.regenerateZooms = regenerateZooms
+        self.backToOptions = backToOptions
+        self.cutOutButton = cutOutButton
+        self.cutHint = cutHint
+        self.addTextButton = addTextButton
+        self.textLaneEmptyHint = textLaneEmptyHint
+        self.thisTextLabel = thisTextLabel
+        self.textPlaceholder = textPlaceholder
+        self.textContentLabel = textContentLabel
+        self.textSizeLabel = textSizeLabel
+        self.textPositionLabel = textPositionLabel
+        self.textColorLabel = textColorLabel
+        self.removeText = removeText
+        self.copyAndDeleteButton = copyAndDeleteButton
+        self.saveAsButton = saveAsButton
+        self.discardSavedMessage = discardSavedMessage
+        self.presetsButton = presetsButton
+        self.savePreset = savePreset
+        self.presetNamePlaceholder = presetNamePlaceholder
+        self.removePreset = removePreset
+        self.zoomEmptyTitle = zoomEmptyTitle
+        self.zoomEmptyCaption = zoomEmptyCaption
+        self.createAutomaticZooms = createAutomaticZooms
+        self.typingZoomToggle = typingZoomToggle
+        self.typingZoomCaption = typingZoomCaption
+        self.microphoneToggle = microphoneToggle
+        self.microphoneCaption = microphoneCaption
+        self.systemAudioTrackLabel = systemAudioTrackLabel
+        self.microphoneTrackLabel = microphoneTrackLabel
+        self.audioVolumeLabel = audioVolumeLabel
+        self.removeAudio = removeAudio
+        self.restoreAudio = restoreAudio
+        self.microphoneUnavailableHUD = microphoneUnavailableHUD
+        self.microphonePermissionName = microphonePermissionName
+        self.microphonePermissionExplain = microphonePermissionExplain
+        self.automaticZoomToggle = automaticZoomToggle
+        self.automaticZoomCaption = automaticZoomCaption
+        self.pauseButton = pauseButton
+        self.resumeButton = resumeButton
+        self.blurLaneLabel = blurLaneLabel
+        self.addBlurButton = addBlurButton
+        self.blurLaneEmptyHint = blurLaneEmptyHint
+        self.thisBlurLabel = thisBlurLabel
+        self.blurPickArea = blurPickArea
+        self.blurPickAreaHint = blurPickAreaHint
+        self.blurCaption = blurCaption
+        self.addImageButton = addImageButton
+        self.imageLaneLabel = imageLaneLabel
+        self.imageLaneEmptyHint = imageLaneEmptyHint
+        self.thisImageLabel = thisImageLabel
+        self.imageSizeLabel = imageSizeLabel
+        self.imageOpacityLabel = imageOpacityLabel
+        self.imagePositionLabel = imagePositionLabel
+        self.imageImportFailed = imageImportFailed
+        self.playLabel = playLabel
+        self.pauseLabel = pauseLabel
+    }
 }
 
 extension FeatureStrings {

@@ -3,7 +3,8 @@
 
 import Foundation
 
-struct RadialMenuFeatureStrings {
+/// A class, because every reader of a text would copy a struct this large.
+final class RadialMenuFeatureStrings: Sendable {
     let pageTitle: String
     let hubDescription: String
     let enableLabel: String
@@ -106,6 +107,214 @@ struct RadialMenuFeatureStrings {
     let trackpadTapLabel: String
     let trackpadTapConflict: String
     let profileNoTrigger: String
+
+    init(
+        pageTitle: String,
+        hubDescription: String,
+        enableLabel: String,
+        enableCaption: String,
+        positionLabel: String,
+        positionPointer: String,
+        positionCenter: String,
+        tryButton: String,
+        actionsHeader: String,
+        addButton: String,
+        limitCaption: String,
+        emptyCaption: String,
+        backButton: String,
+        editActionsButton: String,
+        nameLabel: String,
+        automaticLabel: String,
+        iconLabel: String,
+        actionLabel: String,
+        kindApp: String,
+        kindFile: String,
+        kindURL: String,
+        kindShortcut: String,
+        kindTool: String,
+        kindMedia: String,
+        kindSubmenu: String,
+        chooseButton: String,
+        urlPlaceholder: String,
+        urlInvalid: String,
+        toolLabel: String,
+        mediaLabel: String,
+        mediaPlayPause: String,
+        mediaPrevious: String,
+        mediaNext: String,
+        mediaNowPlaying: String,
+        mediaNothingPlaying: String,
+        mediaOpenAppFormat: String,
+        submenuCaption: String,
+        saveButton: String,
+        deleteButton: String,
+        permissionCaption: String,
+        manageButton: String,
+        panelCaption: String,
+        mouseTriggerLabel: String,
+        mouseTriggerOff: String,
+        mouseTriggerBack: String,
+        mouseTriggerForward: String,
+        mouseTriggerWarning: String,
+        buttonTestLabel: String,
+        buttonTestWaiting: String,
+        buttonTestSeen: String,
+        buttonTestOther: String,
+        buttonTestBlind: String,
+        buttonTestHint: String,
+        activationModeLabel: String,
+        activationModePressOrHold: String,
+        activationModePress: String,
+        activationModeHold: String,
+        activationModeCaption: String,
+        profilesHeader: String,
+        profilePickerLabel: String,
+        addProfileButton: String,
+        duplicateProfileButton: String,
+        deleteProfileButton: String,
+        deleteProfileConfirmFormat: String,
+        deleteProfileConfirmMessage: String,
+        profileNameLabel: String,
+        profileColorLabel: String,
+        profileShortcutLabel: String,
+        profileMouseTriggerLabel: String,
+        presetGeneral: String,
+        presetMedia: String,
+        presetTools: String,
+        presetWindowLayout: String,
+        presetQuickToggles: String,
+        presetBlank: String,
+        colorAccent: String,
+        colorBlue: String,
+        colorPurple: String,
+        colorPink: String,
+        colorRed: String,
+        colorOrange: String,
+        colorYellow: String,
+        colorGreen: String,
+        colorMint: String,
+        colorCyan: String,
+        colorIndigo: String,
+        colorGraphite: String,
+        fetchFaviconButton: String,
+        fetchFaviconDisclaimer: String,
+        fetchFaviconLoading: String,
+        fetchFaviconSuccess: String,
+        fetchFaviconError: String,
+        mouseTriggerRequirement: String,
+        canvasHint: String,
+        resetActionsButton: String,
+        resetActionsConfirm: String,
+        resetActionsConfirmMessage: String,
+        showListButton: String,
+        hideListButton: String,
+        trackpadTapLabel: String,
+        trackpadTapConflict: String,
+        profileNoTrigger: String
+    ) {
+        self.pageTitle = pageTitle
+        self.hubDescription = hubDescription
+        self.enableLabel = enableLabel
+        self.enableCaption = enableCaption
+        self.positionLabel = positionLabel
+        self.positionPointer = positionPointer
+        self.positionCenter = positionCenter
+        self.tryButton = tryButton
+        self.actionsHeader = actionsHeader
+        self.addButton = addButton
+        self.limitCaption = limitCaption
+        self.emptyCaption = emptyCaption
+        self.backButton = backButton
+        self.editActionsButton = editActionsButton
+        self.nameLabel = nameLabel
+        self.automaticLabel = automaticLabel
+        self.iconLabel = iconLabel
+        self.actionLabel = actionLabel
+        self.kindApp = kindApp
+        self.kindFile = kindFile
+        self.kindURL = kindURL
+        self.kindShortcut = kindShortcut
+        self.kindTool = kindTool
+        self.kindMedia = kindMedia
+        self.kindSubmenu = kindSubmenu
+        self.chooseButton = chooseButton
+        self.urlPlaceholder = urlPlaceholder
+        self.urlInvalid = urlInvalid
+        self.toolLabel = toolLabel
+        self.mediaLabel = mediaLabel
+        self.mediaPlayPause = mediaPlayPause
+        self.mediaPrevious = mediaPrevious
+        self.mediaNext = mediaNext
+        self.mediaNowPlaying = mediaNowPlaying
+        self.mediaNothingPlaying = mediaNothingPlaying
+        self.mediaOpenAppFormat = mediaOpenAppFormat
+        self.submenuCaption = submenuCaption
+        self.saveButton = saveButton
+        self.deleteButton = deleteButton
+        self.permissionCaption = permissionCaption
+        self.manageButton = manageButton
+        self.panelCaption = panelCaption
+        self.mouseTriggerLabel = mouseTriggerLabel
+        self.mouseTriggerOff = mouseTriggerOff
+        self.mouseTriggerBack = mouseTriggerBack
+        self.mouseTriggerForward = mouseTriggerForward
+        self.mouseTriggerWarning = mouseTriggerWarning
+        self.buttonTestLabel = buttonTestLabel
+        self.buttonTestWaiting = buttonTestWaiting
+        self.buttonTestSeen = buttonTestSeen
+        self.buttonTestOther = buttonTestOther
+        self.buttonTestBlind = buttonTestBlind
+        self.buttonTestHint = buttonTestHint
+        self.activationModeLabel = activationModeLabel
+        self.activationModePressOrHold = activationModePressOrHold
+        self.activationModePress = activationModePress
+        self.activationModeHold = activationModeHold
+        self.activationModeCaption = activationModeCaption
+        self.profilesHeader = profilesHeader
+        self.profilePickerLabel = profilePickerLabel
+        self.addProfileButton = addProfileButton
+        self.duplicateProfileButton = duplicateProfileButton
+        self.deleteProfileButton = deleteProfileButton
+        self.deleteProfileConfirmFormat = deleteProfileConfirmFormat
+        self.deleteProfileConfirmMessage = deleteProfileConfirmMessage
+        self.profileNameLabel = profileNameLabel
+        self.profileColorLabel = profileColorLabel
+        self.profileShortcutLabel = profileShortcutLabel
+        self.profileMouseTriggerLabel = profileMouseTriggerLabel
+        self.presetGeneral = presetGeneral
+        self.presetMedia = presetMedia
+        self.presetTools = presetTools
+        self.presetWindowLayout = presetWindowLayout
+        self.presetQuickToggles = presetQuickToggles
+        self.presetBlank = presetBlank
+        self.colorAccent = colorAccent
+        self.colorBlue = colorBlue
+        self.colorPurple = colorPurple
+        self.colorPink = colorPink
+        self.colorRed = colorRed
+        self.colorOrange = colorOrange
+        self.colorYellow = colorYellow
+        self.colorGreen = colorGreen
+        self.colorMint = colorMint
+        self.colorCyan = colorCyan
+        self.colorIndigo = colorIndigo
+        self.colorGraphite = colorGraphite
+        self.fetchFaviconButton = fetchFaviconButton
+        self.fetchFaviconDisclaimer = fetchFaviconDisclaimer
+        self.fetchFaviconLoading = fetchFaviconLoading
+        self.fetchFaviconSuccess = fetchFaviconSuccess
+        self.fetchFaviconError = fetchFaviconError
+        self.mouseTriggerRequirement = mouseTriggerRequirement
+        self.canvasHint = canvasHint
+        self.resetActionsButton = resetActionsButton
+        self.resetActionsConfirm = resetActionsConfirm
+        self.resetActionsConfirmMessage = resetActionsConfirmMessage
+        self.showListButton = showListButton
+        self.hideListButton = hideListButton
+        self.trackpadTapLabel = trackpadTapLabel
+        self.trackpadTapConflict = trackpadTapConflict
+        self.profileNoTrigger = profileNoTrigger
+    }
 }
 
 extension FeatureStrings {

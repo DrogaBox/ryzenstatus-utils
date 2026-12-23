@@ -6,7 +6,8 @@ import Foundation
 /// Localized strings for the command bar, the type-and-run field that finds
 /// everything the app can do. Action rows reuse each feature's own strings;
 /// only the bar's chrome lives here.
-struct CommandBarFeatureStrings {
+/// A class, because every reader of a text would copy a struct this large.
+final class CommandBarFeatureStrings: Sendable {
     let pageTitle: String
     let hubDescription: String
     let panelCaption: String
@@ -180,6 +181,356 @@ struct CommandBarFeatureStrings {
     let emojiShortcutCaption: String
     let asciiLayoutToggle: String
     let asciiLayoutCaption: String
+
+    init(
+        pageTitle: String,
+        hubDescription: String,
+        panelCaption: String,
+        settingsCaption: String,
+        openButton: String,
+        searchPlaceholder: String,
+        suggestionsLabel: String,
+        noResultsTitle: String,
+        noResultsAction: String,
+        argumentRangeFormat: String,
+        argumentHint: String,
+        confirmHint: String,
+        kindApp: String,
+        kindClipboard: String,
+        kindSnippet: String,
+        soundOutputSubtitle: String,
+        soundOutputCurrent: String,
+        volumeTitle: String,
+        brightnessTitle: String,
+        brightnessKeywords: String,
+        keepAwakeForFormat: String,
+        needsSetupFormat: String,
+        needsPermissionHint: String,
+        actionCheckAppUpdates: String,
+        actionCleanURL: String,
+        actionOpenSettings: String,
+        answerBatteryLabel: String,
+        answerBatteryCharging: String,
+        answerBatteryPlugged: String,
+        answerMemoryLabel: String,
+        answerMemoryFormat: String,
+        answerStorageLabel: String,
+        answerStorageFormat: String,
+        copyHint: String,
+        copyFailed: String,
+        kindWindow: String,
+        quitFormat: String,
+        quitConfirmFormat: String,
+        kindMenu: String,
+        actionsTitle: String,
+        actionsHint: String,
+        reuseHint: String,
+        actionPin: String,
+        actionUnpin: String,
+        actionName: String,
+        actionRename: String,
+        actionHide: String,
+        actionForget: String,
+        aliasPlaceholder: String,
+        aliasTakenFormat: String,
+        sourcesTitle: String,
+        sourcesCaption: String,
+        sourceActions: String,
+        sourceApps: String,
+        sourceMenus: String,
+        sourceWindows: String,
+        sourceQuitApps: String,
+        sourceSettingsPages: String,
+        sourceSnippets: String,
+        sourceClipboard: String,
+        sourceEmoji: String,
+        sourceFolders: String,
+        sourceAnswers: String,
+        sourceCalculator: String,
+        namedTitle: String,
+        namedEmpty: String,
+        pinnedTitle: String,
+        pinnedEmpty: String,
+        hiddenTitle: String,
+        hiddenEmpty: String,
+        forgetAllButton: String,
+        tryTheseLabel: String,
+        stillLooking: String,
+        removeButton: String,
+        confirmButton: String,
+        soundMute: String,
+        soundUnmute: String,
+        stateOn: String,
+        powerSleep: String,
+        powerRestart: String,
+        powerRestartConfirm: String,
+        powerShutDown: String,
+        powerShutDownConfirm: String,
+        powerLogOut: String,
+        powerLogOutConfirm: String,
+        wifiOn: String,
+        wifiOff: String,
+        kindEmoji: String,
+        kindFolder: String,
+        answerDateLabel: String,
+        answerTimeLabel: String,
+        kindAnswer: String,
+        kindSelection: String,
+        selectedTitle: String,
+        selectionCopy: String,
+        selectionSearch: String,
+        selectionUpper: String,
+        selectionLower: String,
+        selectionTitleCase: String,
+        selectionShelf: String,
+        selectionCount: String,
+        selectionCountFormat: String,
+        sourceSelection: String,
+        kindLink: String,
+        linkSearchHint: String,
+        linksTitle: String,
+        linksEmpty: String,
+        linkDestinationLabel: String,
+        linkKindLink: String,
+        linkKindPlace: String,
+        linkPlaceholdersHint: String,
+        placeholderQuery: String,
+        placeholderClipboard: String,
+        placeholderSelection: String,
+        placeholderDate: String,
+        privacyNote: String,
+        actionShortcut: String,
+        actionShortcutChange: String,
+        actionShortcutRemove: String,
+        shortcutCaptureHint: String,
+        rowShortcutsTitle: String,
+        rowShortcutsEmpty: String,
+        appCenterTitle: String,
+        appCenterCaption: String,
+        appAliasLabel: String,
+        appShortcutLabel: String,
+        appShortcutsFilter: String,
+        appShortcutRecord: String,
+        rowShortcutsLimitFormat: String,
+        turnOnFormat: String,
+        turnOffFormat: String,
+        everythingTitle: String,
+        categoryAll: String,
+        restartAppFormat: String,
+        forceQuitAppFormat: String,
+        forceQuitAppConfirmFormat: String,
+        uninstallAppFormat: String,
+        openInBrowser: String,
+        linkKindScript: String,
+        scriptHint: String,
+        scriptRunsWithoutArgument: String,
+        scriptRunsDirectly: String,
+        scriptRunFailed: String,
+        scriptSearchHint: String,
+        scriptBareSearchHint: String,
+        linkAddButton: String,
+        positionCaption: String,
+        resetPositionButton: String,
+        shortcutToggle: String,
+        dragHint: String,
+        actionRevealInFinder: String,
+        sourceMacSettings: String,
+        sourceFiles: String,
+        filesTitle: String,
+        filesCaption: String,
+        filesEmpty: String,
+        filesAddFolder: String,
+        filesIgnoreCaption: String,
+        filesIgnorePlaceholder: String,
+        filesIgnoreAdd: String,
+        compactModeToggle: String,
+        compactModeCaption: String,
+        emojiSkinToneLabel: String,
+        emojiSkinToneCaption: String,
+        emojiTileSizeLabel: String,
+        emojiTileSizeCaption: String,
+        emojiTileSizeSmall: String,
+        emojiTileSizeMedium: String,
+        emojiTileSizeLarge: String,
+        emojiShortcutToggle: String,
+        emojiShortcutCaption: String,
+        asciiLayoutToggle: String,
+        asciiLayoutCaption: String
+    ) {
+        self.pageTitle = pageTitle
+        self.hubDescription = hubDescription
+        self.panelCaption = panelCaption
+        self.settingsCaption = settingsCaption
+        self.openButton = openButton
+        self.searchPlaceholder = searchPlaceholder
+        self.suggestionsLabel = suggestionsLabel
+        self.noResultsTitle = noResultsTitle
+        self.noResultsAction = noResultsAction
+        self.argumentRangeFormat = argumentRangeFormat
+        self.argumentHint = argumentHint
+        self.confirmHint = confirmHint
+        self.kindApp = kindApp
+        self.kindClipboard = kindClipboard
+        self.kindSnippet = kindSnippet
+        self.soundOutputSubtitle = soundOutputSubtitle
+        self.soundOutputCurrent = soundOutputCurrent
+        self.volumeTitle = volumeTitle
+        self.brightnessTitle = brightnessTitle
+        self.brightnessKeywords = brightnessKeywords
+        self.keepAwakeForFormat = keepAwakeForFormat
+        self.needsSetupFormat = needsSetupFormat
+        self.needsPermissionHint = needsPermissionHint
+        self.actionCheckAppUpdates = actionCheckAppUpdates
+        self.actionCleanURL = actionCleanURL
+        self.actionOpenSettings = actionOpenSettings
+        self.answerBatteryLabel = answerBatteryLabel
+        self.answerBatteryCharging = answerBatteryCharging
+        self.answerBatteryPlugged = answerBatteryPlugged
+        self.answerMemoryLabel = answerMemoryLabel
+        self.answerMemoryFormat = answerMemoryFormat
+        self.answerStorageLabel = answerStorageLabel
+        self.answerStorageFormat = answerStorageFormat
+        self.copyHint = copyHint
+        self.copyFailed = copyFailed
+        self.kindWindow = kindWindow
+        self.quitFormat = quitFormat
+        self.quitConfirmFormat = quitConfirmFormat
+        self.kindMenu = kindMenu
+        self.actionsTitle = actionsTitle
+        self.actionsHint = actionsHint
+        self.reuseHint = reuseHint
+        self.actionPin = actionPin
+        self.actionUnpin = actionUnpin
+        self.actionName = actionName
+        self.actionRename = actionRename
+        self.actionHide = actionHide
+        self.actionForget = actionForget
+        self.aliasPlaceholder = aliasPlaceholder
+        self.aliasTakenFormat = aliasTakenFormat
+        self.sourcesTitle = sourcesTitle
+        self.sourcesCaption = sourcesCaption
+        self.sourceActions = sourceActions
+        self.sourceApps = sourceApps
+        self.sourceMenus = sourceMenus
+        self.sourceWindows = sourceWindows
+        self.sourceQuitApps = sourceQuitApps
+        self.sourceSettingsPages = sourceSettingsPages
+        self.sourceSnippets = sourceSnippets
+        self.sourceClipboard = sourceClipboard
+        self.sourceEmoji = sourceEmoji
+        self.sourceFolders = sourceFolders
+        self.sourceAnswers = sourceAnswers
+        self.sourceCalculator = sourceCalculator
+        self.namedTitle = namedTitle
+        self.namedEmpty = namedEmpty
+        self.pinnedTitle = pinnedTitle
+        self.pinnedEmpty = pinnedEmpty
+        self.hiddenTitle = hiddenTitle
+        self.hiddenEmpty = hiddenEmpty
+        self.forgetAllButton = forgetAllButton
+        self.tryTheseLabel = tryTheseLabel
+        self.stillLooking = stillLooking
+        self.removeButton = removeButton
+        self.confirmButton = confirmButton
+        self.soundMute = soundMute
+        self.soundUnmute = soundUnmute
+        self.stateOn = stateOn
+        self.powerSleep = powerSleep
+        self.powerRestart = powerRestart
+        self.powerRestartConfirm = powerRestartConfirm
+        self.powerShutDown = powerShutDown
+        self.powerShutDownConfirm = powerShutDownConfirm
+        self.powerLogOut = powerLogOut
+        self.powerLogOutConfirm = powerLogOutConfirm
+        self.wifiOn = wifiOn
+        self.wifiOff = wifiOff
+        self.kindEmoji = kindEmoji
+        self.kindFolder = kindFolder
+        self.answerDateLabel = answerDateLabel
+        self.answerTimeLabel = answerTimeLabel
+        self.kindAnswer = kindAnswer
+        self.kindSelection = kindSelection
+        self.selectedTitle = selectedTitle
+        self.selectionCopy = selectionCopy
+        self.selectionSearch = selectionSearch
+        self.selectionUpper = selectionUpper
+        self.selectionLower = selectionLower
+        self.selectionTitleCase = selectionTitleCase
+        self.selectionShelf = selectionShelf
+        self.selectionCount = selectionCount
+        self.selectionCountFormat = selectionCountFormat
+        self.sourceSelection = sourceSelection
+        self.kindLink = kindLink
+        self.linkSearchHint = linkSearchHint
+        self.linksTitle = linksTitle
+        self.linksEmpty = linksEmpty
+        self.linkDestinationLabel = linkDestinationLabel
+        self.linkKindLink = linkKindLink
+        self.linkKindPlace = linkKindPlace
+        self.linkPlaceholdersHint = linkPlaceholdersHint
+        self.placeholderQuery = placeholderQuery
+        self.placeholderClipboard = placeholderClipboard
+        self.placeholderSelection = placeholderSelection
+        self.placeholderDate = placeholderDate
+        self.privacyNote = privacyNote
+        self.actionShortcut = actionShortcut
+        self.actionShortcutChange = actionShortcutChange
+        self.actionShortcutRemove = actionShortcutRemove
+        self.shortcutCaptureHint = shortcutCaptureHint
+        self.rowShortcutsTitle = rowShortcutsTitle
+        self.rowShortcutsEmpty = rowShortcutsEmpty
+        self.appCenterTitle = appCenterTitle
+        self.appCenterCaption = appCenterCaption
+        self.appAliasLabel = appAliasLabel
+        self.appShortcutLabel = appShortcutLabel
+        self.appShortcutsFilter = appShortcutsFilter
+        self.appShortcutRecord = appShortcutRecord
+        self.rowShortcutsLimitFormat = rowShortcutsLimitFormat
+        self.turnOnFormat = turnOnFormat
+        self.turnOffFormat = turnOffFormat
+        self.everythingTitle = everythingTitle
+        self.categoryAll = categoryAll
+        self.restartAppFormat = restartAppFormat
+        self.forceQuitAppFormat = forceQuitAppFormat
+        self.forceQuitAppConfirmFormat = forceQuitAppConfirmFormat
+        self.uninstallAppFormat = uninstallAppFormat
+        self.openInBrowser = openInBrowser
+        self.linkKindScript = linkKindScript
+        self.scriptHint = scriptHint
+        self.scriptRunsWithoutArgument = scriptRunsWithoutArgument
+        self.scriptRunsDirectly = scriptRunsDirectly
+        self.scriptRunFailed = scriptRunFailed
+        self.scriptSearchHint = scriptSearchHint
+        self.scriptBareSearchHint = scriptBareSearchHint
+        self.linkAddButton = linkAddButton
+        self.positionCaption = positionCaption
+        self.resetPositionButton = resetPositionButton
+        self.shortcutToggle = shortcutToggle
+        self.dragHint = dragHint
+        self.actionRevealInFinder = actionRevealInFinder
+        self.sourceMacSettings = sourceMacSettings
+        self.sourceFiles = sourceFiles
+        self.filesTitle = filesTitle
+        self.filesCaption = filesCaption
+        self.filesEmpty = filesEmpty
+        self.filesAddFolder = filesAddFolder
+        self.filesIgnoreCaption = filesIgnoreCaption
+        self.filesIgnorePlaceholder = filesIgnorePlaceholder
+        self.filesIgnoreAdd = filesIgnoreAdd
+        self.compactModeToggle = compactModeToggle
+        self.compactModeCaption = compactModeCaption
+        self.emojiSkinToneLabel = emojiSkinToneLabel
+        self.emojiSkinToneCaption = emojiSkinToneCaption
+        self.emojiTileSizeLabel = emojiTileSizeLabel
+        self.emojiTileSizeCaption = emojiTileSizeCaption
+        self.emojiTileSizeSmall = emojiTileSizeSmall
+        self.emojiTileSizeMedium = emojiTileSizeMedium
+        self.emojiTileSizeLarge = emojiTileSizeLarge
+        self.emojiShortcutToggle = emojiShortcutToggle
+        self.emojiShortcutCaption = emojiShortcutCaption
+        self.asciiLayoutToggle = asciiLayoutToggle
+        self.asciiLayoutCaption = asciiLayoutCaption
+    }
 }
 
 extension FeatureStrings {

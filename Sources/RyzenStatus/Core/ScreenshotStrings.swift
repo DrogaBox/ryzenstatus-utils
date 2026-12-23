@@ -4,7 +4,8 @@
 import Foundation
 
 /// Localized strings for the screenshot tool.
-struct ScreenshotFeatureStrings {
+/// A class, because every reader of a text would copy a struct this large.
+final class ScreenshotFeatureStrings: Sendable {
     let pageTitle: String
     let hubDescription: String
     let captureButton: String
@@ -223,6 +224,446 @@ struct ScreenshotFeatureStrings {
     let watermarkPositionBottomLeading: String
     let watermarkPositionBottom: String
     let watermarkPositionBottomTrailing: String
+
+    init(
+        pageTitle: String,
+        hubDescription: String,
+        captureButton: String,
+        panelCaption: String,
+        fileNamePrefix: String,
+        hintDrag: String,
+        hintClick: String,
+        frozenSelectionHint: String,
+        hintFullScreen: String,
+        hintCancel: String,
+        hintRepeat: String,
+        freezeToggle: String,
+        freezeCaption: String,
+        folderLabel: String,
+        folderChoose: String,
+        subfolderLabel: String,
+        subfolderCaption: String,
+        fileNamePatternLabel: String,
+        fileNamePatternCaption: String,
+        fileNumberStartLabel: String,
+        fileNumberResetButton: String,
+        fileNumberNextFormat: String,
+        delayLabel: String,
+        delayOff: String,
+        delaySecondsFormat: String,
+        pointerToggle: String,
+        downscaleToggle: String,
+        downscaleCaption: String,
+        editorTitle: String,
+        toolShortcutsTitle: String,
+        toolShortcutsToggle: String,
+        toolShortcutsCaption: String,
+        toolShortcutReserved: String,
+        toolSelect: String,
+        toolArrow: String,
+        arrowStyleLabel: String,
+        arrowStyleFilled: String,
+        arrowStyleOutline: String,
+        arrowStyleOpen: String,
+        arrowStyleDoubleEnded: String,
+        arrowStyleScribbly: String,
+        toolLine: String,
+        toolRect: String,
+        toolEllipse: String,
+        toolFreehand: String,
+        toolHighlight: String,
+        toolSpotlight: String,
+        toolText: String,
+        toolSticker: String,
+        toolCounter: String,
+        toolPixelate: String,
+        toolRedact: String,
+        toolCrop: String,
+        toolExpandCanvas: String,
+        moreTools: String,
+        pastedImage: String,
+        canvasFillWhite: String,
+        canvasFillTransparent: String,
+        canvasFillCustom: String,
+        textPlaceholder: String,
+        cropApply: String,
+        cancel: String,
+        colorLabel: String,
+        strokeLabel: String,
+        fontSizeLabel: String,
+        blurStrengthLabel: String,
+        spotlightDimStrengthLabel: String,
+        toolBlur: String,
+        blurStyleLabel: String,
+        blurStyleErase: String,
+        blurTextOnly: String,
+        shadowLabel: String,
+        backdropLabel: String,
+        backdropNone: String,
+        editButton: String,
+        copyButton: String,
+        saveButton: String,
+        saveAsButton: String,
+        pinButton: String,
+        copyTextButton: String,
+        discardTitle: String,
+        discardMessage: String,
+        discardConfirm: String,
+        copiedHUD: String,
+        savedHUDFormat: String,
+        savedAndCopiedHUDFormat: String,
+        defaultActionLabel: String,
+        defaultActionCaption: String,
+        confirmationPreviewToggle: String,
+        confirmationPreviewDurationLabel: String,
+        confirmationPreviewUntilDismissed: String,
+        confirmationPreviewCaption: String,
+        defaultActionNone: String,
+        defaultActionSaveAndCopy: String,
+        captureFailed: String,
+        pinOpacity: String,
+        pinClickThrough: String,
+        pinCloseAll: String,
+        backdropPaddingLabel: String,
+        backdropWallpaperLabel: String,
+        backdropImageButton: String,
+        backdropSolidLabel: String,
+        backdropGradientLabel: String,
+        backdropCornersLabel: String,
+        backdropSavePreset: String,
+        backdropDeletePreset: String,
+        backdropCustomLabel: String,
+        openEditorToggle: String,
+        openEditorCaption: String,
+        autoCopyToggle: String,
+        autoCopyCaption: String,
+        copyImageOnlyToggle: String,
+        copyImageOnlyCaption: String,
+        addToShelfToggle: String,
+        addToShelfCaption: String,
+        addToShelfButton: String,
+        hintLoupe: String,
+        lastRegionToggle: String,
+        highlightWindowsToggle: String,
+        highlightWindowsCaption: String,
+        backdropBlurLabel: String,
+        scrollingCaptureButton: String,
+        scrollingCaptureTitle: String,
+        scrollingCaptureProgressHUD: String,
+        scrollingCaptureHintOff: String,
+        scrollingCaptureHintOn: String,
+        scrollingCaptureTooLongHUD: String,
+        uploadLastCapture: String,
+        uploadExpiry: String,
+        editLastCapture: String,
+        lastCaptureMissing: String,
+        fullScreenCaptureButton: String,
+        fullScreenShortcutTitle: String,
+        bringForward: String,
+        sendBackward: String,
+        shareSectionTitle: String,
+        shareCaption: String,
+        shareButton: String,
+        shareOneHour: String,
+        shareSixHours: String,
+        shareTwentyFourHours: String,
+        sharingHUD: String,
+        sharedHUD: String,
+        shareFailedHUD: String,
+        linkCopyFailedHUD: String,
+        sharedLinksTitle: String,
+        sharedLinksEmpty: String,
+        expiresLabel: String,
+        deleteLink: String,
+        linkDeletedHUD: String,
+        deleteFailedHUD: String,
+        openLink: String,
+        copyLink: String,
+        done: String,
+        sharePrivacyButton: String,
+        sharePrivacyTitle: String,
+        sharePrivacyData: String,
+        sharePrivacyStorage: String,
+        sharePrivacyAccess: String,
+        scrollingAutoScrollToggle: String,
+        scrollingAutoScrollCaption: String,
+        scrollingAutoScrollProgressHUD: String,
+        scrollingCaptureCaption: String,
+        scrollingCaptureSelectionHint: String,
+        scrollingCapturePartialHUD: String,
+        previewPositionLabel: String,
+        previewPositionAutomatic: String,
+        previewPositionTopLeft: String,
+        previewPositionTopRight: String,
+        previewPositionBottomLeft: String,
+        previewPositionBottomRight: String,
+        previewFocusToggle: String,
+        previewFocusCaption: String,
+        hideRyzenStatusWindowsToggle: String,
+        shareEnabledToggle: String,
+        editClipboardImage: String,
+        largeImageTitle: String,
+        largeImageMessageFormat: String,
+        editReducedImage: String,
+        imageImportFailed: String,
+        showCaptureMenuOnShortcut: String,
+        screenCaptureTitle: String,
+        dragOutHandleLabel: String,
+        loupeStartsOnToggle: String,
+        loupeRememberZoomToggle: String,
+        loupeDefaultZoomLabel: String,
+        loupeWheelZoomLabel: String,
+        loupeZoomFast: String,
+        loupeZoomStepped: String,
+        loupeZoomOptionCaption: String,
+        watermarkLabel: String,
+        watermarkImageLabel: String,
+        watermarkTextPlaceholder: String,
+        watermarkPositionLabel: String,
+        watermarkLayoutLabel: String,
+        watermarkLayoutSingle: String,
+        watermarkLayoutTiled: String,
+        watermarkSizeLabel: String,
+        watermarkOpacityLabel: String,
+        watermarkRotationLabel: String,
+        watermarkSavePreset: String,
+        watermarkColorRed: String,
+        watermarkColorOrange: String,
+        watermarkColorYellow: String,
+        watermarkColorGreen: String,
+        watermarkColorBlue: String,
+        watermarkColorPurple: String,
+        watermarkColorBlack: String,
+        watermarkColorWhite: String,
+        watermarkPositionTopLeading: String,
+        watermarkPositionTop: String,
+        watermarkPositionTopTrailing: String,
+        watermarkPositionLeading: String,
+        watermarkPositionCenter: String,
+        watermarkPositionTrailing: String,
+        watermarkPositionBottomLeading: String,
+        watermarkPositionBottom: String,
+        watermarkPositionBottomTrailing: String
+    ) {
+        self.pageTitle = pageTitle
+        self.hubDescription = hubDescription
+        self.captureButton = captureButton
+        self.panelCaption = panelCaption
+        self.fileNamePrefix = fileNamePrefix
+        self.hintDrag = hintDrag
+        self.hintClick = hintClick
+        self.frozenSelectionHint = frozenSelectionHint
+        self.hintFullScreen = hintFullScreen
+        self.hintCancel = hintCancel
+        self.hintRepeat = hintRepeat
+        self.freezeToggle = freezeToggle
+        self.freezeCaption = freezeCaption
+        self.folderLabel = folderLabel
+        self.folderChoose = folderChoose
+        self.subfolderLabel = subfolderLabel
+        self.subfolderCaption = subfolderCaption
+        self.fileNamePatternLabel = fileNamePatternLabel
+        self.fileNamePatternCaption = fileNamePatternCaption
+        self.fileNumberStartLabel = fileNumberStartLabel
+        self.fileNumberResetButton = fileNumberResetButton
+        self.fileNumberNextFormat = fileNumberNextFormat
+        self.delayLabel = delayLabel
+        self.delayOff = delayOff
+        self.delaySecondsFormat = delaySecondsFormat
+        self.pointerToggle = pointerToggle
+        self.downscaleToggle = downscaleToggle
+        self.downscaleCaption = downscaleCaption
+        self.editorTitle = editorTitle
+        self.toolShortcutsTitle = toolShortcutsTitle
+        self.toolShortcutsToggle = toolShortcutsToggle
+        self.toolShortcutsCaption = toolShortcutsCaption
+        self.toolShortcutReserved = toolShortcutReserved
+        self.toolSelect = toolSelect
+        self.toolArrow = toolArrow
+        self.arrowStyleLabel = arrowStyleLabel
+        self.arrowStyleFilled = arrowStyleFilled
+        self.arrowStyleOutline = arrowStyleOutline
+        self.arrowStyleOpen = arrowStyleOpen
+        self.arrowStyleDoubleEnded = arrowStyleDoubleEnded
+        self.arrowStyleScribbly = arrowStyleScribbly
+        self.toolLine = toolLine
+        self.toolRect = toolRect
+        self.toolEllipse = toolEllipse
+        self.toolFreehand = toolFreehand
+        self.toolHighlight = toolHighlight
+        self.toolSpotlight = toolSpotlight
+        self.toolText = toolText
+        self.toolSticker = toolSticker
+        self.toolCounter = toolCounter
+        self.toolPixelate = toolPixelate
+        self.toolRedact = toolRedact
+        self.toolCrop = toolCrop
+        self.toolExpandCanvas = toolExpandCanvas
+        self.moreTools = moreTools
+        self.pastedImage = pastedImage
+        self.canvasFillWhite = canvasFillWhite
+        self.canvasFillTransparent = canvasFillTransparent
+        self.canvasFillCustom = canvasFillCustom
+        self.textPlaceholder = textPlaceholder
+        self.cropApply = cropApply
+        self.cancel = cancel
+        self.colorLabel = colorLabel
+        self.strokeLabel = strokeLabel
+        self.fontSizeLabel = fontSizeLabel
+        self.blurStrengthLabel = blurStrengthLabel
+        self.spotlightDimStrengthLabel = spotlightDimStrengthLabel
+        self.toolBlur = toolBlur
+        self.blurStyleLabel = blurStyleLabel
+        self.blurStyleErase = blurStyleErase
+        self.blurTextOnly = blurTextOnly
+        self.shadowLabel = shadowLabel
+        self.backdropLabel = backdropLabel
+        self.backdropNone = backdropNone
+        self.editButton = editButton
+        self.copyButton = copyButton
+        self.saveButton = saveButton
+        self.saveAsButton = saveAsButton
+        self.pinButton = pinButton
+        self.copyTextButton = copyTextButton
+        self.discardTitle = discardTitle
+        self.discardMessage = discardMessage
+        self.discardConfirm = discardConfirm
+        self.copiedHUD = copiedHUD
+        self.savedHUDFormat = savedHUDFormat
+        self.savedAndCopiedHUDFormat = savedAndCopiedHUDFormat
+        self.defaultActionLabel = defaultActionLabel
+        self.defaultActionCaption = defaultActionCaption
+        self.confirmationPreviewToggle = confirmationPreviewToggle
+        self.confirmationPreviewDurationLabel = confirmationPreviewDurationLabel
+        self.confirmationPreviewUntilDismissed = confirmationPreviewUntilDismissed
+        self.confirmationPreviewCaption = confirmationPreviewCaption
+        self.defaultActionNone = defaultActionNone
+        self.defaultActionSaveAndCopy = defaultActionSaveAndCopy
+        self.captureFailed = captureFailed
+        self.pinOpacity = pinOpacity
+        self.pinClickThrough = pinClickThrough
+        self.pinCloseAll = pinCloseAll
+        self.backdropPaddingLabel = backdropPaddingLabel
+        self.backdropWallpaperLabel = backdropWallpaperLabel
+        self.backdropImageButton = backdropImageButton
+        self.backdropSolidLabel = backdropSolidLabel
+        self.backdropGradientLabel = backdropGradientLabel
+        self.backdropCornersLabel = backdropCornersLabel
+        self.backdropSavePreset = backdropSavePreset
+        self.backdropDeletePreset = backdropDeletePreset
+        self.backdropCustomLabel = backdropCustomLabel
+        self.openEditorToggle = openEditorToggle
+        self.openEditorCaption = openEditorCaption
+        self.autoCopyToggle = autoCopyToggle
+        self.autoCopyCaption = autoCopyCaption
+        self.copyImageOnlyToggle = copyImageOnlyToggle
+        self.copyImageOnlyCaption = copyImageOnlyCaption
+        self.addToShelfToggle = addToShelfToggle
+        self.addToShelfCaption = addToShelfCaption
+        self.addToShelfButton = addToShelfButton
+        self.hintLoupe = hintLoupe
+        self.lastRegionToggle = lastRegionToggle
+        self.highlightWindowsToggle = highlightWindowsToggle
+        self.highlightWindowsCaption = highlightWindowsCaption
+        self.backdropBlurLabel = backdropBlurLabel
+        self.scrollingCaptureButton = scrollingCaptureButton
+        self.scrollingCaptureTitle = scrollingCaptureTitle
+        self.scrollingCaptureProgressHUD = scrollingCaptureProgressHUD
+        self.scrollingCaptureHintOff = scrollingCaptureHintOff
+        self.scrollingCaptureHintOn = scrollingCaptureHintOn
+        self.scrollingCaptureTooLongHUD = scrollingCaptureTooLongHUD
+        self.uploadLastCapture = uploadLastCapture
+        self.uploadExpiry = uploadExpiry
+        self.editLastCapture = editLastCapture
+        self.lastCaptureMissing = lastCaptureMissing
+        self.fullScreenCaptureButton = fullScreenCaptureButton
+        self.fullScreenShortcutTitle = fullScreenShortcutTitle
+        self.bringForward = bringForward
+        self.sendBackward = sendBackward
+        self.shareSectionTitle = shareSectionTitle
+        self.shareCaption = shareCaption
+        self.shareButton = shareButton
+        self.shareOneHour = shareOneHour
+        self.shareSixHours = shareSixHours
+        self.shareTwentyFourHours = shareTwentyFourHours
+        self.sharingHUD = sharingHUD
+        self.sharedHUD = sharedHUD
+        self.shareFailedHUD = shareFailedHUD
+        self.linkCopyFailedHUD = linkCopyFailedHUD
+        self.sharedLinksTitle = sharedLinksTitle
+        self.sharedLinksEmpty = sharedLinksEmpty
+        self.expiresLabel = expiresLabel
+        self.deleteLink = deleteLink
+        self.linkDeletedHUD = linkDeletedHUD
+        self.deleteFailedHUD = deleteFailedHUD
+        self.openLink = openLink
+        self.copyLink = copyLink
+        self.done = done
+        self.sharePrivacyButton = sharePrivacyButton
+        self.sharePrivacyTitle = sharePrivacyTitle
+        self.sharePrivacyData = sharePrivacyData
+        self.sharePrivacyStorage = sharePrivacyStorage
+        self.sharePrivacyAccess = sharePrivacyAccess
+        self.scrollingAutoScrollToggle = scrollingAutoScrollToggle
+        self.scrollingAutoScrollCaption = scrollingAutoScrollCaption
+        self.scrollingAutoScrollProgressHUD = scrollingAutoScrollProgressHUD
+        self.scrollingCaptureCaption = scrollingCaptureCaption
+        self.scrollingCaptureSelectionHint = scrollingCaptureSelectionHint
+        self.scrollingCapturePartialHUD = scrollingCapturePartialHUD
+        self.previewPositionLabel = previewPositionLabel
+        self.previewPositionAutomatic = previewPositionAutomatic
+        self.previewPositionTopLeft = previewPositionTopLeft
+        self.previewPositionTopRight = previewPositionTopRight
+        self.previewPositionBottomLeft = previewPositionBottomLeft
+        self.previewPositionBottomRight = previewPositionBottomRight
+        self.previewFocusToggle = previewFocusToggle
+        self.previewFocusCaption = previewFocusCaption
+        self.hideRyzenStatusWindowsToggle = hideRyzenStatusWindowsToggle
+        self.shareEnabledToggle = shareEnabledToggle
+        self.editClipboardImage = editClipboardImage
+        self.largeImageTitle = largeImageTitle
+        self.largeImageMessageFormat = largeImageMessageFormat
+        self.editReducedImage = editReducedImage
+        self.imageImportFailed = imageImportFailed
+        self.showCaptureMenuOnShortcut = showCaptureMenuOnShortcut
+        self.screenCaptureTitle = screenCaptureTitle
+        self.dragOutHandleLabel = dragOutHandleLabel
+        self.loupeStartsOnToggle = loupeStartsOnToggle
+        self.loupeRememberZoomToggle = loupeRememberZoomToggle
+        self.loupeDefaultZoomLabel = loupeDefaultZoomLabel
+        self.loupeWheelZoomLabel = loupeWheelZoomLabel
+        self.loupeZoomFast = loupeZoomFast
+        self.loupeZoomStepped = loupeZoomStepped
+        self.loupeZoomOptionCaption = loupeZoomOptionCaption
+        self.watermarkLabel = watermarkLabel
+        self.watermarkImageLabel = watermarkImageLabel
+        self.watermarkTextPlaceholder = watermarkTextPlaceholder
+        self.watermarkPositionLabel = watermarkPositionLabel
+        self.watermarkLayoutLabel = watermarkLayoutLabel
+        self.watermarkLayoutSingle = watermarkLayoutSingle
+        self.watermarkLayoutTiled = watermarkLayoutTiled
+        self.watermarkSizeLabel = watermarkSizeLabel
+        self.watermarkOpacityLabel = watermarkOpacityLabel
+        self.watermarkRotationLabel = watermarkRotationLabel
+        self.watermarkSavePreset = watermarkSavePreset
+        self.watermarkColorRed = watermarkColorRed
+        self.watermarkColorOrange = watermarkColorOrange
+        self.watermarkColorYellow = watermarkColorYellow
+        self.watermarkColorGreen = watermarkColorGreen
+        self.watermarkColorBlue = watermarkColorBlue
+        self.watermarkColorPurple = watermarkColorPurple
+        self.watermarkColorBlack = watermarkColorBlack
+        self.watermarkColorWhite = watermarkColorWhite
+        self.watermarkPositionTopLeading = watermarkPositionTopLeading
+        self.watermarkPositionTop = watermarkPositionTop
+        self.watermarkPositionTopTrailing = watermarkPositionTopTrailing
+        self.watermarkPositionLeading = watermarkPositionLeading
+        self.watermarkPositionCenter = watermarkPositionCenter
+        self.watermarkPositionTrailing = watermarkPositionTrailing
+        self.watermarkPositionBottomLeading = watermarkPositionBottomLeading
+        self.watermarkPositionBottom = watermarkPositionBottom
+        self.watermarkPositionBottomTrailing = watermarkPositionBottomTrailing
+    }
 
     func watermarkColorName(_ color: ScreenshotSupport.ColorID) -> String {
         switch color {

@@ -3,7 +3,8 @@
 
 import Foundation
 
-struct AMDPowerFeatureStrings {
+/// A class, because every reader of a text would copy a struct this large.
+final class AMDPowerFeatureStrings: Sendable {
     let title: String
     let modeDetectedCPPC: String
     let modeDetectedPStates: String
@@ -279,6 +280,474 @@ struct AMDPowerFeatureStrings {
     let presetBalance: String
     let presetPerformance: String
     let presetExtreme: String
+
+    init(
+        title: String,
+        modeDetectedCPPC: String,
+        modeDetectedPStates: String,
+        autoEPPActive: String,
+        energyProfileManual: String,
+        autoEPPThresholds: String,
+        idleThresholdLabel: String,
+        loadThresholdLabel: String,
+        idleThresholdHelp: String,
+        loadThresholdHelp: String,
+        advancedControls: String,
+        autoEPPFooter: String,
+        legacyPStatesFooter: String,
+        advancedEnergyHeader: String,
+        advancedEnergyFooter: String,
+        amdPowerControlUnsupported: String,
+        energyProfileHeader: String,
+        perfMax: String,
+        perfBalPlus: String,
+        perfBalMinus: String,
+        perfEco: String,
+        perfMaxShort: String,
+        perfBalPlusShort: String,
+        perfBalMinusShort: String,
+        perfEcoShort: String,
+        cpuProfileHeader: String,
+        cpuProfileFooter: String,
+        amdGPUHeader: String,
+        amdGPUFooter: String,
+        powerPresetsHeader: String,
+        powerPresetsFooter: String,
+        presetsDisableAutoEppHint: String,
+        gamingModeTitle: String,
+        gamingModeHideIcon: String,
+        gamingModeActivePreset: String,
+        gamingModeActiveKeepAwake: String,
+        gamingModeIconHiddenHint: String,
+        gamingModeFooter: String,
+        deepCStatesTitle: String,
+        c6IdleCaption: String,
+        idleClockToggle: String,
+        idleClockCaption: String,
+        idleClockNeedsAutoEpp: String,
+        idleClockRangeFormat: String,
+        idleClockUnavailable: String,
+        customProfileIdleClockFormat: String,
+        batteryModeTitle: String,
+        batteryModeSame: String,
+        batteryModeSaveMore: String,
+        batteryModeMaximum: String,
+        batteryModeSameCaption: String,
+        batteryModeSaveMoreCaption: String,
+        batteryModeMaximumCaption: String,
+        batteryModeNeedsAutoEpp: String,
+        batteryModeUnavailable: String,
+        c6IdleForbidden: String,
+        c6IdleUnavailable: String,
+        cppcTitle: String,
+        cppcActiveBadge: String,
+        cppcInactiveBadge: String,
+        cppcGuidance: String,
+        pnopchkTitle: String,
+        pnopchkActiveBadge: String,
+        pnopchkInactiveBadge: String,
+        pnopchkGuidance: String,
+        copyAmdArgsButton: String,
+        copyAmdArgsGuidance: String,
+        copiedToastText: String,
+        packagePowerLabel: String,
+        packageTempLabel: String,
+        telemetryPacketHeader: String,
+        telemetryPacketFooter: String,
+        telemetryCoreFreqFormat: String,
+        ccdCountFormat: String,
+        telemetrySourceMonitor: String,
+        telemetrySourcePacket: String,
+        coHeader: String,
+        coFooter: String,
+        coUnlockToggle: String,
+        coApplyAll: String,
+        coResetZero: String,
+        pboHeader: String,
+        pboFooter: String,
+        pboUnlockToggle: String,
+        pboPPTLabel: String,
+        pboTDCLabel: String,
+        pboEDCLabel: String,
+        pboScalarLabel: String,
+        pboApplyLimits: String,
+        pboApplyScalar: String,
+        pboUnitWatts: String,
+        pboUnitAmps: String,
+        pboUnitMilliwatts: String,
+        pboUnitMilliamps: String,
+        pboUnitScalar: String,
+        pboActiveLimitsFormat: String,
+        pboActiveScalarFormat: String,
+        boostTelemetryHeader: String,
+        boostTelemetryFooter: String,
+        boostMaxFreqFormat: String,
+        boostFastestCoreFormat: String,
+        boostTelemetryUnavailable: String,
+        chtcHeader: String,
+        chtcFooter: String,
+        chtcSliderLabel: String,
+        chtcApply: String,
+        chtcActiveFormat: String,
+        chtcOverclockable: String,
+        chtcPBOSupport: String,
+        smuVersionFormat: String,
+        smuActiveScalarFormat: String,
+        ocHeader: String,
+        ocFooter: String,
+        ocModeLabel: String,
+        ocStateEnabled: String,
+        ocStateDisabled: String,
+        ocStateUnknown: String,
+        ocResetScalarLabel: String,
+        ocEnable: String,
+        ocDisable: String,
+        ocResultEnabled: String,
+        ocResultDisabled: String,
+        ocResultScalarNotReset: String,
+        ocResultUnconfirmed: String,
+        ocFreqHeader: String,
+        ocFreqFooter: String,
+        ocFreqAllCoreLabel: String,
+        ocFreqPerCcdFormat: String,
+        ocFreqApply: String,
+        ocFreqBlockedNoOcMode: String,
+        ocFreqCacheFormat: String,
+        ocThermalNoticeFormat: String,
+        pmTableHeader: String,
+        pmTableFooter: String,
+        pmTableVersionLabel: String,
+        pmTableSizeLabel: String,
+        pmTableUnknownVersion: String,
+        pmTableCaptureLabel: String,
+        pmTableExport: String,
+        pmTableUnavailable: String,
+        diagBundleButton: String,
+        diagBundleCopied: String,
+        diagBundleDenied: String,
+        hardwareRiskBanner: String,
+        smuSettingUnsupported: String,
+        apuPowerLimitNote: String,
+        coAllLabel: String,
+        coAllApply: String,
+        ocVoltageLabel: String,
+        ocVoltageApply: String,
+        ocVoltageCaption: String,
+        boostLimitHeader: String,
+        boostLimitLabel: String,
+        boostLimitApply: String,
+        boostLimitFooter: String,
+        ocRiskConfirmTitle: String,
+        ocRiskConfirmBody: String,
+        ocRiskConfirmAccept: String,
+        ocRiskConfirmCancel: String,
+        cpbToggle: String,
+        ppmToggle: String,
+        lpmToggle: String,
+        cppcSectionHeader: String,
+        cppcActiveOn: String,
+        cppcActiveOff: String,
+        eppValueFormat: String,
+        eppNotApplied: String,
+        pstateNotApplied: String,
+        manualBadge: String,
+        autoBadge: String,
+        cpuLoadLabel: String,
+        legacyPstatesHeader: String,
+        gpuTempRowLabel: String,
+        panelSmcFanControl: String,
+        panelPmTableCores: String,
+        smuPmTableTelemetryHeader: String,
+        panelManagedByGamingMode: String,
+        autoEppToggle: String,
+        panelCpbToggle: String,
+        panelPpmToggle: String,
+        panelLpmLimit: String,
+        panelLegacyProfiles: String,
+        panelPstateOverrides: String,
+        panelThresholdsSummaryFormat: String,
+        panelSectionTitle: String,
+        sidebarTitle: String,
+        telemetryPacketSelectorTitle: String,
+        loadingControls: String,
+        gridThreadFormat: String,
+        gridCoreFormat: String,
+        gridLoadValueFormat: String,
+        gridC6Format: String,
+        gridFavorite: String,
+        gridParked: String,
+        gridClockValueFormat: String,
+        gridLoad: String,
+        perCoreGrid: String,
+        pmVoltageHelp: String,
+        pmC0Help: String,
+        pmCC6Help: String,
+        l3HelpFormat: String,
+        presetEco: String,
+        autoEppPresetNote: String,
+        presetBoostOn: String,
+        presetBoostOff: String,
+        customProfilesHeader: String,
+        customProfilesFooter: String,
+        customProfileNew: String,
+        customProfileApply: String,
+        customProfileEdit: String,
+        customProfileDelete: String,
+        customProfileSave: String,
+        customProfileCancel: String,
+        customProfileName: String,
+        customProfileImport: String,
+        customProfileExport: String,
+        customProfileImported: String,
+        customProfileImportFailed: String,
+        customProfileSkipped: String,
+        customProfilePartial: String,
+        customProfileCoAll: String,
+        adaptiveToggle: String,
+        adaptiveCaption: String,
+        adaptiveTargetLabel: String,
+        adaptiveCurrentFormat: String,
+        validationPowerHeader: String,
+        validationPowerFooter: String,
+        validationCppcProbe: String,
+        validationCppcProbeFailed: String,
+        presetBalance: String,
+        presetPerformance: String,
+        presetExtreme: String
+    ) {
+        self.title = title
+        self.modeDetectedCPPC = modeDetectedCPPC
+        self.modeDetectedPStates = modeDetectedPStates
+        self.autoEPPActive = autoEPPActive
+        self.energyProfileManual = energyProfileManual
+        self.autoEPPThresholds = autoEPPThresholds
+        self.idleThresholdLabel = idleThresholdLabel
+        self.loadThresholdLabel = loadThresholdLabel
+        self.idleThresholdHelp = idleThresholdHelp
+        self.loadThresholdHelp = loadThresholdHelp
+        self.advancedControls = advancedControls
+        self.autoEPPFooter = autoEPPFooter
+        self.legacyPStatesFooter = legacyPStatesFooter
+        self.advancedEnergyHeader = advancedEnergyHeader
+        self.advancedEnergyFooter = advancedEnergyFooter
+        self.amdPowerControlUnsupported = amdPowerControlUnsupported
+        self.energyProfileHeader = energyProfileHeader
+        self.perfMax = perfMax
+        self.perfBalPlus = perfBalPlus
+        self.perfBalMinus = perfBalMinus
+        self.perfEco = perfEco
+        self.perfMaxShort = perfMaxShort
+        self.perfBalPlusShort = perfBalPlusShort
+        self.perfBalMinusShort = perfBalMinusShort
+        self.perfEcoShort = perfEcoShort
+        self.cpuProfileHeader = cpuProfileHeader
+        self.cpuProfileFooter = cpuProfileFooter
+        self.amdGPUHeader = amdGPUHeader
+        self.amdGPUFooter = amdGPUFooter
+        self.powerPresetsHeader = powerPresetsHeader
+        self.powerPresetsFooter = powerPresetsFooter
+        self.presetsDisableAutoEppHint = presetsDisableAutoEppHint
+        self.gamingModeTitle = gamingModeTitle
+        self.gamingModeHideIcon = gamingModeHideIcon
+        self.gamingModeActivePreset = gamingModeActivePreset
+        self.gamingModeActiveKeepAwake = gamingModeActiveKeepAwake
+        self.gamingModeIconHiddenHint = gamingModeIconHiddenHint
+        self.gamingModeFooter = gamingModeFooter
+        self.deepCStatesTitle = deepCStatesTitle
+        self.c6IdleCaption = c6IdleCaption
+        self.idleClockToggle = idleClockToggle
+        self.idleClockCaption = idleClockCaption
+        self.idleClockNeedsAutoEpp = idleClockNeedsAutoEpp
+        self.idleClockRangeFormat = idleClockRangeFormat
+        self.idleClockUnavailable = idleClockUnavailable
+        self.customProfileIdleClockFormat = customProfileIdleClockFormat
+        self.batteryModeTitle = batteryModeTitle
+        self.batteryModeSame = batteryModeSame
+        self.batteryModeSaveMore = batteryModeSaveMore
+        self.batteryModeMaximum = batteryModeMaximum
+        self.batteryModeSameCaption = batteryModeSameCaption
+        self.batteryModeSaveMoreCaption = batteryModeSaveMoreCaption
+        self.batteryModeMaximumCaption = batteryModeMaximumCaption
+        self.batteryModeNeedsAutoEpp = batteryModeNeedsAutoEpp
+        self.batteryModeUnavailable = batteryModeUnavailable
+        self.c6IdleForbidden = c6IdleForbidden
+        self.c6IdleUnavailable = c6IdleUnavailable
+        self.cppcTitle = cppcTitle
+        self.cppcActiveBadge = cppcActiveBadge
+        self.cppcInactiveBadge = cppcInactiveBadge
+        self.cppcGuidance = cppcGuidance
+        self.pnopchkTitle = pnopchkTitle
+        self.pnopchkActiveBadge = pnopchkActiveBadge
+        self.pnopchkInactiveBadge = pnopchkInactiveBadge
+        self.pnopchkGuidance = pnopchkGuidance
+        self.copyAmdArgsButton = copyAmdArgsButton
+        self.copyAmdArgsGuidance = copyAmdArgsGuidance
+        self.copiedToastText = copiedToastText
+        self.packagePowerLabel = packagePowerLabel
+        self.packageTempLabel = packageTempLabel
+        self.telemetryPacketHeader = telemetryPacketHeader
+        self.telemetryPacketFooter = telemetryPacketFooter
+        self.telemetryCoreFreqFormat = telemetryCoreFreqFormat
+        self.ccdCountFormat = ccdCountFormat
+        self.telemetrySourceMonitor = telemetrySourceMonitor
+        self.telemetrySourcePacket = telemetrySourcePacket
+        self.coHeader = coHeader
+        self.coFooter = coFooter
+        self.coUnlockToggle = coUnlockToggle
+        self.coApplyAll = coApplyAll
+        self.coResetZero = coResetZero
+        self.pboHeader = pboHeader
+        self.pboFooter = pboFooter
+        self.pboUnlockToggle = pboUnlockToggle
+        self.pboPPTLabel = pboPPTLabel
+        self.pboTDCLabel = pboTDCLabel
+        self.pboEDCLabel = pboEDCLabel
+        self.pboScalarLabel = pboScalarLabel
+        self.pboApplyLimits = pboApplyLimits
+        self.pboApplyScalar = pboApplyScalar
+        self.pboUnitWatts = pboUnitWatts
+        self.pboUnitAmps = pboUnitAmps
+        self.pboUnitMilliwatts = pboUnitMilliwatts
+        self.pboUnitMilliamps = pboUnitMilliamps
+        self.pboUnitScalar = pboUnitScalar
+        self.pboActiveLimitsFormat = pboActiveLimitsFormat
+        self.pboActiveScalarFormat = pboActiveScalarFormat
+        self.boostTelemetryHeader = boostTelemetryHeader
+        self.boostTelemetryFooter = boostTelemetryFooter
+        self.boostMaxFreqFormat = boostMaxFreqFormat
+        self.boostFastestCoreFormat = boostFastestCoreFormat
+        self.boostTelemetryUnavailable = boostTelemetryUnavailable
+        self.chtcHeader = chtcHeader
+        self.chtcFooter = chtcFooter
+        self.chtcSliderLabel = chtcSliderLabel
+        self.chtcApply = chtcApply
+        self.chtcActiveFormat = chtcActiveFormat
+        self.chtcOverclockable = chtcOverclockable
+        self.chtcPBOSupport = chtcPBOSupport
+        self.smuVersionFormat = smuVersionFormat
+        self.smuActiveScalarFormat = smuActiveScalarFormat
+        self.ocHeader = ocHeader
+        self.ocFooter = ocFooter
+        self.ocModeLabel = ocModeLabel
+        self.ocStateEnabled = ocStateEnabled
+        self.ocStateDisabled = ocStateDisabled
+        self.ocStateUnknown = ocStateUnknown
+        self.ocResetScalarLabel = ocResetScalarLabel
+        self.ocEnable = ocEnable
+        self.ocDisable = ocDisable
+        self.ocResultEnabled = ocResultEnabled
+        self.ocResultDisabled = ocResultDisabled
+        self.ocResultScalarNotReset = ocResultScalarNotReset
+        self.ocResultUnconfirmed = ocResultUnconfirmed
+        self.ocFreqHeader = ocFreqHeader
+        self.ocFreqFooter = ocFreqFooter
+        self.ocFreqAllCoreLabel = ocFreqAllCoreLabel
+        self.ocFreqPerCcdFormat = ocFreqPerCcdFormat
+        self.ocFreqApply = ocFreqApply
+        self.ocFreqBlockedNoOcMode = ocFreqBlockedNoOcMode
+        self.ocFreqCacheFormat = ocFreqCacheFormat
+        self.ocThermalNoticeFormat = ocThermalNoticeFormat
+        self.pmTableHeader = pmTableHeader
+        self.pmTableFooter = pmTableFooter
+        self.pmTableVersionLabel = pmTableVersionLabel
+        self.pmTableSizeLabel = pmTableSizeLabel
+        self.pmTableUnknownVersion = pmTableUnknownVersion
+        self.pmTableCaptureLabel = pmTableCaptureLabel
+        self.pmTableExport = pmTableExport
+        self.pmTableUnavailable = pmTableUnavailable
+        self.diagBundleButton = diagBundleButton
+        self.diagBundleCopied = diagBundleCopied
+        self.diagBundleDenied = diagBundleDenied
+        self.hardwareRiskBanner = hardwareRiskBanner
+        self.smuSettingUnsupported = smuSettingUnsupported
+        self.apuPowerLimitNote = apuPowerLimitNote
+        self.coAllLabel = coAllLabel
+        self.coAllApply = coAllApply
+        self.ocVoltageLabel = ocVoltageLabel
+        self.ocVoltageApply = ocVoltageApply
+        self.ocVoltageCaption = ocVoltageCaption
+        self.boostLimitHeader = boostLimitHeader
+        self.boostLimitLabel = boostLimitLabel
+        self.boostLimitApply = boostLimitApply
+        self.boostLimitFooter = boostLimitFooter
+        self.ocRiskConfirmTitle = ocRiskConfirmTitle
+        self.ocRiskConfirmBody = ocRiskConfirmBody
+        self.ocRiskConfirmAccept = ocRiskConfirmAccept
+        self.ocRiskConfirmCancel = ocRiskConfirmCancel
+        self.cpbToggle = cpbToggle
+        self.ppmToggle = ppmToggle
+        self.lpmToggle = lpmToggle
+        self.cppcSectionHeader = cppcSectionHeader
+        self.cppcActiveOn = cppcActiveOn
+        self.cppcActiveOff = cppcActiveOff
+        self.eppValueFormat = eppValueFormat
+        self.eppNotApplied = eppNotApplied
+        self.pstateNotApplied = pstateNotApplied
+        self.manualBadge = manualBadge
+        self.autoBadge = autoBadge
+        self.cpuLoadLabel = cpuLoadLabel
+        self.legacyPstatesHeader = legacyPstatesHeader
+        self.gpuTempRowLabel = gpuTempRowLabel
+        self.panelSmcFanControl = panelSmcFanControl
+        self.panelPmTableCores = panelPmTableCores
+        self.smuPmTableTelemetryHeader = smuPmTableTelemetryHeader
+        self.panelManagedByGamingMode = panelManagedByGamingMode
+        self.autoEppToggle = autoEppToggle
+        self.panelCpbToggle = panelCpbToggle
+        self.panelPpmToggle = panelPpmToggle
+        self.panelLpmLimit = panelLpmLimit
+        self.panelLegacyProfiles = panelLegacyProfiles
+        self.panelPstateOverrides = panelPstateOverrides
+        self.panelThresholdsSummaryFormat = panelThresholdsSummaryFormat
+        self.panelSectionTitle = panelSectionTitle
+        self.sidebarTitle = sidebarTitle
+        self.telemetryPacketSelectorTitle = telemetryPacketSelectorTitle
+        self.loadingControls = loadingControls
+        self.gridThreadFormat = gridThreadFormat
+        self.gridCoreFormat = gridCoreFormat
+        self.gridLoadValueFormat = gridLoadValueFormat
+        self.gridC6Format = gridC6Format
+        self.gridFavorite = gridFavorite
+        self.gridParked = gridParked
+        self.gridClockValueFormat = gridClockValueFormat
+        self.gridLoad = gridLoad
+        self.perCoreGrid = perCoreGrid
+        self.pmVoltageHelp = pmVoltageHelp
+        self.pmC0Help = pmC0Help
+        self.pmCC6Help = pmCC6Help
+        self.l3HelpFormat = l3HelpFormat
+        self.presetEco = presetEco
+        self.autoEppPresetNote = autoEppPresetNote
+        self.presetBoostOn = presetBoostOn
+        self.presetBoostOff = presetBoostOff
+        self.customProfilesHeader = customProfilesHeader
+        self.customProfilesFooter = customProfilesFooter
+        self.customProfileNew = customProfileNew
+        self.customProfileApply = customProfileApply
+        self.customProfileEdit = customProfileEdit
+        self.customProfileDelete = customProfileDelete
+        self.customProfileSave = customProfileSave
+        self.customProfileCancel = customProfileCancel
+        self.customProfileName = customProfileName
+        self.customProfileImport = customProfileImport
+        self.customProfileExport = customProfileExport
+        self.customProfileImported = customProfileImported
+        self.customProfileImportFailed = customProfileImportFailed
+        self.customProfileSkipped = customProfileSkipped
+        self.customProfilePartial = customProfilePartial
+        self.customProfileCoAll = customProfileCoAll
+        self.adaptiveToggle = adaptiveToggle
+        self.adaptiveCaption = adaptiveCaption
+        self.adaptiveTargetLabel = adaptiveTargetLabel
+        self.adaptiveCurrentFormat = adaptiveCurrentFormat
+        self.validationPowerHeader = validationPowerHeader
+        self.validationPowerFooter = validationPowerFooter
+        self.validationCppcProbe = validationCppcProbe
+        self.validationCppcProbeFailed = validationCppcProbeFailed
+        self.presetBalance = presetBalance
+        self.presetPerformance = presetPerformance
+        self.presetExtreme = presetExtreme
+    }
 
     func presetTitle(_ preset: AMDPowerPreset) -> String {
         switch preset {

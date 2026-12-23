@@ -66,8 +66,7 @@ struct CommandBarLink: Codable, Identifiable, Equatable {
 
 extension CommandBarLink {
     /// Decoded a field at a time, so a shortcut saved before a field existed
-    /// still loads. The list is decoded in one call, so a single missing key
-    /// would otherwise throw and take every saved shortcut down with it.
+    /// still loads instead of counting as one this version cannot read.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
@@ -101,14 +100,17 @@ enum CommandBarLinks {
     static let limit = 60
 
     static func decode(_ data: Data?) -> [CommandBarLink] {
-        guard let data, let links = try? JSONDecoder().decode([CommandBarLink].self, from: data)
+        guard let data, let links = SavedList.decode(CommandBarLink.self, from: data)
         else { return [] }
         return links.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty
             && !$0.destination.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
-    static func encode(_ links: [CommandBarLink]) -> Data? {
-        try? JSONEncoder().encode(Array(links.prefix(limit)))
+    /// `stored` is the list being replaced. What this version cannot read in
+    /// it is carried over.
+    static func encode(_ links: [CommandBarLink], replacing stored: Data? = nil) -> Data? {
+        SavedList.encode(Array(links.prefix(limit)), replacing: stored,
+                         aside: SavedListAside.privateFile("CommandBarLinks.json"))
     }
 
     /// The destination with every placeholder filled in. A value going into a
