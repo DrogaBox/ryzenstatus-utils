@@ -82,13 +82,34 @@ final class JunkCleaner: ObservableObject {
     /// The category currently being scanned, for the progress line.
     @Published private(set) var scanningCategory: CleanerSupport.Category?
 
-    private init() {}
+    /// The searches of a scan, in order, and what takes the chosen finds away.
+    /// Both run off the main thread. A test gives its own, so that it reads
+    /// and moves nothing of the person's.
+    typealias Search = (CleanerSupport.Category, () -> [Item])
+    typealias Remove = (_ chosen: [Item], _ escalate: Bool) -> (freed: Int64, failed: Int)
+    private let searches: (_ screenshots: (folders: [URL], days: Int)?) -> [Search]
+    private let remove: Remove
+
+    init(searches: @escaping ((folders: [URL], days: Int)?) -> [Search] = JunkCleaner.searches,
+         remove: @escaping Remove = JunkCleaner.remove) {
+        self.searches = searches
+        self.remove = remove
+    }
 
     /// Serializes scans so a re-scan started while one runs is ignored.
-    private var scanToken = UUID()
+    private(set) var scanToken = UUID()
     /// Lets the running scan's background loop see a cancel; the token only
     /// guards what reaches the main thread.
     private var scanCancellation: CleanerSupport.ScanCancellation?
+    /// The panel that started the scan, if one did.
+    private var scanHost: UUID?
+    /// Who is looking, and the moments the scan started and the summary came.
+    let viewers = CleanerViewers()
+    private var scanMark: UInt = 0
+    private var doneMark: UInt = 0
+
+    /// Whether the finds are still selected as the scan left them.
+    var selectionIsUntouched: Bool { items.allSatisfy { $0.include == $0.recommended } }
 
     var selectedSize: Int64 { items.filter(\.include).reduce(0) { $0 + $1.size } }
     var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
@@ -124,18 +145,48 @@ final class JunkCleaner: ObservableObject {
         scanToken = UUID()
         scanCancellation?.cancel()
         scanCancellation = nil
+        scanHost = nil
         items = []
         scanningCategory = nil
         phase = .idle
+    }
+
+    /// The close button of a panel cancels only the scan that panel started,
+    /// never the one of another page or of the schedule.
+    func cancelScan(from host: UUID) {
+        if phase == .scanning, scanHost == host { reset() }
+    }
+
+    /// Turning the schedule off drops its own scan, as long as nobody opened
+    /// or changed it. A cleaning under way goes on.
+    func discardUnseenScan(_ token: UUID) {
+        guard scanToken == token, phase == .scanning || phase == .results,
+              !viewers.haveLooked(since: scanMark), selectionIsUntouched else { return }
+        reset()
+    }
+
+    /// Frees the cleaner for a scheduled pass from what is over and has nobody
+    /// in front of it. A review the person started or changed stays, and so do
+    /// failures of their own cleaning that they have not seen yet. What an
+    /// earlier pass (`automatic`) left untouched is found again by the next.
+    func retireUnwatched(automatic token: UUID?) {
+        guard viewers.isEmpty else { return }
+        let automatic = scanToken == token
+        switch phase {
+        case let .done(_, failed) where failed == 0 || automatic || viewers.haveLooked(since: doneMark): reset()
+        case .results where automatic && selectionIsUntouched: reset()
+        default: break
+        }
     }
 
     // MARK: - Scan
 
     /// `attended: false` is a pass nobody watches: it skips the screenshot
     /// search, which reads the user's own folders and can ask for access.
-    func scan(attended: Bool) {
+    func scan(attended: Bool, host: UUID? = nil, token: UUID = UUID()) {
         guard phase != .scanning else { return }
-        let token = UUID()
+        scanHost = host
+        scanMark = viewers.mark
         scanToken = token
         scanCancellation?.cancel()
         let cancellation = CleanerSupport.ScanCancellation()
@@ -144,29 +195,9 @@ final class JunkCleaner: ObservableObject {
         phase = .scanning
         let screenshots = attended ? Self.screenshotSearch() : nil
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, searches] in
             guard !cancellation.isCancelled else { return }
-            let audioPluginIDs = Self.installedAudioPluginBundleIDs()
-            let installedApps = Self.installedBundleIDs()
-            // A path claimed by the leftover scan must not reappear under
-            // caches or logs: one path, one row, one decision.
-            var claimed = Set<String>()
-            let categories: [(CleanerSupport.Category, () -> [Item])] = [
-                (.leftovers, {
-                    let found = Self.scanLeftovers(installedApps: installedApps, audioPluginIDs: audioPluginIDs)
-                    claimed = CleanerSupport.claiming(claimed, with: found.map(\.url))
-                    return found
-                }),
-                (.loginItems, { Self.scanOrphanedLaunchPlists(installed: installedApps.union(audioPluginIDs)) }),
-                (.caches, { Self.scanCaches(excluding: claimed, audioPluginIDs: audioPluginIDs) }),
-                (.logs, { Self.scanLogs(excluding: claimed) }),
-                (.developer, { Self.scanDeveloperJunk() }),
-                (.trash, { Self.scanTrash() }),
-                (.deviceBackups, { Self.scanDeviceBackups() }),
-            ] + (screenshots.map { search in
-                [(.screenshots, { Self.scanScreenshots(in: search.folders, days: search.days) })]
-            } ?? [])
-            for (category, run) in categories {
+            for (category, run) in searches(screenshots) {
                 guard !cancellation.isCancelled else { return }
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.scanToken == token else { return }
@@ -185,6 +216,29 @@ final class JunkCleaner: ObservableObject {
                 self.phase = .results
             }
         }
+    }
+
+    private static func searches(screenshots: (folders: [URL], days: Int)?) -> [Search] {
+        let audioPluginIDs = installedAudioPluginBundleIDs()
+        let installedApps = installedBundleIDs()
+        // A path claimed by the leftover scan must not reappear under
+        // caches or logs: one path, one row, one decision.
+        var claimed = Set<String>()
+        return [
+            (.leftovers, {
+                let found = scanLeftovers(installedApps: installedApps, audioPluginIDs: audioPluginIDs)
+                claimed = CleanerSupport.claiming(claimed, with: found.map(\.url))
+                return found
+            }),
+            (.loginItems, { scanOrphanedLaunchPlists(installed: installedApps.union(audioPluginIDs)) }),
+            (.caches, { scanCaches(excluding: claimed, audioPluginIDs: audioPluginIDs) }),
+            (.logs, { scanLogs(excluding: claimed) }),
+            (.developer, { scanDeveloperJunk() }),
+            (.trash, { scanTrash() }),
+            (.deviceBackups, { scanDeviceBackups() }),
+        ] + (screenshots.map { search in
+            [(.screenshots, { scanScreenshots(in: search.folders, days: search.days) })]
+        } ?? [])
     }
 
     // MARK: - Clean
@@ -213,59 +267,65 @@ final class JunkCleaner: ObservableObject {
     func cleanSelected(escalate: Bool) {
         let chosen = items.filter(\.include)
         guard !chosen.isEmpty else { return }
+        let token = scanToken
         phase = .cleaning
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let fm = FileManager.default
-            var freed: Int64 = 0
-            var failed = 0
-            var stubborn: [Item] = []
-
-            // Emptying the Trash MUST come first: the row means the Trash as
-            // it was scanned. Running it after the moves would silently wipe
-            // the very items this clean just made recoverable, which reads
-            // as "nothing ever went to the Trash".
-            for item in chosen where item.category == .trash {
-                if Self.emptyTrash() { freed += item.size } else { failed += 1 }
-            }
-
-            // Emptying the Trash may have waited for Finder. Read ownership after it returns.
-            let canRemove = Self.removalCheck(for: chosen)
-            for item in chosen where item.category != .trash {
-                guard canRemove(item) else {
-                    failed += 1
-                    continue
-                }
-                do {
-                    try fm.trashItem(at: item.url, resultingItemURL: nil)
-                    freed += item.size
-                } catch {
-                    stubborn.append(item)
-                }
-            }
-
-            // Finder may wait for an administrator password after receiving the URLs.
-            // A login item can regain its owner during that wait, so leave its plist in place.
-            let candidates = escalate ? stubborn.filter { $0.category != .loginItems && canRemove($0) } : []
-            if !candidates.isEmpty, AppleScriptRunner.consentToAutomate(bundleID: "com.apple.finder") {
-                // An owner may have been installed while the consent prompt was open.
-                let stillSafe = candidates.filter(Self.removalCheck(for: candidates))
-                if !stillSafe.isEmpty {
-                    Self.trashViaFinder(stillSafe.map { $0.url.resolvingSymlinksInPath() })
-                }
-                let removed = stillSafe.filter { UninstallerSupport.isConfirmedAbsent(at: $0.url) }
-                freed += removed.reduce(0) { $0 + $1.size }
-                failed += stubborn.count - removed.count
-            } else {
-                failed += stubborn.count
-            }
-
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, remove] in
+            let outcome = remove(chosen, escalate)
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.phase == .cleaning else { return }
+                guard let self, self.scanToken == token, self.phase == .cleaning else { return }
                 self.items = []
-                self.phase = .done(freed: freed, failed: failed)
+                self.doneMark = self.viewers.mark
+                self.phase = .done(freed: outcome.freed, failed: outcome.failed)
             }
         }
+    }
+
+    private static func remove(_ chosen: [Item], escalate: Bool) -> (freed: Int64, failed: Int) {
+        let fm = FileManager.default
+        var freed: Int64 = 0
+        var failed = 0
+        var stubborn: [Item] = []
+
+        // Emptying the Trash MUST come first: the row means the Trash as
+        // it was scanned. Running it after the moves would silently wipe
+        // the very items this clean just made recoverable, which reads
+        // as "nothing ever went to the Trash".
+        for item in chosen where item.category == .trash {
+            if emptyTrash() { freed += item.size } else { failed += 1 }
+        }
+
+        // Emptying the Trash may have waited for Finder. Read ownership after it returns.
+        let canRemove = removalCheck(for: chosen)
+        for item in chosen where item.category != .trash {
+            guard canRemove(item) else {
+                failed += 1
+                continue
+            }
+            do {
+                try fm.trashItem(at: item.url, resultingItemURL: nil)
+                freed += item.size
+            } catch {
+                stubborn.append(item)
+            }
+        }
+
+        // Finder may wait for an administrator password after receiving the URLs.
+        // A login item can regain its owner during that wait, so leave its plist in place.
+        let candidates = escalate ? stubborn.filter { $0.category != .loginItems && canRemove($0) } : []
+        if !candidates.isEmpty, AppleScriptRunner.consentToAutomate(bundleID: "com.apple.finder") {
+            // An owner may have been installed while the consent prompt was open.
+            let stillSafe = candidates.filter(removalCheck(for: candidates))
+            if !stillSafe.isEmpty {
+                trashViaFinder(stillSafe.map { $0.url.resolvingSymlinksInPath() })
+            }
+            let removed = stillSafe.filter { UninstallerSupport.isConfirmedAbsent(at: $0.url) }
+            freed += removed.reduce(0) { $0 + $1.size }
+            failed += stubborn.count - removed.count
+        } else {
+            failed += stubborn.count
+        }
+        return (freed, failed)
     }
 
     /// Exact match guard against ever removing a critical root, even if a

@@ -14871,6 +14871,7 @@ struct MetricsTests {
                 ("RecorderPresetTests", RecorderPresetTests.run),
                 ("CleanerDeveloperTests", CleanerDeveloperTests.run),
                 ("CleanerResultsTests", CleanerResultsTests.run),
+                ("CleanerScheduleTests", CleanerScheduleTests.run),
                 ("ScratchDefaultsTests", ScratchDefaultsTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }

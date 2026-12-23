@@ -60,6 +60,9 @@ struct CleanerView: View {
     @State private var extraRowPages: [DisplayGroup: Int] = [:]
     /// Tightens paddings for the panel and launcher.
     var compact = false
+    /// The panel this page is in, for the scan it starts.
+    var scanHost: UUID?
+    @State private var viewerID = UUID()
 
     var body: some View {
         content
@@ -68,6 +71,11 @@ struct CleanerView: View {
                 expandedGroups = []
                 extraRowPages = [:]
             }
+            // A closed panel or window keeps its page, so the window tells.
+            .background(WindowVisibilityReader(includeCovered: true) {
+                cleaner.viewers.update(viewerID, visible: $0)
+            })
+            .onDisappear { cleaner.viewers.update(viewerID, visible: false) }
     }
 
     @ViewBuilder
@@ -223,7 +231,7 @@ struct CleanerView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 380)
-            Button(l10n.s.cleanerScan) { cleaner.scan(attended: true) }
+            Button(l10n.s.cleanerScan) { cleaner.scan(attended: true, host: scanHost) }
                 .controlSize(.large)
                 .buttonStyle(.borderedProminent)
             scheduleCard
@@ -984,6 +992,7 @@ struct CleanerView: View {
 /// shared header and close affordance of the other hosted utilities.
 struct PanelCleanerView: View {
     @ObservedObject private var l10n = L10n.shared
+    @State private var scanHost = UUID()
     var onClose: () -> Void
 
     var body: some View {
@@ -997,8 +1006,7 @@ struct PanelCleanerView: View {
                 Button {
                     // Closing means cancel: a scan left running would come
                     // back on the next open. Cleaning in progress is left alone.
-                    let cleaner = JunkCleaner.shared
-                    if cleaner.phase == .scanning { cleaner.reset() }
+                    JunkCleaner.shared.cancelScan(from: scanHost)
                     onClose()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -1008,7 +1016,7 @@ struct PanelCleanerView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(l10n.s.menuClose)
             }
-            CleanerView(compact: true)
+            CleanerView(compact: true, scanHost: scanHost)
         }
         .padding(2)
         .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }

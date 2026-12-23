@@ -20,8 +20,24 @@ final class CleanerScheduler: ObservableObject {
     private var wakeObserver: NSObjectProtocol?
     private var clockObservers: [NSObjectProtocol] = []
     private var runObserver: AnyCancellable?
+    /// The scan of the latest pass, to tell it from one the person started.
+    private var passToken: UUID?
 
-    private init() {}
+    private let cleaner: JunkCleaner
+    private let defaults: UserDefaults
+    private let isAvailable: () -> Bool
+    private let post: (_ title: String, _ body: String) -> Void
+
+    init(cleaner: JunkCleaner = .shared, defaults: UserDefaults = .standard,
+         isAvailable: @escaping () -> Bool = { AppFeature.cleaner.isAvailable },
+         post: @escaping (_ title: String, _ body: String) -> Void = { Notifier.post(title: $0, body: $1) }) {
+        self.cleaner = cleaner
+        self.defaults = defaults
+        self.isAvailable = isAvailable
+        self.post = post
+    }
+
+    private var isEnabled: Bool { isAvailable() && settings.frequency != .off }
 
     // MARK: - The decisions of one automatic pass
 
@@ -81,9 +97,7 @@ final class CleanerScheduler: ObservableObject {
     }
 
     func syncWithPreferences() {
-        let frequency = CleanerSchedule.Frequency.sanitized(
-            UserDefaults.standard.string(forKey: DefaultsKey.cleanerScheduleFrequency) ?? "off")
-        guard AppFeature.cleaner.isAvailable, frequency != .off else {
+        guard isEnabled else {
             stop()
             return
         }
@@ -100,6 +114,12 @@ final class CleanerScheduler: ObservableObject {
         wakeObserver = nil
         for observer in clockObservers { NotificationCenter.default.removeObserver(observer) }
         clockObservers = []
+        if runObserver != nil, let token = passToken {
+            // The scan would end in results that nobody asked to review and
+            // that keep the next pass waiting. A stop can come from inside a
+            // published change, so the cleaner is read once it has settled.
+            DispatchQueue.main.async { [cleaner] in cleaner.discardUnseenScan(token) }
+        }
         runObserver = nil
         if nextFire != nil { nextFire = nil }
     }
@@ -126,7 +146,6 @@ final class CleanerScheduler: ObservableObject {
     }
 
     private var settings: (frequency: CleanerSchedule.Frequency, hour: Int, minute: Int, weekday: Int) {
-        let defaults = UserDefaults.standard
         return (CleanerSchedule.Frequency.sanitized(
                     defaults.string(forKey: DefaultsKey.cleanerScheduleFrequency) ?? "off"),
                 defaults.integer(forKey: DefaultsKey.cleanerScheduleHour),
@@ -138,7 +157,6 @@ final class CleanerScheduler: ObservableObject {
         let current = settings
         guard current.frequency != .off else { return }
 
-        let defaults = UserDefaults.standard
         let lastRunStamp = defaults.double(forKey: DefaultsKey.cleanerLastAutoRun)
         let lastRun = lastRunStamp > 0 ? Date(timeIntervalSince1970: lastRunStamp) : nil
 
@@ -164,8 +182,9 @@ final class CleanerScheduler: ObservableObject {
 
     /// One automatic pass: scan, clean exactly what the scan pre checked
     /// (the safe groups), record the outcome, leave the tool idle again.
-    private func runAutomaticCleanup() {
-        let cleaner = JunkCleaner.shared
+    func runAutomaticCleanup() {
+        guard isEnabled else { stop(); return }
+        if runObserver == nil { cleaner.retireUnwatched(automatic: passToken) }
         guard cleaner.phase == .idle, runObserver == nil else {
             // The user is in the middle of a manual session: their review
             // wins. Try again later instead of losing the day.
@@ -173,6 +192,12 @@ final class CleanerScheduler: ObservableObject {
             return
         }
 
+        let token = UUID()
+        passToken = token
+        // A page left open on its start screen has nothing under review, and
+        // it can stay open for days. Only somebody who comes during the pass
+        // is there to look at it.
+        let visits = cleaner.viewers.visits
         // dropFirst: a published property replays its CURRENT value (.idle)
         // to every new subscriber, and that echo must not be read as "the
         // user interrupted the pass" before the pass even started.
@@ -180,22 +205,12 @@ final class CleanerScheduler: ObservableObject {
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] phase in
-                guard let self else { return }
+                guard let self, self.passToken == token else { return }
                 switch phase {
-                case .results:
-                    // In automated unsupervised runs, unselect login items and root-owned items
-                    // to avoid unexpected admin prompts and accidental removal without user review.
-                    for category in Self.unattendedDeselectedCategories {
-                        cleaner.setInclude(false, forCategory: category)
-                    }
-                    if cleaner.selectedCount > 0 {
-                        cleaner.cleanSelected(escalate: false)
-                    } else {
-                        self.finishRun(freed: 0, failed: 0)
-                    }
-                case let .done(freed, failed):
+                case .results: self.resultsArrived(token: token, visits: visits)
+                case let .done(freed, failed) where self.cleaner.scanToken == token:
                     self.finishRun(freed: freed, failed: failed)
-                case .idle:
+                case .idle, .done:
                     // The user (or a reset) interrupted the automatic pass.
                     self.runObserver = nil
                     self.scheduleNext()
@@ -203,13 +218,34 @@ final class CleanerScheduler: ObservableObject {
                     break
                 }
             }
-        cleaner.scan(attended: false)
+        cleaner.scan(attended: false, token: token)
+    }
+
+    private func resultsArrived(token: UUID, visits: UInt) {
+        guard isEnabled else { stop(); return }
+        // Whoever came during the pass, or changed a choice, has it now.
+        guard cleaner.scanToken == token, cleaner.phase == .results,
+              cleaner.viewers.isEmpty || cleaner.viewers.visits == visits,
+              cleaner.selectionIsUntouched else {
+            runObserver = nil
+            schedule(at: Date().addingTimeInterval(Self.busyRetryDelay))
+            return
+        }
+        // In automated unsupervised runs, unselect login items and root-owned items
+        // to avoid unexpected admin prompts and accidental removal without user review.
+        for category in Self.unattendedDeselectedCategories {
+            cleaner.setInclude(false, forCategory: category)
+        }
+        if cleaner.selectedCount > 0 {
+            cleaner.cleanSelected(escalate: false)
+        } else {
+            finishRun(freed: 0, failed: 0)
+        }
     }
 
     private func finishRun(freed: Int64, failed: Int) {
         runObserver = nil
-        JunkCleaner.shared.reset()
-        let defaults = UserDefaults.standard
+        cleaner.reset()
         defaults.set(Date().timeIntervalSince1970, forKey: DefaultsKey.cleanerLastAutoRun)
         defaults.set(freed, forKey: DefaultsKey.cleanerLastAutoFreed)
         // A pass that freed nothing still reads as a quiet success unless what
@@ -228,10 +264,10 @@ final class CleanerScheduler: ObservableObject {
     private func notifyIfWanted(freed: Int64, failed: Int) {
         guard let summary = Self.runSummary(
             freed: freed, failed: failed,
-            notify: UserDefaults.standard.bool(forKey: DefaultsKey.cleanerScheduleNotify),
+            notify: defaults.bool(forKey: DefaultsKey.cleanerScheduleNotify),
             strings: L10n.shared.s,
             byteCount: { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
         ) else { return }
-        Notifier.post(title: summary.title, body: summary.body)
+        post(summary.title, summary.body)
     }
 }
