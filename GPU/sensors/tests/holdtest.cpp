@@ -474,6 +474,8 @@ void alone() {
     std::vector<uint32_t> escapes;
   };
   const Kind all[] = {
+      {'P', "230 W", {kEscapeIsGPUAccessible, kEscapeSetPackagePowerLimit}},
+      {'R', "260 W", {kEscapeIsGPUAccessible, kEscapeSetPackagePowerLimit}},
       {'U', "undervolt", {kEscapeOd8Initial, kEscapeOd8Current, kEscapeOd8Set}},
   };
   for (const Kind& k : all)

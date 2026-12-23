@@ -572,26 +572,28 @@ void findCwdde(KernelPatcher& patcher, size_t index, mach_vm_address_t address,
 
 // ---------------------------------------------------------------- worker --
 
-// The OD8 way back after writing went off (under gStateLock): a change may
-// still be on the card, so the fixed stock call goes out from the worker,
-// kRevertTries tries 500 ms apart, once per boot. Then nothing more is sent.
-bool gOd8OffBackArmed{false};
-uint32_t gOd8OffBackLeft{0};
-uint64_t gOd8OffBackAt{0};
+// The way back after writing went off (under gStateLock): a change may still
+// be on the card, a limit as well as an OD8 state, so the start-up state goes
+// out from the worker, kRevertTries tries 500 ms apart, once per boot. Then
+// nothing more is sent.
+bool gOffBackArmed{false};
+uint32_t gOffBackLeft{0};
+uint64_t gOffBackAt{0};
 
 // Under gStateLock. Writing off until restart: the first reason is kept. A
 // set still waiting in the slot is answered "off" at once (a running one is
-// finished by the worker). An OD8 change that may still be on the card gets
-// the fixed way back (gOd8OffBack*).
+// finished by the worker). A change that may still be on the card gets the
+// way back above (gOffBack*).
 void turnOffLocked(gpuctl::WriteOff why) {
   // The first reason, unless a read-only card's gives way (keptReason).
   gWriteOff = gpuctl::keptReason(gWriteOff, why);
   gOwner.turnOff();
   gPendingRevert = 0;
-  if (gOd8Dirty && !gTornDown && !gOd8OffBackArmed && !gReadOnlyCard) {
-    gOd8OffBackArmed = true;
-    gOd8OffBackLeft = gpuctl::kRevertTries;
-    gOd8OffBackAt = nowMs() + gpuctl::kRevertRetryMs;
+  bool left = gOd8Dirty || gHeldW != 0 || gLimitUnknown;
+  if (left && !gTornDown && !gOffBackArmed && !gReadOnlyCard) {
+    gOffBackArmed = true;
+    gOffBackLeft = gpuctl::kRevertTries;
+    gOffBackAt = nowMs() + gpuctl::kRevertRetryMs;
     signalWorker();
   }
   uint64_t t = 0, c = 0;
@@ -754,6 +756,22 @@ gpuctl::PowerRange rangeNow() {
 Od8Result od8WayBackOnce();
 void runSetOd8(uint64_t t, uint64_t client, const gpuctl::Od8Want& want);
 
+// One try of the way back: the stock OD8 state, or the start-up limit.
+gpuctl::TryResult backOnce(bool od8) {
+  if (od8) {
+    Od8Result o = od8WayBackOnce();
+    return o == Od8Result::Confirmed    ? gpuctl::TryResult::Confirmed
+           : o == Od8Result::NotApplied ? gpuctl::TryResult::Transient
+                                        : gpuctl::TryResult::Failed;
+  }
+  uint32_t boot = bootW();
+  gpuctl::Access a = askAccess();
+  // The way back is the start-up value: taken whatever the floor.
+  gpuctl::Sent s = a == gpuctl::Access::Yes ? sendLimit(boot, 0, boot)
+                                            : gpuctl::Sent::NotSent;
+  return gpuctl::tryResult(a, s);
+}
+
 void runRevert() {
   IOLockLock(gStateLock);
   uint64_t id = gPendingRevert;
@@ -772,20 +790,8 @@ void runRevert() {
     if (!stillWanted) return;
     bool asleep = sleepStarted();
     gpuctl::TryResult r = gpuctl::TryResult::Transient;
-    if (!asleep && od8) {
-      // The fixed OD8 way back (design v3.1 B); the power limit was not
-      // changed (never both).
-      Od8Result o = od8WayBackOnce();
-      r = o == Od8Result::Confirmed    ? gpuctl::TryResult::Confirmed
-          : o == Od8Result::NotApplied ? gpuctl::TryResult::Transient
-                                       : gpuctl::TryResult::Failed;
-      asleep = sleepStarted();
-    } else if (!asleep) {
-      gpuctl::Access a = askAccess();
-      // The way back is the start-up value: taken whatever the floor.
-      gpuctl::Sent s = a == gpuctl::Access::Yes ? sendLimit(boot, 0, boot)
-                                                : gpuctl::Sent::NotSent;
-      r = gpuctl::tryResult(a, s);
+    if (!asleep) {
+      r = backOnce(od8);  // only one of them was changed (never both)
       asleep = sleepStarted();
     }
     gpuctl::Next next = gpuctl::afterRevertTry(tryNo, r, asleep);
@@ -813,7 +819,8 @@ void runRevert() {
     } else if (next == gpuctl::Next::GiveUp) {
       gOwner.revertFailed(id);
       if (current) gPendingRevert = 0;
-      // Writing goes off, and the off-back still tries for OD8.
+      if (!od8 && r == gpuctl::TryResult::Failed) gLimitUnknown = true;
+      // Writing goes off, and the off-back tries again.
       if (gOwner.isOff()) turnOffLocked(gpuctl::WriteOff::RevertFailed);
     }
     IOLockUnlock(gStateLock);
@@ -1405,35 +1412,45 @@ uint64_t od8DogPass() {
   return 0;
 }
 
-// The fixed way back after writing went off (gOd8OffBack*). Returns when to
-// look again (0 = only when signalled).
-uint64_t od8OffBackPass() {
+// The way back after writing went off (gOffBack*). Returns when to look again
+// (0 = only when signalled).
+uint64_t offBackPass() {
   IOLockLock(gStateLock);
-  bool due = gOd8OffBackLeft != 0 && gOd8Dirty && !gTornDown && !gReadOnlyCard;
-  uint64_t at = gOd8OffBackAt;
+  bool od8 = gOd8Dirty;
+  bool due = gOffBackLeft != 0 && (od8 || gHeldW != 0 || gLimitUnknown) &&
+             !gTornDown && !gReadOnlyCard;
+  uint64_t at = gOffBackAt;
   IOLockUnlock(gStateLock);
   if (!due) return 0;
   uint64_t now = nowMs();
   if (now < at) return at;
-  Od8Result r = od8WayBackOnce();
-  bool slept = r == Od8Result::NotApplied && sleepStarted();
+  gpuctl::TryResult r = backOnce(od8);
+  bool done = r == gpuctl::TryResult::Confirmed;
+  bool slept = r == gpuctl::TryResult::Transient && sleepStarted();
   IOLockLock(gStateLock);
-  if (r == Od8Result::Confirmed) {
-    gOd8Dirty = false;
-    gOd8Held = 0;
-    gOd8Reverts++;
-    gOd8OffBackLeft = 0;
+  if (done) {
+    if (od8) {
+      gOd8Dirty = false;
+      gOd8Held = 0;
+      gOd8Reverts++;
+    } else {
+      gHeldW = 0;
+      gLimitUnknown = false;
+      gReverts++;
+    }
+    gOffBackLeft = 0;
   } else if (!slept) {
-    gOd8OffBackLeft--;  // a sleep does not count: tried again after the wake
-    gOd8OffBackAt = now + gpuctl::kRevertRetryMs;
-    gOd8Held |= gpuctl::kOd8HeldUnknown;
+    gOffBackLeft--;  // a sleep does not count: tried again after the wake
+    gOffBackAt = now + gpuctl::kRevertRetryMs;
+    if (od8) gOd8Held |= gpuctl::kOd8HeldUnknown;
   }
-  uint32_t left = gOd8OffBackLeft;
+  uint32_t left = gOffBackLeft;
   IOLockUnlock(gStateLock);
-  if (r == Od8Result::Confirmed)
-    SYSLOG("gpuctl", "writing off: OD8 back at stock");
+  const char* what = od8 ? "OD8 stock" : "the start-up limit";
+  if (done)
+    SYSLOG("gpuctl", "writing off: %s is back", what);
   else if (!slept && left == 0)
-    SYSLOG("gpuctl", "writing off: OD8 stock NOT confirmed after %u tries",
+    SYSLOG("gpuctl", "writing off: %s NOT confirmed after %u tries", what,
            static_cast<unsigned>(gpuctl::kRevertTries));
   return left != 0 && !slept ? now + gpuctl::kRevertRetryMs : 0;
 }
@@ -1535,7 +1552,7 @@ uint64_t workerPass() {
       runSet();
       continue;
     }
-    uint64_t offBack = od8OffBackPass();
+    uint64_t offBack = offBackPass();
     if (offBack != 0 && offBack <= nowMs()) continue;
     uint64_t dog = od8DogPass();
     uint64_t od8 = od8Pass();

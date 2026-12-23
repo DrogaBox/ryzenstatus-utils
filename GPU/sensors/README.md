@@ -241,8 +241,8 @@ work.
 How it checks: every limit sent to the power firmware passes through
 `smu_11_0_7_set_power_limit`, which the kext watches. A 0x6e counts as done only when that
 watcher saw, on the kext's own thread, exactly one send of those watts that the firmware
-took. If it did not, the kext sends the start-up limit once and turns writing off until
-restart. If 0x2a says the GPU is not up, nothing is sent and the program hears "GPU asleep or
+took. If it did not, the kext sends the start-up limit and turns writing off until
+restart; if that send is not confirmed either, it tries 3 more times, 500 ms apart. If 0x2a says the GPU is not up, nothing is sent and the program hears "GPU asleep or
 not ready"; if the driver could not send the 0x6e, the start-up limit goes back and the
 program hears "busy". Nothing is retried.
 
@@ -258,6 +258,7 @@ When the start-up limit goes back:
 | the Mac wakes, and a change was held before the sleep | 2 s after the framebuffer has read the limit again (or after 10 + 2 s) |
 | a dark wake ends in another sleep before that | nothing; it waits for the next wake |
 | the GPU is busy or not up during a way back | tried 3 times, 500 ms apart; then writing is off until restart |
+| a way back fails for good, or writing goes off for any other reason with something held | 3 more tries, 500 ms apart, once; `WriteState` says what is still not confirmed |
 | power-off, restart, or the GPU goes away | nothing more is sent |
 | restart | nothing is kept: the card starts with its own limit |
 
