@@ -436,6 +436,90 @@ void anyMoment(const std::string& name, const std::string& words) {
           });
 }
 
+std::string faultName(Fault f) {
+  switch (f) {
+    case Fault::Busy:
+      return "busy";
+    case Fault::NoData:
+      return "no data";
+    case Fault::Refused:
+      return "refused";
+    case Fault::Ignored:
+      return "ignored";
+    case Fault::Wrong:
+      return "another value";
+    case Fault::Hang:
+      return "6 s long";
+    default:
+      return "none";
+  }
+}
+// The next `times` calls of `escape` fail.
+std::function<Fault(const Card::Call&)> failing(uint32_t escape, Fault f,
+                                                uint32_t times) {
+  auto left = std::make_shared<uint32_t>(times);
+  return [=](const Card::Call& c) {
+    if (c.escape != escape || *left == 0) return Fault::None;
+    --*left;
+    return f;
+  };
+}
+// The next 1, 2 or 3 calls fail, on a way back or while a change is asked.
+void alone() {
+  const Fault kinds[] = {Fault::Busy,    Fault::NoData, Fault::Refused,
+                         Fault::Ignored, Fault::Wrong,  Fault::Hang};
+  struct Kind {
+    char word;
+    const char* name;
+    std::vector<uint32_t> escapes;
+  };
+  const Kind all[] = {
+      {'U', "undervolt", {kEscapeOd8Initial, kEscapeOd8Current, kEscapeOd8Set}},
+  };
+  for (const Kind& k : all)
+    for (uint32_t escape : k.escapes)
+      for (Fault f : kinds) {
+        bool write =
+            escape == kEscapeSetPackagePowerLimit || escape == kEscapeOd8Set;
+        if (!write && f != Fault::Busy && f != Fault::NoData) continue;
+        for (uint32_t times : {1u, 2u, 3u}) {
+          char hex[8];
+          snprintf(hex, sizeof(hex), "0x%x", escape);
+          std::string what = std::string(k.name) + ", " + hex + " " +
+                             faultName(f) + ", " + std::to_string(times) +
+                             " in a row";
+          for (int how = 0; how < 2; how++)
+            add(std::string("one kind, a way back that fails") +
+                    (how == 0 ? "" : " after a sleep") + ": " + what,
+                [=] {
+                  start();
+                  Client c;
+                  check(sayTo(c, k.word) == Reply::Ok, "taken");
+                  wait(kGap);
+                  card.fault = failing(escape, f, times);
+                  if (how == 0)
+                    c.close();
+                  else
+                    card.sleepAndWake(60000);
+                  wait(20000);
+                  backAtStock("at the end");
+                });
+          add("one kind, a change that fails: " + what, [=] {
+            start();
+            Client c;
+            card.fault = failing(escape, f, times);
+            Reply r = sayTo(c, k.word);
+            wait(10000);
+            agrees("after the answer");
+            if (r != Reply::Ok) backAtStock("not taken");
+            c.release();
+            wait(10000);
+            backAtStock("at the end");
+          });
+        }
+      }
+}
+
 void twoPrograms() {
   for (uint64_t seed = 1; seed <= 150; seed++)
     add("two programs at the same time, seed " + std::to_string(seed), [=] {
@@ -572,6 +656,7 @@ int main(int argc, char** argv) {
   std::string only = argc == 3 && strcmp(argv[1], "-v") == 0 ? argv[2] : "";
   sim::verbose = !only.empty();
   for (const char* words : {"P", "R", "UV"}) anyMoment("one kind", words);
+  alone();
   twoPrograms();
   compatible();
   atRest();

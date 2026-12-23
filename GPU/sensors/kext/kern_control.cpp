@@ -591,7 +591,7 @@ void turnOffLocked(gpuctl::WriteOff why) {
   if (gOd8Dirty && !gTornDown && !gOd8OffBackArmed && !gReadOnlyCard) {
     gOd8OffBackArmed = true;
     gOd8OffBackLeft = gpuctl::kRevertTries;
-    gOd8OffBackAt = 0;
+    gOd8OffBackAt = nowMs() + gpuctl::kRevertRetryMs;
     signalWorker();
   }
   uint64_t t = 0, c = 0;
@@ -813,7 +813,7 @@ void runRevert() {
     } else if (next == gpuctl::Next::GiveUp) {
       gOwner.revertFailed(id);
       if (current) gPendingRevert = 0;
-      if (od8) gOd8OffBackArmed = true;  // its tries are these
+      // Writing goes off, and the off-back still tries for OD8.
       if (gOwner.isOff()) turnOffLocked(gpuctl::WriteOff::RevertFailed);
     }
     IOLockUnlock(gStateLock);
