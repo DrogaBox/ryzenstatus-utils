@@ -236,6 +236,7 @@ static void installPath() {
         const mach_vm_address_t pk = reinterpret_cast<mach_vm_address_t>(picker);
         static void *kernelTask = kernelTaskObj.b;
         static uint32_t numPsets = 2;
+        static uint64_t tscFreq = 3800000000ull;
         static Obj cpuObj;
         KernelPatcher::Solved table[] = {
             {"_choose_starting_pset", f},
@@ -243,6 +244,7 @@ static void installPath() {
             {"_kernel_task", reinterpret_cast<mach_vm_address_t>(&kernelTask)},
             {"_cpu_number", reinterpret_cast<mach_vm_address_t>(cpuObj.b)},
             {"_sched_num_psets", reinterpret_cast<mach_vm_address_t>(&numPsets)},
+            {"_tscFreq", reinterpret_cast<mach_vm_address_t>(&tscFreq)},
             {L.picker, pk},
         };
         KernelPatcher::solveTable = table;
@@ -256,6 +258,7 @@ static void installPath() {
         ccdInstall(patcher);
         CHECK(gState == 1 && gOrg != nullptr);
         CHECK(gL.name == L.name && gPsets == 2);
+        CHECK(gTscHz == tscFreq && gRestMs == 1000 && gRestTicks == 16);
         CHECK(IOService::handler != nullptr && !strcmp(IOService::key, "AMDRyzenCoreRanking") && IOService::matching.references == 0);
 
         // Route refused (the error is what a failed patch leaves): not installed.
@@ -352,6 +355,7 @@ struct Machine {
         memset(gHome, 0, sizeof gHome); memset(gUsed, 0, sizeof gUsed); memset(gSeenPset, 0, sizeof gSeenPset);
         memset(gProcessor, 0, sizeof gProcessor); memset(gRankOf, 0, sizeof gRankOf); memset(gPrimaryOf, 0, sizeof gPrimaryOf);
         gRanked = 0; gBetterPset = nullptr; gRankOn = 1; gProcessorArray = array;
+        gTscHz = 3300000000ull; setRest(0);
         gOrg = fakeOrg; gGetThreadTask = fakeGetThreadTask; gCpuNumber = fakeCpuNumber;
         gKernelTask = kernelTaskObj.b; gState = 1; gPsets = 2; gMode = 1;
         resetCounters();
@@ -567,6 +571,109 @@ static void rankingSuite() {
     gRanked = 0; gProcessorArray = nullptr; gBetterPset = nullptr;
 }
 
+static void restSuite() {
+    Machine *m = new Machine;
+    Obj task, th, other;
+    const auto process = [&](int home) { makeTask(task, m->pset[home].b); makeThread(th, task); makeThread(other, task); };
+    // The process is awake on CCD 0, CCD 1 has been seen, and then CCD 0 fills up to `busy` cores.
+    const auto start = [&](int restMs, std::initializer_list<int> busy) {
+        delete m; m = new Machine;
+        setRest(restMs);
+        Obj seen; makeTask(seen, m->pset[1].b); makeThread(th, seen); m->place(th, 1);
+        process(0);
+        m->place(th, 0); m->place(other, 0);
+        m->busy(busy);
+    };
+
+    // 1000 ms at 3.3 GHz are 12.3 ticks: 13 whole ones, and one more for the tick already begun.
+    setRest(1000); CHECK(gRestTicks == 14);
+    setRest(100);  CHECK(gRestTicks == 3);
+    setRest(60000); CHECK(gRestTicks == 739);
+    setRest(0);    CHECK(gRestTicks == 0);
+
+    // Five of eight cores busy: a process that keeps waking up stays, one that rested goes, once, and all
+    // of its threads with it.
+    start(1000, {0, 1, 2, 3, 4});
+    for (int i = 0; i < 40; i++) { tick(13); CHECK(m->place(i & 1 ? th : other, 0) == 0); }
+    CHECK(stat("rested") == 0);
+    tick(14);
+    CHECK(m->place(th, 0, 10) == 1 && m->at == -1 && stat("rested") == 1);
+    CHECK(m->place(other, 0, 12) == 1 && stat("nohint") == 2);
+    tick(100);
+    CHECK(m->place(th, 1, 20) == 1 && m->at == 20 && stat("rested") == 1);
+    // And back when things are the other way round.
+    m->busy({8, 9, 10, 11, 12, 13, 14});
+    tick(100);
+    CHECK(m->place(th, 1, 20) == 0 && stat("rested") == 2);
+
+    // Half busy is not enough to leave, half idle is not enough to go to.
+    start(1000, {0, 1, 2, 3});
+    tick(20); CHECK(m->place(th, 0) == 0 && stat("rested") == 0);
+    m->busy({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11});
+    tick(20); CHECK(m->place(th, 0) == 0 && stat("rested") == 0);
+    m->busy({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10});
+    tick(20); CHECK(m->place(th, 0) == 1 && stat("rested") == 1);
+    // Nor to a CCD that went offline.
+    start(1000, {0, 1, 2, 3, 4});
+    put<int32_t>(m->pset[1], gL.psetOnlineCount, 0);
+    tick(20); CHECK(m->place(th, 0) == 0 && stat("rested") == 0);
+
+    // The time stamp counter starts again after S3: everything has rested.
+    tick(500);
+    start(1000, {0, 1, 2, 3, 4});
+    const unsigned long long before = fakeTsc;
+    fakeTsc = 0;
+    CHECK(m->place(th, 0) == 1 && stat("rested") == 1);
+    CHECK(m->place(other, 0) == 1 && stat("rested") == 1);
+    fakeTsc = before;
+
+    // The switch.
+    start(0, {0, 1, 2, 3, 4});
+    tick(100000); CHECK(m->place(th, 0) == 0 && stat("rested") == 0);
+    struct sysctl_req w = { (void *)1 };
+    for (int bad : { -1, 1, 99, 60001 }) { g_test_int_in = bad; CHECK(ccdRestSysctl(nullptr, nullptr, 0, &w) == EINVAL && gRestTicks == 0); }
+    g_test_int_in = 250; CHECK(ccdRestSysctl(nullptr, nullptr, 0, &w) == 0 && gRestMs == 250 && gRestTicks == 5);
+    tick(5); CHECK(m->place(th, 0) == 1 && stat("rested") == 1);
+    g_test_int_in = 0; CHECK(ccdRestSysctl(nullptr, nullptr, 0, &w) == 0 && gRestTicks == 0);
+
+    // Of several quiet CCDs, the most idle one. Three psets of eight cores.
+    start(1000, {0, 1, 2, 3, 4, 8, 9});
+    Obj third, seen;
+    memset(third.b, 0, sizeof third.b);
+    put<uint64_t>(third, gL.psetPrimaryMap, 0x5555ull << 32); put<uint64_t>(third, gL.psetRecommended, 0xffffull << 32);
+    put<uint64_t>(third, gL.psetIdleCpus, 0xfffcull << 32); put<uint32_t>(third, 0, 2); put<int32_t>(third, gL.psetOnlineCount, 16);
+    put<uint64_t>(node, gL.nodePsetMap, 0x7);
+    makeTask(seen, third.b); makeThread(other, seen);
+    orgReturn = third.b; orgHint = nullptr; ccdChooseStartingPset(node.b, other.b, nullptr);
+    tick(20);
+    orgReturn = m->pset[0].b;
+    CHECK(ccdChooseStartingPset(node.b, th.b, nullptr) == third.b && stat("rested") == 1);
+    m->busy({0, 1, 2, 3, 4});     // the second CCD has all eight now, the third seven
+    makeTask(task, m->pset[0].b); memset(gHome, 0, sizeof gHome); memset(gUsed, 0, sizeof gUsed);
+    ccdChooseStartingPset(node.b, th.b, nullptr);
+    tick(20);
+    CHECK(ccdChooseStartingPset(node.b, th.b, nullptr) == m->pset[1].b && stat("rested") == 2);
+    put<uint64_t>(node, gL.nodePsetMap, 0x3);
+
+    // With the ranking: a lone thread on the slower CCD goes to the better one while there is room, and
+    // leaves it after a rest when there is not.
+    delete m; m = new Machine; takeRanking(kRanks, 32); setRest(1000);
+    process(1); m->place(th, 1); tick();
+    CHECK(m->place(th, 1, 16) == 0 && m->at == 8 && stat("better") == 1);
+    m->busy({0, 1, 2, 3, 4});
+    tick(2); CHECK(m->place(th, 0, 8) == 0 && stat("rested") == 0);
+    tick(14); CHECK(m->place(th, 0, 8) == 1 && m->at == 16 && stat("rested") == 1);
+    tick(1); CHECK(m->place(th, 1, 16) == 1 && stat("better") == 1);
+    m->rest(~0u);
+    tick(1); CHECK(m->place(th, 1, 16) == 0 && stat("better") == 2);
+    // Without it only the rest counts.
+    gRankOn = 0;
+    m->busy({0, 1, 2, 3, 4});
+    tick(14); CHECK(m->place(th, 0, 8) == 1 && m->at == -1 && stat("rested") == 2);
+    delete m;
+    gRanked = 0; gProcessorArray = nullptr; gBetterPset = nullptr; gRankOn = 1;
+}
+
 int main() {
     installPath();
     layoutTables();
@@ -575,6 +682,7 @@ int main() {
         printf("-- %s\n", gL.name);
         runSuite();
         rankingSuite();
+        restSuite();
     }
     printf("%s (%d checks, %d failed)\n", failures ? "TESTS FAILED" : "TESTS OK", checks, failures);
     return failures != 0;
