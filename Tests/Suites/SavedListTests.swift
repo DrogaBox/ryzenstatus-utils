@@ -117,6 +117,13 @@ enum SavedListTests {
             suite.expect(aside.files.count == 1 && kept.range(of: Data(bytes)) != nil && kept.range(of: Data("First".utf8)) == nil,
                          "\(what) waits in a file, without the snippets that can be read")
         }
+        // It reads as minus infinity, which cannot be written back.
+        let huge = Data(#"[{"name":"Docs","destination":"x"},{"name":1,"size":-1e400}]"#.utf8)
+        let aside = SavedListAside(original: folder.appendingPathComponent("huge.json"))
+        let saved = SavedList.encode(CommandBarLinks.decode(huge), replacing: huge, aside: aside)
+        suite.expect(CommandBarLinks.decode(saved).map(\.name) == ["Docs"]
+                        && aside.files.first.flatMap { try? Data(contentsOf: $0) } == Data(#"[{"name":1,"size":-1e400}]"#.utf8),
+                     "an entry with a number out of range waits in a file too")
         suite.expect(TextSnippetSupport.decode(whole.dropLast(20)) == Array(list[0...1]), "a list cut short keeps what is whole")
     }
 
@@ -251,6 +258,20 @@ enum SavedListTests {
         let files = SavedListAside(original: store).files
         suite.expect(service.entries.isEmpty && files.count == 1 && (try? Data(contentsOf: files[0])) == old,
                      "one that cannot be read is kept before the preferences let it go")
+
+        // A folder that cannot be made at launch and can be made later.
+        let blocked = folder.appendingPathComponent("blocked")
+        try? Data().write(to: blocked)
+        let stuck = ClipboardHistoryService(storeURL: blocked.appendingPathComponent("ClipboardHistory.json"))
+        try? FileManager.default.removeItem(at: blocked)
+        stuck.clearRecent([:])
+        settle(stuck)
+        suite.expect(FileManager.default.fileExists(atPath: blocked.appendingPathComponent("ClipboardHistory.json").path)
+                        && defaults.data(forKey: key) == old, "and stays there when it could not be kept")
+        _ = ClipboardHistoryService(storeURL: blocked.appendingPathComponent("ClipboardHistory.json"))
+        let late = SavedListAside(original: blocked.appendingPathComponent("ClipboardHistory.json")).files
+        suite.expect(defaults.data(forKey: key) == nil && late.first.flatMap { try? Data(contentsOf: $0) } == old,
+                     "until the next launch keeps it")
 
         defaults.set(ClipboardHistoryEditing.encodedHistory([ClipboardHistoryEntry(text: "old")])?.data, forKey: key)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -31,7 +31,9 @@ enum SavedList {
         /// The JSON of each entry this version cannot read, untouched.
         var unreadable: [Any] = []
         /// The entries that are not even JSON, as they were found. Written back
-        /// among the others they would spoil the list, so they wait aside.
+        /// among the others they would spoil the list, so they wait aside. So
+        /// does one with a number too large to be written: it reads as
+        /// infinity, and asking for its JSON ends the app.
         var damaged: Data?
     }
 
@@ -44,8 +46,10 @@ enum SavedList {
               let entries = try? decoder.decode([Entry<Item>].self, from: data),
               raw.count == entries.count
         else { return salvage(type, from: data) }
-        return Reading(items: entries.compactMap(\.value),
-                       unreadable: zip(raw, entries).filter { $0.1.value == nil }.map(\.0))
+        let unreadable = zip(raw, entries).filter { $0.1.value == nil }.map(\.0)
+        guard unreadable.isEmpty || JSONSerialization.isValidJSONObject(unreadable)
+        else { return salvage(type, from: data) }
+        return Reading(items: entries.compactMap(\.value), unreadable: unreadable)
     }
 
     /// One wrong byte, or a file cut short, and the array is not JSON any
@@ -66,7 +70,8 @@ enum SavedList {
             if next == nil, piece.last == 0x5D { piece.removeLast() }
             if let item = try? decoder.decode(Item.self, from: piece) {
                 reading.items.append(item)
-            } else if let raw = (try? JSONSerialization.jsonObject(with: piece)) as? [String: Any] {
+            } else if let raw = (try? JSONSerialization.jsonObject(with: piece)) as? [String: Any],
+                      JSONSerialization.isValidJSONObject(raw) {
                 reading.unreadable.append(raw)
             } else {
                 damaged.append(piece)

@@ -1224,9 +1224,21 @@ final class ClipboardHistoryService: ObservableObject {
         // A file that is there and gives no list must not be written over.
         if saved == nil, historyAside?.takeOriginal() == true { reportHistoryAside() }
         if saved == nil, let legacy = UserDefaults.standard.data(forKey: DefaultsKey.clipboardHistoryEntries) {
-            migrateLegacyBlob = storeURL != nil
             saved = Self.decodedHistory(legacy)
-            if saved == nil, historyAside?.keep(legacy) == true { reportHistoryAside() }
+            // One that is neither read nor kept in a file stays where it is.
+            let kept = saved == nil && historyAside?.keep(legacy) == true
+            if kept { reportHistoryAside() }
+            migrateLegacyBlob = storeURL != nil && (saved != nil || kept)
+        }
+        // The file decoded and is the durable source. A legacy blob still
+        // around (a kill inside the migration window, or a downgrade
+        // round trip) would sit in the preferences plist forever. One that
+        // never could be read is kept in a file first.
+        if loadedFromFile, UserDefaults.standard.object(forKey: DefaultsKey.clipboardHistoryEntries) != nil {
+            let legacy = UserDefaults.standard.data(forKey: DefaultsKey.clipboardHistoryEntries) ?? Data()
+            if legacy.isEmpty || Self.decodedHistory(legacy) != nil || historyAside?.keep(legacy) == true {
+                UserDefaults.standard.removeObject(forKey: DefaultsKey.clipboardHistoryEntries)
+            }
         }
         let keptDamaged = saved?.damaged.flatMap { historyAside?.keep($0) } == true
         imagesSetAside = historyAside?.imageFiles ?? []
@@ -1236,13 +1248,6 @@ final class ClipboardHistoryService: ObservableObject {
         unreadableEntries = ClipboardUnreadableEntry.retained(unreadable, retentionDays: retentionDays)
         if !unreadable.isEmpty {
             Self.log.error("\(unreadable.count) saved copies cannot be read; \(self.unreadableEntries.count) kept")
-        }
-        if loadedFromFile,
-           UserDefaults.standard.object(forKey: DefaultsKey.clipboardHistoryEntries) != nil {
-            // The file decoded and is the durable source. A legacy blob still
-            // around (a kill inside the migration window, or a downgrade
-            // round trip) would sit in the preferences plist forever.
-            UserDefaults.standard.removeObject(forKey: DefaultsKey.clipboardHistoryEntries)
         }
         entries = ClipboardHistoryEntry.restoringUniqueIDs(saved.items)
         normalizeEntryOrder()
