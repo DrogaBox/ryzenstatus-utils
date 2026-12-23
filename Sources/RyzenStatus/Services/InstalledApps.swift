@@ -203,11 +203,13 @@ enum InstalledApps {
     /// `includeBundledApplications` adds the tools apps ship for people, for
     /// a search that should find them. Pickers that act on whole apps, such as
     /// the uninstaller's, leave them out. `roots` replaces the application
-    /// folders, so a test can walk a fixture instead of this Mac.
+    /// folders, so a test can walk a fixture instead of this Mac. `walks`
+    /// keeps the walk of those folders for a caller that asks again and again.
     static func installedApplications(includeSystemApplications: Bool = false,
                                       includeBundledApplications: Bool = false,
                                       spotlightPaths: [String] = [],
-                                      roots folders: [URL]? = nil) -> [InstalledApp] {
+                                      roots folders: [URL]? = nil,
+                                      walks: ApplicationWalks? = nil) -> [InstalledApp] {
         let fm = FileManager.default
         var roots = folders ?? [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
@@ -216,11 +218,52 @@ enum InstalledApps {
         if includeSystemApplications, folders == nil {
             roots.append(URL(fileURLWithPath: "/System/Applications", isDirectory: true))
         }
+        let request = ApplicationWalks.Request(roots: roots.map(\.path),
+                                               includeSystemApplications: includeSystemApplications,
+                                               includeBundledApplications: includeBundledApplications)
+        let walk = walks?.walk(for: request) { walkFolders(request, stamps: &$0) } ?? {
+            var unused: [ApplicationWalks.Stamp]?
+            return walkFolders(request, stamps: &unused)
+        }()
+        var seen = walk.seen
+        var apps = walk.apps
+
+        for path in applicationScanPaths(folderPaths: [],
+                                         spotlightPaths: spotlightPaths,
+                                         homeDirectory: NSHomeDirectory()) {
+            let url = URL(fileURLWithPath: path)
+            guard fm.fileExists(atPath: path),
+                  seen.insert(url.standardizedFileURL.path).inserted else { continue }
+            apps.append(app(at: url, fileManager: fm))
+            // A copy of Xcode kept in the home folder ships the same tools as
+            // one in an application folder.
+            guard includeBundledApplications else { continue }
+            for tool in bundledApplications(in: url, fileManager: fm)
+            where seen.insert(tool.resolvingSymlinksInPath().standardizedFileURL.path).inserted {
+                apps.append(app(at: tool, fileManager: fm))
+            }
+        }
+
+        return apps.sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
+    /// The application folders themselves, in the order they are found. With
+    /// `stamps`, every folder and app is stamped before it is read, so that a
+    /// change made meanwhile shows the next time the stamps are compared.
+    private static func walkFolders(_ request: ApplicationWalks.Request,
+                                    stamps: inout [ApplicationWalks.Stamp]?) -> ApplicationWalks.Walk {
+        let fm = FileManager.default
+        let includeSystemApplications = request.includeSystemApplications
+        let includeBundledApplications = request.includeBundledApplications
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey]
         var seen = Set<String>()
         var apps: [InstalledApp] = []
 
-        for root in roots where fm.fileExists(atPath: root.path) {
+        for root in request.roots.map({ URL(fileURLWithPath: $0, isDirectory: true) }) {
+            stamps?.append(.init(root.path))
+            guard fm.fileExists(atPath: root.path) else { continue }
             // Hidden entries are deliberately NOT skipped: the browser that
             // ships with macOS lives on the system volume and is exposed in
             // /Applications as a hidden symlink, so skipping them left it out
@@ -231,7 +274,20 @@ enum InstalledApps {
                 continue
             }
             for case let found as URL in enumerator {
-                guard found.pathExtension == "app" else { continue }
+                guard found.pathExtension == "app" else {
+                    if stamps != nil, found.hasDirectoryPath { stamps?.append(.init(found.path)) }
+                    continue
+                }
+                if stamps != nil {
+                    let contents = found.path + "/Contents"
+                    stamps?.append(.init(found.path))
+                    stamps?.append(.init(contents))
+                    stamps?.append(.init(contents + "/Info.plist"))
+                    if includeBundledApplications {
+                        stamps?.append(.init(contents + "/Applications"))
+                        stamps?.append(.init(contents + "/Developer/Applications"))
+                    }
+                }
                 let shipped = includeBundledApplications ? bundledApplications(in: found, fileManager: fm) : []
                 for url in [found] + shipped {
                     // A link's target decides whether the app is the system's:
@@ -255,25 +311,7 @@ enum InstalledApps {
             }
         }
 
-        for path in applicationScanPaths(folderPaths: [],
-                                         spotlightPaths: spotlightPaths,
-                                         homeDirectory: NSHomeDirectory()) {
-            let url = URL(fileURLWithPath: path)
-            guard fm.fileExists(atPath: path),
-                  seen.insert(url.standardizedFileURL.path).inserted else { continue }
-            apps.append(app(at: url, fileManager: fm))
-            // A copy of Xcode kept in the home folder ships the same tools as
-            // one in an application folder.
-            guard includeBundledApplications else { continue }
-            for tool in bundledApplications(in: url, fileManager: fm)
-            where seen.insert(tool.resolvingSymlinksInPath().standardizedFileURL.path).inserted {
-                apps.append(app(at: tool, fileManager: fm))
-            }
-        }
-
-        return apps.sorted {
-            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-        }
+        return ApplicationWalks.Walk(apps: apps, seen: seen)
     }
 
     /// Merges the normal Applications folders with shallow Spotlight results
@@ -410,6 +448,72 @@ enum InstalledApps {
 
         return deduplicatedAndFiltered(apps, excluding: excludedBundleIDs)
     }
+}
+
+/// The last walk of the application folders, kept until one of them changes.
+///
+/// A folder that holds games or plugins beside its apps makes that walk read
+/// tens of thousands of names, and the Command Bar wants the list at every
+/// opening. Asking each folder and each app whether it changed costs a small
+/// part of that. It is asked only when somebody wants the list, so nothing
+/// watches the folders in the meantime, and a new app shows at once.
+final class ApplicationWalks: @unchecked Sendable {
+    static let commandBar = ApplicationWalks()
+
+    struct Request: Equatable {
+        let roots: [String]
+        let includeSystemApplications: Bool
+        let includeBundledApplications: Bool
+    }
+
+    struct Walk {
+        let apps: [InstalledApps.InstalledApp]
+        /// The real paths behind `apps`, so that a second copy found
+        /// elsewhere can be told from the same app.
+        let seen: Set<String>
+    }
+
+    /// What a path was when it was read: the file behind it and its last
+    /// change. A folder changes when something in it comes, goes or is
+    /// renamed. A missing path has a stamp too, for the day it appears.
+    struct Stamp: Equatable {
+        let path: String
+        private(set) var inode: UInt64 = 0
+        private(set) var seconds = 0
+        private(set) var nanoseconds = 0
+
+        init(_ path: String) {
+            self.path = path
+            var info = stat()
+            guard stat(path, &info) == 0 else { return }
+            inode = info.st_ino
+            seconds = info.st_mtimespec.tv_sec
+            nanoseconds = info.st_mtimespec.tv_nsec
+        }
+    }
+
+    private let lock = NSLock()
+    private var kept: (request: Request, walk: Walk, stamps: [Stamp])?
+
+    /// The kept walk if nothing it read has changed, or a new one.
+    func walk(for request: Request, reading: (inout [Stamp]?) -> Walk) -> Walk {
+        if let kept = lock.withLock({ kept }), kept.request == request,
+           kept.stamps.allSatisfy({ $0 == Stamp($0.path) }) {
+            return kept.walk
+        }
+        let started = Int(Date().timeIntervalSince1970)
+        var stamps: [Stamp]? = []
+        let walk = reading(&stamps)
+        let read = stamps ?? []
+        // Some disks write the time of a change in whole seconds, so a second
+        // change right after the first one would look the same. While an app
+        // is being copied the walk is not kept.
+        let changing = read.contains { (started - 2...started + 60).contains($0.seconds) }
+        lock.withLock { kept = changing ? nil : (request, walk, read) }
+        return walk
+    }
+
+    func forget() { lock.withLock { kept = nil } }
 }
 
 /// How the uninstaller's app list is ordered. Size puts the biggest first;

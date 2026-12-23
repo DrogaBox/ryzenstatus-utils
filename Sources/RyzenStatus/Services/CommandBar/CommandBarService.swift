@@ -336,6 +336,7 @@ final class CommandBarService: ObservableObject {
             normalizedByID = [:]
             entriesByStableKey = [:]
             cachedApps = []
+            ApplicationWalks.commandBar.forget()
             uninstallableAppIDs = []
             pendingAppShortcut.cancel()
             windowsLoadedAt = nil
@@ -1613,9 +1614,7 @@ final class CommandBarService: ObservableObject {
                     let content = CommandBarService.uniqued(categoryContent(category, bar: bar))
                     let byID = Dictionary(content.map { ($0.id, $0) },
                                           uniquingKeysWith: { first, _ in first })
-                    let usage = CommandBarUsage.decode(
-                        UserDefaults.standard.string(forKey: DefaultsKey.commandBarUsage))
-                    let durableUsage = usage.filter { byID[$0.key]?.countsUsage == true }
+                    let durableUsage = usageCache.filter { byID[$0.key]?.countsUsage == true }
                     rows = CommandBarUsage.categoryIDs(usage: durableUsage,
                                                        available: content.map(\.id))
                         .compactMap { byID[$0] }
@@ -3168,7 +3167,8 @@ final class CommandBarService: ObservableObject {
             let apps = SpotlightNames.enriching(InstalledApps.installedApplications(
                 includeSystemApplications: true,
                 includeBundledApplications: true,
-                spotlightPaths: Self.spotlightApplicationPaths()))
+                spotlightPaths: Self.spotlightApplicationPaths(maximumAge: 60),
+                walks: .commandBar))
             // The uninstall browse offers only what the uninstaller will
             // take, and its check reads the disk for every app. The rule is
             // the same one the pickers run: `selection(for:)` is the gate.
@@ -3245,14 +3245,22 @@ final class CommandBarService: ObservableObject {
     /// Apps Spotlight finds in the home folder, which the bar lists beside the
     /// application folders. The uninstaller asks for the same paths, so a copy
     /// the bar still lists keeps its shortcut.
-    static func spotlightApplicationPaths() -> [String] {
-        let result = Shell.run(
-            "/usr/bin/mdfind",
-            ["-onlyin", NSHomeDirectory(),
-             "kMDItemContentType == 'com.apple.application-bundle'"])
-        guard result.status == 0 else { return [] }
-        return result.output.split(separator: "\n").map(String.init)
+    ///
+    /// Each question starts a process that takes about 0.2 s, so the bar takes
+    /// an answer up to `maximumAge` seconds old. Whoever lists the paths drops
+    /// the ones no longer on disk. The uninstaller always asks again.
+    static func spotlightApplicationPaths(maximumAge: TimeInterval = 0) -> [String] {
+        spotlightPaths.paths(now: ProcessInfo.processInfo.systemUptime, maximumAge: maximumAge) {
+            let result = Shell.run(
+                "/usr/bin/mdfind",
+                ["-onlyin", NSHomeDirectory(),
+                 "kMDItemContentType == 'com.apple.application-bundle'"])
+            guard result.status == 0 else { return nil }
+            return result.output.split(separator: "\n").map(String.init)
+        }
     }
+
+    private static let spotlightPaths = CommandBarSpotlightPaths()
 
     /// Open windows, listed away from the main thread because the walk asks
     /// Accessibility. Titles only exist with Screen Recording granted, so

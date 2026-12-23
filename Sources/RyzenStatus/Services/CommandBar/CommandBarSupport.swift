@@ -261,6 +261,10 @@ enum CommandBarSearch {
     /// title without a Han character gets nothing because romanizing it would
     /// only repeat the title.
     static func pinyinKeywords(_ title: String) -> String {
+        // The transform takes some 0.1 ms, and every app's title comes through
+        // here twice per opening. Han characters and their radicals all sit
+        // above this point, so most titles are done here.
+        guard title.unicodeScalars.contains(where: { $0.value >= 0x2E80 }) else { return "" }
         let romanized = NSMutableString(string: title)
         guard CFStringTransform(romanized, nil, kCFStringTransformMandarinLatin, false),
               romanized as String != title else { return "" }
@@ -1112,5 +1116,21 @@ enum CommandBarAppSort {
                 return ascending ? order == .orderedAscending : order == .orderedDescending
             }
         }
+    }
+}
+
+/// The last answer of a Spotlight question that starts a process, for a caller
+/// that takes one a few seconds old. A failure is never kept.
+final class CommandBarSpotlightPaths: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: (paths: [String], at: TimeInterval)?
+
+    func paths(now: TimeInterval, maximumAge: TimeInterval, ask: () -> [String]?) -> [String] {
+        if maximumAge > 0, let last = lock.withLock({ last }), (0..<maximumAge).contains(now - last.at) {
+            return last.paths
+        }
+        guard let paths = ask() else { return [] }
+        lock.withLock { last = (paths, now) }
+        return paths
     }
 }
