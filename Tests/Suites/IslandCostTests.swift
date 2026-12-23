@@ -19,6 +19,7 @@ enum IslandCostTests {
         fullMenuBarAtRest(suite)
         fileDrag(suite)
         dragOverlay(suite)
+        quickTogglesPanel(suite)
     }
 
     static func source(_ path: String) -> String {
@@ -335,5 +336,25 @@ enum IslandCostTests {
                      "a drag's overlay is not full screen for the island; a game's window still is")
         suite.expect(!raises(layer: dragging) && raises(layer: 25) && raises(layer: shielding),
                      "nor does it take the window switcher's keys away")
+    }
+
+    // MARK: The panel with the quick toggles on show
+
+    private static func quickTogglesPanel(_ suite: TestSuite) {
+        suite.expect(!PanelInteractionSupport.closesWhenAppLeavesFront(blocked: false, viewStartsOtherApps: true),
+                     "an app a quick toggle starts does not close the panel")
+        suite.expect(PanelInteractionSupport.closesWhenAppLeavesFront(blocked: false, viewStartsOtherApps: false)
+                        && !PanelInteractionSupport.closesWhenAppLeavesFront(blocked: true, viewStartsOtherApps: false),
+                     "everywhere else leaving the app closes it, unless something holds it")
+        let section = source("UI/MenuPanel/QuickTogglesSection.swift")
+        suite.expect(section.contains("viewStartsOtherApps = true") && !section.contains("viewKeepsPopoverOpen"),
+                     "the quick toggles never hold the panel against a click away")
+        suite.expect(source("App/AppDelegate.swift").contains("closesWhenAppLeavesFront(blocked: interaction.preventsPopoverDismissal"),
+                     "leaving the app asks that rule")
+        let toggles = source("Services/QuickTools/QuickTogglesService.swift")
+        let hold = toggles.range(of: "interaction.isPresentingPopoverModal = true")?.lowerBound
+        let ask = toggles.range(of: "guard NotchIslandAlert.run(alert")?.lowerBound
+        suite.expect(hold != nil && ask != nil && hold! < ask! && toggles.contains("defer { interaction.isPresentingPopoverModal = heldBefore }"),
+                     "the question about the Trash holds the panel while it is asked")
     }
 }

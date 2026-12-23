@@ -13,6 +13,10 @@ final class PanelInteractionState: ObservableObject {
     /// apps. This is one input to the close policy, not the policy itself.
     @Published var viewKeepsPopoverOpen = false
 
+    /// The view on show has actions that bring other apps to the front. The
+    /// panel stays when they do, and still closes on a click away.
+    var viewStartsOtherApps = false
+
     /// A SwiftUI alert or confirmation dialog is presented from the popover.
     /// Closing its parent window underneath the presentation can leave AppKit's
     /// modal state orphaned and make the next panel unresponsive.
