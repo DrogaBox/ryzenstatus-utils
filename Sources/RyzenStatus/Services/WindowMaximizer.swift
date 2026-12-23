@@ -24,8 +24,9 @@ final class WindowMaximizer: ObservableObject {
     /// Whether the press now down was taken from the app under the pointer, so
     /// its release is too. Under `pressLock`: the tap reads and writes it on
     /// the pointer thread, the main thread clears it when the tap goes. What
-    /// was pressed stays with the main thread, in the two above.
-    private var holdsPress = false
+    /// was pressed stays with the main thread, in the two above. Not private
+    /// for the tests, which press no button.
+    var holdsPress = false
     private let pressLock = NSLock()
     private var ownOriginalFrames: [Int: NSRect] = [:]
     private var originalFrames: [CGWindowID: AXFrame] = [:]
@@ -110,9 +111,12 @@ final class WindowMaximizer: ObservableObject {
     /// Runs on the pointer thread. A click anywhere but on a possible green
     /// button is settled here from the window server's list; only a press that
     /// may be ours waits for the main thread, and a release never does.
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            // The release of the press taken before may have gone by while the
+            // tap was off, and the next one belongs to a click of the app's.
+            pressLock.withLock { holdsPress = false }
             PointerTapQuestion.tell { [weak self] in self?.recoverDisabledTap() }
             return Unmanaged.passUnretained(event)
 
@@ -147,6 +151,8 @@ final class WindowMaximizer: ObservableObject {
         // Our own stop() is reported like a disable by the system. A tap
         // already let go of has nothing to recover.
         guard let tap else { return }
+        pendingClick = nil
+        pendingOwnWindow = nil
         if SessionActivity.shared.isActive, AXIsProcessTrusted() {
             CGEvent.tapEnable(tap: tap, enable: true)
         } else {
