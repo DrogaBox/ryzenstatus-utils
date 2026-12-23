@@ -21,8 +21,8 @@
 //  in all per turn (then that process waits kAppCooldownMs before it may take
 //  it again), and a client turned away with JA_BUSY gets the next turn
 //  (kAppTurnMs to come back for it). Only the owner's requests keep the block
-//  powered. A job that hangs the block still stops it for everybody until the
-//  next restart (gStuck): that is the state of the hardware, not of a client.
+//  powered. A job that hangs the block costs everybody the reset and, when it
+//  repeats, a rest of the decoder (block_ctl.hpp).
 //
 #include "jpeg_app.h"
 

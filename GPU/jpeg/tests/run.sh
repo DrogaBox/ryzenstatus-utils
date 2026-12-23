@@ -4,7 +4,8 @@
 #
 #   1. unit checks of kext/jpeg_cmds.hpp (frames, IB, layout, stream check), with sanitizers
 #   2. the door (kext/apps_handler.hpp), when the block is powered (kext/idle_logic.hpp), and
-#      the block on, off and across a sleep (kext/block_ctl.hpp) on a made-up card and driver
+#      the block on, off, across a sleep and after a job that hangs (kext/block_ctl.hpp) on a
+#      made-up card and driver
 #   3. the job frame against Apple's own queue_jpeg_decode_2_0_build_command, run from the KDK
 #      binary (KDK_HWLIBS)
 #   4. the decode IB against Mesa's own vcn_jpeg_build_decode_cmd, compiled from Mesa's source
@@ -51,7 +52,7 @@ grep -v '^PASS ' $B/power_test.txt || true
 print "$(grep -c '^PASS ' $B/power_test.txt) power give-back checks passed"
 $B/block_test > $B/block_test.txt || fails=$((fails + 1))
 grep '^FAIL' $B/block_test.txt || true
-print "$(grep -c '^ok ' $B/block_test.txt) checks of the block passed (on, off, sleep)"
+print "$(grep -c '^ok ' $B/block_test.txt) checks of the block passed (on, off, sleep, a job that hangs)"
 
 print "== 3. job frame against HWLibs' own command builder"
 if [[ -f $KDK_HWLIBS ]]; then

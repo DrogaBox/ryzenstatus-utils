@@ -46,15 +46,17 @@
 //  5. Sleep: before the Mac sleeps the block is stopped and its power given
 //     back, and nobody gets it until the Mac is awake again (block_ctl.hpp).
 //
-//  A job that does not finish (timeout) or writes past its picture marks the
-//  decoder stuck until the next restart: INFO says so, the plug-in refuses new
-//  sessions and VideoToolbox uses Apple's software decoder.
+//  A job that does not finish costs a reset of the block (block_ctl.hpp). When
+//  that repeats the decoder rests for a minute, and in the end until the next
+//  restart; a job that writes past its picture ends it at once. Meanwhile INFO
+//  says so, the plug-in refuses new sessions and VideoToolbox uses Apple's
+//  software decoder.
 //
 //  It never sends anything to the VCN decode queue.
 //
 //  State: the dictionary "VCNJpeg" on IOResources (ioreg -rd1 -c IOResources |
 //  grep -A12 VCNJpeg): State, Version, PoolBytes, Powered, Stuck, Jobs,
-//  PowerOns, Failures, Sleeps.
+//  PowerOns, Failures, Resets, Sleeps.
 //
 //  Boot args: -vcnjpegoff disables the plugin; vcnjpegpool=<MiB> sizes the
 //  block (8 to 128, default 128: a 48-megapixel 4:2:0 picture fits; a 4K 4:2:2
@@ -84,6 +86,7 @@
 #pragma clang diagnostic pop
 
 #include "code_find.hpp"
+#include "health_logic.hpp"
 #include "idle_logic.hpp"
 #include "jpeg_app.h"
 #include "jpeg_cmds.hpp"
@@ -137,9 +140,9 @@ using t_allocMem = void* (*)(void* cgs, uint64_t size, int32_t align,
 using t_releaseMem = uint64_t (*)(void* cgs, void* cpu, uint64_t size,
                                   uint32_t type, uint64_t gpuAddress,
                                   uint64_t handle);
-// ---- and of AMDRadeonX6000
-// ---------------------------------------------------- IOReturn
-// AMDRadeonX6000_AMDGraphicsAccelerator::sendPMCommand(this, void* args) 0x656c
+// ---- and of AMDRadeonX6000 ----
+// IOReturn AMDRadeonX6000_AMDGraphicsAccelerator::sendPMCommand(this,
+//     void* args) 0x656c
 using t_sendPM = uint32_t (*)(void* accelerator, void* args);
 // IOReturn AMDRadeonX6000_AMDAccelVideoContext::sendPMCommand(this, void* in,
 //     void* out, unsigned long long inSize, unsigned long long* outSize)
@@ -163,7 +166,11 @@ static t_sendPM fnSendPM = nullptr;
 // the jpeg_* functions the module's own tables must point to
 static mach_vm_address_t adrJpegCreateQueue = 0, adrJpegStartQueue = 0,
                          adrJpegStopQueue = 0, adrJpegQueryStatus = 0,
-                         adrQueueSubmit = 0, adrJpegSubmit = 0;
+                         adrQueueSubmit = 0, adrJpegSubmit = 0,
+                         adrQueueReset = 0, adrQueueIdle = 0;
+// queue_jpeg_decode_2_0_reset_queue and _wait_for_idle, called through the
+// queue
+using t_queueOp = uint32_t (*)(void* queue);
 
 static bool gResolved = false;       // every HWLibs function found and checked
 static bool gPowerResolved = false;  // and both of AMDRadeonX6000
@@ -180,7 +187,7 @@ static bool gStarted = false;  // the queue is started (notifyEngine start)
 static bool gGone = false;     // the driver went away while the lock was held:
                                // never touch it again
 static const char* gStateText = "starting";
-static uint32_t gPowerOns = 0, gFailures = 0, gSleeps = 0;
+static uint32_t gPowerOns = 0, gFailures = 0, gSleeps = 0, gResets = 0;
 static int gLogs = 0;
 static constexpr int kMaxLogs = 64;  // lines about failed jobs, so that a
                                      // broken stream cannot flood the log
@@ -220,7 +227,8 @@ static bool gDecodeResolved = false;
 static uint8_t* gPool = nullptr;  // CPU address of the block
 static uint64_t gPoolGpu = 0;
 static uint64_t gPoolHandle = 0;
-static bool gStuck = false;
+static bool gStuck = false;      // a job wrote past its picture
+static jhealth::Health gHealth;  // what the jobs that hung have cost
 static uint32_t gSeq = 0;
 static uint32_t gJobs = 0;
 static uint32_t gLoadedBytes = 0;  // padded size of the loaded JPEG
@@ -235,7 +243,7 @@ static thread_call_t gIdleCall = nullptr;
 static void publish(const char* state) {
   if (state != nullptr) gStateText = state;
   IOService* res = IOService::getResourceService();
-  OSDictionary* d = OSDictionary::withCapacity(9);
+  OSDictionary* d = OSDictionary::withCapacity(10);
   if (res == nullptr || d == nullptr) {
     if (d != nullptr) d->release();
     return;
@@ -258,20 +266,21 @@ static void publish(const char* state) {
   str("Version", xStringify(MODULE_VERSION));
   num("PoolBytes", gPool != nullptr ? gP.bytes : 0);
   d->setObject("Powered", gIdle.on ? kOSBooleanTrue : kOSBooleanFalse);
-  d->setObject("Stuck", gStuck ? kOSBooleanTrue : kOSBooleanFalse);
+  d->setObject("Stuck",
+               gStuck || gHealth.ended ? kOSBooleanTrue : kOSBooleanFalse);
   num("Jobs", gJobs);
   num("PowerOns", gPowerOns);
   num("Failures", gFailures);
+  num("Resets", gResets);
   num("Sleeps", gSleeps);
   res->setProperty("VCNJpeg", d);
   d->release();
 }
 
-// ---- the JPEG module's tables, read from memory
-// ------------------------------- Fills gJpegCtx. Every pointer is checked
-// before it is followed, and the module's function table has to point at the
-// jpeg_* functions resolved by symbol, which proves the layout before anything
-// is called through it.
+// ---- the JPEG module's tables, read from memory ----
+// Fills gJpegCtx. Every pointer is checked before it is followed, and the
+// module's function table has to point at the jpeg_* functions found, which
+// proves the layout before anything is called through it.
 static bool findJpegModule(void* ttl, bool quiet) {
   void* handle = rd<void*>(ttl, jl::kTtlHandle);
   void* ipi = handle != nullptr ? fnTtlGetIpi(handle) : nullptr;
@@ -299,6 +308,23 @@ static bool findJpegModule(void* ttl, bool quiet) {
   }
   gJpegCtx = ctx;
   return true;
+}
+
+// The JPEG queue, or null when its own reset and wait are not the checked ones.
+static void* jpegQueue() {
+  void* mgr = rd<void*>(gJpegCtx, jl::kCtxQueueMgr);
+  void* queue = rd<void*>(mgr, jl::kMgrDecodeQueue);
+  if (queue == nullptr ||
+      rd<mach_vm_address_t>(queue, jl::kQResetQueue) != adrQueueReset ||
+      rd<mach_vm_address_t>(queue, jl::kQWaitIdle) != adrQueueIdle)
+    return nullptr;
+  return queue;
+}
+// Whether the driver has the queue as started or the engine as running.
+static bool jpegEngineUp(void* queue) {
+  void* engine = rd<void*>(gJpegCtx, jl::kCtxEngine);
+  return (rd<uint32_t>(queue, jl::kQFlags) & 1) != 0 ||
+         rd<uint32_t>(engine, jl::kEngInit) != 0;
 }
 
 static uint32_t readReg(const jl::Reg& r) {
@@ -338,12 +364,14 @@ static void poolTake(void* ttl) {
       gP.bytes, gpu, gP.bitstreamCap - 128, gP.surfaceCap, gartUsed, gartSize);
 }
 
+static bool blockResting();            // block_ctl.hpp
+static void blockFailed(const char*);  // block_ctl.hpp
 static uint32_t decodeState() {
   uint32_t s = 0;
   if (gPool != nullptr) s |= jp::kStatePool;
   if (gCreated) s |= jp::kStateCreated;
   if (gStarted) s |= jp::kStateStarted;
-  if (gStuck) s |= jp::kStateStuck;
+  if (blockResting()) s |= jp::kStateStuck;
   if (gLoadedBytes != 0) s |= jp::kStateLoaded;
   if (gDecoded) s |= jp::kStateDecoded;
   return s;
@@ -391,7 +419,7 @@ static const char* statusText(uint32_t s) {
     case jp::Status::SubmitFailed:
       return "submitFrame failed";
     case jp::Status::Timeout:
-      return "timeout, decoder stuck";
+      return "timeout, block reset";
     case jp::Status::WrongValue:
       return "wrong value";
     case jp::Status::GuardDamaged:
@@ -496,7 +524,7 @@ static void decodeRun(uint32_t mode, uint32_t flags, jp::Result* r) {
   if (!done) {
     for (size_t i = 0; i < jp::kRegCount; i++)
       r->regs[i] = readReg(jl::kJobRegs[i]);
-    gStuck = true;
+    blockFailed("timeout");
     return finish(jp::Status::Timeout);
   }
   const uint8_t* guard = gPool + gP.guard;
@@ -507,6 +535,7 @@ static void decodeRun(uint32_t mode, uint32_t flags, jp::Result* r) {
     }
   }
   gDecoded = true;
+  jhealth::worked(gHealth);
   finish(jp::Status::Ok);
 }
 
@@ -630,6 +659,8 @@ static void idleFired(thread_call_param_t, thread_call_param_t) {
       idleArm(delay);
       break;
     case jidle::Tick::Nothing:
+      delay = blockRestTick();
+      if (delay != 0) idleArm(delay);
       break;
   }
   IOLockUnlock(gLock);
@@ -661,8 +692,9 @@ static IOReturn wrapVideoPM(void* self, void* in, void* out, uint64_t inSize,
 }
 
 // Takes the lock, or gives up after four seconds: a job holds it for at most
-// three (its timeout). If it is still held then, something is stuck inside the
-// driver, and neither a shutdown nor a sleep may wait for that.
+// three (its timeout), and taking a hung block down costs milliseconds. If it
+// is still held then, something is stuck inside the driver, and neither a
+// shutdown nor a sleep may wait for that.
 static bool lockWithLimit() {
   for (int i = 0; i < 400; i++) {
     if (IOLockTryLock(gLock)) return true;
@@ -785,12 +817,9 @@ static uint32_t wrapStopMM(void* ttl) {
     idleCancel();
     gIdle.armed = false;
     if (gCreated) {
-      if (gStarted) {
-        uint32_t rc =
-            fnNotifyEngine(ttl, jl::kQueueTypeJpegDecode, 0, jl::kEventStop);
-        if (rc != 0) say("teardown: queue stop returned 0x%x", rc);
-        gStarted = false;
-      }
+      if ((gStarted || gLeftUp) && !blockDown("teardown", gLeftUp))
+        say("teardown: the JPEG queue would not stop");
+      gStarted = false;
       if (gPool != nullptr && gJpegCtx != nullptr) {
         void* cgs = rd<void*>(gJpegCtx, jl::kCtxCgs);
         fnReleaseMem(cgs, gPool, gP.bytes, jl::kMemTypeRing, gPoolGpu,
@@ -809,7 +838,7 @@ static uint32_t wrapStopMM(void* ttl) {
     gLoadedBytes = gLoadPos = 0;
     gDecoded = false;
     appForget();
-    gStuck = false;
+    blockForget();
     gTtl = nullptr;
     gJpegCtx = nullptr;
     publish("driver stopped its video queues");
@@ -908,6 +937,8 @@ static void onHWLibsLoad(KernelPatcher& patcher, size_t index,
   fnAllocMem = codeAt<t_allocMem>(a[kJpegAllocMemory]);
   fnReleaseMem = codeAt<t_releaseMem>(a[kJpegReleaseMemory]);
   adrQueueSubmit = codeAt<mach_vm_address_t>(a[kQueueSubmitFrame]);
+  adrQueueReset = codeAt<mach_vm_address_t>(a[kQueueResetQueue]);
+  adrQueueIdle = codeAt<mach_vm_address_t>(a[kQueueWaitForIdle]);
   adrJpegSubmit = codeAt<mach_vm_address_t>(a[kJpegSubmitFrame]);
   gResolved = gDecodeResolved = true;
 

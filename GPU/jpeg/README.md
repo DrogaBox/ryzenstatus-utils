@@ -33,8 +33,12 @@ not changed.
 - Before the Mac sleeps the kext stops the queue and gives the power back, and nobody gets the
   decoder until the Mac is awake again. Apple's driver does not know about this queue, so a
   block left on would come back without its settings and no picture would ever finish.
-- A picture that does not finish within 3 s, or that writes past its buffer, stops the
-  decoder until the next restart. New sessions then go to Apple's software decoder.
+- When a picture does not finish within 3 s, the kext resets the block, stops its queue and
+  powers it down, as Linux does, and the next picture starts it again from nothing. Two in a
+  row without a good one between them rest the decoder for a minute; six within ten minutes of
+  each other stop it until the next restart. A picture that writes past its buffer stops it at
+  once. New sessions go to Apple's software decoder meanwhile. This was tested on a made-up
+  card only (`tests/block_test.cpp`): nobody hung a real one to try it.
 - When the driver loads, the kext finds every function it uses or relies on (47 of
   `AMDRadeonX6000HWLibs`, 5 of `AMDRadeonX6000`) by symbol, or by its code in macOS 14, whose
   HWLibs has none, and compares the whole code of each with what was read. A macOS update that

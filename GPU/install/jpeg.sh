@@ -209,7 +209,7 @@ conclude() {
   [[ -n $STALE_ON && $CAN_INSTALL -eq 1 ]] && update=" The kext on $STALE_ON is not the one in ${KEXT:h:t}: 'sudo install/jpeg.sh install' updates it."
   local blocked=""
   (( CAN_INSTALL )) || blocked=" The checks marked FAIL stop a new install."
-  if [[ $RUN_STATE == (ready*|decoding*) ]]; then
+  if [[ $RUN_STATE == (ready*|decoding*|paused*) ]]; then
     RESULT="working: VCNJpeg is $RUN_STATE. The JPEG plug-in (decoders.sh --jpeg) decodes on the GPU.$next$update$blocked"
     PENDING_REBOOT=$on_efi
   elif [[ -n $RUN_STATE ]]; then
