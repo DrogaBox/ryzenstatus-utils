@@ -408,15 +408,17 @@ enum RecorderSupport {
         case video, gif
     }
 
-    /// Video presets set bitrate ceilings; Small also halves the dimensions.
+    /// What the person picks when saving a video, from the smallest file to the
+    /// best picture. Each sets a bit rate ceiling. Small also halves the
+    /// dimensions, and Fast the frames of a recording made at 60 a second:
+    /// saving waits on the encoder, and half of the frames is half of its work.
     enum Quality: String, CaseIterable {
-        case small, balanced, high
+        case small, fast, balanced, high
 
         var outputScale: CGFloat {
             switch self {
             case .small: return 0.5
-            case .balanced: return 1
-            case .high: return 1
+            case .fast, .balanced, .high: return 1
             }
         }
 
@@ -424,7 +426,7 @@ enum RecorderSupport {
         var bitsPerPixel: Double {
             switch self {
             case .small: return 0.05
-            case .balanced: return 0.06
+            case .fast, .balanced: return 0.06
             case .high: return 0.09
             }
         }
@@ -433,7 +435,7 @@ enum RecorderSupport {
         /// still; the high preset keeps it short so scrubbing stays snappy.
         var keyframeSeconds: Double {
             switch self {
-            case .small, .balanced: return 10
+            case .small, .fast, .balanced: return 10
             case .high: return 2
             }
         }
@@ -443,12 +445,28 @@ enum RecorderSupport {
         Quality(rawValue: raw ?? "") ?? .balanced
     }
 
+    /// The most frames a second that Fast saves. Fewer frames and not fewer
+    /// pixels, so that small text stays as sharp as it was recorded.
+    static let fastFrameRate = 30
+
+    /// The rate a video is saved at from a recording made at `captured`.
+    static func exportFrameRate(captured: Int, quality: Quality) -> Int {
+        quality == .fast ? min(fastFrameRate, captured) : captured
+    }
+
+    /// How many more bits each frame gets in a video saved with fewer frames
+    /// than were captured: they are further apart, so more changes in each.
+    static func exportBitScale(captured: Int, saved: Int) -> Double {
+        saved < captured ? 1.5 : 1
+    }
+
     /// The encoder ceiling for a given output size, floored so a tiny area
     /// still gets a usable stream and capped so a full Retina display cannot
     /// ask for more than the media engine sustains.
-    static func averageBitRate(width: Int, height: Int, fps: Int, quality: Quality) -> Int {
+    static func averageBitRate(width: Int, height: Int, fps: Int, quality: Quality,
+                               scale: Double = 1) -> Int {
         let pixels = Double(max(1, width)) * Double(max(1, height))
-        let raw = pixels * Double(max(1, fps)) * quality.bitsPerPixel
+        let raw = pixels * Double(max(1, fps)) * quality.bitsPerPixel * scale
         return Int(min(max(raw, 800_000), 60_000_000).rounded())
     }
 

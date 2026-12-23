@@ -221,7 +221,8 @@ final class RecorderExporter {
                 bitRateScale: $0)
         }
         if sharingBitRateScale != nil, sharingPlan == nil { return .tooLargeForSharing }
-        let outputFrameRate = sharingPlan?.frameRate ?? frameRate
+        let outputFrameRate = sharingPlan?.frameRate
+            ?? RecorderSupport.exportFrameRate(captured: frameRate, quality: document.resolvedQuality)
         let outputScale: CGFloat
         if let sharingPlan {
             outputScale = min(1, min(sharingPlan.size.width / max(1, fullCanvas.width),
@@ -232,11 +233,13 @@ final class RecorderExporter {
 
         // The export preset is folded into the canvas the composer draws, so
         // the background is rendered at the size it ships at instead of being
-        // resampled afterwards.
+        // resampled afterwards. The pointer and the zoom are worked out at the
+        // rate of the recording, as in the preview, so a file with fewer
+        // frames shows what the preview showed at the moments it keeps.
         let plan = RecorderComposer.makePlan(document: document,
                                              track: track,
                                              sourceSize: sourceSize,
-                                             frameRate: outputFrameRate,
+                                             frameRate: frameRate,
                                              duration: duration,
                                              outputScale: outputScale)
         let composer = plan.map { RecorderComposer(plan: $0) }
@@ -308,6 +311,7 @@ final class RecorderExporter {
             }, for: {
                 Self.videoSettings(size: outputSize,
                                    frameRate: outputFrameRate,
+                                   capturedFrameRate: frameRate,
                                    quality: document.resolvedQuality,
                                    codec: $0)
             })
@@ -464,15 +468,15 @@ final class RecorderExporter {
 
     static func videoSettings(size: CGSize,
                               frameRate: Int,
+                              capturedFrameRate: Int? = nil,
                               quality: RecorderSupport.Quality,
                               codec: AVVideoCodecType) -> [String: Any] {
         let width = Int(size.width)
         let height = Int(size.height)
         var compression: [String: Any] = [
-            AVVideoAverageBitRateKey: RecorderSupport.averageBitRate(width: width,
-                                                                     height: height,
-                                                                     fps: frameRate,
-                                                                     quality: quality),
+            AVVideoAverageBitRateKey: RecorderSupport.averageBitRate(
+                width: width, height: height, fps: frameRate, quality: quality,
+                scale: RecorderSupport.exportBitScale(captured: capturedFrameRate ?? frameRate, saved: frameRate)),
             AVVideoExpectedSourceFrameRateKey: frameRate,
             AVVideoMaxKeyFrameIntervalDurationKey: quality.keyframeSeconds,
             AVVideoAllowFrameReorderingKey: false,
