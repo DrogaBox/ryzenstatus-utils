@@ -3,7 +3,8 @@
 # jpeg/build.sh tests first.
 #
 #   1. unit checks of kext/jpeg_cmds.hpp (frames, IB, layout, stream check), with sanitizers
-#   2. the door (kext/apps_handler.hpp) and when the block is powered (kext/idle_logic.hpp)
+#   2. the door (kext/apps_handler.hpp), when the block is powered (kext/idle_logic.hpp), and
+#      the block on, off and across a sleep (kext/block_ctl.hpp) on a made-up card and driver
 #   3. the job frame against Apple's own queue_jpeg_decode_2_0_build_command, run from the KDK
 #      binary (KDK_HWLIBS)
 #   4. the decode IB against Mesa's own vcn_jpeg_build_decode_cmd, compiled from Mesa's source
@@ -22,7 +23,7 @@ KDK_HWLIBS=${KDK_HWLIBS:-$KDK/System/Library/Extensions/AMDRadeonX6000HWServices
 KDK_X6000=${KDK_X6000:-$KDK/System/Library/Extensions/AMDRadeonX6000.kext/Contents/MacOS/AMDRadeonX6000}
 MESA_DIR=${MESA_DIR:-}
 FFMPEG=${FFMPEG:-$(command -v ffmpeg || true)}
-[[ -x $B/cmds_test && -x $B/apps_test && -x $B/power_test ]] || { print "run jpeg/build.sh tests first"; exit 1; }
+[[ -x $B/cmds_test && -x $B/apps_test && -x $B/power_test && -x $B/block_test ]] || { print "run jpeg/build.sh tests first"; exit 1; }
 fails=0 skips=0
 say() { print -r -- "$1 $2"; [[ $1 == ok ]] || fails=$((fails + 1)); }
 skip() { print -r -- "skip $1"; skips=$((skips + 1)); }
@@ -48,6 +49,9 @@ fi
 $B/power_test > $B/power_test.txt || fails=$((fails + 1))
 grep -v '^PASS ' $B/power_test.txt || true
 print "$(grep -c '^PASS ' $B/power_test.txt) power give-back checks passed"
+$B/block_test > $B/block_test.txt || fails=$((fails + 1))
+grep '^FAIL' $B/block_test.txt || true
+print "$(grep -c '^ok ' $B/block_test.txt) checks of the block passed (on, off, sleep)"
 
 print "== 3. job frame against HWLibs' own command builder"
 if [[ -f $KDK_HWLIBS ]]; then

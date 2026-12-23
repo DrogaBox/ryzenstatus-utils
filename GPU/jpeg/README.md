@@ -29,6 +29,9 @@ not changed.
 - The block is powered only while pictures arrive. The first one asks PowerPlay for it the
   way the driver asks for a VCN session, and starts the queue. Two seconds after the last
   picture the kext stops the queue and gives the power back.
+- Before the Mac sleeps the kext stops the queue and gives the power back, and nobody gets the
+  decoder until the Mac is awake again. Apple's driver does not know about this queue, so a
+  block left on would come back without its settings and no picture would ever finish.
 - A picture that does not finish within 3 s, or that writes past its buffer, stops the
   decoder until the next restart. New sessions then go to Apple's software decoder.
 - When the driver loads, the kext checks the UUID of `AMDRadeonX6000HWLibs` and of
@@ -43,8 +46,8 @@ ioreg -rd1 -c IOResources | grep VCNJpeg
 ```
 
 `State` is `ready, block off` when it is waiting for pictures, `decoding, block on` while it
-works, and `off: <reason>` or `stuck: ...` when it does not decode. `Jobs`, `PowerOns` and
-`Failures` count since boot.
+works, and `off: <reason>` or `stuck: ...` when it does not decode. `Jobs`, `PowerOns`,
+`Failures` and `Sleeps` count since boot.
 
 ## Install
 

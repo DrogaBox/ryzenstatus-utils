@@ -6,11 +6,12 @@
 //  appCopyIn(kernel dst, user src, bytes) and appCopyOut(user dst, kernel src,
 //  bytes), true on success (copyin/copyout in the kext); appTouch() (a request
 //  of a client arrived: the idle timer starts over) and appBlockOn() (power the
-//  block and start its queue if it is not yet; false = it cannot be); and the
-//  decoder's globals and functions (gPool, gP, gLayout, gStream, gResult,
-//  gDecoded, gLoadedBytes, gLoadPos, gJobs, gDecodeResolved, gCreated, nowMs,
-//  decodeState, decodeAccept, decodeRun, logResult); appCaller() (the pid of
-//  the process making the request: proc_selfpid in the kext).
+//  block and start its queue if it is not yet; false = it cannot be);
+//  appAsleep() (true from just before the Mac sleeps until it is awake again);
+//  and the decoder's globals and functions (gPool, gP, gLayout, gStream,
+//  gResult, gDecoded, gLoadedBytes, gLoadPos, gJobs, gDecodeResolved, gCreated,
+//  nowMs, decodeState, decodeAccept, decodeRun, logResult); appCaller() (the
+//  pid of the process making the request: proc_selfpid in the kext).
 //
 //  Who may use it: VideoToolbox runs the plug-in inside whatever program
 //  decodes Motion JPEG (VTDecoderXPCService, AVFoundation apps, avconvert, the
@@ -170,6 +171,11 @@ static uint32_t appHandle(void* self, const uint8_t* in, uint32_t inSize,
   }
   if (!gDecodeResolved || gPool == nullptr || !gCreated)
     return done(JA_NOT_READY, 0, 0);
+  // Nobody takes the decoder across a sleep. Busy, not an error: the plug-in
+  // asks again for a second, and a session is not lost for it.
+  if (appAsleep() &&
+      (rq.op == JA_OP_LOAD_USER || (rq.op == JA_OP_LOAD && rq.arg0 == 0)))
+    return done(JA_BUSY, 0, 0);
   switch (rq.op) {
     case JA_OP_LOAD: {
       uint32_t piece = inSize - static_cast<uint32_t>(sizeof(rq));

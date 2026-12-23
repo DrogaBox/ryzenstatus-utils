@@ -45,6 +45,9 @@
 //     client (idle_logic.hpp, a thread_call) stop the queue and give the power
 //     back; the next picture starts both again.
 //
+//  5. Sleep: before the Mac sleeps the block is stopped and its power given
+//     back, and nobody gets it until the Mac is awake again (block_ctl.hpp).
+//
 //  A job that does not finish (timeout) or writes past its picture marks the
 //  decoder stuck until the next restart: INFO says so, the plug-in refuses new
 //  sessions and VideoToolbox uses Apple's software decoder.
@@ -53,7 +56,7 @@
 //
 //  State: the dictionary "VCNJpeg" on IOResources (ioreg -rd1 -c IOResources |
 //  grep -A12 VCNJpeg): State, Version, Build, PoolBytes, Powered, Stuck, Jobs,
-//  PowerOns, Failures.
+//  PowerOns, Failures, Sleeps.
 //
 //  Boot args: -vcnjpegoff disables the plugin; vcnjpegpool=<MiB> sizes the
 //  block (8 to 128, default 128: a 48-megapixel 4:2:0 picture fits; a 4K 4:2:2
@@ -61,7 +64,9 @@
 //
 #include <IOKit/IOLib.h>
 #include <IOKit/IOLocks.h>
+#include <IOKit/IOMessage.h>
 #include <IOKit/IOService.h>
+#include <IOKit/pwr_mgt/RootDomain.h>
 #include <kern/clock.h>
 #include <kern/thread_call.h>
 #include <libkern/c++/OSDictionary.h>
@@ -179,7 +184,7 @@ constexpr size_t kNone = ~static_cast<size_t>(0);
 static const char* gBuildText = "not seen yet";
 static size_t gHWLibsBuild = kNone;
 static size_t gX6000Build = kNone;
-static uint32_t gPowerOns = 0, gFailures = 0;
+static uint32_t gPowerOns = 0, gFailures = 0, gSleeps = 0;
 static int gLogs = 0;
 static constexpr int kMaxLogs = 64;  // lines about failed jobs, so that a
                                      // broken stream cannot flood the log
@@ -235,7 +240,7 @@ static thread_call_t gIdleCall = nullptr;
 static void publish(const char* state) {
   if (state != nullptr) gStateText = state;
   IOService* res = IOService::getResourceService();
-  OSDictionary* d = OSDictionary::withCapacity(9);
+  OSDictionary* d = OSDictionary::withCapacity(10);
   if (res == nullptr || d == nullptr) {
     if (d != nullptr) d->release();
     return;
@@ -263,6 +268,7 @@ static void publish(const char* state) {
   num("Jobs", gJobs);
   num("PowerOns", gPowerOns);
   num("Failures", gFailures);
+  num("Sleeps", gSleeps);
   res->setProperty("VCNJpeg", d);
   d->release();
 }
@@ -634,49 +640,10 @@ static void idleArm(uint64_t delayMs) {
   thread_call_enter_delayed(gIdleCall, deadline);
 }
 
-// Stops the queue, then gives the power back (Linux's order); both are tried
-// whatever the other returned. Lock held.
-static void blockOff(const char* why) {
-  if (!gIdle.on) return;
-  gIdle.on = false;
-  if (gStarted) {
-    uint32_t rc =
-        findJpegModule(gTtl, true)
-            ? fnNotifyEngine(gTtl, jl::kQueueTypeJpegDecode, 0, jl::kEventStop)
-            : 0xffffffffu;
-    if (rc != 0) say("%s: queue stop returned 0x%x", why, rc);
-    gStarted = false;
-  }
-  powerGiveBack(why);
-  publish(gStuck ? "stuck: no more jobs until the next restart"
-                 : "ready, block off");
+static void idleCancel() {
+  if (gIdleCall != nullptr) thread_call_cancel(gIdleCall);
 }
-
-// Powers the block and starts its queue, unless it is on already. Lock held.
-static bool blockOn() {
-  if (gIdle.on) return true;
-  if (gGone || gStuck || !gPowerResolved || !gCreated || gTtl == nullptr ||
-      !findJpegModule(gTtl, true))
-    return false;
-  if (!powerAsk()) {
-    powerGiveBack("power request failed");
-    gFailures++;
-    return false;
-  }
-  uint32_t rc =
-      fnNotifyEngine(gTtl, jl::kQueueTypeJpegDecode, 0, jl::kEventStart);
-  gStarted = true;  // even on failure, so that blockOff sends the stop
-  gIdle.on = true;
-  gPowerOns++;
-  if (rc != 0) {
-    say("queue start returned 0x%x: decoder stuck until the next restart", rc);
-    gStuck = true;
-    blockOff("failed start");
-    return false;
-  }
-  publish("decoding, block on");
-  return true;
-}
+#include "block_ctl.hpp"
 
 static void idleFired(thread_call_param_t, thread_call_param_t) {
   IOLockLock(gLock);
@@ -710,6 +677,7 @@ static void appTouch() { idleArm(jidle::touch(gIdle, nowMs())); }
 // sendPMCommand runs in the thread of the process that called the selector.
 static uint32_t appCaller() { return static_cast<uint32_t>(proc_selfpid()); }
 static bool appBlockOn() { return blockOn(); }
+static bool appAsleep() { return blockAsleep(); }
 #include "apps_handler.hpp"
 
 static IOReturn wrapVideoPM(void* self, void* in, void* out, uint64_t inSize,
@@ -721,6 +689,48 @@ static IOReturn wrapVideoPM(void* self, void* in, void* out, uint64_t inSize,
   bool ok = !gGone && appEntry(self, in, inSize, out, outSize);
   IOLockUnlock(gLock);
   return ok ? kIOReturnSuccess : kIOReturnBadArgument;
+}
+
+// Takes the lock, or gives up after four seconds: a job holds it for at most
+// three (its timeout). If it is still held then, something is stuck inside the
+// driver, and neither a shutdown nor a sleep may wait for that.
+static bool lockWithLimit() {
+  for (int i = 0; i < 400; i++) {
+    if (IOLockTryLock(gLock)) return true;
+    IOSleep(10);
+  }
+  return false;
+}
+
+// ---- sleep and wake
+// -------------------------------------------------------- Called by the power
+// management root domain, on its own thread. "Will sleep" arrives before any
+// driver loses power and the sleep goes on when this returns; "has powered on"
+// after every driver is back. A sleep that is called off sends the second too.
+static IONotifier* gSleepNotifier = nullptr;
+
+static IOReturn powerEvent(void*, void*, UInt32 type, IOService*, void*,
+                           vm_size_t) {
+  if (type == kIOMessageSystemWillSleep) {
+    blockSleepBegins();
+    if (lockWithLimit()) {
+      blockSleep();
+      IOLockUnlock(gLock);
+    } else {
+      SYSLOG("vcnjpeg", "sleep: the decoder is still busy, block left on");
+    }
+  } else if (type == kIOMessageSystemHasPoweredOn ||
+             type == kIOMessageSystemWillNotSleep) {
+    if (blockAsleep()) {
+      if (lockWithLimit()) {
+        blockWake();
+        IOLockUnlock(gLock);
+      } else {
+        SYSLOG("vcnjpeg", "wake: the decoder is still busy, left asleep");
+      }
+    }
+  }
+  return kIOReturnSuccess;
 }
 
 // ---- driver start and stop
@@ -738,6 +748,11 @@ static void onTtlReady(void* ttl, uint32_t result) {
   }
   if (ttl == nullptr || result != 0) {
     publish("off: Apple's video queues failed to start");
+    return;
+  }
+  if (gSleepNotifier == nullptr) {
+    // the block would go through a sleep unannounced (block_ctl.hpp)
+    publish("off: no sleep notification");
     return;
   }
   gTtl = ttl;
@@ -774,6 +789,10 @@ static void onTtlReady(void* ttl, uint32_t result) {
 
 static uint32_t wrapStartMM(void* ttl) {
   uint32_t result = orgStartMM(ttl);
+  // The power management root domain exists by now; it may not when Lilu starts
+  // its plug-ins.
+  if (gSleepNotifier == nullptr)
+    gSleepNotifier = registerPrioritySleepWakeInterest(powerEvent, nullptr);
   IOLockLock(gLock);
   onTtlReady(ttl, result);
   IOLockUnlock(gLock);
@@ -786,19 +805,15 @@ static uint32_t wrapStartMM(void* ttl) {
 // call Apple uses for its queues. After that nothing here points into the
 // driver any more.
 static uint32_t wrapStopMM(void* ttl) {
-  // A job can hold the lock for up to 3 s (its timeout). If it is still held
-  // after that, something is stuck inside the driver: the shutdown must not
-  // wait for it. The JPEG queue is then left as it is, and the plugin never
+  // Without the lock the JPEG queue is left as it is, and the plugin never
   // touches the driver again (gGone).
-  bool locked = false;
-  for (int i = 0; i < 400 && !(locked = IOLockTryLock(gLock)); i++) IOSleep(10);
-  if (!locked) {
+  if (!lockWithLimit()) {
     __atomic_store_n(&gGone, true, __ATOMIC_SEQ_CST);
     SYSLOG("vcnjpeg", "teardown: the decoder is still busy, JPEG queue left");
     return orgStopMM(ttl);
   }
   if (ttl != nullptr && ttl == gTtl) {
-    if (gIdleCall != nullptr) thread_call_cancel(gIdleCall);
+    idleCancel();
     gIdle.armed = false;
     if (gCreated) {
       if (gStarted) {
@@ -912,10 +927,12 @@ static void onX6000Load(KernelPatcher& patcher, size_t index,
   }
   gX6000Build = x;
   gBuildText = build.build;
-  mach_vm_address_t send = resolve(patcher, index, address, size,
-                                   build.powerFunctions[hwx::kSendPMCommand], false);
-  mach_vm_address_t door = resolve(patcher, index, address, size,
-                                   build.appsFunctions[hwx::kVideoSendPM], false);
+  mach_vm_address_t send =
+      resolve(patcher, index, address, size,
+              build.powerFunctions[hwx::kSendPMCommand], false);
+  mach_vm_address_t door =
+      resolve(patcher, index, address, size,
+              build.appsFunctions[hwx::kVideoSendPM], false);
   if (send == 0 || door == 0) {
     publish("off: an AMDRadeonX6000 function did not match the studied build");
     return;
@@ -954,8 +971,8 @@ static void onHWLibsLoad(KernelPatcher& patcher, size_t index,
   if (gX6000Build == kNone) gBuildText = build.builds;
   mach_vm_address_t a[hwx::kCount]{};
   for (size_t i = 0; i < hwx::kCount; i++) {
-    a[i] =
-        resolve(patcher, index, address, size, build.functions[i], build.stripped);
+    a[i] = resolve(patcher, index, address, size, build.functions[i],
+                   build.stripped);
     if (a[i] == 0) {
       publish("off: a HWLibs function did not match the studied build");
       return;

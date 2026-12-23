@@ -127,6 +127,8 @@ static void advance(uint64_t ms) {
 // The pid of the process making the request (proc_selfpid in the kext).
 static uint32_t gCaller = 100;
 static uint32_t appCaller() { return gCaller; }
+static bool gSleeping = false;
+static bool appAsleep() { return gSleeping; }
 #include "apps_handler.hpp"
 
 static int fails = 0;
@@ -473,6 +475,20 @@ int main(int argc, char** argv) {
         call(A, request(JA_OP_LOAD, off, total, d.data(), d.size()), JA_MAX_IO);
     return x.ok ? x.head.status : 99u;
   };
+  // ---- the Mac sleeps ----
+  gSleeping = true;
+  CHECK(piece(0, 64, 64) == JA_BUSY &&
+            call(A, request(JA_OP_LOAD_USER, 0x1000, 64), JA_MAX_IO)
+                    .head.status == JA_BUSY &&
+            gAppOwner == nullptr,
+        "from just before a sleep nobody gets the decoder: LOAD is told to "
+        "wait");
+  CHECK(call(A, request(JA_OP_INFO), JA_MAX_IO).head.status == JA_OK,
+        "INFO still answers, so a session may open");
+  gSleeping = false;
+  CHECK(load(A, jpeg) == JA_OK, "and gets it again after the wake");
+  call(A, request(JA_OP_RELEASE), JA_MAX_IO);
+
   CHECK(piece(0, 100, 0) == JA_BAD_REQUEST,
         "LOAD with no data is a bad request");
   CHECK(piece(0, 0, 10) == JA_BAD_REQUEST,
