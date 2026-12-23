@@ -14,7 +14,11 @@ import VideoToolbox
 /// video block is shared with the whole Mac, and a test that hangs it takes the
 /// Mac down with it.
 enum RecorderFixtures {
-    enum Failure: Error { case write, dropped, read, hardware }
+    enum Failure: Error {
+        case write, dropped, read, hardware
+        /// This Mac (a virtual one, for example) has no codec on the processor.
+        case noSoftwareCodec
+    }
 
     static func software(_ codec: AVVideoCodecType = .h264) -> RecorderVideoEncoding {
         RecorderVideoEncoding(codec: codec, softwareOnly: true)
@@ -29,7 +33,7 @@ enum RecorderFixtures {
             codecType: codec == .hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264,
             encoderSpecification: RecorderVideoEncoding.softwareSpecification as CFDictionary,
             imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil,
-            compressionSessionOut: &session) == noErr, let session else { throw Failure.hardware }
+            compressionSessionOut: &session) == noErr, let session else { throw Failure.noSoftwareCodec }
         defer { VTCompressionSessionInvalidate(session) }
         var value: CFTypeRef?
         let status = withUnsafeMutablePointer(to: &value) {
@@ -37,7 +41,7 @@ enum RecorderFixtures {
                                   allocator: nil, valueOut: $0)
         }
         // An encoder with no such property is a software one.
-        guard status != noErr || (value as? Bool) != true else { throw Failure.hardware }
+        guard status != noErr || (value as? Bool) != true else { throw Failure.noSoftwareCodec }
     }
 
     static let width = 320
@@ -57,11 +61,16 @@ enum RecorderFixtures {
 
     /// Runs async checks from a suite, which is called on the main thread. The
     /// main run loop turns meanwhile, because the code under test may use it.
-    static func wait(_ suite: TestSuite, _ what: String, seconds: TimeInterval = 120,
+    /// The time is for a slow Mac with two or three cores. Without a codec on
+    /// the processor the checks are left out and it is said: they never go to
+    /// the graphics card instead.
+    static func wait(_ suite: TestSuite, _ what: String, seconds: TimeInterval = 300,
                      _ body: @escaping @Sendable () async throws -> Void) {
         let done = DispatchSemaphore(value: 0)
         Task.detached {
-            do { try await body() } catch { suite.expect(false, "\(what): \(error)") }
+            do { try await body() } catch Failure.noSoftwareCodec {
+                print("  \(what): left out, this Mac has no codec on the processor")
+            } catch { suite.expect(false, "\(what): \(error)") }
             done.signal()
         }
         let deadline = Date(timeIntervalSinceNow: seconds)
@@ -257,14 +266,14 @@ enum RecorderFixtures {
             ] as CFDictionary,
             imageBufferAttributes: [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA] as CFDictionary,
             outputCallback: nil, decompressionSessionOut: &session) == noErr, let session
-        else { throw Failure.read }
+        else { throw Failure.noSoftwareCodec }
         defer { VTDecompressionSessionInvalidate(session) }
         var hardware: CFTypeRef?
         let status = withUnsafeMutablePointer(to: &hardware) {
             VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
                                   allocator: nil, valueOut: $0)
         }
-        guard status != noErr || (hardware as? Bool) != true else { throw Failure.hardware }
+        guard status != noErr || (hardware as? Bool) != true else { throw Failure.noSoftwareCodec }
 
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
