@@ -267,6 +267,7 @@ sensors_twice() {
 check "the sensors kext and commands build twice to the same bytes, with no local path inside" sensors_twice
 check "the sensors' decisions" sensors/build/tests/pmlogtest
 check "the GPU control's decisions" sensors/build/tests/controltest
+check "what gpucontrol hold asks of the kext" sensors/build/tests/tooltest
 sensors_hold() {
   sensors/build/tests/holdtest > decode/build/tests/holdtest.txt 2>&1 ||
     { grep -A3 FAIL decode/build/tests/holdtest.txt; return 1; }

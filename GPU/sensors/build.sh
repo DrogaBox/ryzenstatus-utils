@@ -6,7 +6,7 @@
 #
 #   sensors/build.sh            the kext and the commands
 #   sensors/build.sh tests      also the test programs (sensors/build/tests/pmlogtest, controltest,
-#                               holdtest)
+#                               holdtest, tooltest)
 #
 # The kext needs the Command Line Tools, Lilu.kext (DEBUG build) and MacKernelSDK:
 # tools/bootstrap.sh fetches pinned copies into deps/; to use your own, export LILU_KEXT
@@ -45,6 +45,10 @@ if [[ ${1:-} == tests ]]; then
     -fno-sanitize-recover=undefined -I$HERE/kext $HERE/tests/pmlogtest.cpp -o $B/tests/pmlogtest
   xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -fno-sanitize-recover=undefined -I$HERE/kext $HERE/tests/controltest.cpp -o $B/tests/controltest
+  # tooltest is gpucontrol itself with a pretend kext in place of IOKit.
+  xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -I$HERE/kext $HERE/tests/tooltest.cpp \
+    -framework CoreFoundation -o $B/tests/tooltest
   # holdtest runs kern_control.cpp itself. The kernel headers it asks for are one line each that
   # includes the simulated kernel, and its code is a library of its own so a check can start it again.
   H=$OBJ/hold
