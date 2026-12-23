@@ -323,7 +323,7 @@ one exact build. The exception is tied to the build, not to the program or the f
 
 The list is written when the kext is built (`decode/loader/build.sh`), from three places:
 the plug-ins in `decode/build/`, the published releases in
-`decode/loader/released-builds.txt` (none yet), and any bundle named on the command line.
+`decode/loader/released-builds.txt`, and any bundle named on the command line.
 That is why the kext and the plug-ins must come from the same build: a plug-in with one
 changed byte has a new hash, and an older kext refuses it.
 

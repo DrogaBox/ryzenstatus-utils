@@ -207,6 +207,14 @@ check "decoder sessions release the driver once, also after failures and a stuck
 check "sessiontest-vp9 notices when those two rules, or the quiet close after a stuck command, are broken (4 damaged builds)" ./decode/tests/mutants.sh
 
 step "decoders: loader kext"
+rc=0
+released=$(python3 -I decode/loader/released_builds.py) || rc=$?
+if (( rc == 2 )); then
+  skip "the plug-ins of the published releases" "$released"
+else
+  released_builds() { print -r -- $released; return $rc; }
+  check "the kext accepts the plug-ins of every published release" released_builds
+fi
 check "the kext's decisions" decode/build/tests/loadertest
 if [[ -f deps/Lilu.kext/Contents/Resources/Library/plugin_start.cpp || -n ${LILU_KEXT:-} ]]; then
   loader_twice() {

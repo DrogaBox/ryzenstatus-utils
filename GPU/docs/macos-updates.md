@@ -206,9 +206,10 @@ Then:
 
 - rebuild VCNVTLoader (`decode/loader/build.sh`) so that it lists the new plug-ins, and
   ship the two together;
-- when a release is published, add the `CDHash` of both of its plug-ins to
-  `decode/loader/released-builds.txt`, so a later kext still accepts them (no release has
-  been published yet);
+- when a release is published, add the `CDHash` of its plug-ins to
+  `decode/loader/released-builds.txt`, so a later kext still accepts them.
+  `decode/loader/released_builds.py` reads the packages of the release tags and prints the
+  lines that are missing;
 - whoever signs the plug-ins with their own certificate authority signs the new ones.
 
 ### The encoding fix: per-build tables

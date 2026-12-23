@@ -61,7 +61,8 @@ plug-ins refuses yours.
 
 To also allow bundles from somewhere else, name them:
 `decode/loader/build.sh /path/AV1VCNDecoder.bundle`. Builds of published releases are
-listed in `released-builds.txt` and are always allowed.
+listed in `released-builds.txt` and are always allowed, so a new kext next to the plug-ins of an
+older release still works.
 
 ## Install
 

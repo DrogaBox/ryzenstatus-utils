@@ -1,8 +1,10 @@
 # Plug-in builds of published releases that VCNVTLoader lets through, besides the ones in
 # decode/build/. One per line: the 40 hex digits `codesign -dvvv <bundle>` prints as CDHash,
-# then a label. Add both plug-ins of a release when it is published, so a newer kext still
-# accepts the plug-ins of the release before it.
-# Take a line out when that build should no longer load, for example after a security fix.
+# then a label. Add the plug-ins of a release when it is published, so a newer kext still
+# accepts the plug-ins of the release before it: released_builds.py, in this folder, prints
+# the lines that are missing, and the tests run it.
+# Put a # in front of a line when that build should no longer load, for example after a
+# security fix.
 # Labels may hold letters, digits, spaces, dots, dashes and underscores.
 #
 ffffe68c454cd2c2f55e263f0f6a06a6033480d0 AV1VCNDecoder 0.3.3 RyzenStatus 1.86.0 and 1.87.0
@@ -11,3 +13,37 @@ ffffe68c454cd2c2f55e263f0f6a06a6033480d0 AV1VCNDecoder 0.3.3 RyzenStatus 1.86.0 
 f64f35a1093a7ff9563711686b052de17d6bbf49 VP9VCNDecoder 0.3.3 vcn-video-decoders release 1.1.2
 3daeca674282e13c54d739e33039cf250ea1728b AV1VCNDecoder 0.3.5 vcn-video-decoders release 1.1.3
 292427e5d9d2133763092fe0e24e2fb9ad925eac VP9VCNDecoder 0.3.5 vcn-video-decoders release 1.1.3
+9cb3ca154a563da6d2e886c0c8571bc75f55bd9e AV1VCNDecoder 0.3.4 RyzenStatus 1.88.0
+1e19f809c987f15aa604ac6f00afdb46b931b918 VP9VCNDecoder 0.3.4 RyzenStatus 1.88.0
+23b67586bb14d05a22fe77e50ddf95d0c60c4bd7 AV1VCNDecoder 0.3.5 RyzenStatus 1.89.0
+e2488e82eb378cedd205674761da43ece2d78bee VP9VCNDecoder 0.3.5 RyzenStatus 1.89.0
+0f0750e970c2143021e7907c6edd742992ab169c AV1VCNDecoder 0.3.7 RyzenStatus 1.90.0
+df7e864fcdad724cc78e27fc41dcd439ca09e764 JPEGVCNDecoder 0.3.7 RyzenStatus 1.90.0
+97287b67e13669da6283a4e27f4fc0b2729e76d7 MPEG2VCNDecoder 0.3.7 RyzenStatus 1.90.0
+c456a37aab4a2bdff9c3df1c0cbb5cdb33281c3d MPEG4VCNDecoder 0.3.7 RyzenStatus 1.90.0
+b0c5d54dd96b74a70ec974ade18e6aa835de0f82 VC1VCNDecoder 0.3.7 RyzenStatus 1.90.0
+ed2ff2a218736e6d382daf7270891326363153d4 VP9VCNDecoder 0.3.7 RyzenStatus 1.90.0
+29a1fa2deea5557036ca77b7616f95a1e824fe0b AV1VCNDecoder 0.3.9 RyzenStatus 1.90.1 to 1.91.0
+88a406f671f3eab43d409b763666c47ebaf30ec9 JPEGVCNDecoder 0.3.9 RyzenStatus 1.90.1 to 1.91.0
+85127b5f18355db342ad5e130edbb3f25e2f3536 MPEG2VCNDecoder 0.3.9 RyzenStatus 1.90.1 to 1.91.0
+e85263519579cc9ca15f6cb24af13e8125388d01 MPEG4VCNDecoder 0.3.9 RyzenStatus 1.90.1 to 1.91.0
+119bfba4872c1b9319ef241f6469f0eed896be33 VC1VCNDecoder 0.3.9 RyzenStatus 1.90.1 to 1.91.0
+314b98b5eef8858951522bebe3b03eb7d6d20abd VP9VCNDecoder 0.3.9 RyzenStatus 1.90.1 to 1.91.0
+ce45a5eee087a874efdb6877b91eada857c45d3e AV1VCNDecoder 0.3.11 RyzenStatus 1.91.1 to 1.95.7
+8983cff417c4b63c5ec6a2d848a3234dd6ca5303 JPEGVCNDecoder 0.3.11 RyzenStatus 1.91.1 to 1.95.7
+3927dd46ee20cbca5123c68be8d3fb32b7c00dd2 MPEG2VCNDecoder 0.3.11 RyzenStatus 1.91.1 to 1.95.7
+7498d46459128f48ab5a3267a57950008da117c2 MPEG4VCNDecoder 0.3.11 RyzenStatus 1.91.1 to 1.95.7
+52f7552a5d23019b594fa4d85f65c0f82c6aee4b VC1VCNDecoder 0.3.11 RyzenStatus 1.91.1 to 1.95.7
+6d29184965b9cb51e9bef7ff6394860dcaf1ad41 VP9VCNDecoder 0.3.11 RyzenStatus 1.91.1 to 1.95.7
+b9c427cd307f1a155fdb4b0def2100adbe03ca02 AV1VCNDecoder 0.3.12 RyzenStatus 1.95.8
+8cd138f24e9a94061bcd57ec3ccf079b35c258e4 JPEGVCNDecoder 0.3.12 RyzenStatus 1.95.8
+bfd2eb8a6b344a1665149cd98498970fc6a7fe45 MPEG2VCNDecoder 0.3.12 RyzenStatus 1.95.8
+97d51c265007d48d68e1218f20c8dad52cd4d9ca MPEG4VCNDecoder 0.3.12 RyzenStatus 1.95.8
+b15fdcc06e3f0e9edc24d14b872f9dbc98d52b31 VC1VCNDecoder 0.3.12 RyzenStatus 1.95.8
+be0365524e53e359d56c2b3e4ca482e31bbec97a VP9VCNDecoder 0.3.12 RyzenStatus 1.95.8
+e7d9814d3e03b89b2bf71597f12e6d8c2171cd73 AV1VCNDecoder 0.3.13 RyzenStatus 1.95.9
+9c959d2010218aea39e627a18c1000109cd89234 JPEGVCNDecoder 0.3.13 RyzenStatus 1.95.9
+7fa4b78d57db72ecab3ec9048529290b80617e7d MPEG2VCNDecoder 0.3.13 RyzenStatus 1.95.9
+21e1d4988b341c77b59fc392ee7baf33aa602ba8 MPEG4VCNDecoder 0.3.13 RyzenStatus 1.95.9
+0c252c43dba87f037059b973e85436bf08e16cea VC1VCNDecoder 0.3.13 RyzenStatus 1.95.9
+a6355efaac2bdfd61a504f948f8fa073765b6d03 VP9VCNDecoder 0.3.13 RyzenStatus 1.95.9
