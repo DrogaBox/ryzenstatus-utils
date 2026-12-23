@@ -14,6 +14,9 @@ enum IslandCostTests {
         overviewEvents(suite)
         overviewUnavailable(suite)
         dockRestarts(suite)
+        fullMenuBar(suite)
+        itemsBesideTheCamera(suite)
+        fullMenuBarAtRest(suite)
     }
 
     static func source(_ path: String) -> String {
@@ -215,5 +218,79 @@ enum IslandCostTests {
         suite.expect(!events.observing && dock.live == 0, "an answer from a Dock that is gone is dropped")
         island.invalidate()
         suite.expect(dock.exitWatches == 0, "no process stays watched")
+    }
+
+    // MARK: A menu bar that is always full
+
+    private static let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    private static let pill = CGRect(x: 620, y: 876, width: 200, height: 24)
+
+    private static func yields(_ pointer: CGPoint, to items: [CGRect], yielding: Bool = false, pressed: Bool = false,
+                               cutout: CGRect? = nil) -> Bool {
+        NotchMenuBarLayout.yieldsToStatusItem(
+            pointer: pointer, footprint: pill,
+            covering: NotchMenuBarLayout.coveringStatusItems(pill, statusItems: items, cutout: cutout),
+            cutout: cutout, yielding: yielding, pressed: pressed, screenTop: screen.maxY)
+    }
+
+    /// The island steps aside for the item under the pointer, not for one
+    /// that only lies below it: a full bar would keep it away for good.
+    private static func fullMenuBar(_ suite: TestSuite) {
+        let items = stride(from: CGFloat(500), to: 940, by: 30).map { CGRect(x: $0, y: 876, width: 30, height: 24) }
+        suite.expect(!yields(CGPoint(x: 720, y: 400), to: items), "a full menu bar leaves the island in place with the pointer away")
+        suite.expect(!yields(CGPoint(x: 520, y: 888), to: items), "nor does an item beside it move it, with the pointer there")
+        suite.expect(yields(CGPoint(x: 720, y: 888), to: items), "the item under the pointer gets its place")
+        suite.expect(yields(CGPoint(x: 720, y: 900), to: items), "up to the top row of the screen")
+        suite.expect(!yields(CGPoint(x: 720, y: 912), to: items), "a pointer on the display above is not on this bar")
+        suite.expect(!yields(CGPoint(x: 720, y: 888), to: []), "with nothing below the island stays under the pointer")
+
+        let one = [CGRect(x: 800, y: 876, width: 50, height: 24)]
+        suite.expect(!yields(CGPoint(x: 797, y: 888), to: one) && yields(CGPoint(x: 797, y: 888), to: one, yielding: true),
+                     "once aside it waits for the pointer to clear the item's edge")
+        suite.expect(yields(CGPoint(x: 845, y: 888), to: one, yielding: true)
+                        && !yields(CGPoint(x: 860, y: 888), to: one, yielding: true),
+                     "it stays aside along the whole item and comes back past it")
+        suite.expect(yields(CGPoint(x: 720, y: 300), to: one, yielding: true, pressed: true)
+                        && !yields(CGPoint(x: 720, y: 300), to: one, yielding: true),
+                     "a menu or a drag that began there keeps it aside until the button is up")
+        suite.expect(!yields(CGPoint(x: 720, y: 300), to: one, pressed: true), "a press elsewhere moves nothing")
+    }
+
+    private static func itemsBesideTheCamera(_ suite: TestSuite) {
+        let cutout = CGRect(x: 660, y: 870, width: 120, height: 30)
+        func covering(_ item: CGRect) -> Bool {
+            !NotchMenuBarLayout.coveringStatusItems(pill, statusItems: [item], cutout: cutout).isEmpty
+        }
+        suite.expect(!covering(CGRect(x: 700, y: 876, width: 30, height: 24)), "an item behind the camera has nothing to click")
+        suite.expect(!covering(CGRect(x: 751, y: 876, width: 30, height: 24)), "nor has a point of one showing beside it")
+        suite.expect(covering(CGRect(x: 770, y: 876, width: 30, height: 24)), "an item under a wing has")
+        suite.expect(yields(CGPoint(x: 790, y: 888), to: [CGRect(x: 770, y: 876, width: 30, height: 24)], cutout: cutout)
+                        && !yields(CGPoint(x: 775, y: 888), to: [CGRect(x: 770, y: 876, width: 30, height: 24)], cutout: cutout),
+                     "and gets its place where the wing covers it, not where the camera does")
+        let simulated = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0)
+        suite.expect(simulated.restingCutout == nil, "without a camera the whole island can step aside")
+    }
+
+    /// The check of what lies below the island, and the pointer it follows,
+    /// end with the pointer gone, whatever the bar still holds.
+    private static func fullMenuBarAtRest(_ suite: TestSuite) {
+        let service = source("Services/Notch/NotchService.swift")
+        func body(_ start: String) -> String {
+            guard let from = service.range(of: start),
+                  let end = service.range(of: "\n    }\n", range: from.upperBound..<service.endIndex) else { return "" }
+            return String(service[from.lowerBound..<end.upperBound])
+        }
+        suite.expect(body("private func updateStatusItemOverlap()").contains("NotchMenuBarLayout.yieldsToStatusItem("),
+                     "where the pointer is decides whether the island steps aside")
+        suite.expect(body("private func readStatusItemOverlap()")
+                        .contains("if !inside, !statusItemOverlap {\n            stopStatusItemOverlapMonitoring()"),
+                     "a full bar does not keep the window list timer running with the pointer away")
+        suite.expect(body("private func stopStatusItemOverlapMonitoring()").contains("syncStatusItemPointerMonitoring()"),
+                     "nor the pointer followed")
+        let following = body("private func syncStatusItemPointerMonitoring()")
+        suite.expect(following.contains("guard running, !suspended, followingItem || inside,"),
+                     "the pointer is followed only while it is on the island or on the item it left to")
+        suite.expect([".leftMouseUp", ".rightMouseUp", ".otherMouseUp"].allSatisfy(following.contains),
+                     "the end of a drag brings the island back without waiting for a move")
     }
 }
