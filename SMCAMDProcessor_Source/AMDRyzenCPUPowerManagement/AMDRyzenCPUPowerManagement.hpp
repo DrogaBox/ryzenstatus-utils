@@ -5,6 +5,7 @@
 #include "Headers/LegacyHeaders/LegacyIOService.h"
 
 #include <math.h>
+#include <IOKit/acpi/IOACPIPlatformDevice.h>
 #include <IOKit/pci/IOPCIDevice.h>
 #include <IOKit/IOTimerEventSource.h>
 #include <IOKit/IOMemoryDescriptor.h>
@@ -30,6 +31,7 @@
 #include "SuperIO/ISSuperIONCT67XXFamily.hpp"
 #include "SuperIO/ISSuperIOIT86XXEFamily.hpp"
 #include "SuperIO/FanHandover.hpp"
+#include "SuperIO/AsusEC.hpp"
 #include "AMDGPU.hpp"
 #include "FirmwareBoard.hpp"
 
@@ -231,6 +233,31 @@ public:
 
     void fetchOEMBaseBoardInfo();
     static bool readFirmwareBoard(char *vendor, char *name);
+
+    // Sensors of the board's embedded controller (SuperIO/AsusEC.hpp), read
+    // by a thread of their own and only while somebody calls selector 108.
+    // Everything here is null on a board that is not in AsusEC's list.
+    enum BoardECState : uint32_t {
+        kBOARD_EC_NONE = 0,         // not a board with a known controller
+        kBOARD_EC_READY = 1,
+        kBOARD_EC_SWITCHED_OFF = 2, // boot-arg -amdnoec
+        kBOARD_EC_NOT_FOUND = 3,    // the firmware's own methods are not there
+        kBOARD_EC_SILENT = 4,       // it stopped answering
+    };
+    struct BoardECReading {
+        char     name[16];
+        int32_t  value;
+        uint32_t unit;              // AsusEC::Unit
+        uint32_t status;            // AsusEC::Status
+        uint32_t ageMs;             // 0xFFFFFFFF = never read
+    };
+    static_assert(sizeof(BoardECReading) == 32, "selector 108 layout");
+    static constexpr uint64_t kBOARD_EC_DEMAND_MS = 10000;
+    void initBoardEC();
+    void suspendBoardEC();
+    void resumeBoardEC();
+    void releaseBoardEC();
+    uint32_t copyBoardEC(BoardECReading (&out)[AsusEC::kCOUNT]);
 
     // Fan telemetry (tachometers + control mode) is re-read from the Super
     // I/O at most once per kFAN_TELEMETRY_MIN_INTERVAL_MS, from the sensor
@@ -1039,6 +1066,19 @@ private:
     IOWorkLoop *workLoop {nullptr};
     IOTimerEventSource *timerEvent_main {nullptr};
     IOTimerEventSource *timerEvent_tempe {nullptr};
+
+    bool findBoardEC();
+    void boardECPass(IOTimerEventSource *sender);
+    AsusEC boardEC;                         // the worker's, except while it is suspended
+    IOWorkLoop *boardECLoop {nullptr};
+    IOTimerEventSource *boardECTimer {nullptr};
+    IOACPIPlatformDevice *boardECDevice {nullptr};  // AMW0, whose lock and methods these are
+    IOLock *boardECLock {nullptr};          // the fields below
+    BoardECState boardECState {kBOARD_EC_NONE};
+    AsusEC::Reading boardECReadings[AsusEC::kCOUNT] {};
+    uint64_t boardECDemandMs {0};
+    bool boardECArmed {false};
+    bool boardECSuspended {false};
 
     bool serviceInitialized = false;
 

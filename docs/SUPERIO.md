@@ -450,6 +450,82 @@ The probe logs one line for each input:
 /usr/bin/log show --last boot --predicate 'eventMessage CONTAINS "board temperature"'
 ```
 
+## The board's embedded controller (kext 3.48.0)
+
+Some ASUS boards have a second chip with sensors the Super I/O does not see,
+the embedded controller. On a ROG Crosshair VII Hero it has the speed of the
+AIO pump header, the current of the CPU's VRM, the VRM, chipset and `T_Sensor`
+temperatures, and the water header (in, out and flow). `SuperIO/AsusEC.hpp`
+reads them and never writes any.
+
+**The controller is the firmware's**, so the driver reads it the way the
+firmware's own ACPI method `AMW0.UPEC` does:
+
+- the same two pairs of ports. `0x62`/`0x66` is the ACPI embedded controller
+  protocol, `0x68`/`0x6C` the same with the commands `0x90` and `0x91`;
+- the ACPI global lock around the whole pass. Inside macOS that lock keeps
+  other ACPI code out. It does not reach System Management Mode: Apple's ACPI
+  driver never sets the lock word the firmware shares, so `UPEC` run by macOS
+  would have no more than this either;
+- one byte is ever written, the bank of the next read, and bank 0 stays
+  selected at the end.
+
+Calling `UPEC` instead would be simpler, but it reaches the first pair through
+the ACPI device `EC0`, which macOS has no driver for on a desktop, and reads
+`0xFF` there.
+
+| Sensor | Port | Bank, register | Unit | How sure |
+|---|---|---|---|---|
+| AIO pump | `0x68` | 0, `0xB6` `0xB7` | rpm | read by `UPEC` only |
+| CPU current | `0x62` | 0, `0xF4` | A | read by `UPEC`, same in Linux |
+| VRM | `0x62` | 0, `0x3E` | C | read by `UPEC`, same in Linux |
+| Chipset | `0x62` | 0, `0x3A` | C | read by `UPEC`, same in Linux |
+| `T_Sensor` | `0x62` | 0, `0x3D` | C | read by `UPEC`, same in Linux |
+| Water in, out | `0x68` | 1, `0x0D` and `0x0B` | C | read by `UPEC`, same registers in Linux |
+| Water flow | `0x68` | 0, `0xB4` `0xB5` | not stated | read by `UPEC`; Linux shows it as rpm |
+
+The table comes from the DSDT inside the BIOS images 5901 and 6102, where the
+method is the same, and the names from the firmware's own list of sensors.
+Linux is the X470 table of `asus-ec-sensors`, whose list of boards has no
+Crosshair VII Hero. An empty temperature header
+is expected to read 216, which is out of range and gives "no reading".
+
+**Which boards.** Only the ones in `AsusEC::knownBoard()`, by the exact names
+in SMBIOS, and only when the firmware has `UPEC`, `REC1`, `REC2` and `WECB`.
+On any other board nothing is created or touched. The Wi-Fi version of the
+Crosshair VII Hero is another BIOS and has not been compared. With Apple's
+`AppleACPIEC` loaded the first pair of ports is left alone.
+
+**When it is read.** Never at rest. Selector 108 returns what the last pass
+left, starts a pass if none is planned, and the passes stop 10 s after the last
+call. They run every 2 s on a work loop of their own, never on the sensor timer
+or in the caller, and the temperatures only in every third. Every wait has a
+limit, and ten failures in a row end the reading until the next restart. The
+boot argument `-amdnoec` keeps it off.
+
+**Selector 108**, read only, no privilege: 32 bytes for each sensor, in the
+order of the table. Name (16 bytes), value (int32), unit (uint32: 1 C, 2 rpm, 3
+A, 4 flow), status (uint32: 0 no reading, 1 valid, 2 reads 0 and has not turned
+since boot, most likely nothing connected) and age in ms (uint32, `0xFFFFFFFF`
+never read). Scalar 0 is 1 while it reads, 2 with `-amdnoec`, 3 when the
+firmware lacks the methods, 4 when the controller stopped answering.
+`kIOReturnNoDevice` means the board is not in the list. A pump that stops after
+it has turned is a valid 0.
+
+`Tools/board-sensors.py` prints them. Not tried on the hardware when this was
+written: compare the pump, VRM and chipset with the BIOS screen first.
+
+### The board's name
+
+The driver takes it from OpenCore's `oem-board` variable, which exists only with
+bit 3 of `ExposeSensitiveData`. Without it, and with `UpdateSMBIOSMode=Custom`,
+the firmware's own SMBIOS tables are still where they were and the device tree
+points to them (`FirmwareBoard.hpp`). The log says which board was found:
+
+```sh
+/usr/bin/log show --last boot --predicate 'eventMessage BEGINSWITH "MB: "'
+```
+
 ## NCT6687D on MSI boards (kext 3.44.0)
 
 MSI's AMD boards from B450 to X870 (MAG B550 TOMAHAWK, B550-A PRO, X570 and

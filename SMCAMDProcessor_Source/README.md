@@ -25,6 +25,7 @@ A third, optional kext lives here too: **`AMDCCDScheduler.kext`** (0.3.1, in `AM
 ### Telemetry
 - Package and per-core power (RAPL, MSR `0xC001029A` per core), per-core effective clocks and C0 share, package and per-CCD temperatures, SVI2 voltages where available, and the SMU PM table (socket power, peak temperature, fabric and memory clocks, per-core CC6 residency) on the table versions with a known layout.
 - Motherboard temperature from the Super I/O chip, for any app that reads SMC keys (`Tm0P`, and `Te0D` in RyzenStatus), and every temperature input of the chip by name through selector 107. Values that make no sense are left out (3.47.0).
+- AIO pump speed, CPU current, VRM, chipset and `T_Sensor` temperatures and the water header of the ROG Crosshair VII Hero, which only the board's embedded controller has, through selector 108. Read the way the BIOS reads them, under the ACPI global lock, and only while an app asks. No other board is touched (3.48.0). See [docs/SUPERIO.md](../docs/SUPERIO.md).
 - Interrupt-context work never touches the FPU; a checker (`Tools/check-kext-fpu.py`) verifies the built binary.
 
 ### Fans
@@ -74,6 +75,7 @@ The prebuilt pair ships inside every RyzenStatus release, in the disk image and 
 - **`amdcstate=1`**: forbids deep idle (CC6).
 - **`-amdnoidle`**: leaves the idle loop to macOS (`hlt` only), for troubleshooting.
 - **`amdwakecore=1`**: starts with the wake choice used until 3.46 (`debug.amd_wake_core`).
+- **`-amdnoec`**: leaves the embedded controller of ASUS boards alone.
 - **`amdpp1ratio=<percent>`**: on Zen 1 and Zen 2, sets the P1 state as a percentage of P0 (80 by default).
 - **`-amdpdbg`**: verbose driver logging, for troubleshooting.
 

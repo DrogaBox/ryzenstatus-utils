@@ -143,6 +143,7 @@ void AMDRyzenCPUPowerManagement::free(){
     // Mapped or probed early in start(); stop() has already cleared both on
     // the normal path.
     releaseAcpiCppc();
+    releaseBoardEC();
     if (superIO) { delete superIO; superIO = nullptr; }
     if (pciConfigLock)   { IOSimpleLockFree(pciConfigLock);   pciConfigLock = nullptr; }
     if (superIOLock)     { IOLockFree(superIOLock);           superIOLock = nullptr; }
@@ -897,6 +898,7 @@ bool AMDRyzenCPUPowerManagement::start(IOService *provider){
     gpuTempC = 0.0f;
     gpuTempOwner = nullptr;
 
+    initBoardEC();
     initWorkLoop();
 
     PMinit();
@@ -922,6 +924,7 @@ void AMDRyzenCPUPowerManagement::stop(IOService *provider){
         if (timerEvent_tempe) workLoop->removeEventSource(timerEvent_tempe);
     }
     serviceInitialized = false;
+    suspendBoardEC();
 
     // 3. release() and null each timer
     if (timerEvent_main)  { timerEvent_main->release();  timerEvent_main = nullptr; }
@@ -1020,6 +1023,7 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
         IOLog("AMDRyzenCPUPowerManagement::setPowerState preparing for sleep\n");
         wentToSleep = true;
         stopWorkLoop();
+        suspendBoardEC();
         suspendFans("sleep");
         forgetSMUSettingsForSleep();
     } else if (1 == powerStateOrdinal && wentToSleep) {
@@ -1029,6 +1033,7 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
         if (workLoop) {
             resumeWorkLoop();
         }
+        resumeBoardEC();
     }
 
     return kIOPMAckImplied;
@@ -1039,6 +1044,7 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
 // duty; the fans go back while the chip is still ours.
 void AMDRyzenCPUPowerManagement::systemWillShutdown(IOOptionBits specifier) {
     stopWorkLoop();
+    suspendBoardEC();
     suspendFans("shutdown");
     IOService::systemWillShutdown(specifier);
 }
@@ -1157,6 +1163,163 @@ void AMDRyzenCPUPowerManagement::fetchOEMBaseBoardInfo(){
     }
 
     IOLog("MB: %s %s (Valid: %d)\n", boardName, boardVendor, boardInfoValid);
+}
+
+#pragma mark - Board Controller
+
+void AMDRyzenCPUPowerManagement::initBoardEC() {
+    if (boardECLock || !AsusEC::knownBoard(boardVendor, boardName)) return;
+    if (checkKernelArgument("-amdnoec")) {
+        IOLog("AMDRyzenCPUPowerManagement: -amdnoec is set; the board controller stays unread\n");
+        boardECState = kBOARD_EC_SWITCHED_OFF;
+        return;
+    }
+    boardECLock = IOLockAlloc();
+    boardECLoop = IOWorkLoop::workLoop();
+    boardECTimer = IOTimerEventSource::timerEventSource(this, [](OSObject *object, IOTimerEventSource *sender) {
+        AMDRyzenCPUPowerManagement *provider = OSDynamicCast(AMDRyzenCPUPowerManagement, object);
+        if (provider) provider->boardECPass(sender);
+    });
+    if (!boardECLock || !boardECLoop || !boardECTimer
+        || boardECLoop->addEventSource(boardECTimer) != kIOReturnSuccess) {
+        releaseBoardEC();
+        return;
+    }
+    boardECState = kBOARD_EC_READY;
+    IOLog("AMDRyzenCPUPowerManagement: board controller of the %s, read while selector 108 is called\n", boardName);
+}
+
+// The device whose firmware methods read the same registers. Without them the
+// map is another one, whatever the board is called.
+bool AMDRyzenCPUPowerManagement::findBoardEC() {
+    const auto each = [](const char *className, IOACPIPlatformDevice **withMethods) {
+        OSDictionary *match = serviceMatching(className);
+        OSIterator *it = match ? getMatchingServices(match) : nullptr;
+        OSSafeReleaseNULL(match);
+        bool found = false;
+        while (OSObject *object = it && !found ? it->getNextObject() : nullptr) {
+            if (!withMethods) { found = true; break; }
+            IOACPIPlatformDevice *device = OSDynamicCast(IOACPIPlatformDevice, object);
+            found = device != nullptr;
+            for (const char *method : AsusEC::kMETHODS) {
+                found = found && device->validateObject(method) == kIOReturnSuccess;
+            }
+            if (found) { device->retain(); *withMethods = device; }
+        }
+        OSSafeReleaseNULL(it);
+        return found;
+    };
+    if (!each("IOACPIPlatformDevice", &boardECDevice)) {
+        IOLog("AMDRyzenCPUPowerManagement: this firmware does not read the board controller as expected, leaving it alone\n");
+        return false;
+    }
+    // Apple's own driver for the first pair of ports takes no lock.
+    if (each("AppleACPIEC", nullptr)) {
+        IOLog("AMDRyzenCPUPowerManagement: AppleACPIEC drives port 0x62, reading only the pump and the water loop\n");
+        boardEC.leaveAlone(AsusEC::kPORT_62);
+    }
+    return true;
+}
+
+// One pass, on the work loop of the controller. It goes on every kPASS_MS
+// while selector 108 is called, and stops by itself after that.
+void AMDRyzenCPUPowerManagement::boardECPass(IOTimerEventSource *sender) {
+    // Inside macOS the ACPI global lock is a mutex that AML's Acquire(_GL)
+    // waits for too. A timeout counts as one millisecond, and none at all
+    // would wait forever.
+    struct GlobalLock : AsusEC::Lock {
+        IOACPIPlatformDevice *device;
+        UInt32 token = 0;
+        explicit GlobalLock(IOACPIPlatformDevice *d) : device(d) {}
+        bool take() override {
+            const mach_timespec_t oneMillisecond = { 0, 1000000 };
+            for (int i = 0; i < 40; i++) {
+                if (device->acquireGlobalLock(&token, &oneMillisecond) == kIOReturnSuccess) return true;
+                IOSleep(5);
+            }
+            return false;
+        }
+        void give() override { device->releaseGlobalLock(token); }
+    };
+
+    const bool found = boardECDevice || findBoardEC();
+    if (found) {
+        GlobalLock lock(boardECDevice);
+        boardEC.read(lock, getCurrentTimeNs() / 1000000);
+    }
+    const uint64_t nowMs = getCurrentTimeNs() / 1000000;
+    IOLockLock(boardECLock);
+    if (!found) boardECState = kBOARD_EC_NOT_FOUND;
+    else if (!boardEC.alive()) boardECState = kBOARD_EC_SILENT;
+    memcpy(boardECReadings, boardEC.readings, sizeof(boardECReadings));
+    boardECArmed = boardECState == kBOARD_EC_READY && !boardECSuspended && nowMs - boardECDemandMs <= kBOARD_EC_DEMAND_MS;
+    if (boardECArmed) armCoalescedTimeout(sender, AsusEC::kPASS_MS);
+    IOLockUnlock(boardECLock);
+}
+
+// Selector 108: what the last pass left, without waiting for one, and the
+// wish for the next.
+uint32_t AMDRyzenCPUPowerManagement::copyBoardEC(BoardECReading (&out)[AsusEC::kCOUNT]) {
+    bzero(out, sizeof(out));
+    if (!boardECLock) return boardECState;
+    const uint64_t nowMs = getCurrentTimeNs() / 1000000;
+    IOLockLock(boardECLock);
+    for (uint32_t i = 0; i < AsusEC::kCOUNT; i++) {
+        const AsusEC::Reading &r = boardECReadings[i];
+        const uint64_t age = r.readAtMs && nowMs >= r.readAtMs ? nowMs - r.readAtMs : 0;
+        const bool fresh = r.readAtMs && age <= AsusEC::kSTALE_MS;
+        strlcpy(out[i].name, AsusEC::kSENSORS[i].name, sizeof(out[i].name));
+        out[i].unit = AsusEC::kSENSORS[i].unit;
+        out[i].value = fresh ? r.value : 0;
+        out[i].status = fresh ? r.status : (uint8_t)AsusEC::kNO_READING;
+        out[i].ageMs = !r.readAtMs || age > UINT32_MAX ? UINT32_MAX : (uint32_t)age;
+    }
+    boardECDemandMs = nowMs;
+    if (!boardECArmed && !boardECSuspended && boardECState == kBOARD_EC_READY) {
+        boardECArmed = true;
+        boardECTimer->setTimeoutMS(1);
+    }
+    const uint32_t state = boardECState;
+    IOLockUnlock(boardECLock);
+    return state;
+}
+
+// Sleep, shutdown and stop: no pass runs when this returns. One under way
+// ends after the sensor it is reading, a few milliseconds, and gives the lock
+// back.
+void AMDRyzenCPUPowerManagement::suspendBoardEC() {
+    if (!boardECLoop || !boardECTimer) return;
+    IOLockLock(boardECLock);
+    boardECSuspended = true;
+    IOLockUnlock(boardECLock);
+    boardEC.cancelled = true;
+    // Behind the gate of the loop, which a pass holds until it is done.
+    boardECLoop->runAction([](OSObject *target, void *, void *, void *, void *) -> IOReturn {
+        auto provider = static_cast<AMDRyzenCPUPowerManagement *>(target);
+        provider->boardECTimer->cancelTimeout();
+        provider->boardEC.forget();
+        IOLockLock(provider->boardECLock);
+        provider->boardECArmed = false;
+        bzero(provider->boardECReadings, sizeof(provider->boardECReadings));
+        IOLockUnlock(provider->boardECLock);
+        return kIOReturnSuccess;
+    }, this);
+}
+
+void AMDRyzenCPUPowerManagement::resumeBoardEC() {
+    if (!boardECLock) return;
+    IOLockLock(boardECLock);
+    boardEC.cancelled = false;
+    boardECSuspended = false;
+    IOLockUnlock(boardECLock);
+}
+
+void AMDRyzenCPUPowerManagement::releaseBoardEC() {
+    if (boardECLoop && boardECTimer) boardECLoop->removeEventSource(boardECTimer);
+    OSSafeReleaseNULL(boardECTimer);
+    OSSafeReleaseNULL(boardECLoop);
+    OSSafeReleaseNULL(boardECDevice);
+    if (boardECLock) { IOLockFree(boardECLock); boardECLock = nullptr; }
 }
 
 #pragma mark - MSR Access (read_msr, write_msr)

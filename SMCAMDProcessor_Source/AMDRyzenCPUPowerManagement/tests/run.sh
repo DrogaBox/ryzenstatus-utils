@@ -53,10 +53,17 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     -I"$OUT" instruction_counter_test.cpp -o "$OUT/instruction_counter_test"
 "$OUT/instruction_counter_test"
 
-cut_out $DRIVER.cpp "bool AMDRyzenCPUPowerManagement::readFirmwareBoard(" "#pragma mark - MSR Access" > "$OUT/firmware_board.inc"
+cut_out $DRIVER.cpp "bool AMDRyzenCPUPowerManagement::readFirmwareBoard(" "#pragma mark - Board Controller" > "$OUT/firmware_board.inc"
 xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -I"$OUT" firmware_board_test.cpp -o "$OUT/firmware_board_test"
 "$OUT/firmware_board_test"
+
+cut_out $DRIVER.hpp "    // Sensors of the board's embedded controller" "    // Fan telemetry (tachometers" > "$OUT/board_ec_public.inc"
+cut_out $DRIVER.hpp "    bool findBoardEC();" "    bool serviceInitialized" > "$OUT/board_ec_private.inc"
+cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::initBoardEC(" "#pragma mark - MSR Access" > "$OUT/board_ec_functions.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" -I../SuperIO/tests/stub board_ec_worker_test.cpp -o "$OUT/board_ec_worker_test"
+"$OUT/board_ec_worker_test"
 
 # IOLog has no floating point: a "%.1f" loses its number.
 if grep -rnE '"[^"]*%[-+ #0-9.]*l?[aefgAEFG]' ../.. --include='*.cpp' --include='*.hpp' --include='*.c' \

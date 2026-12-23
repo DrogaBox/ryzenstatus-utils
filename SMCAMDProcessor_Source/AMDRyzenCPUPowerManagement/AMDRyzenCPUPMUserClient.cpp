@@ -2117,6 +2117,32 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             break;
         }
 
+        // Sensors of the board's embedded controller (3.48.0), read only, no
+        // privilege: the AIO pump first, then CPU current, VRM, chipset,
+        // T_Sensor, water in, water out and water flow. 32 bytes for each: its
+        // name (16 bytes, zero-terminated), the value (int32), its unit
+        // (uint32: 1 C, 2 rpm, 3 A, 4 flow, whose unit the firmware does not
+        // state), its status (uint32: 0 no reading, 1 valid, 2 reads 0 and
+        // has not turned since boot) and its age in ms (uint32, 0xFFFFFFFF
+        // never read). Scalar 0: 1 reading, 2 switched off by -amdnoec, 3 the
+        // firmware does not have the methods, 4 the controller went silent.
+        // kIOReturnNoDevice on every board that is not in the driver's list.
+        // The answer never waits for the controller: the first call only
+        // starts it, and it stops 10 s after the last. Ask once in 2 s.
+        case 108: {
+            AMDRyzenCPUPowerManagement::BoardECReading readings[AsusEC::kCOUNT];
+            const uint32_t state = provider->copyBoardEC(readings);
+            if (state == AMDRyzenCPUPowerManagement::kBOARD_EC_NONE)
+                return kIOReturnNoDevice;
+            if (!arguments->structureOutput || arguments->structureOutputSize < sizeof(readings))
+                return kIOReturnBadArgument;
+            arguments->scalarOutputCount = 1;
+            arguments->scalarOutput[0] = state;
+            arguments->structureOutputSize = sizeof(readings);
+            memcpy(arguments->structureOutput, readings, sizeof(readings));
+            break;
+        }
+
         // Get Curve Optimizer offsets
         case 110: {
             if(!provider)
