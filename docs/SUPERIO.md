@@ -150,6 +150,27 @@ writes `(reg & 0x0F) | (mode << 4)`. This driver reads BIOS auto control as
 `((mode >> 4) & 7) != 0`, and when it takes a fan to manual it keeps the low
 nibble of the mode register instead of writing a bare 0.
 
+### Taking a fan and giving it back (kext 3.47.0)
+
+`overrideFanControl()` reads what the firmware has in a fan's registers the
+moment it takes the fan, and `setDefaultFanControl()` puts all of it back: the
+control mode, the duty and, on ITE channels 1 to 3, the bit of register `0x13`.
+Until 3.46 the Nuvoton driver gave back only the mode. On a header that the BIOS
+leaves in manual mode that kept our last duty with nobody watching it, for
+example 20 % after the app quit. LibreHardwareMonitor restores the same
+registers in the same order.
+
+A fan goes back when the user sets it to Auto, when the client that set it exits
+or dies (selector 95 to 102 leave an owner behind), when a curve asks for 0,
+before a sleep, before a shutdown or a restart, and before the chip is probed
+again. After a wake a curve takes its fans with its first tick, and a manual duty
+is written again by the kext if its client is still there. A fan nobody took is
+never written.
+
+`SuperIO/tests/run.sh` runs the real drivers against a model of the chip
+(`fake_chip.hpp`) for every chip id: every register must be as it was found, the
+bank register included, and a sensor pass must not write any.
+
 ### Channels the board does not wire
 
 A chip can have more fan channels than the board connects: firmware gives the
@@ -385,6 +406,125 @@ The probe logs the input setup:
 compare CPU core, +12 V, +5 V, +3.3 V and the battery against the BIOS hardware
 monitor page; without a board, 3VSB, VBAT and AVSB/3VCC should read about
 3.3 V, 3.0 V and 3.3 V at the chip's scale.
+
+## Board temperatures (kext 3.47.0)
+
+The same chips read the temperatures of the board. A family lists its inputs in
+the constructor and `updateTemperatures()` reads one signed byte for each, in
+degrees Celsius.
+
+| Chips | Inputs | Motherboard | CPU |
+|---|---|---|---|
+| NCT6779D to NCT6799D, NCT6701D | `SYSTIN` `0x490`, `CPUTIN` `0x491`, `AUXTIN0`-`3` `0x492`-`0x495`, `AUXTIN4` `0x496` (NCT6796D and later), `AUXTIN5` `0x4A2` (NCT6799D class) | `SYSTIN` | `CPUTIN` |
+| NCT6775F, NCT6776 | `0x027`, `0x150`, `0x250`; `0x621`-`0x623` say which pin each one shows | `SYSTIN` | `CPUTIN` |
+| NCT6106D, NCT6116D, NCT6126D | `0x010`-`0x015`; `0x0B0`-`0x0B5` say which pin | `SYSTIN` | `CPUTIN` |
+| IT8665E | `TMPIN1`-`6` `0x29`-`0x2E`, one for each source in `0x21D`-`0x21F` | `TMPIN2` | `TMPIN1` |
+| IT8686E, IT8688E, IT8689E | `TMPIN1`-`3`, and `4`-`6` where register `0x77` makes the pin a temperature | `TMPIN1` | `TMPIN3` |
+| NCT6681D, NCT6683D, NCT6687D | the monitor channels whose source is `0x01`-`0x18` | not known | not known |
+
+The registers are the ones Linux reads (`nct6775`, `it87`, `nct6683`). The
+motherboard and CPU columns are what LibreHardwareMonitor shows on the boards it
+lists: ASUS for the IT8665E, Gigabyte for the other ITE parts.
+
+**Values that make no sense.** Only 1 to 124 C is a reading. Zero, a negative
+value and the end of the scale report 0, "no reading". An input with nothing
+wired to it can still read a believable number, and the chip gives no way to
+tell: an `AUXTIN` or a `TMPIN3` that never moves is probably that.
+
+**When they are read.** In `refreshFanTelemetryIfStale()`, in the same
+`beginAccess()`/`endAccess()` bracket as the tachometers, once every 5 s, and
+once at the probe. No new timer and nothing written: 3 reads on a Crosshair VII
+Hero, 7 on an NCT6798D.
+
+**Where they show.** `SMCAMDProcessor` publishes the motherboard's as `Tm0P`
+and `Te0D`, only when the chip has one and it reads at boot. RyzenStatus already
+lists `Te0D` as "System environment". Selector 107 returns every input, read
+only and with no privilege, 24 bytes each: the name above (16 bytes), degrees
+Celsius (uint32, 0 = no reading) and its role (uint32: 1 CPU, 2 motherboard, 0
+not known). On a Crosshair VII Hero `TMPIN1` holds the CPU temperature this
+driver writes there for the BIOS fan curves, so it is not a sensor of its own.
+
+The probe logs one line for each input:
+
+```sh
+/usr/bin/log show --last boot --predicate 'eventMessage CONTAINS "board temperature"'
+```
+
+## The board's embedded controller (kext 3.48.0)
+
+Some ASUS boards have a second chip with sensors the Super I/O does not see,
+the embedded controller. On a ROG Crosshair VII Hero it has the speed of the
+AIO pump header, the current of the CPU's VRM, the VRM, chipset and `T_Sensor`
+temperatures, and the water header (in, out and flow). `SuperIO/AsusEC.hpp`
+reads them and never writes any.
+
+**The controller is the firmware's**, so the driver reads it the way the
+firmware's own ACPI method `AMW0.UPEC` does:
+
+- the same two pairs of ports. `0x62`/`0x66` is the ACPI embedded controller
+  protocol, `0x68`/`0x6C` the same with the commands `0x90` and `0x91`;
+- the ACPI global lock around the whole pass. Inside macOS that lock keeps
+  other ACPI code out. It does not reach System Management Mode: Apple's ACPI
+  driver never sets the lock word the firmware shares, so `UPEC` run by macOS
+  would have no more than this either;
+- one byte is ever written, the bank of the next read, and bank 0 stays
+  selected at the end.
+
+Calling `UPEC` instead would be simpler, but it reaches the first pair through
+the ACPI device `EC0`, which macOS has no driver for on a desktop, and reads
+`0xFF` there.
+
+| Sensor | Port | Bank, register | Unit | How sure |
+|---|---|---|---|---|
+| AIO pump | `0x68` | 0, `0xB6` `0xB7` | rpm | read by `UPEC` only |
+| CPU current | `0x62` | 0, `0xF4` | A | read by `UPEC`, same in Linux |
+| VRM | `0x62` | 0, `0x3E` | C | read by `UPEC`, same in Linux |
+| Chipset | `0x62` | 0, `0x3A` | C | read by `UPEC`, same in Linux |
+| `T_Sensor` | `0x62` | 0, `0x3D` | C | read by `UPEC`, same in Linux |
+| Water in, out | `0x68` | 1, `0x0D` and `0x0B` | C | read by `UPEC`, same registers in Linux |
+| Water flow | `0x68` | 0, `0xB4` `0xB5` | not stated | read by `UPEC`; Linux shows it as rpm |
+
+The table comes from the DSDT inside the BIOS images 5901 and 6102, where the
+method is the same, and the names from the firmware's own list of sensors.
+Linux is the X470 table of `asus-ec-sensors`, whose list of boards has no
+Crosshair VII Hero. An empty temperature header
+is expected to read 216, which is out of range and gives "no reading".
+
+**Which boards.** Only the ones in `AsusEC::knownBoard()`, by the exact names
+in SMBIOS, and only when the firmware has `UPEC`, `REC1`, `REC2` and `WECB`.
+On any other board nothing is created or touched. The Wi-Fi version of the
+Crosshair VII Hero is another BIOS and has not been compared. With Apple's
+`AppleACPIEC` loaded the first pair of ports is left alone.
+
+**When it is read.** Never at rest. Selector 108 returns what the last pass
+left, starts a pass if none is planned, and the passes stop 10 s after the last
+call. They run every 2 s on a work loop of their own, never on the sensor timer
+or in the caller, and the temperatures only in every third. Every wait has a
+limit, and ten failures in a row end the reading until the next restart. The
+boot argument `-amdnoec` keeps it off.
+
+**Selector 108**, read only, no privilege: 32 bytes for each sensor, in the
+order of the table. Name (16 bytes), value (int32), unit (uint32: 1 C, 2 rpm, 3
+A, 4 flow), status (uint32: 0 no reading, 1 valid, 2 reads 0 and has not turned
+since boot, most likely nothing connected) and age in ms (uint32, `0xFFFFFFFF`
+never read). Scalar 0 is 1 while it reads, 2 with `-amdnoec`, 3 when the
+firmware lacks the methods, 4 when the controller stopped answering.
+`kIOReturnNoDevice` means the board is not in the list. A pump that stops after
+it has turned is a valid 0.
+
+`Tools/board-sensors.py` prints them. Not tried on the hardware when this was
+written: compare the pump, VRM and chipset with the BIOS screen first.
+
+### The board's name
+
+The driver takes it from OpenCore's `oem-board` variable, which exists only with
+bit 3 of `ExposeSensitiveData`. Without it, and with `UpdateSMBIOSMode=Custom`,
+the firmware's own SMBIOS tables are still where they were and the device tree
+points to them (`FirmwareBoard.hpp`). The log says which board was found:
+
+```sh
+/usr/bin/log show --last boot --predicate 'eventMessage BEGINSWITH "MB: "'
+```
 
 ## NCT6687D on MSI boards (kext 3.44.0)
 

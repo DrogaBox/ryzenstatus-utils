@@ -95,6 +95,15 @@ bool SMCAMDProcessor::setupKeysVsmc(){
         }
         IOLog("SMCAMDProcessor::setupKeysVsmc: registering %d fan(s)\n", fanCountLocal);
 
+        // === Motherboard temperature (Tm0P, Te0D sp78) ===
+        // Absent when the chip has no such input or it is not wired.
+        if (fProvider->boardTemperature() != 0) {
+            suc &= VirtualSMCAPI::addKey(KeyTm0P, vsmcPlugin.data,
+                VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new BoardTempValue(fProvider, 0))); keyCount++;
+            suc &= VirtualSMCAPI::addKey(KeyTe0D, vsmcPlugin.data,
+                VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new BoardTempValue(fProvider, 0))); keyCount++;
+        }
+
         // === CPU core voltage (VC0C flt) ===
         // From the provider's SVI2 cache; absent on SVI3 parts (Zen 4/5).
         if (fProvider->svi.supported) {

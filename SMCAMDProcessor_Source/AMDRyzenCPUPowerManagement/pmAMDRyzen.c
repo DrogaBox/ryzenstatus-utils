@@ -22,6 +22,7 @@ uint32_t pmRyzen_num_phys;
 uint32_t pmRyzen_num_logi;
 
 volatile uint32_t pmRyzen_c6_port = 0;
+volatile uint32_t pmRyzen_wake_core = PMRYZEN_WAKE_OWN;
 // Set once by pmRyzen_init: legacy P-state stepping is allowed (Zen 1/2).
 static uint32_t pmRyzen_pstate_control = 0;
 
@@ -282,7 +283,10 @@ float pmRyzen_avgload_pcpu(uint32_t cpu){
 }
 
 
-volatile uint32_t pmRyzen_last_woken_cpu=0;
+// Own cache line: with the "last awake core" choice every core writes it on
+// every wake, and nothing read on the idle path may share that line.
+static volatile uint32_t pmRyzen_last_woken_cpu __attribute__((aligned(64))) = 0;
+
 uint64_t pmRyzen_machine_idle(uint64_t maxDur){
 
     __asm__ volatile("cli;");
@@ -341,16 +345,30 @@ uint64_t pmRyzen_machine_idle(uint64_t maxDur){
 
     self->last_start_tsc = tscnow;
 
-    pmRyzen_last_woken_cpu = cn;
+    if (pmRyzen_wake_core == PMRYZEN_WAKE_LAST_AWAKE) pmRyzen_last_woken_cpu = cn;
     return 0;
 }
 
 #pragma mark - CPU Selection
 
 // pmChooseCPU contract (osfmk/i386/pmCPU.c): pick a CPU in [startCPU, endCPU]
-// of the processor set being scheduled, or return preferredCPU unchanged.
-// Prefer an awake CPU so a wakeup does not have to leave hlt.
+// of the processor set being scheduled, or return preferredCPU unchanged
+// (-1 = none).
+//
+// xnu asks only when the thread's last core is idle or the thread has none
+// (choose_processor_smt), so preferredCPU is a free core that still holds the
+// thread's caches: the answer is that core, and a core that is awake already
+// is taken as it is, without a wake.
+//
+// PMRYZEN_WAKE_LAST_AWAKE is the choice made until 3.46: when that core
+// sleeps, the core that left hlt last, to save the wake. That core is usually
+// awake because it is running something. xnu then drops the hint for a normal
+// thread and takes the lowest-numbered idle core, asleep and cold, and lets a
+// real-time thread push out whatever the busy core was running. Kept behind
+// debug.amd_wake_core so that both can be compared on the same boot.
 int pmRyzen_choose_cpu(int startCPU, int endCPU, int preferredCPU){
+    if (pmRyzen_wake_core != PMRYZEN_WAKE_LAST_AWAKE) return preferredCPU;
+
     if (preferredCPU >= 0 && preferredCPU < XNU_MAX_CPU
         && pmRyzen_cpunum_to_lcpu[preferredCPU]
         && pmRyzen_cpus[preferredCPU].cpu_awake)

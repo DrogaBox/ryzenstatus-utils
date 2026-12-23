@@ -5,6 +5,7 @@
 #include "Headers/LegacyHeaders/LegacyIOService.h"
 
 #include <math.h>
+#include <IOKit/acpi/IOACPIPlatformDevice.h>
 #include <IOKit/pci/IOPCIDevice.h>
 #include <IOKit/IOTimerEventSource.h>
 #include <IOKit/IOMemoryDescriptor.h>
@@ -29,7 +30,10 @@
 #include "SuperIO/ISSuperIONCT668X.hpp"
 #include "SuperIO/ISSuperIONCT67XXFamily.hpp"
 #include "SuperIO/ISSuperIOIT86XXEFamily.hpp"
+#include "SuperIO/FanHandover.hpp"
+#include "SuperIO/AsusEC.hpp"
 #include "AMDGPU.hpp"
+#include "FirmwareBoard.hpp"
 
 #include "Headers/pmRyzenSymbolTable.h"
 
@@ -225,8 +229,35 @@ public:
     virtual void stop(IOService *provider) override;
 
     virtual IOReturn setPowerState(unsigned long powerStateOrdinal, IOService* whatDevice) override;
+    virtual void systemWillShutdown(IOOptionBits specifier) override;
 
     void fetchOEMBaseBoardInfo();
+    static bool readFirmwareBoard(char *vendor, char *name);
+
+    // Sensors of the board's embedded controller (SuperIO/AsusEC.hpp), read
+    // by a thread of their own and only while somebody calls selector 108.
+    // Everything here is null on a board that is not in AsusEC's list.
+    enum BoardECState : uint32_t {
+        kBOARD_EC_NONE = 0,         // not a board with a known controller
+        kBOARD_EC_READY = 1,
+        kBOARD_EC_SWITCHED_OFF = 2, // boot-arg -amdnoec
+        kBOARD_EC_NOT_FOUND = 3,    // the firmware's own methods are not there
+        kBOARD_EC_SILENT = 4,       // it stopped answering
+    };
+    struct BoardECReading {
+        char     name[16];
+        int32_t  value;
+        uint32_t unit;              // AsusEC::Unit
+        uint32_t status;            // AsusEC::Status
+        uint32_t ageMs;             // 0xFFFFFFFF = never read
+    };
+    static_assert(sizeof(BoardECReading) == 32, "selector 108 layout");
+    static constexpr uint64_t kBOARD_EC_DEMAND_MS = 10000;
+    void initBoardEC();
+    void suspendBoardEC();
+    void resumeBoardEC();
+    void releaseBoardEC();
+    uint32_t copyBoardEC(BoardECReading (&out)[AsusEC::kCOUNT]);
 
     // Fan telemetry (tachometers + control mode) is re-read from the Super
     // I/O at most once per kFAN_TELEMETRY_MIN_INTERVAL_MS, from the sensor
@@ -265,6 +296,13 @@ public:
     // idle would span the pause, so it is dropped instead of published.
     void calculateEffectiveFrequency(uint32_t physical, bool seedOnly);
     void updateInstructionDelta(uint32_t cpu, bool seedOnly);
+    // Zen and Zen+ count instructions wrong (erratum 1054, family 17h below
+    // model 30h), and Linux leaves the counter off there. So does the driver:
+    // it stays as firmware left it, and selectors 5 and 33 read 0 when that
+    // is off.
+    static constexpr bool countsInstructionsRight(uint32_t family, uint32_t model) {
+        return !(family == 0x17 && model < 0x30);
+    }
     // IRPerfCount (MSR C000_00E9) is 48 bits wide.
     static constexpr uint64_t kIRPERF_MASK = (1ULL << 48) - 1;
     void applyPowerControl();
@@ -384,7 +422,9 @@ public:
         CpcMemPage  memPages[kCpcMaxMemPages];
         uint16_t    lastStatus;       // channel status after the last command
         int32_t     lastResult;       // 0 ok, -1 timeout, -2 error bit, -3 not ready
+        uint32_t    apicId[CPUInfo::MaxCpus];   // by processor index, kNoApicId when ACPI does not say
     } acpiCppc {};
+    static constexpr uint32_t kNoApicId = ~0U;
     enum AcpiCppcError : uint8_t {
         kAcpiCppcOk = 0, kAcpiCppcNoPlane, kAcpiCppcNoCpc, kAcpiCppcBadCpc,
         kAcpiCppcNotPcc, kAcpiCppcNoPcct, kAcpiCppcBadPcct, kAcpiCppcMapFailed,
@@ -396,6 +436,23 @@ public:
     volatile uint8_t *cpcAddress(const AcpiGas &reg);
     bool cpcRead(const CpcValue &v, uint64_t &out);
     bool cpcWrite(const CpcValue &v, uint64_t value);
+    /// One PCC READ, then the CPU's perf range and every CPU's highest perf
+    /// from its _CPC. Changes no setting. Caller holds rendezvousLock.
+    bool readAcpiCapabilities();
+    /// Hands the ranking to the rest of the kernel, once: IOResources gets
+    /// kCoreRankingResource, one byte a CPU, the higher the better. Nothing is
+    /// published while a CPU's value is missing. Caller holds no lock.
+    void publishCoreRanking();
+    static constexpr const char *kCoreRankingResource = "AMDRyzenCoreRanking";
+    bool coreRankingPublished {false};
+    /// Reads the ranking from ACPI CPPC if that is where it is and publishes
+    /// it. The firmware can be busy: three tries, then it is left alone.
+    /// Workloop thread, no lock held; does nothing once it is published.
+    void settleCoreRanking();
+    static constexpr uint32_t kCoreRankingTries = 3;
+    uint32_t coreRankingTries {0};
+    /// The _CPC that describes a CPU, matched by APIC id. nullptr when none.
+    const CpcValue *cpcForCpu(uint32_t cpu) const;
     // minLimit/maxLimit: cppcMinPerfLimit/cppcMaxPerfLimit, or 0/0 for the
     // full range.
     bool applyEPPAcpi(uint8_t epp, uint8_t minLimit, uint8_t maxLimit);
@@ -408,6 +465,8 @@ public:
     bool cppcEngaged {false};
     /// The EPP the last successful applyEPPControl() wrote to every CPU.
     uint8_t cppcAppliedEPP {0};
+    /// Highest perf per logical CPU: the preferred-core ranking (selector 21).
+    /// From CAP1 on MSR CPPC, from each _CPC on ACPI CPPC. 0 until known.
     uint8_t cppcHighestPerf_perCore[CPUInfo::MaxCpus] {};
     bool cppcThrottled {false};
     // CPPC performance range the user asked for (selector 69), the
@@ -428,7 +487,7 @@ public:
     bool setCppcPerfLimits(uint8_t minLimit, uint8_t maxLimit);
     /// The perf range of the CPU (selector 68): CAP1 of the boot CPU on MSR
     /// CPPC (reinitHwState), the first _CPC after a PCC read on ACPI CPPC
-    /// (applyEPPAcpi). Zero until known.
+    /// (readAcpiCapabilities, at the first tick). Zero until known.
     uint8_t cppcCapLowest {0};
     uint8_t cppcCapLowestNonlinear {0};
     uint8_t cppcCapNominal {0};
@@ -1020,6 +1079,19 @@ private:
     IOTimerEventSource *timerEvent_main {nullptr};
     IOTimerEventSource *timerEvent_tempe {nullptr};
 
+    bool findBoardEC();
+    void boardECPass(IOTimerEventSource *sender);
+    AsusEC boardEC;                         // the worker's, except while it is suspended
+    IOWorkLoop *boardECLoop {nullptr};
+    IOTimerEventSource *boardECTimer {nullptr};
+    IOACPIPlatformDevice *boardECDevice {nullptr};  // AMW0, whose lock and methods these are
+    IOLock *boardECLock {nullptr};          // the fields below
+    BoardECState boardECState {kBOARD_EC_NONE};
+    AsusEC::Reading boardECReadings[AsusEC::kCOUNT] {};
+    uint64_t boardECDemandMs {0};
+    bool boardECArmed {false};
+    bool boardECSuspended {false};
+
     bool serviceInitialized = false;
 
     uint32_t updateTimeInterval = 1000;
@@ -1149,5 +1221,25 @@ private:
     void initWorkLoop();
     void stopWorkLoop();
     void resumeWorkLoop();
+
+public:
+    // Which fans go back to the firmware before a sleep or a shutdown, and
+    // which manual duties come back after a wake. Under superIOLock.
+    static_assert(FanHandover::kMAX_FANS == kMAX_FANS, "fan array size mismatch");
+    FanHandover fanHandover {kCURVE_MIN_ACTIVE_PWM, kFAN_STOPPED_RPM};
+    void suspendFans(const char *reason);
+
+    // Board temperatures ride the Super I/O pass too, one byte for each input
+    // every kBOARD_TEMP_INTERVAL_MS: they move slowly. boardTemperature() is
+    // the motherboard's, for the SMC keys: a cached value, no lock, 0 when
+    // there is no reading. Selector 107 lists every input.
+    static constexpr uint64_t kBOARD_TEMP_INTERVAL_MS = 5000;
+    uint64_t boardTempLastMs {0};
+    volatile uint8_t boardTempCache {0};
+    void refreshBoardTemperatures(uint64_t nowMs);
+    uint8_t boardTemperature() const { return boardTempCache; }
+
+    // The local APIC id of each CPU, read on that CPU at the first tick.
+    uint32_t apicId_perCpu[CPUInfo::MaxCpus] {};
 };
 #endif
