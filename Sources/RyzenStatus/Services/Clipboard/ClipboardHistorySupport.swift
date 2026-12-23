@@ -615,7 +615,9 @@ enum ClipboardHistoryEditing {
     /// launch would reject. JSON escaping can make stored data much larger
     /// than the raw UTF-8 text budget, so the encoded bound must be enforced
     /// on the actual bytes rather than estimated from the strings.
+    /// The `unreadable` copies follow the ones the person sees.
     static func encodedHistory(_ entries: [ClipboardHistoryEntry],
+                               unreadable: [ClipboardUnreadableEntry] = [],
                                byteLimit: Int = maxEncodedHistoryBytes) -> EncodedHistory? {
         guard byteLimit >= 2 else { return nil }
         let encoder = JSONEncoder()
@@ -629,6 +631,9 @@ enum ClipboardHistoryEditing {
             guard budget.reserve(encoded.count) else { continue }
             retained.append(entry)
             encodedEntries.append(encoded)
+        }
+        for entry in unreadable where budget.reserve(entry.data.count) {
+            encodedEntries.append(entry.data)
         }
 
         var data = Data(capacity: budget.size)
