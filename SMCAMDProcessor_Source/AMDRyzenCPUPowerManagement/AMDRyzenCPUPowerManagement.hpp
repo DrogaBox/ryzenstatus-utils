@@ -31,6 +31,7 @@
 #include "SuperIO/ISSuperIOIT86XXEFamily.hpp"
 #include "SuperIO/FanHandover.hpp"
 #include "AMDGPU.hpp"
+#include "FirmwareBoard.hpp"
 
 #include "Headers/pmRyzenSymbolTable.h"
 
@@ -229,6 +230,7 @@ public:
     virtual void systemWillShutdown(IOOptionBits specifier) override;
 
     void fetchOEMBaseBoardInfo();
+    static bool readFirmwareBoard(char *vendor, char *name);
 
     // Fan telemetry (tachometers + control mode) is re-read from the Super
     // I/O at most once per kFAN_TELEMETRY_MIN_INTERVAL_MS, from the sensor

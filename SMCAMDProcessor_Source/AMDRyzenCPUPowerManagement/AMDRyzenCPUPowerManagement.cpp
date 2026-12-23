@@ -1043,31 +1043,80 @@ void AMDRyzenCPUPowerManagement::systemWillShutdown(IOOptionBits specifier) {
     IOService::systemWillShutdown(specifier);
 }
 
+// OpenCore with UpdateSMBIOSMode=Custom puts its Mac tables beside the
+// firmware's own and leaves those where they were, so the real board is still
+// named there. Both kinds of entry point sit in the device tree under their
+// GUIDs. Everything is checked before it is used, because the memory is only
+// known to be the firmware's by the checksum of its entry point.
+bool AMDRyzenCPUPowerManagement::readFirmwareBoard(char *vendor, char *name) {
+    static const char *const kEntryPoints[] = {
+        "/efi/configuration-table/F2FD1544-9794-4A2C-992E-E5BBCF20E394",   // SMBIOS 3
+        "/efi/configuration-table/EB9D2D31-2D88-11D3-9A16-0090273FC14D",   // SMBIOS
+    };
+    const auto copyPhysical = [](uint64_t address, void *out, uint32_t length) {
+        IOMemoryDescriptor *md = IOMemoryDescriptor::withPhysicalAddress((IOPhysicalAddress)address, length, kIODirectionIn);
+        IOMemoryMap *map = md ? md->createMappingInTask(kernel_task, 0, kIOMapAnywhere | kIOMapReadOnly) : nullptr;
+        if (map) memcpy(out, (const void *)map->getVirtualAddress(), length);
+        const bool copied = map != nullptr;
+        OSSafeReleaseNULL(map);
+        OSSafeReleaseNULL(md);
+        return copied;
+    };
+    for (const char *path : kEntryPoints) {
+        IORegistryEntry *entry = IORegistryEntry::fromPath(path, IORegistryEntry::getPlane("IODeviceTree"));
+        if (!entry) continue;
+        uint64_t entryAt = 0, tableAt = 0;
+        uint32_t length = 0;
+        OSData *data = OSDynamicCast(OSData, entry->getProperty("table"));
+        if (data && data->getLength() == sizeof(entryAt)) memcpy(&entryAt, data->getBytesNoCopy(), sizeof(entryAt));
+        entry->release();
+
+        uint8_t raw[FirmwareBoard::kENTRY_SIZE] {};
+        if (entryAt == 0 || !copyPhysical(entryAt, raw, sizeof(raw))
+            || !FirmwareBoard::tableAt(raw, sizeof(raw), tableAt, length)) continue;
+        uint8_t *table = (uint8_t *)IOMalloc(length);
+        if (!table) continue;
+        char maker[BASEBOARD_STRING_MAX] {}, product[BASEBOARD_STRING_MAX] {};
+        const bool found = copyPhysical(tableAt, table, length)
+            && FirmwareBoard::find(table, length, maker, product, BASEBOARD_STRING_MAX);
+        IOFree(table, length);
+        // Without Custom mode OpenCore's Mac board is what the entry leads to.
+        if (!found || strncmp(maker, "Apple", 5) == 0) continue;
+        strlcpy(vendor, maker, BASEBOARD_STRING_MAX);
+        strlcpy(name, product, BASEBOARD_STRING_MAX);
+        return true;
+    }
+    return false;
+}
+
 void AMDRyzenCPUPowerManagement::fetchOEMBaseBoardInfo(){
     if (boardInfoValid) return;
 
     strlcpy(boardVendor, "Unknown Vendor", BASEBOARD_STRING_MAX);
     strlcpy(boardName, "Unknown Platform", BASEBOARD_STRING_MAX);
 
+    // OpenCore leaves both variables only with bit 3 of ExposeSensitiveData
+    // set, and may write them without a final zero.
+    const auto readVariable = [](EfiRuntimeServices *efiRT, const char16_t *name, char *out) {
+        uint32_t att = 0;
+        uint64_t size = BASEBOARD_STRING_MAX - 1;
+        char value[BASEBOARD_STRING_MAX] {};
+        if (efiRT->getVariable(name, &EfiRuntimeServices::LiluVendorGuid, &att, &size, value) != EFI_SUCCESS) return false;
+        value[BASEBOARD_STRING_MAX - 1] = '\0';
+        strlcpy(out, value, BASEBOARD_STRING_MAX);
+        return true;
+    };
     // Locked access, released with put() below: EFI runtime calls are not
     // reentrant and other Lilu users (NVRAM, VirtualSMC) share them.
-    auto efiRT = EfiRuntimeServices::get(true);
-    if (!efiRT) return;
-    uint32_t att = 0;
-    uint64_t sizee = BASEBOARD_STRING_MAX;
-    uint64_t efistat;
+    if (auto efiRT = EfiRuntimeServices::get(true)) {
+        const bool vendorRead = readVariable(efiRT, OC_OEM_VENDOR_VARIABLE_NAME, boardVendor);
+        const bool nameRead = readVariable(efiRT, OC_OEM_BOARD_VARIABLE_NAME, boardName);
+        efiRT->put();
+        boardInfoValid = vendorRead && nameRead;
+    }
 
-    efistat = efiRT->getVariable(OC_OEM_VENDOR_VARIABLE_NAME, &EfiRuntimeServices::LiluVendorGuid,
-                                 &att, &sizee, boardVendor);
-
-    sizee = BASEBOARD_STRING_MAX;
-    uint64_t efistat2 = efiRT->getVariable(OC_OEM_BOARD_VARIABLE_NAME, &EfiRuntimeServices::LiluVendorGuid,
-                                  &att, &sizee, boardName);
-    efiRT->put();
-
-    if (efistat == EFI_SUCCESS && efistat2 == EFI_SUCCESS) {
-        boardInfoValid = true;
-    } else {
+    if (!boardInfoValid) boardInfoValid = readFirmwareBoard(boardVendor, boardName);
+    if (!boardInfoValid) {
         // Fallback: Query IOPlatformExpertDevice properties
         IOPlatformExpert *platform = getPlatform();
         if (platform) {
@@ -1104,8 +1153,6 @@ void AMDRyzenCPUPowerManagement::fetchOEMBaseBoardInfo(){
                 }
             }
             boardInfoValid = foundVendor && foundModel;
-        } else {
-            boardInfoValid = false;
         }
     }
 
