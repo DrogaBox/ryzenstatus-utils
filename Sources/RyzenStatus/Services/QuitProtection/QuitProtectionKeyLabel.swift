@@ -13,8 +13,8 @@ import Carbon.HIToolbox
 /// it guards the key that really quits.
 ///
 /// Main thread only: deriving a label asks Text Input Services, which traps
-/// the process off it. The service's tap runs on the main run loop. Answers
-/// are cached per key until the selected input source changes.
+/// the process off it. The service asks here once its tap has handed it the
+/// key. Answers are cached per key until the selected input source changes.
 enum QuitProtectionKeyLabel {
     private static var cache: [Int64: String?] = [:]
     private static var layoutObserver: NSObjectProtocol?

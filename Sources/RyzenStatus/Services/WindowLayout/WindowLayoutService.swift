@@ -58,8 +58,7 @@ final class WindowLayoutService: ObservableObject {
     private var directionalModifierTap: CFMachPort?
     private var directionalModifierTapSource: CFRunLoopSource?
     // A key-triggered layout takes priority over other session taps until release.
-    private var directionalTap: CFMachPort?
-    private var directionalTapSource: CFRunLoopSource?
+    private var directionalTap: EventTap?
     private var pointerTap: CFMachPort?
     private var pointerTapSource: CFRunLoopSource?
     private var registeredPointerDemand: WindowLayoutPointerDemand = []
@@ -1351,37 +1350,48 @@ final class WindowLayoutService: ObservableObject {
             | CGEventMask(1 << CGEventType.rightMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.otherMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.keyDown.rawValue)
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: { _, type, event, userInfo in
-                guard let userInfo else { return Unmanaged.passUnretained(event) }
-                let service = Unmanaged<WindowLayoutService>.fromOpaque(userInfo).takeUnretainedValue()
-                return service.observeDirectionalEvent(type: type, event: event)
+        // Only a layout driven by its own key reads the keyboard; one held by
+        // modifiers alone gives way to whatever is typed or clicked.
+        let modifiersOnly = directionalModifierHold != nil
+        let tap = EventTap(
+            mask: mask,
+            server: .keys,
+            onRearmRefused: { [weak self] in self?.directionalTapWasDisabled($0) },
+            handler: { [weak self] type, event in
+                guard let self else { return Unmanaged.passUnretained(event) }
+                return self.receiveDirectionalEvent(type: type, event: event, modifiersOnly: modifiersOnly)
             },
-            userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else { return false }
-
+            // The layout under way ends with its tap; the next one makes another.
+            rearm: { false }
+        )
+        guard tap.install() else { return false }
         directionalTap = tap
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        directionalTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
         return true
     }
 
-    private func observeDirectionalEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            let cancellation: WindowDirectionalModifierCancellation = directionalModifierHold == nil
-                ? .cancelHold : .preserveHold
-            cancelDirectionalGesture(modifierCancellation: cancellation)
-            if !SessionActivity.shared.isActive || !AXIsProcessTrusted() || ShortcutCapture.isCapturing {
-                unregisterDirectionalHotkey()
-            }
+    private func directionalTapWasDisabled(_ tap: EventTap) {
+        guard directionalTap === tap else { return }
+        cancelDirectionalGesture(modifierCancellation: directionalModifierHold == nil ? .cancelHold : .preserveHold)
+        if !SessionActivity.shared.isActive || !AXIsProcessTrusted() || ShortcutCapture.isCapturing {
+            unregisterDirectionalHotkey()
+        }
+    }
+
+    /// Runs on the key thread while a layout is under way. Keys it has no use
+    /// for go straight to their app, and so does anything the main thread does
+    /// not take in time.
+    private func receiveDirectionalEvent(type: CGEventType, event: CGEvent,
+                                         modifiersOnly: Bool) -> Unmanaged<CGEvent>? {
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        guard modifiersOnly || WindowDirectionalGestureSupport.tapMayTake(type, keyCode: keyCode) else {
             return Unmanaged.passUnretained(event)
         }
+        let outcome = MainThreadGate.main.run { self.observeDirectionalEvent(type: type, event: event) }
+        guard case .completed(let verdict) = outcome else { return Unmanaged.passUnretained(event) }
+        return verdict
+    }
+
+    private func observeDirectionalEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         guard !ShortcutCapture.isCapturing, SessionActivity.shared.isActive, AXIsProcessTrusted() else {
             unregisterDirectionalHotkey()
             return Unmanaged.passUnretained(event)
@@ -1442,7 +1452,7 @@ final class WindowLayoutService: ObservableObject {
             let isAutorepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
             let allowManual = WindowDirectionalGestureSupport.shouldApplyKeyboardManualOverride(
                 isAutorepeat: isAutorepeat)
-            if keyCode == 49 || keyCode == 36 || keyCode == 126 { // Space, Return, Up
+            if WindowDirectionalGestureSupport.maximizeKeyCodes.contains(keyCode) {
                 if allowManual {
                     session.manualOverride = .maximize
                     directionalSession = session
@@ -1452,7 +1462,7 @@ final class WindowLayoutService: ObservableObject {
                     showEdgeSnapPreview(frame: preview)
                 }
                 return nil
-            } else if keyCode == 46 || keyCode == 125 { // M, Down
+            } else if WindowDirectionalGestureSupport.minimizeKeyCodes.contains(keyCode) {
                 if allowManual {
                     session.manualOverride = .minimize
                     directionalSession = session
@@ -1460,7 +1470,7 @@ final class WindowLayoutService: ObservableObject {
                     hideEdgeSnapPreview(immediately: true)
                 }
                 return nil
-            } else if keyCode == 53 { // Escape
+            } else if keyCode == WindowDirectionalGestureSupport.cancelKeyCode {
                 cancelDirectionalGesture()
                 return nil
             }
@@ -1545,14 +1555,7 @@ final class WindowLayoutService: ObservableObject {
     }
 
     private func stopDirectionalTap() {
-        if let directionalTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), directionalTapSource, .commonModes)
-        }
-        directionalTapSource = nil
-        if let directionalTap {
-            CGEvent.tapEnable(tap: directionalTap, enable: false)
-            CFMachPortInvalidate(directionalTap)
-        }
+        directionalTap?.stop()
         directionalTap = nil
     }
 

@@ -18,6 +18,10 @@ import UniformTypeIdentifiers
 /// with neither command gets its click back. Nothing is installed
 /// while the opt-in feature is off. Requires Accessibility for the modifying
 /// event tap and menu action.
+///
+/// The tap is served by the pointer thread and settles every event there, so a
+/// middle or side click never waits for the main thread. Everything below
+/// belongs to the main thread, except what `tapLock` guards.
 final class MouseNavigationService: ObservableObject {
     static let shared = MouseNavigationService()
 
@@ -27,13 +31,15 @@ final class MouseNavigationService: ObservableObject {
     private var eventTap: EventTap?
     /// Buttons whose current press started over a pass-through app. The Up
     /// and Drag of a gesture must follow its Down: splitting the pair would
-    /// leave the target app with an unmatched mouse event. Only touched from
-    /// the tap callback, which runs on the main run loop.
+    /// leave the target app with an unmatched mouse event. Under `tapLock`.
     private var passThroughButtons: Set<Int64> = []
+    /// Guards what the tap callback reads on the pointer thread.
+    private let tapLock = NSLock()
     /// Alive only while the tap is, like every other resource here.
     private var keyboardObserver: NSObjectProtocol?
     /// Registered web handlers that should keep their native side-button events.
     /// Resolved outside the tap callback so its hot path only reads memory.
+    /// Under `tapLock`.
     private var webURLHandlers: Set<String> = []
     private var webHandlerObservers: [NSObjectProtocol] = []
     private var webHandlerRefreshWork: DispatchWorkItem?
@@ -79,13 +85,18 @@ final class MouseNavigationService: ObservableObject {
             }
             stop()
         }
-        webURLHandlers = Self.registeredWebURLHandlers()
+        let handlers = Self.registeredWebURLHandlers()
+        tapLock.withLock {
+            webURLHandlers = handlers
+            passThroughButtons.removeAll()
+        }
         let mask = CGEventMask(1 << CGEventType.otherMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.otherMouseUp.rawValue)
             | CGEventMask(1 << CGEventType.otherMouseDragged.rawValue)
         let tap = EventTap(
             location: .cghidEventTap,
             mask: mask,
+            server: .pointer,
             creation: tapCreation,
             onRearmRefused: { [weak self] in self?.tapWasRefused($0) },
             handler: { [weak self] type, event in
@@ -105,7 +116,7 @@ final class MouseNavigationService: ObservableObject {
         eventTap = tap
         guard tap.install() else {
             eventTap = nil
-            webURLHandlers.removeAll()
+            tapLock.withLock { webURLHandlers.removeAll() }
             isRunning = false
             return
         }
@@ -136,8 +147,10 @@ final class MouseNavigationService: ObservableObject {
         for observer in webHandlerObservers { workspaceCenter.removeObserver(observer) }
         webHandlerObservers.removeAll()
         MouseNavigationKeys.reset()
-        webURLHandlers.removeAll()
-        passThroughButtons.removeAll()
+        tapLock.withLock {
+            webURLHandlers.removeAll()
+            passThroughButtons.removeAll()
+        }
         isRunning = false
     }
 
@@ -187,7 +200,7 @@ final class MouseNavigationService: ObservableObject {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.eventTap?.isInstalled == true,
                           self.webHandlerRefreshGeneration == generation else { return }
-                    self.webURLHandlers = handlers
+                    self.tapLock.withLock { self.webURLHandlers = handlers }
                 }
             }
         }
@@ -195,6 +208,7 @@ final class MouseNavigationService: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
     }
 
+    /// Runs on the pointer thread and never waits for the main one.
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         let buttonNumber = event.getIntegerValueField(.mouseEventButtonNumber)
         guard type == .otherMouseDown || type == .otherMouseUp || type == .otherMouseDragged,
@@ -226,37 +240,41 @@ final class MouseNavigationService: ObservableObject {
             // from cached state, so the tap callback stays cheap.
             // Our Settings window handles raw side buttons without Accessibility.
             // Do not replace them with an AX command (or swallow them) here.
-            if NSWorkspace.shared.frontmostApplication?.processIdentifier
-                == ProcessInfo.processInfo.processIdentifier
+            let front = NSWorkspace.shared.frontmostApplication
+            let handlers = tapLock.withLock { webURLHandlers }
+            if front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
                 || MouseNavigationSupport.shouldPassThrough(
-                bundleIdentifier: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-                webURLHandlers: webURLHandlers)
+                bundleIdentifier: front?.bundleIdentifier,
+                webURLHandlers: handlers)
                 || MouseAppExceptions.shared.excludesActionTarget(.navigation, at: event.location) {
-                passThroughButtons.insert(buttonNumber)
+                tapLock.withLock { _ = passThroughButtons.insert(buttonNumber) }
                 return Unmanaged.passUnretained(event)
             }
-            passThroughButtons.remove(buttonNumber)
-            let pressedFor = NSWorkspace.shared.frontmostApplication?.processIdentifier
-            // The press itself goes to the window under the pointer, which can
-            // belong to an app behind the one in front. One window server
-            // query reads it here, before another window can take its place;
-            // its owner is only looked up if the click goes back.
-            let pressedOn = FocusFollowsMouseService.receivingWindow(at: event.location)
-            let press = event.copy().map {
-                SwallowedPress(down: $0, appPID: pressedFor, windowID: pressedOn)
-            }
+            tapLock.withLock { _ = passThroughButtons.remove(buttonNumber) }
+            let pressedFor = front?.processIdentifier
+            let down = event.copy()
             // Leave the event-tap callback immediately; AX menu traversal can
             // take a few milliseconds and must never let the tap time out.
             DispatchQueue.main.async { [weak self] in
-                self?.perform(direction, press: press)
+                // The press itself goes to the window under the pointer, which
+                // can belong to an app behind the one in front. One window
+                // server query reads it first thing here, before the menus are
+                // searched and another window can take its place; its owner is
+                // only looked up if the click goes back.
+                self?.perform(direction, press: down.map {
+                    SwallowedPress(down: $0, appPID: pressedFor,
+                                   windowID: FocusFollowsMouseService.receivingWindow(at: $0.location))
+                })
             }
             return nil
         }
 
-        if passThroughButtons.contains(buttonNumber) {
+        let passes = tapLock.withLock { () -> Bool in
+            guard passThroughButtons.contains(buttonNumber) else { return false }
             if type == .otherMouseUp { passThroughButtons.remove(buttonNumber) }
-            return Unmanaged.passUnretained(event)
+            return true
         }
+        if passes { return Unmanaged.passUnretained(event) }
         // Swallow the full side-button gesture. Letting its Up or Drag through
         // after replacing the Down leaves apps with an unmatched mouse event.
         return nil

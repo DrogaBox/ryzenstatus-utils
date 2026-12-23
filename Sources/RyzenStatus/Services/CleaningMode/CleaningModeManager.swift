@@ -12,7 +12,8 @@ import SwiftUI
 /// is a HID-level event tap that swallows key events before the system handles
 /// them, including keyboard system keys such as brightness, media and volume.
 /// The very same tap watches for the unlock gesture, so there is always a way
-/// back.
+/// back. It is served by the key thread and `CleaningInputLock` answers there,
+/// so the way back works even while the main thread is stuck.
 ///
 /// Two deliberate escapes guarantee no one is ever stranded:
 ///   1. press Escape five times in a row,
@@ -55,14 +56,10 @@ final class CleaningModeManager: ObservableObject {
     /// wiping the keyboard cannot complete the gesture accidentally.
     let unlockThreshold = 5
 
-    private var tap: CFMachPort?
-    private var runLoopSource: CFRunLoopSource?
+    private var eventTap: EventTap?
     private var overlays: [NSPanel] = []
     private var screenObserver: NSObjectProtocol?
     private var shouldRestoreSuspendedFeaturesOnSessionReturn = false
-    // Mouse events still pass through Cleaning Mode. We only remember the
-    // down/up lifecycle so teardown never cuts a click in half.
-    private var mouseReleaseGate = CleaningMouseReleaseGate()
     /// Ends a user unlock's wait for a release this tap never sees.
     private var releaseDeadline: DispatchWorkItem?
     /// The global shortcut that turns Cleaning mode on. While the lock is up
@@ -80,11 +77,12 @@ final class CleaningModeManager: ObservableObject {
     /// counter as flags-changed events — and auto-repeat never counts, but a
     /// cloth can strike Escape alone. Widening to 6s weakens that guard on
     /// purpose — a gesture a deliberate user cannot complete protects nothing.
-    private lazy var unlock = CleaningUnlockCounter(requiredKeyCode: Self.escapeKeyCode,
-                                                    threshold: unlockThreshold,
-                                                    pressWindow: 6.0)
+    private let inputLock: CleaningInputLock
 
     private init() {
+        inputLock = CleaningInputLock(unlock: CleaningUnlockCounter(requiredKeyCode: Self.escapeKeyCode,
+                                                                    threshold: unlockThreshold,
+                                                                    pressWindow: 6.0))
         hotkey.onPress = { [weak self] in self?.toggle() }
         // A switched-away login session cannot keep a filter tap in the input
         // chain. Cleaning is a temporary local state, so leaving the session
@@ -130,7 +128,7 @@ final class CleaningModeManager: ObservableObject {
             promptForAccessibility()
             return
         }
-        mouseReleaseGate.reset()
+        inputLock.reset()
         guard installTap() else { return }
         // Debounce must not filter while the lock is up: its tap can run ahead
         // of ours (head-insert order depends on creation order) and would eat
@@ -141,7 +139,6 @@ final class CleaningModeManager: ObservableObject {
         // middle-click emulation must not fire from them.
         MiddleClickService.shared.suspend()
         MouseNavigationService.shared.suspend()
-        unlock.reset()
         unlockProgress = 0
         isActive = true
         installScreenObserver()
@@ -154,7 +151,7 @@ final class CleaningModeManager: ObservableObject {
         // alive until its real mouse-up passes through. Never manufacture a
         // release: the physical event is the only event that completes the click.
         armReleaseDeadline()
-        guard mouseReleaseGate.requestDeactivation() else { return }
+        guard inputLock.requestDeactivation() else { return }
         scheduleUserDeactivation()
     }
 
@@ -165,7 +162,7 @@ final class CleaningModeManager: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.releaseDeadline = nil
-            guard self.isActive, self.mouseReleaseGate.releaseWaitExpired() else { return }
+            guard self.isActive, self.inputLock.releaseWaitExpired() else { return }
             self.scheduleUserDeactivation()
         }
         releaseDeadline = work
@@ -189,8 +186,7 @@ final class CleaningModeManager: ObservableObject {
         // before unmapping its non-activating panel. A new press may arrive before
         // this block runs, so keep the request pending until teardown completes.
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.isActive, self.mouseReleaseGate.deactivationPending,
-                  self.mouseReleaseGate.pressedButtons.isEmpty else { return }
+            guard let self, self.isActive, self.inputLock.isReadyToDeactivate else { return }
             self.finishDeactivation(restoreSuspendedFeatures: true)
         }
     }
@@ -199,11 +195,11 @@ final class CleaningModeManager: ObservableObject {
         guard isActive else { return }
         releaseDeadline?.cancel()
         releaseDeadline = nil
-        mouseReleaseGate.reset()
-        removeTap()
+        eventTap?.stop()
+        eventTap = nil
+        inputLock.reset()
         removeScreenObserver()
         hideOverlays()
-        unlock.reset()
         unlockProgress = 0
         isActive = false
         guard restoreSuspendedFeatures else {
@@ -226,148 +222,100 @@ final class CleaningModeManager: ObservableObject {
     // MARK: - Event tap
 
     private func installTap() -> Bool {
-        let mask = Self.eventMask
-        guard let tap = CGEvent.tapCreate(
-            tap: .cghidEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: CGEventMask(mask),
-            callback: { _, type, event, userInfo in
-                guard let userInfo else { return Unmanaged.passUnretained(event) }
-                let manager = Unmanaged<CleaningModeManager>.fromOpaque(userInfo).takeUnretainedValue()
-                return manager.handle(type: type, event: event)
+        let tap = EventTap(
+            location: .cghidEventTap,
+            mask: Self.eventMask,
+            server: .keys,
+            onRearmRefused: { [weak self] in self?.tapWasRefused($0) },
+            handler: { [weak self] type, event in
+                guard let self else { return Unmanaged.passUnretained(event) }
+                return self.receive(type: type, event: event)
             },
-            userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else {
-            return false
-        }
-        self.tap = tap
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
+            rearm: { [weak self] in
+                // The system disables taps that stall or when the session
+                // locks; re-arm so the keyboard stays locked instead of
+                // silently coming back.
+                guard let self, SessionActivity.shared.isActive, AXIsProcessTrusted() else { return false }
+                self.follow(self.inputLock.missedEvents())
+                return true
+            }
+        )
+        guard tap.install() else { return false }
+        eventTap = tap
         return true
     }
 
-    private func removeTap() {
-        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
-        if let tap { CFMachPortInvalidate(tap) }
-        tap = nil
-        runLoopSource = nil
+    /// The tap may no longer run. Without it there is no lock to keep, so the
+    /// overlay goes with it.
+    private func tapWasRefused(_ tap: EventTap) {
+        guard eventTap === tap else { return }
+        deactivate(restoreSuspendedFeatures: SessionActivity.shared.isActive)
     }
 
-    /// The tap callback. Its run-loop source lives on the main run loop, so this
-    /// runs on the main thread and can touch published state and AppKit directly.
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        // The system disables taps that stall or when the session locks; re-arm so
-        // the keyboard stays locked instead of silently coming back.
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let tap {
-                // A disabled tap creates an observation gap: any tracked mouseDown
-                // may already have received its real mouseUp while we were blind.
-                // Invalidate that incomplete sequence so no later unlock can wait
-                // forever for a release that already happened. If the user had
-                // already requested deactivation, fail open after the callback.
-                let shouldFinishUserDeactivation = mouseReleaseGate.deactivationPending
-                mouseReleaseGate.invalidateTrackedPresses()
-                CGEvent.tapEnable(tap: tap, enable: true)
-                if shouldFinishUserDeactivation {
-                    scheduleUserDeactivation()
-                }
-                return nil
-            }
-            let restoreSuspendedFeatures = SessionActivity.shared.isActive
-            DispatchQueue.main.async { [weak self] in
-                self?.deactivate(restoreSuspendedFeatures: restoreSuspendedFeatures)
-            }
-            return Unmanaged.passUnretained(event)
+    /// The tap callback. Runs on the key thread and never waits for the main
+    /// one: the answer comes from `inputLock`, and the main thread is told.
+    private func receive(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        let outcome: CleaningInputLock.Outcome
+        if let click = mouseClick(type: type, event: event) {
+            outcome = inputLock.receiveClick(click.button, isDown: click.isDown)
+        } else {
+            // Swallow keys, scrolling and trackpad gestures while the lock is
+            // on. Pointer movement and clicks remain available for the Unlock
+            // button.
+            outcome = inputLock.receiveKey(unlockKeyDown(type: type, event: event),
+                                           at: ProcessInfo.processInfo.systemUptime)
         }
+        follow(outcome)
+        return outcome.passes ? Unmanaged.passUnretained(event) : nil
+    }
 
-        // Mouse clicks are never locked. Observe only their boundaries so a
-        // user-requested teardown can wait for a matching real release.
-        if handleMouseButton(type: type, event: event) {
-            return Unmanaged.passUnretained(event)
+    /// Hands the main thread what an event left for it, if anything.
+    private func follow(_ outcome: CleaningInputLock.Outcome) {
+        guard outcome.progress != nil || outcome.unlocked || outcome.clicksEnded else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isActive else { return }
+            if let progress = outcome.progress { self.unlockProgress = progress }
+            if outcome.unlocked { self.deactivate() }
+            if outcome.clicksEnded { self.scheduleUserDeactivation() }
         }
+    }
 
-        // Feed key-downs to the unlock state machine. Auto-repeat (holding a key)
-        // is ignored, so only distinct, deliberate taps of the same key count.
-        if type == .keyDown {
-            let code = event.getIntegerValueField(.keyboardEventKeycode)
-            let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-            registerUnlockKeyDown(code: code, isRepeat: isRepeat)
-        } else if type == .flagsChanged {
+    private func mouseClick(type: CGEventType, event: CGEvent) -> (button: Int64, isDown: Bool)? {
+        switch type {
+        case .leftMouseDown: return (0, true)
+        case .leftMouseUp: return (0, false)
+        case .rightMouseDown: return (1, true)
+        case .rightMouseUp: return (1, false)
+        case .otherMouseDown: return (event.getIntegerValueField(.mouseEventButtonNumber), true)
+        case .otherMouseUp: return (event.getIntegerValueField(.mouseEventButtonNumber), false)
+        default: return nil
+        }
+    }
+
+    /// The key-down an event stands for in the unlock gesture. Auto-repeat
+    /// (holding a key) is ignored there, so only distinct, deliberate taps of
+    /// the same key count.
+    private func unlockKeyDown(type: CGEventType, event: CGEvent) -> (code: Int64, isRepeat: Bool)? {
+        switch type {
+        case .keyDown:
+            return (event.getIntegerValueField(.keyboardEventKeycode),
+                    event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
+        case .flagsChanged:
             // Shift, control, option, command, fn and caps lock arrive here rather
             // than as key-downs, and they are the keys nearest Escape — a cloth
             // resting on them must reset the count like any other key. Both the
             // press and the release report the same key code and neither is
             // Escape, so each one resets and the pair is idempotent. Modifiers
             // never auto-repeat.
-            registerUnlockKeyDown(code: event.getIntegerValueField(.keyboardEventKeycode),
-                                  isRepeat: false)
-        } else if type == Self.systemDefinedEventType,
-                  let systemKey = systemKeyEvent(from: event),
-                  systemKey.isKeyDown {
-            registerUnlockKeyDown(code: systemKey.code, isRepeat: systemKey.isRepeat)
-        }
-
-        // Swallow keys, scrolling and trackpad gestures while the lock is on.
-        // Pointer movement and clicks remain available for the Unlock button.
-        return nil
-    }
-
-    private func handleMouseButton(type: CGEventType, event: CGEvent) -> Bool {
-        let button: Int64
-        let isDown: Bool
-        switch type {
-        case .leftMouseDown:
-            button = 0
-            isDown = true
-        case .leftMouseUp:
-            button = 0
-            isDown = false
-        case .rightMouseDown:
-            button = 1
-            isDown = true
-        case .rightMouseUp:
-            button = 1
-            isDown = false
-        case .otherMouseDown:
-            button = event.getIntegerValueField(.mouseEventButtonNumber)
-            isDown = true
-        case .otherMouseUp:
-            button = event.getIntegerValueField(.mouseEventButtonNumber)
-            isDown = false
+            return (event.getIntegerValueField(.keyboardEventKeycode), false)
+        case Self.systemDefinedEventType:
+            guard let nsEvent = NSEvent(cgEvent: event),
+                  let key = CleaningSystemKeyEvent.decode(subtype: Int(nsEvent.subtype.rawValue),
+                                                          data1: nsEvent.data1),
+                  key.isKeyDown else { return nil }
+            return (key.code, key.isRepeat)
         default:
-            return false
-        }
-
-        if isDown {
-            mouseReleaseGate.buttonDown(button)
-        } else if mouseReleaseGate.buttonUp(button) {
-            // The callback is running on this tap's run loop. Removing the tap
-            // here would invalidate it from its own callback stack, so finish on
-            // the next main-loop turn after the real release has propagated.
-            scheduleUserDeactivation()
-        }
-        return true
-    }
-
-    private func systemKeyEvent(from event: CGEvent) -> CleaningSystemKeyEvent? {
-        guard let nsEvent = NSEvent(cgEvent: event) else { return nil }
-        return CleaningSystemKeyEvent.decode(subtype: Int(nsEvent.subtype.rawValue),
-                                             data1: nsEvent.data1)
-    }
-
-    private func registerUnlockKeyDown(code: Int64, isRepeat: Bool) {
-        let unlocked = unlock.registerKeyDown(code: code,
-                                              time: ProcessInfo.processInfo.systemUptime,
-                                              isRepeat: isRepeat)
-        unlockProgress = unlock.progress
-        if unlocked {
-            // deactivate() only records the request here; actual teardown is
-            // scheduled after this tap callback has returned.
-            deactivate()
+            return nil
         }
     }
 

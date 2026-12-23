@@ -37,8 +37,7 @@ final class DockPreviewService: ObservableObject {
     private var dockFrameRestoration: DockPreviewFrameRestoration?
     private var dockFrameRestorationGeneration = 0
     private var dockHoldObservers: [NSObjectProtocol] = []
-    private var dockHoldInputTap: CFMachPort?
-    private var dockHoldInputSource: CFRunLoopSource?
+    private var dockHoldInputTap: EventTap?
     private var pendingHover: PendingHover?
     private var pendingHide: DispatchWorkItem?
     private var previewCaptureTask: Task<Void, Never>?
@@ -1068,50 +1067,44 @@ final class DockPreviewService: ObservableObject {
     // An active tap returns the original key only AFTER restoring the Dock.
     // A passive monitor or an async dispatch can restore after a system shortcut
     // has already changed auto-hide, overwriting the user's new choice.
+    // The key waits for that on the key thread, and only for as long as
+    // MainThreadGate allows: a main thread that is stuck restores the Dock when
+    // it is back, and the key does not wait for it.
     private func startDockHoldInputTap() -> Bool {
         guard dockHoldInputTap == nil else { return true }
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: CGEventMask(1) << CGEventType.keyDown.rawValue,
-            callback: { _, type, event, userInfo in
-                guard let userInfo else { return Unmanaged.passUnretained(event) }
-                let service = Unmanaged<DockPreviewService>.fromOpaque(userInfo).takeUnretainedValue()
-                service.handleDockHoldInput(type: type)
+        let tap = EventTap(
+            mask: CGEventMask(1) << CGEventType.keyDown.rawValue,
+            server: .keys,
+            onRearmRefused: { [weak self] tap in
+                guard let self, self.dockHoldInputTap === tap else { return }
+                self.endDockHoldForInput()
+                self.stopDockHoldInputTap()
+            },
+            handler: { [weak self] _, event in
+                if case .skipped = MainThreadGate.main.run({ self?.endDockHoldForInput() }) {
+                    PointerTapQuestion.tell { self?.endDockHoldForInput() }
+                }
                 return Unmanaged.passUnretained(event)
             },
-            userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else { return false }
+            rearm: { false }
+        )
+        guard tap.install() else { return false }
         dockHoldInputTap = tap
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        dockHoldInputSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
         return true
     }
 
-    private func handleDockHoldInput(type: CGEventType) {
+    private func endDockHoldForInput() {
         guard dockAutohideHold.isHolding else { return }
-        if type == .keyDown || type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            // Discard a sampled mouse move that predates the key, so it cannot
-            // reopen the hover immediately after keyboard use ended it.
-            pointerEventGeneration &+= 1
-            cancelPendingMove()
-            endSession()
-        }
+        // Discard a sampled mouse move that predates the key, so it cannot
+        // reopen the hover immediately after keyboard use ended it.
+        pointerEventGeneration &+= 1
+        cancelPendingMove()
+        endSession()
     }
 
     private func stopDockHoldInputTap() {
-        if let tap = dockHoldInputTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-        }
-        if let source = dockHoldInputSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
+        dockHoldInputTap?.stop()
         dockHoldInputTap = nil
-        dockHoldInputSource = nil
     }
 
     private func releaseDockAutohideHold() {

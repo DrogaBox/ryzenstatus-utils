@@ -17,11 +17,13 @@ import Foundation
 /// held when recording ends, so its release and autorepeats cannot reach the
 /// app as a fresh press of the recorded combination. Only one field ever
 /// records at a time (the ShortcutCapture invariant), so one static tap is
-/// enough. Main thread only. Without Accessibility, begin fails and the
-/// field falls back to plain view events, which is how it always worked.
+/// enough. Everything here belongs to the main thread; the tap is served by
+/// the key thread, which puts each key to it through `MainThreadGate`, so a
+/// main thread that is stuck lets the keys go instead of holding them.
+/// Without Accessibility, begin fails and the field falls back to plain view
+/// events, which is how it always worked.
 enum ShortcutRecordingTap {
-    private static var tap: CFMachPort?
-    private static var runLoopSource: CFRunLoopSource?
+    private static var tap: EventTap?
     private static var handler: ((Int64, GlobalShortcutModifiers, CGEventFlags) -> Void)?
     /// The key most recently pressed while recording and possibly still down.
     private static var heldKeyCode: Int64?
@@ -60,28 +62,31 @@ enum ShortcutRecordingTap {
         }
         drainGeneration += 1  // a re-begin owns the drain's next generation
         // A tap the system disabled behind our back reads as dead; rebuild.
-        if let tap, !CGEvent.tapIsEnabled(tap: tap) {
+        if let tap, !tap.isEnabled {
             tearDown()
         }
         if tap == nil {
             guard AXIsProcessTrusted() else { return false }
             let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue)
                 | (CGEventMask(1) << CGEventType.keyUp.rawValue)
-            guard let created = CGEvent.tapCreate(
-                tap: .cghidEventTap,
-                place: .headInsertEventTap,
-                options: .defaultTap,
-                eventsOfInterest: mask,
-                callback: { _, type, event, _ in
-                    ShortcutRecordingTap.handle(type: type, event: event)
+            let created = EventTap(
+                location: .cghidEventTap,
+                mask: mask,
+                server: .keys,
+                onRearmRefused: { refused in
+                    guard tap === refused else { return }
+                    tearDown()
+                    MainActor.assumeIsolated { ShortcutCapture.end() }
                 },
-                userInfo: nil
-            ) else { return false }
+                handler: { type, event in receive(type: type, event: event) },
+                rearm: {
+                    guard SessionActivity.shared.isActive, AXIsProcessTrusted() else { return false }
+                    forgetKeysAfterGap()
+                    return true
+                }
+            )
+            guard created.install() else { return false }
             tap = created
-            let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
-            runLoopSource = source
-            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-            CGEvent.tapEnable(tap: created, enable: true)
         }
         handler = newHandler
         return true
@@ -186,15 +191,8 @@ enum ShortcutRecordingTap {
         superKeyTap = nil
         superState.reset()
         drainGeneration += 1
-        if let tap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-        }
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
+        tap?.stop()
         tap = nil
-        runLoopSource = nil
     }
 
     /// A keyboard can disappear on wake and return under the same event tap.
@@ -203,15 +201,27 @@ enum ShortcutRecordingTap {
         superState.reset()
     }
 
-    private static func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            } else {
-                DispatchQueue.main.async { tearDown(); ShortcutCapture.end() }
-            }
-            return Unmanaged.passUnretained(event)
+    /// Runs on the key thread. While a field listens every key is its own, so
+    /// each one is put to the main thread. One that thread does not take in
+    /// time goes on to its app.
+    private static func receive(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        let outcome = MainThreadGate.main.run { handle(type: type, event: event) }
+        if case .completed(let verdict) = outcome { return verdict }
+        forgetKeysAfterGap()
+        return Unmanaged.passUnretained(event)
+    }
+
+    /// Keys went by unseen, and a release may be among them. Neither the super
+    /// key nor the recorded one may stay held because of it. A drain asks the
+    /// keyboard itself, so it is left alone. Callable from the key thread.
+    private static func forgetKeysAfterGap() {
+        PointerTapQuestion.tell {
+            resetSuperKey()
+            heldKeyCode = nil
         }
+    }
+
+    private static func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         if let handler {
