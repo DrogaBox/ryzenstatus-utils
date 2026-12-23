@@ -200,6 +200,21 @@ enum InstalledApps {
         }
     }
 
+    /// CoreServices keeps the tools people open, such as Keychain Access, in an
+    /// Applications folder of its own. The folder above it holds system helpers.
+    static func applicationRoots(includeSystemApplications: Bool, homeDirectory: String) -> [URL] {
+        var roots = [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            URL(fileURLWithPath: homeDirectory, isDirectory: true)
+                .appendingPathComponent("Applications", isDirectory: true),
+        ]
+        if includeSystemApplications {
+            roots.append(URL(fileURLWithPath: "/System/Applications", isDirectory: true))
+            roots.append(URL(fileURLWithPath: "/System/Library/CoreServices/Applications", isDirectory: true))
+        }
+        return roots
+    }
+
     /// `includeBundledApplications` adds the tools apps ship for people, for
     /// a search that should find them. Pickers that act on whole apps, such as
     /// the uninstaller's, leave them out. `roots` replaces the application
@@ -211,13 +226,8 @@ enum InstalledApps {
                                       roots folders: [URL]? = nil,
                                       walks: ApplicationWalks? = nil) -> [InstalledApp] {
         let fm = FileManager.default
-        var roots = folders ?? [
-            URL(fileURLWithPath: "/Applications", isDirectory: true),
-            URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Applications", isDirectory: true),
-        ]
-        if includeSystemApplications, folders == nil {
-            roots.append(URL(fileURLWithPath: "/System/Applications", isDirectory: true))
-        }
+        let roots = folders ?? applicationRoots(includeSystemApplications: includeSystemApplications,
+                                                homeDirectory: NSHomeDirectory())
         let request = ApplicationWalks.Request(roots: roots.map(\.path),
                                                includeSystemApplications: includeSystemApplications,
                                                includeBundledApplications: includeBundledApplications)

@@ -13,6 +13,7 @@ enum CommandBarOpeningTests {
         spotlightAnswers(suite)
         latinTitles(suite)
         heldReturn(suite)
+        systemTools(suite)
     }
 
     private static func keptWalk(_ suite: TestSuite) {
@@ -171,5 +172,26 @@ enum CommandBarOpeningTests {
             suite.expect(!returns.contains { mode.ignoresRepeatedReturn($0, isRepeat: true) },
                          "\(mode) asks nothing, so Return works as before")
         }
+    }
+
+    /// Keychain Access and its neighbours live in a folder of CoreServices.
+    private static func systemTools(_ suite: TestSuite) {
+        let own = InstalledApps.applicationRoots(includeSystemApplications: false, homeDirectory: "/Users/tester")
+        let all = InstalledApps.applicationRoots(includeSystemApplications: true, homeDirectory: "/Users/tester")
+        let folder = URL(fileURLWithPath: "/System/Library/CoreServices/Applications", isDirectory: true)
+        suite.expect(own.map(\.path) == ["/Applications", "/Users/tester/Applications"],
+                     "a list of the person's apps reads only their two folders")
+        suite.expect(all.map(\.path) == own.map(\.path) + ["/System/Applications", folder.path],
+                     "one with the system's adds its two")
+
+        let keychain = folder.appendingPathComponent("Keychain Access.app", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: keychain.path) else { return }
+        let tools = InstalledApps.installedApplications(includeSystemApplications: true, roots: [folder])
+            .filter { $0.url.path == keychain.path }
+        suite.expect(tools.count == 1 && tools[0].isSystem && tools[0].bundleID == "com.apple.keychainaccess",
+                     "Keychain Access is found once, as an app of the system")
+        suite.expect(UninstallerSupport.acceptedApplicationIDs(tools).isEmpty, "and is never offered for removal")
+        suite.expect(InstalledApps.installedApplications(roots: [folder]).isEmpty,
+                     "a list without the system's apps leaves it out")
     }
 }
