@@ -1697,6 +1697,7 @@ final class AppVolumeMixer: ObservableObject {
         return MixerRoutingSupport.keepsTapAtUnity(
             volume: app.volume,
             isPlaying: app.isPlaying,
+            hasHeardSound: engine.hasHeardSound,
             engineMatchesRoute: engine.capturesOnlyTargetOutput
                 && engine.tappedObjects == app.audioObjects
                 && engine.outputDeviceUID == target
@@ -3237,6 +3238,8 @@ private protocol GainEngine: AnyObject {
     var clockDeviceUID: String? { get }
     /// True when keeping the tap would play on the app's own output.
     var capturesOnlyTargetOutput: Bool { get }
+    /// Whether the tap has given anything but silence since it was made.
+    var hasHeardSound: Bool { get }
     /// How many IO callbacks the engine has completed. A count that stops
     /// moving while the tapped app is playing means the aggregate is no
     /// longer rendering, so the tap can only mute.
@@ -3263,6 +3266,7 @@ private extension GainEngine {
     var renderSampleRate: Double { 0 }
     var outputProbe: MixerOutputProbe? { nil }
     var capturesOnlyTargetOutput: Bool { false }
+    var hasHeardSound: Bool { false }
 }
 
 /// Keeps a tap's level correct for the outputs its processes play to.
@@ -3477,15 +3481,14 @@ final class LevelCompensationWatch {
     /// Runs on `queue` only.
     private func read() {
         lastReadAt = CFAbsoluteTimeGetCurrent()
-        var devices = Set<AudioObjectID>()
-        var allOutputsKnown = true
-        for object in objects {
-            let outputs = Self.processOutputDevices(of: object)
-            if outputs.isEmpty { allOutputsKnown = false }
-            devices.formUnion(outputs)
-        }
+        let outputs = objects.map(Self.processOutputDevices(of:))
+        let devices = Set(outputs.joined())
         if let onSoleOutputChange {
-            let soleOutput = allOutputsKnown && devices.count == 1 ? devices.first : nil
+            let soleOutput = MixerRoutingSupport.soleOutput(processOutputs: outputs) { index in
+                var running: UInt32 = 1
+                return AppVolumeMixer.read(objects[index], kAudioProcessPropertyIsRunningOutput, &running)
+                    && running == 0
+            }
             if lastSoleOutput != soleOutput {
                 lastSoleOutput = soleOutput
                 onSoleOutputChange(soleOutput)
@@ -3783,6 +3786,8 @@ private final class TapGainEngine: GainEngine {
     var clockDeviceUID: String? { nil }
     private let matchesNativeOutput = AtomicFloatBox(0)
     var capturesOnlyTargetOutput: Bool { matchesNativeOutput.value != 0 }
+    private let heardSound = AtomicFloatBox(0)
+    var hasHeardSound: Bool { heardSound.value != 0 }
     var gain: Float {
         get { gainBox.value }
         set { gainBox.value = min(max(newValue, 0), Float(AppVolumeMixer.maxVolume)) }
@@ -3862,7 +3867,8 @@ private final class TapGainEngine: GainEngine {
         let compensation = compensationBox
         if capture.source == nil {
             // A stereo mixdown hears the app on every device. Retaining it at
-            // unity is safe only while every process reports our target output.
+            // unity is safe only while every process that plays reports our
+            // target output.
             let targetDevice = AppVolumeMixer.deviceID(forUID: outputDeviceUID)
             let matches = matchesNativeOutput
             levelWatch = LevelCompensationWatch.started(objects: objects, onSoleOutputChange: { device in
@@ -3930,6 +3936,7 @@ private final class TapGainEngine: GainEngine {
         releaseBox.value = BoostLimiter.release(sampleRate: sampleRate)
         let release = releaseBox
         let cycles = cycleBox
+        let heardSound = self.heardSound
         let balance = self.balance
         let inserts = insertPoint
         let probe = self.probe
@@ -3988,6 +3995,11 @@ private final class TapGainEngine: GainEngine {
                 balance.reset()
                 inserts.reset()
                 return
+            }
+            // What the app plays, before the fader or a mute. Looked for only
+            // until it is found.
+            if heardSound.value == 0, MixerRender.containsSignal(inputBuffers[tapIndex], frames: frames) {
+                heardSound.value = 1
             }
             inserts.process(stage, outputBuffers, frames: frames, gain: gain)
             // After the fader, before the limiter that runs on the way out.

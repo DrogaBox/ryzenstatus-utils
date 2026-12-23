@@ -567,8 +567,26 @@ enum MixerRoutingSupport {
     /// passes through 100%. While retained at unity, the tap
     /// still adds its latency and peak limiting. An explicit reset releases it,
     /// as does the next reconcile pass after the app goes quiet.
-    static func keepsTapAtUnity(volume: Double, isPlaying: Bool, engineMatchesRoute: Bool) -> Bool {
-        isUnity(volume) && isPlaying && engineMatchesRoute
+    ///
+    /// A tap that has heard nothing yet is let go as well. There is no sound to
+    /// cut, and a tap that only ever gives silence keeps the app mute.
+    static func keepsTapAtUnity(volume: Double, isPlaying: Bool, hasHeardSound: Bool,
+                                engineMatchesRoute: Bool) -> Bool {
+        isUnity(volume) && isPlaying && hasHeardSound && engineMatchesRoute
+    }
+
+    /// The one output a tapped app plays to, nil while it plays to several or
+    /// one of its processes cannot be told.
+    ///
+    /// A browser keeps idle helpers next to the one that plays. A helper that
+    /// lists no output plays nowhere, but only when it is known to be idle: one
+    /// that cannot be read may be playing anywhere. It announces its output
+    /// when it starts, so nothing else has to watch it.
+    static func soleOutput(processOutputs: [[AudioObjectID]], isIdle: (Int) -> Bool) -> AudioObjectID? {
+        let outputs = Set(processOutputs.joined())
+        guard outputs.count == 1,
+              processOutputs.indices.allSatisfy({ !processOutputs[$0].isEmpty || isIdle($0) }) else { return nil }
+        return outputs.first
     }
 
     /// The last gate before a tap is built: a row is tapped only when the user
