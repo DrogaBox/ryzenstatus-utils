@@ -110,8 +110,8 @@ enum MixerLimiterRestTests {
         let release = BoostLimiter.release(sampleRate: 8_000)
         // Quiet, a boost past the ceiling, a recovery long enough to settle,
         // and a second one from there.
-        let parts: [(level: Float, frames: Int)] = [(0.4, 3_000), (1.7, 1_200), (0.5, 14_000), (0.9, 1_000),
-                                                    (1.2, 700), (0.3, 2_000)]
+        let parts: [(level: Float, frames: Int)] = [(0.4, 1_500), (1.7, 700), (0.5, 14_000), (0.9, 700),
+                                                    (1.2, 600), (0.3, 1_500)]
         for (name, widths, capacity) in [("stereo", [2], 2), ("one channel of two", [1], 2), ("two planes", [1, 1], 2),
                                          ("two, two and one", [2, 2, 1], 5)] {
             let signal = tone(parts, channels: widths.reduce(0, +))
@@ -136,17 +136,18 @@ enum MixerLimiterRestTests {
         _ = play(tone([(0.5, 16_000)], channels: 2), widths: [2], block: 480, release: release, on: limiter)
         suite.expect(limiter.isAtRest(release: release), "and once the gain has recovered it rests again")
 
-        // The vector scan can lose a peak that stands beside a sample that is
-        // not a number, so such a block always takes the long way.
+        // Beside a sample that is not a number the vector scan loses some
+        // peaks: in a block of four stereo frames, 12 of the 56 places the two
+        // can take. Such a block always takes the long way.
         var hidden = 0
         var differing = 0
-        for bad in stride(from: 0, to: 128, by: 5) {
-            for peak in stride(from: 1, to: 128, by: 9) where peak != bad {
-                var signal = tone([(0.3, 600)], channels: 2)
-                signal[2 * look + 256 + bad] = .nan
-                signal[2 * look + 256 + peak] = 1.6
+        for bad in 0..<8 {
+            for peak in 0..<8 where peak != bad {
+                var signal = tone([(0.3, 2 * look + 300)], channels: 2)
+                signal[4 * look + bad] = .nan
+                signal[4 * look + peak] = 1.6
                 var plain = Plain(channels: 2)
-                let result = play(signal, widths: [2], block: 64, release: release,
+                let result = play(signal, widths: [2], block: 4, release: release,
                                   on: BoostLookaheadBufferListLimiter(channelCapacity: 2)).samples
                 if !same(result, plain.process(signal, release: release)) { differing += 1 }
                 if result.contains(where: { abs($0) > BoostLimiter.ceiling + 0.0001 }) { hidden += 1 }
