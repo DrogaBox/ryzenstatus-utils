@@ -14865,6 +14865,7 @@ struct MetricsTests {
                 ("DefaultsChangeObserverTests", DefaultsChangeObserverTests.run),
                 ("CommandBarOpeningTests", CommandBarOpeningTests.run),
                 ("SavedListTests", SavedListTests.run),
+                ("ClipboardHistoryPanelTests", ClipboardHistoryPanelTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks

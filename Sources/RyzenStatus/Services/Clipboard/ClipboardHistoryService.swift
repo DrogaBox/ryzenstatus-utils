@@ -151,6 +151,10 @@ final class ClipboardHistoryService: ObservableObject {
         load()
     }
 
+    /// The poll can be most of a second behind. A surface that lists copies
+    /// asks for the last one as it opens, before it takes the keyboard.
+    func readPendingCopy() { captureIfChanged() }
+
     func syncWithPreferences() {
         if AppFeature.clipboardHistory.isAvailable,
            UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryEnabled) {

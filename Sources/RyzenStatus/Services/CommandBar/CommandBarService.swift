@@ -445,6 +445,9 @@ final class CommandBarService: ObservableObject {
         // uninstaller, the way hide() once skipped the same exit. Leaving the
         // review first is the one cleanup every opening owes it.
         exitUninstallReviewIfNeeded()
+        // First, so that what was copied a moment ago is in the list the bar
+        // is about to draw.
+        if isEnabled(.clipboard) { ClipboardHistoryService.shared.readPendingCopy() }
         let panel = ensurePanel()
         // The window that shows the bar takes the keyboard before anything is
         // prepared, so keys typed right after the shortcut wait in this app
