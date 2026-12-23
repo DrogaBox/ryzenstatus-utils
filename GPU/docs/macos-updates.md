@@ -216,6 +216,7 @@ match by `LC_UUID`.
 |---|---|---|
 | `kPresetBuilds` | `encode/tool/patches.c` | `AMDRadeonVADriver2`: the UUID and the bytes of the preset site |
 | `kWideBuilds` | `encode/tool/patches.c` | `AppleGVAHEVCEncoder`: the UUID and the bytes of the call site |
+| `kWidedecBuilds` | `encode/tool/patches.c` | `AMDRadeonVADriver2`: the UUID and the bytes of the HEVC width check and of the reference buffer size (`encode/tests/widedec_test.c` checks a copy given in `WIDEDEC_IMAGES`) |
 | `kX6000Builds`, `kX6800Builds` | `encode/kext/kern_start.cpp` | The two power libraries: the UUID, and for a stripped library the function's offset and its first 32 bytes |
 | the call site and cave of each build | `encode/tests/wide_test.c` | The CPU test of the wide patch |
 

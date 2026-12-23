@@ -18,6 +18,10 @@
 //           instead of the CPU, and FaceTime's encoder is a local one instead
 //           of the T2's (which a Mac Pro or iMac Pro board-id without a T2
 //           does not have)
+// and, only with --widedec, one inside every VTDecoderXPCService (the process
+// where macOS runs hardware video decoders):
+//   widedec AMDRadeonVADriver2: HEVC wider than 4096 is decoded by the GPU,
+//           up to 8192x4320
 // and, only with --llrc, a pair for the apps on its list (Chrome, Discord,
 // WhatsApp by default):
 //   llrc    in every process of such an app, VideoToolbox and VideoProcessing
@@ -110,6 +114,9 @@ extern const void* _dyld_get_shared_cache_range(size_t* length);
 static const char* kServicePath =
     "/System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/"
     "VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService";
+static const char* kDecoderPath =
+    "/System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/"
+    "VTDecoderXPCService.xpc/Contents/MacOS/VTDecoderXPCService";
 
 // ---- configuration and located sites ----
 
@@ -161,6 +168,15 @@ static struct {
       build;  // the validated build of the driver in the shared cache
   uint64_t fmtSite, dbkSite;  // same addresses in every process
 } gHevc10;
+
+static struct {
+  bool enabled, available;
+  char reason[200];
+  const WidedecBuild*
+      build;  // the validated build of the driver in the shared cache
+  uint64_t capSite, dpbSite;  // first byte of each find, same addresses in
+                              // every process
+} gWidedec;
 
 static struct {
   bool enabled, available;
@@ -443,6 +459,52 @@ static void locate_hevc10(void) {
   gHevc10.fmtSite = textAddr + atFmt;
   gHevc10.dbkSite = textAddr + atDbk;
   gHevc10.available = true;
+}
+
+static void locate_widedec(void) {
+  gWidedec.available = false;
+  char uuidStr[40] = "";
+  uint64_t slide = 0, addr = cache_image(kPresetImage, uuidStr, &slide);
+  if (addr == (uint64_t)-1) {
+    snprintf(gWidedec.reason, sizeof(gWidedec.reason), "no dyld shared cache");
+    return;
+  }
+  if (!addr) {
+    snprintf(
+        gWidedec.reason, sizeof(gWidedec.reason),
+        "AMDRadeonVADriver2 is not in the shared cache (no AMD GPU driver?)");
+    return;
+  }
+  gWidedec.build = widedec_build(uuidStr);
+  if (!gWidedec.build) {
+    snprintf(gWidedec.reason, sizeof(gWidedec.reason),
+             "AMDRadeonVADriver2 build %s is not a validated build", uuidStr);
+    return;
+  }
+  const struct section_64* text = macho_text((const void*)addr, 65536, NULL);
+  if (!text) {
+    snprintf(gWidedec.reason, sizeof(gWidedec.reason),
+             "AMDRadeonVADriver2: no __text");
+    return;
+  }
+  const uint64_t textAddr = text->addr + slide;
+  size_t atCap = 0, atDpb = 0;
+  size_t mCap = count_matches((const void*)textAddr, text->size,
+                              gWidedec.build->capFind, kWidedecCapFindLen,
+                              &atCap);
+  size_t mDpb = count_matches((const void*)textAddr, text->size,
+                              gWidedec.build->dpbFind, kWidedecDpbFindLen,
+                              &atDpb);
+  if (mCap != 1 || mDpb != 1) {
+    snprintf(gWidedec.reason, sizeof(gWidedec.reason),
+             "AMDRadeonVADriver2: width check found %zu times, buffer size %zu "
+             "times, expected once each",
+             mCap, mDpb);
+    return;
+  }
+  gWidedec.capSite = textAddr + atCap;
+  gWidedec.dpbSite = textAddr + atDpb;
+  gWidedec.available = true;
 }
 
 static void locate_wide(void) {
@@ -781,6 +843,19 @@ static State hevc10_state(task_t task) {
   return kOther;
 }
 
+// kPartial: one site patched and the other original, as another tool that only
+// lifts the width check leaves it.
+static State widedec_state(task_t task) {
+  uint8_t cap[kWidedecCapFindLen], dpb[kWidedecDpbFindLen];
+  if (!rd(task, gWidedec.capSite, cap, sizeof(cap)) ||
+      !rd(task, gWidedec.dpbSite, dpb, sizeof(dpb)))
+    return kUnreadable;
+  const int c = widedec_cap_state(gWidedec.build, cap),
+            d = widedec_dpb_state(gWidedec.build, dpb);
+  if (c < 0 || d < 0) return kOther;
+  return c != d ? kPartial : c ? kPatched : kOriginal;
+}
+
 // Address of the HEVC plug-in in the target, 0 if not loaded. *count = the
 // target's dyld image count.
 static uint64_t wide_base(task_t task, uint32_t* count) {
@@ -1004,6 +1079,38 @@ static int do_hevc10(task_t task, bool remove, char* msg, size_t len) {
     return -1;
   }
   snprintf(msg, len, "hevc10: %s", remove ? "restored" : "patched");
+  return 0;
+}
+
+// Same results as do_preset, for a decoder service.
+static int do_widedec(task_t task, bool remove, char* msg, size_t len) {
+  State st = widedec_state(task);
+  if (st == kUnreadable) {
+    snprintf(msg, len, "widedec: not readable yet");
+    return 1;
+  }
+  if (st == kOther) {
+    snprintf(msg, len, "widedec: %s, left alone", state_str(st));
+    return -1;
+  }
+  if ((remove && st == kOriginal) || (!remove && st == kPatched)) {
+    snprintf(msg, len, "widedec: already %s", remove ? "original" : "patched");
+    return 0;
+  }
+  const WidedecBuild* b = gWidedec.build;
+  // The width check opens last and closes first: no session wider than 4096
+  // starts without the right buffer size.
+  Region cap = {gWidedec.capSite + kWidedecCapOff, kWidedecCapLen,
+                remove ? b->capFind + kWidedecCapOff : kWidedecCapRepl, false},
+         dpb = {gWidedec.dpbSite + kWidedecDpbOff, kWidedecDpbLen,
+                remove ? b->dpbFind + kWidedecDpbOff : kWidedecDpbRepl, false};
+  Region r[2] = {remove ? cap : dpb, remove ? dpb : cap};
+  char err[160];
+  if (write_regions(task, r, 2, err, sizeof(err)) != 0) {
+    snprintf(msg, len, "widedec: %s", err);
+    return -1;
+  }
+  snprintf(msg, len, "widedec: %s", remove ? "restored" : "patched");
   return 0;
 }
 
@@ -1636,6 +1743,16 @@ static bool is_service(pid_t pid) {
          !strcmp(path, kServicePath);
 }
 
+static bool is_decoder(pid_t pid) {
+  char path[PROC_PIDPATHINFO_MAXSIZE];
+  return proc_pidpath(pid, path, sizeof(path)) > 0 &&
+         !strcmp(path, kDecoderPath);
+}
+
+// Still running. EPERM is a process that runs but that this user may not
+// signal: watch is root under launchd, but not when it is run by hand.
+static bool alive(pid_t pid) { return kill(pid, 0) == 0 || errno == EPERM; }
+
 static uint64_t start_time(pid_t pid) {
   struct proc_bsdinfo bi;
   if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bi, sizeof(bi)) != sizeof(bi))
@@ -1678,6 +1795,7 @@ static pid_t* list_pids(int* count, bool (*is)(pid_t)) {
 }
 static pid_t* list_services(int* count) { return list_pids(count, is_service); }
 static pid_t* list_agents(int* count) { return list_pids(count, is_agent); }
+static pid_t* list_decoders(int* count) { return list_pids(count, is_decoder); }
 static pid_t* list_llrc_clients(int* count) {
   return list_pids(count, is_llrc_client);
 }
@@ -1714,6 +1832,12 @@ static void setup(bool preset, uint32_t op, bool wide, bool async, bool cc,
   locate_cc();
   locate_hevc10();
   locate_controls();
+}
+
+// widedec: off unless asked for, but located anyway: unpatch works without it.
+static void setup_widedec(bool on) {
+  gWidedec.enabled = on;
+  locate_widedec();
 }
 
 static const char* kHevc10GateSysctl = "hw.vcnhevc10";
@@ -1800,6 +1924,17 @@ static int cmd_status(void) {
         gHevc10.dbkSite);
   else
     printf("  hevc10  unavailable  %s\n", gHevc10.reason);
+  if (!gWidedec.enabled)
+    printf(
+        "  widedec off          HEVC decode wider than 4096: not asked for in "
+        "this run (--widedec)\n");
+  else if (gWidedec.available)
+    printf(
+        "  widedec available    HEVC decode wider than 4096, up to 8192x4320 "
+        "(driver sites 0x%llx, 0x%llx)\n",
+        gWidedec.capSite, gWidedec.dpbSite);
+  else
+    printf("  widedec unavailable  %s\n", gWidedec.reason);
   if (!gLlrc.enabled)
     printf(
         "  llrc    off          low-latency H.264 for chosen apps: not asked "
@@ -1907,6 +2042,23 @@ static int cmd_status(void) {
   }
   if (!n) printf("  no encoder service running\n");
   free(pids);
+  if (gWidedec.enabled && gWidedec.available) {
+    pids = list_decoders(&n);
+    for (int i = 0; i < n; i++) {
+      task_t task;
+      if (task_for_pid(mach_task_self(), pids[i], &task) != KERN_SUCCESS) {
+        printf("  decoder service pid %d: %s\n", pids[i],
+               sip_blocks_access() ? "access refused by SIP"
+                                   : "run with sudo to see its state");
+        continue;
+      }
+      printf("  decoder service pid %d: widedec %s\n", pids[i],
+             state_str(widedec_state(task)));
+      mach_port_deallocate(mach_task_self(), task);
+    }
+    if (!n) printf("  no decoder service running\n");
+    free(pids);
+  }
   if (gCc.available) {
     pids = list_agents(&n);
     for (int i = 0; i < n; i++) {
@@ -1955,18 +2107,21 @@ static int cmd_status(void) {
           (gAsync.enabled && gAsync.available) ||
           (gCc.enabled && gCc.available) ||
           (gHevc10.enabled && gHevc10.available) ||
-          (gControls.enabled && gControls.available) || llrc)
+          (gControls.enabled && gControls.available) ||
+          (gWidedec.enabled && gWidedec.available) || llrc)
              ? 0
              : 3;
 }
 
 static int cmd_one(pid_t pid, bool remove) {
   bool agent = is_agent(pid);
+  bool decoder = !agent && is_decoder(pid);
   bool llrc = gLlrc.enabled && gLlrc.available;
-  const LlrcApp* client = !agent && llrc ? llrc_app_of(pid) : NULL;
-  if (!agent && !client && !is_service(pid)) {
-    fprintf(stderr, "pid %d is not %s, %s, %s or %s%s\n", pid, kServicePath,
-            kCcTargets[0], kCcTargets[1], kCcTargets[2],
+  const LlrcApp* client = !agent && !decoder && llrc ? llrc_app_of(pid) : NULL;
+  if (!agent && !decoder && !client && !is_service(pid)) {
+    fprintf(stderr, "pid %d is not %s, %s, %s, %s or %s%s\n", pid,
+            kServicePath, kDecoderPath, kCcTargets[0], kCcTargets[1],
+            kCcTargets[2],
             llrc ? ", nor a process of an app on the llrc list" : "");
     return 1;
   }
@@ -1980,6 +2135,19 @@ static int cmd_one(pid_t pid, bool remove) {
   }
   int fails = 0;
   char msg[300];
+  if (decoder) {  // undoing it needs no --widedec
+    if (!gWidedec.available || (!gWidedec.enabled && !remove)) {
+      logf_("pid %d: widedec: %s", pid,
+            gWidedec.available ? "off (--widedec turns it on)"
+                               : gWidedec.reason);
+      fails++;
+    } else {
+      fails += do_widedec(task, remove, msg, sizeof(msg)) != 0;
+      logf_("pid %d: %s", pid, msg);
+    }
+    mach_port_deallocate(mach_task_self(), task);
+    return fails ? 1 : 0;
+  }
   if (agent) {
     if (!gCc.enabled || !gCc.available) {
       logf_("pid %d: cc: %s", pid, gCc.enabled ? gCc.reason : "off");
@@ -2303,6 +2471,62 @@ static void retry_agents(unsigned tick) {
   }
 }
 
+// Decoder services: launchd starts one for each process that decodes. The
+// driver is in the shared cache, so widedec can be written before the service
+// loads it; it acts on the next session the service creates.
+enum { kMaxDecoder = 256 };
+static struct {
+  pid_t pid;
+  uint64_t start;
+  bool pending;
+  unsigned until;
+} gDecoder[kMaxDecoder];
+static void consider_decoder(pid_t pid) {
+  uint64_t st = start_time(pid);
+  int freeSlot = -1;
+  for (int k = 0; k < kMaxDecoder; k++) {
+    if (gDecoder[k].pid == pid && gDecoder[k].start == st) return;
+    if (freeSlot < 0 && gDecoder[k].pid == 0) freeSlot = k;
+  }
+  if (freeSlot < 0) return;
+  gDecoder[freeSlot].pid = pid;  // not asked again while it runs
+  gDecoder[freeSlot].start = st;
+  gDecoder[freeSlot].pending = false;
+  gDecoder[freeSlot].until = gTick + 500;
+  task_t task;
+  kern_return_t kr = task_for_pid(mach_task_self(), pid, &task);
+  if (kr != KERN_SUCCESS) {
+    logf_("pid %d (decoder): task_for_pid failed (%s)%s", pid,
+          mach_error_string(kr),
+          sip_blocks_access() ? ": SIP Debugging Restrictions are on" : "");
+    return;
+  }
+  char msg[300];
+  int r = do_widedec(task, false, msg, sizeof(msg));
+  mach_port_deallocate(mach_task_self(), task);
+  if (r != 1) logf_("pid %d (decoder): %s", pid, msg);
+  gDecoder[freeSlot].pending = r == 1;
+}
+static void retry_decoders(unsigned tick) {
+  for (int k = 0; k < kMaxDecoder; k++) {
+    if (!gDecoder[k].pid || !gDecoder[k].pending) continue;
+    task_t task;
+    if (task_for_pid(mach_task_self(), gDecoder[k].pid, &task) !=
+        KERN_SUCCESS) {
+      gDecoder[k].pending = false;
+      continue;
+    }
+    char msg[300];
+    int r = do_widedec(task, false, msg, sizeof(msg));
+    mach_port_deallocate(mach_task_self(), task);
+    if (r != 1 || tick > gDecoder[k].until) {
+      logf_("pid %d (decoder): %s%s", gDecoder[k].pid, msg,
+            r == 1 ? ", gave up after 5 s" : "");
+      gDecoder[k].pending = false;
+    }
+  }
+}
+
 // launchd starts an XPC service in a fork of itself (path /sbin/launchd for
 // about 1 ms), which execs xpcproxy, which execs the service binary about 11 ms
 // later (seen with every core loaded). A new pid caught in one of those two
@@ -2328,17 +2552,21 @@ static void remember_new(pid_t pid, unsigned tick) {
     }
 }
 static void check_new(unsigned tick, bool preset, bool wide, bool async,
-                      bool cc, bool hevc10, bool llrc, bool controls) {
+                      bool cc, bool hevc10, bool llrc, bool controls,
+                      bool widedec) {
   for (int k = 0; k < kMaxNew; k++) {
     if (!gNew[k].pid) continue;
     bool svc = (preset || wide || async || hevc10 || llrc || controls) &&
                is_service(gNew[k].pid);
     bool agent = !svc && cc && is_agent(gNew[k].pid);
-    if (svc || agent || (llrc && is_llrc_client(gNew[k].pid))) {
+    bool decoder = !svc && !agent && widedec && is_decoder(gNew[k].pid);
+    if (svc || agent || decoder || (llrc && is_llrc_client(gNew[k].pid))) {
       if (svc)
         consider(gNew[k].pid, preset, wide, async, hevc10, llrc, controls);
       else if (agent)
         consider_agent(gNew[k].pid);
+      else if (decoder)
+        consider_decoder(gNew[k].pid);
       else
         consider_client(gNew[k].pid);
       gNew[k].pid = 0;
@@ -2348,21 +2576,33 @@ static void check_new(unsigned tick, bool preset, bool wide, bool async,
 }
 
 // The kernel reports each fork of launchd, which starts every XPC service.
-// -1 when it refuses; the loop then keeps its 10 ms tick.
+// SIGTERM and SIGINT are on the same queue, so one that comes right before a
+// wait still ends it. -1 when it refuses; the loop then keeps its 10 ms tick.
 static int open_fork_events(void) {
   int kq = kqueue();
   if (kq < 0) return -1;
   struct kevent ev;
   EV_SET(&ev, 1, EVFILT_PROC, EV_ADD | EV_CLEAR, NOTE_FORK, 0, NULL);
-  if (kevent(kq, &ev, 1, NULL, 0, NULL) == 0) return kq;
-  close(kq);
-  return -1;
+  if (kevent(kq, &ev, 1, NULL, 0, NULL) != 0) {
+    close(kq);
+    return -1;
+  }
+  static const int sig[] = {SIGTERM, SIGINT};
+  for (int i = 0; i < 2; i++) {
+    EV_SET(&ev, (uintptr_t)sig[i], EVFILT_SIGNAL, EV_ADD, 0, 0, NULL);
+    (void)kevent(kq, &ev, 1, NULL, 0, NULL);
+  }
+  return kq;
 }
-// True when launchd forked, false after `ms` or on a signal.
-static bool wait_for_fork(int kq, unsigned ms) {
-  struct kevent ev;
+// 1 when launchd forked, 0 after `ms` or on a signal, -1 when the queue failed.
+static int wait_for_fork(int kq, unsigned ms) {
+  struct kevent ev[4];
   struct timespec t = {ms / 1000, (long)(ms % 1000) * 1000000};
-  return kevent(kq, NULL, 0, &ev, 1, &t) > 0;
+  int n = kevent(kq, NULL, 0, ev, 4, &t);
+  if (n < 0) return errno == EINTR ? 0 : -1;
+  for (int i = 0; i < n; i++)
+    if (ev[i].filter == EVFILT_PROC) return 1;
+  return 0;
 }
 // Something found is still waiting for its exec, its memory or its plug-in.
 static bool work_pending(void) {
@@ -2370,6 +2610,8 @@ static bool work_pending(void) {
     if (gNew[k].pid) return true;
   for (int k = 0; k < kMaxAgent; k++)
     if (gAgent[k].pid && gAgent[k].pending) return true;
+  for (int k = 0; k < kMaxDecoder; k++)
+    if (gDecoder[k].pid && gDecoder[k].pending) return true;
   for (int k = 0; k < kMaxClient; k++)
     if (gClient[k].pid && gClient[k].pending) return true;
   for (int k = 0; k < kMaxSvc; k++)
@@ -2392,7 +2634,8 @@ static int cmd_watch(unsigned intervalMs) {
        cc = gCc.enabled && gCc.available,
        hevc10 = gHevc10.enabled && gHevc10.available,
        llrc = gLlrc.enabled && gLlrc.available,
-       controls = gControls.enabled && gControls.available;
+       controls = gControls.enabled && gControls.available,
+       widedec = gWidedec.enabled && gWidedec.available;
   if (!gPreset.enabled)
     logf_("preset: off");
   else
@@ -2429,9 +2672,15 @@ static int cmd_watch(unsigned intervalMs) {
     logf_("controls: active (%s)", gControls.build->macos);
   else
     logf_("controls: unavailable, %s", gControls.reason);
+  if (!gWidedec.enabled)
+    logf_("widedec: off");
+  else
+    logf_(widedec ? "widedec: active%s" : "widedec: unavailable, %s",
+          widedec ? "" : gWidedec.reason);
   bool accessOk = !sip_blocks_access();
   set_hevc10_gate(hevc10 && accessOk ? 1 : 0);
-  if (!preset && !wide && !async && !cc && !hevc10 && !llrc && !controls) {
+  if (!preset && !wide && !async && !cc && !hevc10 && !llrc && !controls &&
+      !widedec) {
     logf_("nothing to do on this system; exiting");
     return 0;
   }  // 0: launchd does not restart it
@@ -2495,6 +2744,8 @@ static int cmd_watch(unsigned intervalMs) {
             consider(cur[i], preset, wide, async, hevc10, llrc, controls);
           else if (cc && is_agent(cur[i]))
             consider_agent(cur[i]);
+          else if (widedec && is_decoder(cur[i]))
+            consider_decoder(cur[i]);
           else if (llrc && is_llrc_client(cur[i]))
             consider_client(cur[i]);
           else if (is_spawning(cur[i]))
@@ -2506,20 +2757,25 @@ static int cmd_watch(unsigned intervalMs) {
       cur = t;
       prevN = n;
     }
-    check_new(tick, preset, wide, async, cc, hevc10, llrc, controls);
+    check_new(tick, preset, wide, async, cc, hevc10, llrc, controls, widedec);
     if (scan) {
       nextScan = tick + ticksPerScan;
       settled = tick >= hotUntil && !work_pending();
       for (int k = 0; k < kMaxSvc; k++)  // forget services that exited
-        if (gSvc[k].pid && (kill(gSvc[k].pid, 0) != 0 ||
+        if (gSvc[k].pid && (!alive(gSvc[k].pid) ||
                             start_time(gSvc[k].pid) != gSvc[k].start))
           gSvc[k].pid = 0;
       for (int k = 0; k < kMaxAgent; k++)  // and agents
-        if (gAgent[k].pid && (kill(gAgent[k].pid, 0) != 0 ||
+        if (gAgent[k].pid && (!alive(gAgent[k].pid) ||
                               start_time(gAgent[k].pid) != gAgent[k].start))
           gAgent[k].pid = 0;
+      for (int k = 0; k < kMaxDecoder; k++)  // and decoder services
+        if (gDecoder[k].pid &&
+            (!alive(gDecoder[k].pid) ||
+             start_time(gDecoder[k].pid) != gDecoder[k].start))
+          gDecoder[k].pid = 0;
       for (int k = 0; k < kMaxClient; k++)  // and llrc clients
-        if (gClient[k].pid && (kill(gClient[k].pid, 0) != 0 ||
+        if (gClient[k].pid && (!alive(gClient[k].pid) ||
                                start_time(gClient[k].pid) != gClient[k].start))
           gClient[k].pid = 0;
       int sn;
@@ -2535,6 +2791,11 @@ static int cmd_watch(unsigned intervalMs) {
         for (int i = 0; i < sn; i++) consider_agent(pids[i]);
         free(pids);
       }
+      if (widedec) {
+        pids = list_decoders(&sn);
+        for (int i = 0; i < sn; i++) consider_decoder(pids[i]);
+        free(pids);
+      }
       // llrc clients: new ones are caught on the tick they appear; this full
       // pass (every 4th scan) is for the ones running when the service starts
       if (llrc && scans++ % 4 == 0) {
@@ -2544,6 +2805,7 @@ static int cmd_watch(unsigned intervalMs) {
       }
     }
     if (cc) retry_agents(tick);
+    if (widedec) retry_decoders(tick);
     if (llrc) retry_clients(tick);
     for (int k = 0; k < kMaxSvc;
          k++) {  // services found before their memory was ready, or waiting for
@@ -2645,7 +2907,7 @@ static int cmd_watch(unsigned intervalMs) {
       }
       mach_port_deallocate(mach_task_self(), task);
     }
-    bool forked = false;
+    int forked = 0;
     if (forks < 0 || tick < hotUntil) {
       usleep(10000);
     } else if (work_pending()) {
@@ -2653,11 +2915,16 @@ static int cmd_watch(unsigned intervalMs) {
     } else {
       forked = wait_for_fork(forks, settled ? idleMs : intervalMs);
     }
+    if (forked < 0) {
+      logf_("launch events failed (%s); checking every 10 ms", strerror(errno));
+      close(forks);
+      forks = -1;
+    }
     // Time slept counts in ticks: the give-up limits above are in ticks.
     uint64_t now =
         (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - began) / 10000000;
     tick = now > tick ? (unsigned)now : tick + 1;
-    if (forked) {
+    if (forked > 0) {
       hotUntil = tick + kHotTicks;
       settled = false;
     }
@@ -2784,8 +3051,8 @@ static void usage(void) {
           "  vcnencodefix status                           what can be patched "
           "here, and the state of each process it patches\n"
           "  vcnencodefix patch <pid> [options]            patch one "
-          "VTEncoderXPCService, ContinuityCaptureAgent, avconferenced, "
-          "AirPlayXPCHelper or (with --llrc) process of an app on the llrc "
+          "VTEncoderXPCService, VTDecoderXPCService, ContinuityCaptureAgent, "
+          "avconferenced, AirPlayXPCHelper or (with --llrc) process of an app on the llrc "
           "list (root)\n"
           "  vcnencodefix unpatch <pid> [options]          restore the "
           "original bytes in one of them (root)\n"
@@ -2808,7 +3075,9 @@ static void usage(void) {
           "whatsapp or code-signing identifiers, comma-separated; default "
           "%s), --no-llrc,\n"
           "         --encode-controls (off by default; HEVC intra refresh via "
-          "AverageBitRate sentinel values), --no-encode-controls\n",
+          "AverageBitRate sentinel values), --no-encode-controls,\n"
+          "         --widedec (off by default; HEVC decode wider than 4096 on "
+          "the GPU), --no-widedec\n",
           VERSION, kLlrcDefaultApps);
 }
 
@@ -2833,7 +3102,7 @@ int main(int argc, char** argv) {
     return efi_command(cmd + 4, argv[2]);
   }
   bool preset = true, wide = true, async = true, cc = true, hevc10 = true;
-  bool llrc = false, controls = false;
+  bool llrc = false, controls = false, widedec = false;
   const char* llrcApps = kLlrcDefaultApps;
   uint32_t op = kPresetSpeed;
   unsigned interval = 250;
@@ -2886,6 +3155,10 @@ int main(int argc, char** argv) {
       controls = true;
     else if (!strcmp(argv[i], "--no-encode-controls"))
       controls = false;
+    else if (!strcmp(argv[i], "--widedec"))
+      widedec = true;
+    else if (!strcmp(argv[i], "--no-widedec"))
+      widedec = false;
     else if (!strcmp(argv[i], "--interval") && i + 1 < argc) {
       long v;
       if (!parse_long(argv[++i], &v)) {
@@ -2900,6 +3173,7 @@ int main(int argc, char** argv) {
   }
   setup(preset, op, wide, async, cc, hevc10, controls);
   setup_llrc(llrc, llrcApps);
+  setup_widedec(widedec);
   if (!strcmp(cmd, "status")) return cmd_status();
   if (!strcmp(cmd, "watch")) {
     logFollow();

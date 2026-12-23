@@ -8,7 +8,7 @@
 # (deps/OpenCore/Sample.plist, or OC_SAMPLE); they are skipped when it is missing. The last test only
 # reports whether this Mac has the Apple files the service patches.
 # CC_IMAGES (VideoProcessing copies taken out of a dyld shared cache, separated by spaces) adds those builds to
-# the cc test.
+# the cc test. WIDEDEC_IMAGES (AMDRadeonVADriver2 copies, separated by ':') does the same for the widedec test.
 #
 # VERSION_OVERRIDE=<x.y.z> builds with another version string (used to compare a build with a released one).
 #
@@ -90,6 +90,17 @@ xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror tests/ftenc_test.c tool/pa
 xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror -fblocks -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   tests/hevc10_test.c tool/patches.c -o $B/obj/hevc10_test
 $B/obj/hevc10_test | tail -1
+xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror -fblocks -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  tests/widedec_test.c tool/patches.c -o $B/obj/widedec_test
+$B/obj/widedec_test | tail -1
+# the service's own widedec code and watch loop, on two sleeping children of the test: no decoder, no GPU, no root
+xcrun clang $TFLAGS -O1 -g -Wno-unused-function -I../install tests/widedec_proc_test.c tool/patches.c tool/clock_floor.c \
+  tool/efi.c ../install/ocentry.c -framework CoreFoundation -framework IOKit -o $B/obj/widedec_proc_test
+$B/obj/widedec_proc_test | tail -1
+# widedec_gpu_test decodes wide HEVC on the GPU (tests/widedec_gpu.sh): built here, run by hand
+xcrun clang -arch x86_64 -mmacosx-version-min=14.0 -O2 -g -Wall -Wextra -Werror -Wno-deprecated-declarations -fobjc-arc \
+  tests/widedec_gpu_test.m -framework AVFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo \
+  -framework Foundation -o $B/obj/widedec_gpu_test
 xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
   tests/async_test.c tool/patches.c -o $B/obj/async_test
 # ASYNC_IMAGES: optional copies of other AppleGVAHEVCEncoder builds whose async pieces are checked too
