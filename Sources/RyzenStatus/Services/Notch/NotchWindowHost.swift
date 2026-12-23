@@ -157,8 +157,11 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     /// decides again on the settled one. Settling at once to free them cut
     /// every closing animation of a resting island short.
     func yieldToHostedStatusItems(overlaps: (CGRect) -> Bool, recheck: @escaping () -> Void) {
-        setMouseEventsIgnored(overlaps(panel.frame))
-        if isAnimating, !hidesWhenSettled { whenSettled(recheck) }
+        let overlapping = overlaps(panel.frame)
+        setMouseEventsIgnored(overlapping)
+        // Only clicks handed over have to be taken back: with no item there,
+        // as on every macOS before 27, a motion ends with nothing to redo.
+        if overlapping, isAnimating, !hidesWhenSettled { whenSettled(recheck) }
     }
 
     func setOutline(enabled: Bool, color: NSColor) {
@@ -926,7 +929,6 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private func restoreFromMissionControl() {
         concealedForMissionControl = false
         desktopReadings = 0
-        if overviewWatch.endedUnannounced() { NotchOverviewEvents.shared.distrust() }
         panel.ignoresMouseEvents = hidesWhenSettled ? true : missionControlMouseEvents
         if panel.isVisible {
             restoringFromMissionControl = true
@@ -936,6 +938,10 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             syncMissionControlMonitoring()
         }
         missionControlDidRestore?()
+        // Last: this looks for an overview at once, and one that is already
+        // back has to find the island with its own clicks and opacity. Taken
+        // half way, it would keep the ones of a concealed island for good.
+        if overviewWatch.endedUnannounced() { NotchOverviewEvents.shared.distrust() }
     }
 
     private func fadeMissionControl(to alpha: CGFloat, completion: (() -> Void)? = nil) {

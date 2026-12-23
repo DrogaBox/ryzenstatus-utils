@@ -14,6 +14,8 @@ enum IslandCostTests {
         overviewEvents(suite)
         overviewUnavailable(suite)
         dockRestarts(suite)
+        overviewReopened(suite)
+        clicksHandedOver(suite)
         fullMenuBar(suite)
         itemsBesideTheCamera(suite)
         fullMenuBarAtRest(suite)
@@ -222,6 +224,48 @@ enum IslandCostTests {
         suite.expect(!events.observing && dock.live == 0, "an answer from a Dock that is gone is dropped")
         island.invalidate()
         suite.expect(dock.exitWatches == 0, "no process stays watched")
+    }
+
+    /// One method of the window host, as written.
+    private static func hostMethod(_ start: String) -> String {
+        let host = source("Services/Notch/NotchWindowHost.swift")
+        guard let from = host.range(of: start),
+              let end = host.range(of: "\n    }\n", range: from.upperBound..<host.endIndex) else { return "" }
+        return String(host[from.lowerBound..<end.upperBound])
+    }
+
+    /// Giving up on a quiet Dock makes every island look for an overview at
+    /// once, inside the call. One that is up again by then conceals the island
+    /// and keeps its clicks and opacity for later, so both have to be its own
+    /// again first: half way back they are those of a concealed island, which
+    /// would stay transparent and deaf after Mission Control.
+    private static func overviewReopened(_ suite: TestSuite) {
+        let dock = FakeDock()
+        let events = NotchOverviewEvents(dock: dock.system())
+        var insideTheCall = false, asked = false
+        let island = events.subscribe { _ in if insideTheCall { asked = true } }
+        insideTheCall = true
+        events.distrust()
+        insideTheCall = false
+        suite.expect(asked, "a Dock no longer trusted is told to the islands before the call returns")
+        island.invalidate()
+
+        let restore = hostMethod("private func restoreFromMissionControl()")
+        func position(_ text: String) -> String.Index? { restore.range(of: text)?.lowerBound }
+        let distrust = position("NotchOverviewEvents.shared.distrust()")
+        let last = [position("panel.ignoresMouseEvents = "), position("fadeMissionControl(to: missionControlAlpha)"),
+                    position("panel.alphaValue = missionControlAlpha"), position("missionControlDidRestore?()")]
+        suite.expect(distrust != nil && last.allSatisfy { $0 != nil && $0! < distrust! },
+                     "so the island takes its clicks and opacity back before it gives the Dock up")
+    }
+
+    /// The end of a motion asks again only where an item was given clicks.
+    /// Without that, every copy of the island on another display was brought
+    /// up to date a second time after each motion, on every macOS.
+    private static func clicksHandedOver(_ suite: TestSuite) {
+        suite.expect(hostMethod("func yieldToHostedStatusItems(")
+                        .contains("if overlapping, isAnimating, !hidesWhenSettled { whenSettled(recheck) }"),
+                     "a motion with no menu bar item under it ends with nothing to redo")
     }
 
     // MARK: A menu bar that is always full
