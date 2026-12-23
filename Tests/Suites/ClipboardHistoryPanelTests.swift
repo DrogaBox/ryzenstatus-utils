@@ -16,6 +16,26 @@ enum ClipboardHistoryPanelTests {
                      "the bar asks for the last copy before it takes the keyboard")
         level(suite)
         reopening(suite)
+        beat(suite)
+    }
+
+    /// History and the link cleaner look at the pasteboard together, however
+    /// far apart they were switched on.
+    private static func beat(_ suite: TestSuite) {
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000.1)
+        let beats = [0, 0.05, 0.3, 0.6].map { GeneralPasteboardAccess.nextBeat(after: start.addingTimeInterval($0)) }
+        suite.expect(Set(beats).count == 1 && beats[0] > start.addingTimeInterval(0.6)
+                        && beats[0].timeIntervalSince(start) <= GeneralPasteboardAccess.pollInterval,
+                     "two looks at the pasteboard fall on the same beat")
+        let first = GeneralPasteboardAccess.pollTimer {}
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        let second = GeneralPasteboardAccess.pollTimer {}
+        defer { first.invalidate(); second.invalidate() }
+        let apart = abs(first.fireDate.timeIntervalSince(second.fireDate))
+            .truncatingRemainder(dividingBy: GeneralPasteboardAccess.pollInterval)
+        suite.expect(min(apart, GeneralPasteboardAccess.pollInterval - apart) < 0.01,
+                     "and so do their timers (\(apart) s apart)")
+        suite.expect(first.timeInterval == 0.8 && first.tolerance == 0.25, "as often as before")
     }
 
     /// Never ordered in, so nothing shows on screen.

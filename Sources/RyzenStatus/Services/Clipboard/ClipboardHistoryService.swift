@@ -764,12 +764,7 @@ final class ClipboardHistoryService: ObservableObject {
             isRunning = true
             return
         }
-        let timer = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in
-            self?.captureIfChanged()
-        }
-        timer.tolerance = 0.25
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        timer = GeneralPasteboardAccess.pollTimer { [weak self] in self?.captureIfChanged() }
         let retentionTimer = Timer(timeInterval: 3_600, repeats: true) { [weak self] _ in
             self?.trimToLimit()
         }

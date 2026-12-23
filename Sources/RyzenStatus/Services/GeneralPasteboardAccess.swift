@@ -34,6 +34,24 @@ final class GeneralPasteboardAccess {
         }
     }
 
+    static let pollInterval: TimeInterval = 0.8
+
+    /// A repeating look at the pasteboard, on the main run loop. macOS
+    /// tells nobody about a copy, so each feature that follows them has to
+    /// ask. Every one starts on the same beat, whenever it is switched on:
+    /// half an interval apart, two of them wake the Mac twice as often.
+    static func pollTimer(_ look: @escaping () -> Void) -> Timer {
+        let timer = Timer(fire: nextBeat(after: Date()), interval: pollInterval, repeats: true) { _ in look() }
+        timer.tolerance = 0.25
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+
+    static func nextBeat(after date: Date) -> Date {
+        let beats = (date.timeIntervalSinceReferenceDate / pollInterval).rounded(.down) + 1
+        return Date(timeIntervalSinceReferenceDate: beats * pollInterval)
+    }
+
     func async(_ work: @escaping () -> Void) {
         queue.async(execute: work)
     }
