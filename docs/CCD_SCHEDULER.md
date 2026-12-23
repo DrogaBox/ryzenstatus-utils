@@ -17,7 +17,7 @@ nothing, and no user-space setting reaches the threads macOS creates for apps.
 | Version | 0.3.1 |
 | Status | booted and measured on a Ryzen 9 5900XT, macOS 26.7.3 (25G342); Sonoma and Sequoia checked against Apple's installer kernels, not booted yet |
 | CPUs | Ryzen with two or more CCDs: 5900X, 5950X, 5900XT, 7900X, 7950X, 9900X, 9950X and similar (only the 5900XT was tested) |
-| macOS | 14.8.9 (23J631), 15.8.2 / 15.8.3 (24H232 / 24H241), 26.7.2 / 26.7.3 (25G332 / 25G342); on any other kernel it stays off by itself and says why |
+| macOS | 14.8.9 (23J631), 15.8.2 / 15.8.3 (24H232 / 24H241), 26.7.2 / 26.7.3 (25G332 / 25G342) and 26.7.4 (25G429); on any other kernel it stays off by itself and says why |
 | Needs | Lilu |
 | Source | [`SMCAMDProcessor_Source/AMDCCDScheduler`](../SMCAMDProcessor_Source/AMDCCDScheduler) |
 
@@ -125,8 +125,40 @@ threads of `kernel_task`, and any case where a pset is offline or outside the no
 **Mode 2** is 0.1.0: only a thread's first placement, towards the current `pset_hint`. **Mode 0** calls the
 original only.
 
+### The best core (0.4.0)
+
+The cores of a Ryzen are not equal. The firmware ranks them by how fast each one can go: on the 5900XT here cores 0
+and 4 come first (236), and the best core of the second CCD (201) stays behind the worst of the first (206). The
+CPU kext reads that ranking (3.47.0) and hands it over (3.48.0); this kext uses it in two places.
+
+- **Which core.** xnu keeps a waking thread on its last core while that one is idle, and that stays: the thread's
+  data is there. A thread without a free last core gets the lowest-numbered idle core from xnu; now it gets the
+  best idle one of its CCD. Of two equal cores it takes the later one: xnu keeps
+  urgent threads off CPU 0 where it can, so it is the busier of the two.
+- **Which CCD, for a process with one thread at work.** There is nobody to stay close to, so speed decides. When
+  one thread made every placement of the process for a whole tick (about 80 ms), and more than half of the better
+  CCD is idle, the process moves there with its next wakeup and stays. On the better CCD already, that thread may
+  also leave a slow core for one that ranks more than 3 % higher, once a tick at most.
+
+The start is as it was: a new process gets the CCD xnu picks for it, and a process with several threads at work
+is not moved.
+
+The kext points xnu's own processor hint at the core. `choose_processor()` takes an idle hint of the starting
+pset as it is, and checks it again under the pset's lock: if the core got busy in between, the search goes on as
+if there were no hint. Nothing in the kernel is written.
+
+The ranking comes as `AMDRyzenCoreRanking` in `IOResources`, one byte per CPU, some seconds after boot. Until
+then, without the CPU kext, or on a CPU whose cores all rank the same, everything is as in 0.3.1. Before the first
+use every CPU is compared with xnu's `processor_array` (its number, its first thread, its pset), and one that does
+not fit is enough to leave the ranking alone. `debug.ccd_rank=0` turns it off live.
+
+What to expect: the work of one or two threads runs on the cores that boost highest, and those get the heat. How
+much it gives on a real machine has not been measured yet.
+
+### The home table
+
 The home table is lock-free: 16384 slots of one 64-bit word (task pointer and pset id), 8-slot probing, filled
-with compare-and-swap. A process that keeps running refreshes its slot's time stamp at most once a second; when
+with compare-and-swap. A process that keeps running refreshes its slot's time stamp at most twice a tick; when
 a probe window is full, the slot hit longest ago is reused, so short-lived processes (a build) never push a
 live app out. The counters live in one cache line per CPU, so the hook does not bounce a shared line between
 CCDs on every wakeup.
@@ -145,6 +177,9 @@ From IDA/Hex-Rays of `/System/Library/Kernels/kernel`, UUID `28267FD5-3E1E-3686-
   - `pset_update_processor_state()` keeps one CPU map per processor state at `pset+0x38 + 8 × state`
     (idle = 4); `processor_set_primary()` clears each SMT sibling's bit in `+0x70`;
     `choose_processor_smt()` reads `+0x30 & +0x58 & +0x70` to find an idle primary core (`+0x1a4`, `+0x201`).
+- Processor: `+0x28` processor_set, `+0x48` cpu_id, `+0x618` processor_primary (the CPU picker follows the hint's
+  primary first, `+0x1c`, and hands its cpu_id to the power-management kext, `+0x97`). An idle hint in the starting
+  pset is the answer for every thread below real time.
 - `pset_array[1]` is still null when Lilu plugins install, so the kext learns each pset's address from the
   kernel's own answers instead of reading that array. The first 0.2.0 build relied on it; at boot it found the
   mismatch, stayed off and logged why.
@@ -163,6 +198,7 @@ and 26.7.3 (`28267FD5-…`). `choose_starting_pset` has the same logic in all th
 | pset online_processor_count | `+0x4` | `+0x4` | `+0x8` |
 | node pset_map | `+0x28` | `+0x20` | `+0x18` |
 | pset recommended / idle / primary maps | `+0x58` / `+0x80` / `+0x98` | `+0x30` / `+0x58` / `+0x70` | `+0x30` / `+0x58` / `+0x70` |
+| processor cpu_id / processor_primary | `+0x4c` / `+0x588` | `+0x48` / `+0x588` | `+0x48` / `+0x618` |
 | where the CPU picker reads those maps | `choose_processor+0x60e` | `choose_processor_smt+0x1ac` | `choose_processor_smt+0x201` |
 | pset count | bits of `pset_node0`'s pset_map | bits of `pset_node0`'s pset_map | `sched_num_psets` |
 
@@ -176,7 +212,7 @@ the kext reports one processor set and stays off.
 
 - The hook is installed only if one kernel table matches completely: the first 76 to 87 bytes of
   `_choose_starting_pset` (relative displacements masked), its call to `_get_threadtask`, five more spots that
-  encode the offsets above, and the CPU picker's reads of the three pset maps. On another kernel it stays off and
+  encode the offsets above, and the CPU picker's reads of the three pset maps and of the hint's two fields. On another kernel it stays off and
   `sysctl debug.ccd_log` says, for each table, which bytes differed.
 - With a single pset (single-CCD CPU) it installs nothing.
 - The instructions Lilu moves into its trampoline are not relative in any of the three kernels (Tahoe:
@@ -207,10 +243,11 @@ On the installer kernels of 14.8.9, 15.8.2, 15.8.3, 26.7.2 and 26.7.3 each match
 
 | | |
 |---|---|
-| Boot-args | `-ccdoff` (do not load), `-ccddbg` (Lilu debug log), `ccdmode=0\|1\|2` (start mode; default 1) |
+| Boot-args | `-ccdoff` (do not load), `-ccddbg` (Lilu debug log), `ccdmode=0\|1\|2` (start mode; default 1), `ccdrank=0\|1` (use the core ranking; default 1) |
 | `debug.ccd_mode` | read/write (root): 1 home CCD per app, 0 off, 2 the 0.1.0 behaviour. Resets to the boot value on restart. |
+| `debug.ccd_rank` | read/write (root): 1 uses the core ranking, 0 does not. Only counts in mode 1. |
 | `debug.ccd_state` | 0 not run, 1 installed, 2 symbol missing, 3 layout mismatch, 4 route failed, 5 one pset only |
-| `debug.ccd_stat` | `state S mode M psets P new N kept K same A nohint H full F` |
+| `debug.ccd_stat` | `state S mode M psets P new N kept K same A nohint H full F ranked R best B better C` |
 | `debug.ccd_log` | install log, one line per event |
 
 Counters, summed over all CPUs since boot (field names kept from 0.1.0 so older readers still parse):
@@ -220,6 +257,9 @@ Counters, summed over all CPUs since boot (field names kept from 0.1.0 so older 
 - `same`: the kernel's choice already was the app's CCD.
 - `nohint`: processes that were given a home CCD.
 - `full`: the home CCD had no free physical core, so the kernel's choice stood (0.2.1 and later).
+- `ranked`: CPUs with a rank, 0 while there is no ranking or it is switched off (0.4.0 and later).
+- `best`: placements sent to the best idle core instead of the lowest-numbered one.
+- `better`: processes with one thread at work that moved to the better CCD.
 
 48 seconds after boot on the 5900XT: about 2.9 million placements, from about 960 processes.
 

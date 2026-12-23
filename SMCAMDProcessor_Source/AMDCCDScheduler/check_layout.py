@@ -1,7 +1,7 @@
 #!/usr/bin/env python3 -I
 """Checks AMDCCDScheduler's byte signatures against a kernel file, without booting it.
 
-Reads the layout table (kHead*/kMore*/kPick* and kLayouts) straight from AMDCCDScheduler.cpp, finds the
+Reads the layout table (kHead*/kMore*/kPick*/kHint* and kLayouts) straight from AMDCCDScheduler.cpp, finds the
 functions in the kernel's own symbol table and applies the same test the kext does at load, for every
 layout. Takes a kernel Mach-O (/System/Library/Kernels/kernel) or a kernel collection from an installer
 (BootKernelExtensions.kc: its com.apple.kernel entry is used).
@@ -20,17 +20,21 @@ def hexbytes(text):
     return [int(x, 16) for x in re.findall(r"0x[0-9a-fA-F]+", re.sub(r"//[^\n]*", "", text))]
 
 
+def spots(table, tag):
+    body = re.search(r"%s%s\[\] = \{(.*?)\n\};" % (table, tag), src, re.S).group(1)
+    return [(int(o, 16), bytes(hexbytes(b)), int(n))
+            for o, b, n in re.findall(r"\{ (0x[0-9a-fA-F]+),\s*\{([^}]*)\}, (\d+) \}", body)]
+
+
 layouts = []
-for m in re.finditer(r'\{ "([^"]+)", ((?:0x[0-9a-f]+,\s*){8})kHead(\w+), arrsize\(kHead\w+\), (0x[0-9a-f]+), '
-                     r'kMore\w+, arrsize\(kMore\w+\), "(\w+)", (0x[0-9a-f]+), kPick\w+', src):
+for m in re.finditer(r'\{ "([^"]+)", ((?:0x[0-9a-f]+,\s*){10})kHead(\w+), arrsize\(kHead\w+\), (0x[0-9a-f]+), '
+                     r'kMore\w+, arrsize\(kMore\w+\), "(\w+)", (0x[0-9a-f]+), kPick\w+, arrsize\(kPick\w+\),\s*'
+                     r'kHint\w+, arrsize\(kHint\w+\) \}', src):
     name, offs, tag, call_off, picker, pick_off = m.groups()
     head = hexbytes(re.search(r"kHead%s\[\] = \{(.*?)\n\};" % tag, src, re.S).group(1))
-    more_src = re.search(r"kMore%s\[\] = \{(.*?)\n\};" % tag, src, re.S).group(1)
-    more = [(int(o, 16), bytes(hexbytes(b)), int(n))
-            for o, b, n in re.findall(r"\{ (0x[0-9a-fA-F]+),\s*\{([^}]*)\}, (\d+) \}", more_src)]
     pick = bytes(hexbytes(re.search(r"kPick%s\[\] = \{(.*?)\};" % tag, src, re.S).group(1)))
-    layouts.append(dict(name=name, head=head, call_off=int(call_off, 16), more=more, picker=picker,
-                        pick_off=int(pick_off, 16), pick=pick))
+    layouts.append(dict(name=name, head=head, call_off=int(call_off, 16), more=spots("kMore", tag),
+                        picker=picker, pick_off=int(pick_off, 16), pick=pick, hint=spots("kHint", tag)))
 if not layouts:
     sys.exit("no layouts parsed from AMDCCDScheduler.cpp")
 
@@ -94,9 +98,10 @@ def check(L):
     for off, b, n in L["more"]:
         if len(b) != n or p[off:off + n] != b:
             return f"bytes at 0x{off:x} differ"
-    q = file_off(syms[L["picker"]]) + L["pick_off"]
-    if data[q:q + len(L["pick"])] != L["pick"]:
-        return f"{L['picker'][1:]} bytes at 0x{L['pick_off']:x} differ"
+    q = file_off(syms[L["picker"]])
+    for off, b, n in [(L["pick_off"], L["pick"], len(L["pick"]))] + L["hint"]:
+        if len(b) != n or data[q + off:q + off + n] != b:
+            return f"{L['picker'][1:]} bytes at 0x{off:x} differ"
     return None
 
 
@@ -110,6 +115,8 @@ for L in layouts:
         match = L
 if match and count:
     print(f"  -> the hook installs with the {match['name']} layout (pset count from {count})")
+    if "_processor_array" not in syms:
+        print("  -> no processor_array: the core ranking is not used")
 elif match:
     print("  -> layout matches but neither sched_num_psets nor pset_node0 exists: the hook stays off")
 else:

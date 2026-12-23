@@ -1,10 +1,11 @@
 // Exercises the real AMDCCDScheduler.cpp hook logic against fake kernel objects, once per kernel
 // layout the kext knows (offsets from its kLayouts table). Run: tests/run.sh
+#include <initializer_list>
 #include <vector>
 #include <thread>
 #include <atomic>
-static unsigned long long fakeNs;
-#define CCD_NOW() fakeNs
+static unsigned long long fakeTsc;
+#define CCD_NOW() fakeTsc
 #include "../AMDCCDScheduler.cpp"
 #include <stdlib.h>
 
@@ -159,7 +160,7 @@ static void runSuite() {
         makeTask(d, (k & 1) ? pset1.b : pset0.b);
         makeThread(t, d); orgReturn = pset0.b; ccdChooseStartingPset(node.b, t.b, &hint);
         if (k % 50 == 49) {
-            fakeNs += 1ULL << 30;  // next second
+            fakeTsc += 1ULL << 32;  // next second
             for (size_t i = 0; i < live->size(); i++) {
                 makeThread(t, (*live)[i], 31, nullptr, procOnP0.b); orgReturn = pset0.b;
                 if (ccdChooseStartingPset(node.b, t.b, &hint) != ((i & 1) ? pset1.b : pset0.b)) wrongHome++;
@@ -174,7 +175,7 @@ static void runSuite() {
     for (size_t k = 0; k < many->size(); k++) {
         makeTask((*many)[k], pset0.b); makeThread(t, (*many)[k]); orgReturn = pset0.b; ccdChooseStartingPset(node.b, t.b, &hint);
         if (k % 50 == 49) {
-            fakeNs += 1ULL << 30;
+            fakeTsc += 1ULL << 32;
             for (size_t i = 0; i < live->size(); i++) {
                 makeThread(t, (*live)[i], 31, nullptr, procOnP0.b); orgReturn = pset0.b;
                 if (ccdChooseStartingPset(node.b, t.b, &hint) != ((i & 1) ? pset1.b : pset0.b)) wrongHome++;
@@ -228,6 +229,7 @@ static void installPath() {
         for (size_t k = 0; k < L.headLen; k++) if (L.head[k] <= 0xff) fn[k] = static_cast<uint8_t>(L.head[k]);
         for (size_t k = 0; k < L.moreLen; k++) memcpy(fn + L.more[k].off, L.more[k].bytes, L.more[k].len);
         memcpy(picker + L.pickerOff, L.pick, L.pickLen);
+        for (size_t k = 0; k < L.hintLen; k++) memcpy(picker + L.hint[k].off, L.hint[k].bytes, L.hint[k].len);
         const mach_vm_address_t f = reinterpret_cast<mach_vm_address_t>(fn), gtt = f + 0x3f0;
         int32_t rel = static_cast<int32_t>(gtt - (f + L.callOff + 5));
         memcpy(fn + L.callOff + 1, &rel, sizeof rel);
@@ -254,6 +256,7 @@ static void installPath() {
         ccdInstall(patcher);
         CHECK(gState == 1 && gOrg != nullptr);
         CHECK(gL.name == L.name && gPsets == 2);
+        CHECK(IOService::handler != nullptr && !strcmp(IOService::key, "AMDRyzenCoreRanking") && IOService::matching.references == 0);
 
         // Route refused (the error is what a failed patch leaves): not installed.
         gOrg = nullptr;
@@ -294,6 +297,7 @@ static void layoutTables() {
             memcpy(fn + L.more[k].off, L.more[k].bytes, L.more[k].len);
         }
         memcpy(picker + L.pickerOff, L.pick, L.pickLen);
+        for (size_t k = 0; k < L.hintLen; k++) memcpy(picker + L.hint[k].off, L.hint[k].bytes, L.hint[k].len);
         const mach_vm_address_t f = reinterpret_cast<mach_vm_address_t>(fn), gtt = f + 0x3f0;
         int32_t rel = static_cast<int32_t>(gtt - (f + L.callOff + 5));
         CHECK(fn[L.callOff] == 0xe8);
@@ -311,7 +315,256 @@ static void layoutTables() {
         last ^= 1;
         picker[L.pickerOff] ^= 1;
         CHECK(!layoutMatches(L, f, gtt, pk, why, sizeof why));
+        picker[L.pickerOff] ^= 1;
+        for (size_t k = 0; k < L.hintLen; k++) {
+            picker[L.hint[k].off + L.hint[k].len - 1] ^= 1;
+            CHECK(!layoutMatches(L, f, gtt, pk, why, sizeof why));
+            picker[L.hint[k].off + L.hint[k].len - 1] ^= 1;
+        }
+        CHECK(layoutMatches(L, f, gtt, pk, why, sizeof why));
     }
+}
+
+// ---- A 5900XT: two psets of eight cores, CPU 2n and 2n + 1 are one core ------------------------------
+struct Machine {
+    Obj cpu[32], pset[2];
+    void *array[64];
+    uint64_t idle;
+
+    Machine() {
+        memset(this, 0, sizeof *this);
+        memset(node.b, 0, sizeof node.b);
+        put<uint64_t>(node, gL.nodePsetMap, 0x3);
+        for (uint32_t p = 0; p < 2; p++) {
+            const uint64_t all = 0xffffull << (16 * p);
+            put<uint64_t>(pset[p], gL.psetPrimaryMap, 0x55555555ull & all);
+            put<uint64_t>(pset[p], gL.psetRecommended, all);
+            put<uint32_t>(pset[p], 0, p);
+            put<int32_t>(pset[p], gL.psetOnlineCount, 16);
+        }
+        for (uint32_t c = 0; c < 32; c++) {
+            array[c] = cpu[c].b;
+            put<uint32_t>(cpu[c], gL.procCpuId, c);
+            put<void *>(cpu[c], gL.procPrimary, cpu[c & ~1u].b);
+            put<void *>(cpu[c], 0x28, pset[c / 16].b);
+        }
+        rest(~0u);
+        memset(gHome, 0, sizeof gHome); memset(gUsed, 0, sizeof gUsed); memset(gSeenPset, 0, sizeof gSeenPset);
+        memset(gProcessor, 0, sizeof gProcessor); memset(gRankOf, 0, sizeof gRankOf); memset(gPrimaryOf, 0, sizeof gPrimaryOf);
+        gRanked = 0; gBetterPset = nullptr; gRankOn = 1; gProcessorArray = array;
+        gOrg = fakeOrg; gGetThreadTask = fakeGetThreadTask; gCpuNumber = fakeCpuNumber;
+        gKernelTask = kernelTaskObj.b; gState = 1; gPsets = 2; gMode = 1;
+        resetCounters();
+    }
+    void rest(uint32_t cpus) { idle = cpus; for (auto &p : pset) put<uint64_t>(p, gL.psetIdleCpus, idle); }
+    void busy(std::initializer_list<int> cores) {      // both threads of these cores
+        uint32_t cpus = ~0u;
+        for (int c : cores) cpus &= ~(3u << (2 * c));
+        rest(cpus);
+    }
+    int of(void *processor) { for (int c = 0; c < 32; c++) if (cpu[c].b == processor) return c; return processor ? -2 : -1; }
+
+    // One placement: the kernel would start in `kernel`, with the thread's last CPU as the hint when
+    // that is in the same pset. Returns the pset the search starts in, sets `at` to the hint.
+    int at;
+    int place(Obj &thread, int kernel, int last = -1) {
+        orgReturn = pset[kernel].b;
+        orgHint = last >= 0 && last / 16 == kernel ? cpu[last].b : nullptr;
+        void *hint = nullptr;
+        void *r = ccdChooseStartingPset(node.b, thread.b, &hint);
+        at = of(hint);
+        return r == pset[0].b ? 0 : r == pset[1].b ? 1 : -1;
+    }
+};
+static void tick(int n = 1) { fakeTsc += (1ull << kTickShift) * n; }
+
+// What selector 21 gives on this machine: CPU 0 and 8 share the first place, the second CCD is behind.
+static const uint8_t kRanks[32] = { 236, 236, 221, 221, 226, 226, 206, 206, 236, 236, 216, 216, 211, 211, 231, 231,
+                                    201, 201, 176, 176, 166, 166, 186, 186, 191, 191, 171, 171, 181, 181, 196, 196 };
+
+static void rankingSuite() {
+    Machine *m = new Machine;
+    Obj task, th, other;
+    const auto process = [&](int home) { makeTask(task, m->pset[home].b); makeThread(th, task); makeThread(other, task); };
+
+    // Without a ranking the kernel's hint is all there is.
+    process(0);
+    CHECK(m->place(th, 0) == 0 && m->at == -1 && stat("ranked") == 0 && stat("best") == 0);
+    CHECK(m->place(th, 0, 5) == 0 && m->at == 5);
+    CHECK(takeRanking(kRanks, 32) && stat("ranked") == 32 && gBetterPset == m->pset[0].b);
+    CHECK(!takeRanking(kRanks, 32));
+
+    // A thread without a core: the best idle one, the later of two equals, and down the list as they
+    // get busy. The second thread of a core counts for nothing.
+    delete m; m = new Machine; takeRanking(kRanks, 32);
+    process(0);
+    CHECK(m->place(th, 0) == 0 && m->at == 8);
+    m->busy({4});             CHECK(m->place(th, 0) == 0 && m->at == 0);
+    m->busy({4, 0});          CHECK(m->place(th, 0) == 0 && m->at == 14);
+    m->busy({4, 0, 7});       CHECK(m->place(th, 0) == 0 && m->at == 4);
+    m->rest(~(1u << 8));      CHECK(m->place(th, 0) == 0 && m->at == 0);
+    m->busy({0, 1, 2, 3, 4, 5, 7}); CHECK(m->place(th, 0) == 0 && m->at == 12);
+    CHECK(stat("best") == 6);
+    // None: the kernel's choice, whatever it is.
+    m->busy({0, 1, 2, 3, 4, 5, 6, 7});
+    CHECK(m->place(th, 0) == 0 && m->at == -1);
+    CHECK(m->place(th, 0, 6) == 0 && m->at == 6 && stat("best") == 6);
+
+    // A free last core is kept, also when the thread ran on its second half; a busy one is not, nor one
+    // that is not recommended.
+    m->rest(~0u);
+    CHECK(m->place(th, 0, 6) == 0 && m->at == 6);
+    CHECK(m->place(th, 0, 7) == 0 && m->at == 7);
+    m->busy({3});
+    CHECK(m->place(th, 0, 6) == 0 && m->at == 8);
+    m->rest(~0u);
+    put<uint64_t>(m->pset[0], gL.psetRecommended, 0xffff & ~(3ull << 6));
+    CHECK(m->place(th, 0, 6) == 0 && m->at == 8);
+
+    // Pulled home to the other CCD: its best core, never one of the CCD the kernel had in mind. Two
+    // threads at work, so the process stays where it is.
+    delete m; m = new Machine; takeRanking(kRanks, 32);
+    process(1);
+    CHECK(m->place(th, 0, 6) == 1 && m->at == 16);
+    CHECK(m->place(other, 0, 6) == 1 && m->at == 16);
+    tick();
+    CHECK(m->place(th, 0, 6) == 1 && m->at == 16);
+    CHECK(m->place(other, 1, 20) == 1 && m->at == 20);
+    m->busy({8, 9, 10, 11, 12, 13, 14, 15});   // home full: the kernel's CCD, and its best core
+    CHECK(m->place(th, 0) == 0 && m->at == 8 && stat("full") == 1);
+    CHECK(stat("better") == 0 && stat("nohint") == 1);
+
+    // One thread at work: it starts where the kernel says, and in its next tick goes to the better CCD
+    // and takes the process along.
+    delete m; m = new Machine; takeRanking(kRanks, 32);
+    process(1);
+    CHECK(m->place(th, 1) == 1 && m->at == 16);
+    CHECK(m->place(th, 1, 16) == 1 && m->at == 16);
+    tick();
+    CHECK(m->place(th, 1, 16) == 0 && m->at == 8 && stat("better") == 1);
+    CHECK(m->place(other, 1, 20) == 0 && m->at == 8 && stat("nohint") == 1);
+    tick(5);
+    CHECK(m->place(th, 0, 8) == 0 && m->at == 8 && stat("better") == 1);
+
+    // Not while half of the better CCD is busy, but later when it is not any more.
+    delete m; m = new Machine; takeRanking(kRanks, 32);
+    process(1);
+    m->busy({0, 1, 2, 3});
+    for (int i = 0; i < 4; i++) { CHECK(m->place(th, 1, 16) == 1 && m->at == 16); tick(); }
+    m->busy({0, 1, 2});
+    CHECK(m->place(th, 1, 16) == 0 && m->at == 8 && stat("better") == 1);
+    // Nor to a CCD that is offline or not in the node.
+    delete m; m = new Machine; takeRanking(kRanks, 32);
+    process(1);
+    m->place(th, 1); tick();
+    put<int32_t>(m->pset[0], gL.psetOnlineCount, 0);
+    CHECK(m->place(th, 1, 16) == 1 && stat("better") == 0);
+
+    // On the better CCD already: a lone thread leaves a slow core for a clearly better one, once a tick
+    // at most. 231 against 236 is not worth its caches, 206 is.
+    delete m; m = new Machine; takeRanking(kRanks, 32);
+    process(0);
+    m->place(th, 0); tick();
+    CHECK(m->place(th, 0, 14) == 0 && m->at == 14);
+    CHECK(m->place(th, 0, 6) == 0 && m->at == 6);
+    tick();
+    CHECK(m->place(th, 0, 6) == 0 && m->at == 8);
+    CHECK(m->place(other, 0, 2) == 0 && m->at == 2);
+    tick();
+    CHECK(m->place(th, 0, 6) == 0 && m->at == 6);   // two threads were at work in the tick before
+    CHECK(stat("better") == 0);
+
+    // The switch: everything as without the ranking.
+    struct sysctl_req w = { (void *)1 };
+    g_test_int_in = 2; CHECK(ccdRankSysctl(nullptr, nullptr, 0, &w) == EINVAL && gRankOn == 1);
+    g_test_int_in = 0; CHECK(ccdRankSysctl(nullptr, nullptr, 0, &w) == 0 && gRankOn == 0 && stat("ranked") == 0);
+    const uint64_t before = stat("best");
+    process(1);
+    for (int i = 0; i < 4; i++) { CHECK(m->place(th, 0) == 0 && m->at == -1); tick(); }   // home as given to the task above
+    CHECK(m->place(th, 0, 6) == 0 && m->at == 6 && stat("best") == before && stat("better") == 0);
+    g_test_int_in = 1; CHECK(ccdRankSysctl(nullptr, nullptr, 0, &w) == 0 && gRankOn == 1);
+
+    // Threads the kext leaves alone keep the kernel's answer, and so does a caller without a hint.
+    Obj odd;
+    makeThread(odd, task, 97);                      CHECK(m->place(odd, 0, 6) == 0 && m->at == 6);
+    makeThread(odd, task, 31, (void *)0x1234);      CHECK(m->place(odd, 0) == 0 && m->at == -1);
+    makeThread(odd, kernelTaskObj);                 CHECK(m->place(odd, 0) == 0 && m->at == -1);
+    orgReturn = m->pset[0].b; orgHint = nullptr;
+    CHECK(ccdChooseStartingPset(node.b, th.b, nullptr) == m->pset[0].b);
+
+    // A ranking that does not fit the machine is refused whole.
+    const auto refused = [&](const uint8_t *ranks, size_t cpus) {
+        const bool taken = takeRanking(ranks, cpus);
+        process(1);
+        const bool plain = m->place(th, 1) == 1 && m->at == -1;
+        tick();
+        return !taken && plain && m->place(th, 1) == 1 && m->at == -1 && stat("ranked") == 0;
+    };
+    uint8_t ranks[65];
+    memset(ranks, 200, sizeof ranks);
+    delete m; m = new Machine;                               CHECK(refused(ranks, 32));       // all the same
+    delete m; m = new Machine;                               CHECK(refused(ranks, 65));
+    delete m; m = new Machine;                               CHECK(refused(kRanks, 0));
+    delete m; m = new Machine; memcpy(ranks, kRanks, 32); ranks[31] = 0; CHECK(refused(ranks, 32));
+    delete m; m = new Machine; gProcessorArray = nullptr;    CHECK(refused(kRanks, 32));
+    delete m; m = new Machine; m->array[31] = nullptr;       CHECK(refused(kRanks, 32));
+    delete m; m = new Machine; put<uint32_t>(m->cpu[9], gL.procCpuId, 10);         CHECK(refused(kRanks, 32));
+    delete m; m = new Machine; put<void *>(m->cpu[9], gL.procPrimary, nullptr);    CHECK(refused(kRanks, 32));
+    delete m; m = new Machine; put<void *>(m->cpu[9], gL.procPrimary, node.b);     CHECK(refused(kRanks, 32));
+    delete m; m = new Machine; put<void *>(m->cpu[9], 0x28, nullptr);              CHECK(refused(kRanks, 32));
+    // A last CPU without a rank is left alone.
+    delete m; m = new Machine; takeRanking(kRanks, 16);
+    process(1); m->place(other, 1); m->rest(0x55555555); CHECK(m->place(th, 1, 20) == 1 && m->at == 20);
+    put<uint32_t>(m->cpu[20], gL.procCpuId, 100000); CHECK(m->place(th, 1, 20) == 1 && m->at == 20);
+    // Nor is a core used that is in another pset by now.
+    delete m; m = new Machine; takeRanking(kRanks, 32);
+    put<void *>(m->cpu[8], 0x28, m->pset[1].b);
+    process(0); CHECK(m->place(th, 0) == 0 && m->at == -1);
+
+    // The way in: published before this kext waits for it, or after; something else is no ranking.
+    OSData data;
+    memcpy(data.bytes, kRanks, 32); data.length = 32;
+    for (bool first : { true, false }) {
+        delete m; m = new Machine;
+        IOService::published = nullptr;
+        if (first) IOService::publish("AMDRyzenCoreRanking", &data);
+        awaitRanking();
+        if (!first) {
+            CHECK(gRanked == 0);
+            OSObject nothing;
+            IOService::publish("IOBSD", &nothing);
+            IOService::publish("AMDRyzenCoreRanking", &nothing);
+            CHECK(gRanked == 0 && !IOService::notifier.removed && nothing.references == 1);
+            IOService::publish("AMDRyzenCoreRanking", &data);
+        }
+        CHECK(gRanked == 32 && IOService::notifier.removed && data.references == 1);
+    }
+
+    // The ranking arrives while every CPU is placing threads: a hint is none or a core of the pset the
+    // search starts in.
+    delete m; m = new Machine;
+    orgHint = nullptr; orgReturn = m->pset[0].b;
+    static Obj tasks[64];
+    for (int i = 0; i < 64; i++) makeTask(tasks[i], m->pset[i & 1].b);
+    std::atomic<int> wrong{0}, hinted{0};
+    std::vector<std::thread> cpus;
+    for (int w = 0; w < 16; w++) cpus.emplace_back([&, w] {
+        fakeCpu = w;
+        Obj mine;
+        for (int n = 0; n < 20000; n++) {
+            makeThread(mine, tasks[(n * 7 + w) & 63]);
+            void *hint = nullptr, *r = ccdChooseStartingPset(node.b, mine.b, &hint);
+            const int c = m->of(hint);
+            if (c >= 0) hinted++;
+            if (c == -2 || (r != m->pset[0].b && r != m->pset[1].b) || (c >= 0 && r != m->pset[c / 16].b)) wrong++;
+        }
+    });
+    CHECK(takeRanking(kRanks, 32));
+    for (auto &t : cpus) t.join();
+    CHECK(wrong.load() == 0 && hinted.load() > 0);
+    fakeCpu = 0;
+    delete m;
+    gRanked = 0; gProcessorArray = nullptr; gBetterPset = nullptr;
 }
 
 int main() {
@@ -321,6 +574,7 @@ int main() {
         gL = kLayouts[i];
         printf("-- %s\n", gL.name);
         runSuite();
+        rankingSuite();
     }
     printf("%s (%d checks, %d failed)\n", failures ? "TESTS FAILED" : "TESTS OK", checks, failures);
     return failures != 0;
