@@ -386,7 +386,9 @@ public:
         CpcMemPage  memPages[kCpcMaxMemPages];
         uint16_t    lastStatus;       // channel status after the last command
         int32_t     lastResult;       // 0 ok, -1 timeout, -2 error bit, -3 not ready
+        uint32_t    apicId[CPUInfo::MaxCpus];   // by processor index, kNoApicId when ACPI does not say
     } acpiCppc {};
+    static constexpr uint32_t kNoApicId = ~0U;
     enum AcpiCppcError : uint8_t {
         kAcpiCppcOk = 0, kAcpiCppcNoPlane, kAcpiCppcNoCpc, kAcpiCppcBadCpc,
         kAcpiCppcNotPcc, kAcpiCppcNoPcct, kAcpiCppcBadPcct, kAcpiCppcMapFailed,
@@ -398,6 +400,11 @@ public:
     volatile uint8_t *cpcAddress(const AcpiGas &reg);
     bool cpcRead(const CpcValue &v, uint64_t &out);
     bool cpcWrite(const CpcValue &v, uint64_t value);
+    /// One PCC READ, then the CPU's perf range and every CPU's highest perf
+    /// from its _CPC. Changes no setting. Caller holds rendezvousLock.
+    bool readAcpiCapabilities();
+    /// The _CPC that describes a CPU, matched by APIC id. nullptr when none.
+    const CpcValue *cpcForCpu(uint32_t cpu) const;
     // minLimit/maxLimit: cppcMinPerfLimit/cppcMaxPerfLimit, or 0/0 for the
     // full range.
     bool applyEPPAcpi(uint8_t epp, uint8_t minLimit, uint8_t maxLimit);
@@ -410,6 +417,8 @@ public:
     bool cppcEngaged {false};
     /// The EPP the last successful applyEPPControl() wrote to every CPU.
     uint8_t cppcAppliedEPP {0};
+    /// Highest perf per logical CPU: the preferred-core ranking (selector 21).
+    /// From CAP1 on MSR CPPC, from each _CPC on ACPI CPPC. 0 until known.
     uint8_t cppcHighestPerf_perCore[CPUInfo::MaxCpus] {};
     bool cppcThrottled {false};
     // CPPC performance range the user asked for (selector 69), the
@@ -430,7 +439,7 @@ public:
     bool setCppcPerfLimits(uint8_t minLimit, uint8_t maxLimit);
     /// The perf range of the CPU (selector 68): CAP1 of the boot CPU on MSR
     /// CPPC (reinitHwState), the first _CPC after a PCC read on ACPI CPPC
-    /// (applyEPPAcpi). Zero until known.
+    /// (readAcpiCapabilities, at the first tick). Zero until known.
     uint8_t cppcCapLowest {0};
     uint8_t cppcCapLowestNonlinear {0};
     uint8_t cppcCapNominal {0};
@@ -1158,5 +1167,8 @@ public:
     static_assert(FanHandover::kMAX_FANS == kMAX_FANS, "fan array size mismatch");
     FanHandover fanHandover {kCURVE_MIN_ACTIVE_PWM, kFAN_STOPPED_RPM};
     void suspendFans(const char *reason);
+
+    // The local APIC id of each CPU, read on that CPU at the first tick.
+    uint32_t apicId_perCpu[CPUInfo::MaxCpus] {};
 };
 #endif

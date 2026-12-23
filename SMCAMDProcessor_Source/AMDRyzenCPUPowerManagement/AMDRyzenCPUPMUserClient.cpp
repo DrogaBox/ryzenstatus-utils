@@ -787,6 +787,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         }
 
         // Get CPPC Highest Performance values per logical core
+        // (the preferred-core ranking). From the CPPC MSRs or, since 3.47.0,
+        // from ACPI CPPC; 0 for a CPU whose value is not known.
         case 21: {
             // Clamp to MaxCpus to prevent OOB read from cppcHighestPerf_perCore[64] on >64-thread machines
             uint32_t numLogicalCores = provider->totalNumberOfLogicalCores;
@@ -1120,8 +1122,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         // [2] lowest non-linear, [3] nominal, [4] highest perf (the fastest
         // core's), [5] min limit, [6] max limit (0 = the CPU's own bound),
         // [7] 1 while the limits are in force (CPPC autonomous mode engaged).
-        // [1]..[4] are 0 until known: on ACPI CPPC the first PCC read that
-        // engages CPPC fills them.
+        // [1]..[4] are 0 until known: on ACPI CPPC a PCC read at the first
+        // tick fills them (3.47.0+; before, the first one that engaged CPPC).
         case 68: {
             uint64_t highest = provider->cppcCapHighest;
             const uint32_t cpus = provider->totalNumberOfLogicalCores < CPUInfo::MaxCpus

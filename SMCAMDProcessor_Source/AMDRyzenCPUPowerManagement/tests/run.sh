@@ -1,6 +1,6 @@
 #!/bin/zsh
-# User-space tests of the CPU kext: the GPU that feeds the fan curve, and the
-# core a waking thread goes to.
+# User-space tests of the CPU kext: the GPU that feeds the fan curve, the core a
+# waking thread goes to, and the core ranking out of ACPI CPPC.
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT="$(mktemp -d)"
@@ -10,3 +10,23 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror gpu_fan_source_test.cpp -o
 xcrun clang -std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined \
     -Istub wake_core_test.c -o "$OUT/wake_core_test"
 "$OUT/wake_core_test"
+
+# The ACPI CPPC code lives in the driver's class; the test runs those very
+# lines. cut_out <file> <first line> <last line, left out> fails when the
+# source no longer has them.
+cut_out() {
+    awk -v first="$2" -v last="$3" '
+        index($0, first) == 1 { on = 1 }
+        on && index($0, last) == 1 { done = 1; exit }
+        on { print }
+        END { exit !done }' "$1"
+}
+DRIVER=../AMDRyzenCPUPowerManagement
+cut_out $DRIVER.hpp "    // ACPI CPPC (Linux amd-pstate" "    // CC6 idle (selector 61)" > "$OUT/cppc_declarations.inc"
+{
+    cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::cppcPerfRange(" "bool AMDRyzenCPUPowerManagement::"
+    cut_out $DRIVER.cpp "bool AMDRyzenCPUPowerManagement::pccCommand(" "void AMDRyzenCPUPowerManagement::setCPBState("
+} > "$OUT/cppc_functions.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" cppc_ranking_test.cpp -o "$OUT/cppc_ranking_test"
+"$OUT/cppc_ranking_test"
