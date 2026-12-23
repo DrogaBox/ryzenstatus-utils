@@ -9,6 +9,10 @@ import CoreGraphics
 /// on the current desktop, so Space queries never report them. Apps like VLC
 /// fill the display with a normal-level window and hide the menu bar themselves.
 enum NotchAppFullscreen {
+    /// macOS raises an overlay as large as the display at this layer while
+    /// something is dragged. It belongs to the drag, not to a full-screen app.
+    static let draggingLayer = Int(CGWindowLevelForKey(.draggingWindow))
+
     struct WindowInfo: Equatable {
         let number: CGWindowID
         let ownerPID: pid_t
@@ -45,7 +49,7 @@ enum NotchAppFullscreen {
             })?.ownerPID
             for window in windows where window.alpha > 0 && window.ownerPID != ownPID
                 && covers(window.bounds, frame) {
-                if window.layer > 0 {
+                if window.layer > 0, window.layer != draggingLayer {
                     if window.ownerPID == front || window.ownerPID == frontmostPID { covered.insert(id) }
                 } else if window.layer == 0,
                           (window.ownerPID == frontmostPID && menuBarHidden)
@@ -71,8 +75,39 @@ enum NotchAppFullscreen {
     /// Reads the windows on screen, front to back. The presentation options
     /// are the frontmost app's, as it sets them itself.
     static func coveredDisplays() -> Set<CGDirectDisplayID> {
+        coveredDisplays(among: onScreenWindows())
+    }
+
+    /// Counts the decisions taken, and tells whether a list is being read
+    /// for a check. Main thread only.
+    private static var decisions = 0
+    private static var checking = false
+    private static let checkQueue = DispatchQueue(label: "com.ryzenstatus.notch.full-screen", qos: .userInitiated)
+
+    /// The repeated check: the windows are listed off the main thread, which
+    /// only decides. Skipped while the check before it still waits for the
+    /// window server, and dropped when a newer read decided meanwhile.
+    static func checkCoveredDisplays(list: @escaping () -> [WindowInfo]? = { onScreenWindows() },
+                                     decide: @escaping ([WindowInfo]?) -> Set<CGDirectDisplayID>
+                                         = { coveredDisplays(among: $0) },
+                                     then: @escaping (Set<CGDirectDisplayID>) -> Void) {
+        guard !checking else { return }
+        checking = true
+        let before = decisions
+        checkQueue.async {
+            let windows = list()
+            DispatchQueue.main.async {
+                checking = false
+                guard decisions == before else { return }
+                then(decide(windows))
+            }
+        }
+    }
+
+    private static func coveredDisplays(among windows: [WindowInfo]?) -> Set<CGDirectDisplayID> {
+        decisions += 1
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        guard let windows = onScreenWindows() else { return [] }
+        guard let windows else { return [] }
         let menuBarHidden = !NSApp.currentSystemPresentationOptions
             .intersection([.autoHideMenuBar, .hideMenuBar]).isEmpty
         let result = coveredDisplays(windows: windows,

@@ -929,7 +929,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     @objc private func appResignedActive() {
         // Leaving the app entirely (e.g. ⌘Tab) dismisses the panel; switching to
         // our own Settings window keeps the app active, so it stays open.
-        if popover.isShown, !PanelInteractionState.shared.preventsPopoverDismissal {
+        let interaction = PanelInteractionState.shared
+        if popover.isShown,
+           PanelInteractionSupport.closesWhenAppLeavesFront(blocked: interaction.preventsPopoverDismissal,
+                                                            viewStartsOtherApps: interaction.viewStartsOtherApps) {
             guard statusController.containsStatusItem(at: NSEvent.mouseLocation) == false else { return }
             closePopover(reason: .outsideClick)
         }
@@ -1408,6 +1411,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             endPopoverDriftCorrection()
         }
         PanelInteractionState.shared.viewKeepsPopoverOpen = false
+        PanelInteractionState.shared.viewStartsOtherApps = false
         PanelInteractionState.shared.isPresentingPopoverModal = false
         if !popoverIsSwitchingAnchor {
             // Nothing measures itself against a screen with the panel closed.

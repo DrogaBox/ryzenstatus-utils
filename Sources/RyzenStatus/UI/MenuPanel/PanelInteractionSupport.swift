@@ -24,4 +24,11 @@ enum PanelInteractionSupport {
             || cleanerRunning
             || uninstallerRunning
     }
+
+    /// Whether the panel closes when another app takes the front. A click
+    /// away closes it by itself; what is left are apps that come forward on
+    /// their own, as the ones a quick toggle starts.
+    static func closesWhenAppLeavesFront(blocked: Bool, viewStartsOtherApps: Bool) -> Bool {
+        !blocked && !viewStartsOtherApps
+    }
 }

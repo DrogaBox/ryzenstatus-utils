@@ -14874,6 +14874,7 @@ struct MetricsTests {
                 ("SingleInstanceTests", SingleInstanceTests.run),
                 ("IdleCostTests", IdleCostTests.run),
                 ("PanelReopenTests", PanelReopenTests.run),
+                ("IslandCostTests", IslandCostTests.run),
                 ("SingleInstanceHandOverTests", SingleInstanceHandOverTests.run),
                 ("SingleInstanceTakeoverTests", SingleInstanceTakeoverTests.run),
                 ("ScratchDefaultsTests", ScratchDefaultsTests.run),
