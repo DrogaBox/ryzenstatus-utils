@@ -9,6 +9,7 @@
 #include <IOKit/IOPlatformExpert.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSData.h>
+#include <sys/sysctl.h>
 
 OSDefineMetaClassAndStructors(AMDRyzenCPUPowerManagement, IOService);
 
@@ -58,6 +59,31 @@ uint64_t pmRyzen_rdmsr_safe(void *handle, uint32_t addr){
 pmRyzen_symtable_t pmRyzen_symtable = {};
 uint8_t pmRyzen_symtable_ready = 0;
 
+}
+
+#pragma mark - sysctl
+
+static int wakeCoreSysctl SYSCTL_HANDLER_ARGS {
+    int v = (int)pmRyzen_wake_core;
+    const int err = sysctl_handle_int(oidp, &v, 0, req);
+    if (err || !req->newptr) return err;
+    if (v != PMRYZEN_WAKE_OWN && v != PMRYZEN_WAKE_LAST_AWAKE) return EINVAL;
+    pmRyzen_wake_core = (uint32_t)v;
+    return 0;
+}
+SYSCTL_PROC(_debug, OID_AUTO, amd_wake_core, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0,
+            wakeCoreSysctl, "I",
+            "Core a waking thread goes to: 0 the one it last ran on, 1 the one that left idle last (until 3.46)");
+
+static void setupWakeCore() {
+    // The kext never unloads (kmod stop fails), so the oid is never taken back.
+    // start() can run again on the same load; the list must get it once.
+    static volatile uint32_t registered = 0;
+    if (!OSCompareAndSwap(0, 1, &registered)) return;
+    uint32_t v = PMRYZEN_WAKE_OWN;
+    if (PE_parse_boot_argn("amdwakecore", &v, sizeof(v)) && v == PMRYZEN_WAKE_LAST_AWAKE)
+        pmRyzen_wake_core = v;
+    sysctl_register_oid(&sysctl__debug_amd_wake_core);
 }
 
 #pragma mark - Lifecycle (init, free, start, stop)
@@ -783,6 +809,7 @@ bool AMDRyzenCPUPowerManagement::start(IOService *provider){
           cstateIoBase, idleDispatchActive ? "owned" : "kernel's",
           c6IdleSupported() ? "available" : (c6Forbidden ? "forbidden by amdcstate" : "unavailable"));
 
+    if (idleDispatchActive) setupWakeCore();
     pmRyzen_init(this, idleDispatchActive ? 1 : 0, pmDispatchAllowed ? 1 : 0);
 
     selectSmuCommandSet(nameString);
