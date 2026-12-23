@@ -901,6 +901,10 @@ final class LinearResampler: @unchecked Sendable {
     /// Seconds kept when it catches up, so the next reads do not run dry.
     static let keptBacklog = 0.05
 
+    /// The ring was found empty. An app's engine rests while the app is
+    /// silent, so its sound comes back to a lane with nothing in hand.
+    private var ranDry = false
+
     init(buffer: AudioRingBuffer, startingAt position: Int64? = nil) {
         self.buffer = buffer
         self.startPosition = position
@@ -910,6 +914,21 @@ final class LinearResampler: @unchecked Sendable {
         if let position = startPosition {
             startPosition = nil
             buffer.skip(to: position)
+        }
+        // Playing the first frames as they arrive would leave holes in them
+        // until enough had piled up by itself. They wait for this chunk and
+        // the usual margin instead, a tenth of a second, and then play whole.
+        if buffer.availableFrames == 0 { ranDry = true }
+        if ranDry {
+            let rate = buffer.sampleRate
+            let enough = min(Double(frameCount) * rate / 44_100 + rate * Self.keptBacklog, rate * Self.maximumBacklog)
+            guard Double(buffer.availableFrames) >= enough else {
+                destination.update(repeating: 0, count: max(0, frameCount) * 2)
+                carry.removeAll(keepingCapacity: true)
+                phase = 0
+                return
+            }
+            ranDry = false
         }
         // While the renderer is not taking audio (the speaker connecting,
         // being switched), the tap keeps writing. Played back later at the
