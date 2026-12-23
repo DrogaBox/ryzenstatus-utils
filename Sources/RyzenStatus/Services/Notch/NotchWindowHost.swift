@@ -46,6 +46,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var lastMissionControlCheck: TimeInterval = -.infinity
     private var lastMissionControlProbe: TimeInterval = -.infinity
     private var overviewWasVisible = false
+    private var overviewWatch = NotchOverviewWatch()
+    private var overviewEvents: NotchOverviewEvents.Subscription?
     private var restoringFromMissionControl = false
     var missionControlDidRestore: (() -> Void)?
     private let overlaySpace = NotchOverlaySpace()
@@ -105,6 +107,13 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         appliedFrame = panel.frame
         overlaySpace?.add(panel)
         panel.visibilityDidChange = { [weak self] in self?.syncMissionControlMonitoring() }
+        overviewEvents = NotchOverviewEvents.shared.subscribe { [weak self] change in
+            guard let self else { return }
+            if change == .overview {
+                self.overviewWatch.eventArrived(at: ProcessInfo.processInfo.systemUptime)
+            }
+            self.syncMissionControlMonitoring()
+        }
     }
 
     /// Whether leaving content is fading out with the shape rather than hidden at once.
@@ -818,20 +827,27 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     /// The stationary island must stay on Show Desktop for file drops, but it
-    /// covers desktop names in Mission Control. A full-screen overview window
-    /// is the cheap hint, and the frame probe, which waits on the window
-    /// server, runs only while one is up or the island is concealed.
+    /// covers desktop names in Mission Control. The Dock says when to look, or
+    /// a timer where it does not. A full-screen overview window is the cheap
+    /// hint, and the frame probe, which waits on the window server, runs only
+    /// while one is up or the island is concealed.
     private func syncMissionControlMonitoring() {
         updateMissionControlTimer()
         if panel.isVisible { refreshMissionControlState(now: true) }
     }
 
     private var missionControlCheckInterval: TimeInterval {
-        overviewWasVisible || concealedForMissionControl ? 0.08 : 0.25
+        overviewWatch.checkInterval(overviewUp: overviewWasVisible || concealedForMissionControl,
+                                    now: ProcessInfo.processInfo.systemUptime)
     }
 
+    var watchesMissionControlByTimer: Bool { missionControlTimer != nil }
+
     private func updateMissionControlTimer() {
-        guard panel.isVisible || concealedForMissionControl else {
+        guard panel.isVisible || concealedForMissionControl,
+              overviewWatch.polls(overviewUp: overviewWasVisible || concealedForMissionControl,
+                                  dockAnnounces: NotchOverviewEvents.shared.observing,
+                                  now: ProcessInfo.processInfo.systemUptime) else {
             missionControlTimer?.invalidate()
             missionControlTimer = nil
             return
@@ -886,6 +902,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             desktopReadings = 0
             guard !concealedForMissionControl else { panel.ignoresMouseEvents = true; return }
             concealedForMissionControl = true
+            overviewWatch.concealed(at: ProcessInfo.processInfo.systemUptime)
             // Reopened during the fade back in, the panel is still on its way
             // to the alpha kept from the first entry.
             if !restoringFromMissionControl { missionControlAlpha = panel.alphaValue }
@@ -906,6 +923,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private func restoreFromMissionControl() {
         concealedForMissionControl = false
         desktopReadings = 0
+        if overviewWatch.endedUnannounced() { NotchOverviewEvents.shared.distrust() }
         panel.ignoresMouseEvents = hidesWhenSettled ? true : missionControlMouseEvents
         if panel.isVisible {
             restoringFromMissionControl = true
@@ -1050,6 +1068,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     func close() {
+        overviewEvents = nil
         missionControlTimer?.invalidate()
         missionControlTimer = nil
         panel.visibilityDidChange = nil
