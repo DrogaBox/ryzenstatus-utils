@@ -177,10 +177,9 @@ bool AMDRyzenCPUPowerManagement::getPCIService(){
     }
 
     // The SMN index/data pair (config 0x60/0x64) belongs to the root complex
-    // at 00:00.0, which is where Linux amd_smn sends it too. Writing 0x60 on
-    // any other AMD function (USB, SATA, a GPP bridge) would hit an unrelated
-    // config register, so 00:00.0 is taken whenever it is found; the first
-    // AMD function is only a fallback for an unexpected topology.
+    // at 00:00.0, which is where Linux amd_smn sends it too. smnRead32() and
+    // smnWrite32() name 00:00.0 in every access, so another device only lends
+    // its way to the bus, for a boot where 00:00.0 is not published yet.
     IOPCIDevice *firstAMD = nullptr;
     while (OSObject *obj = service_iter->getNextObject()) {
         IOPCIDevice *dev = OSDynamicCast(IOPCIDevice, obj);
@@ -192,9 +191,20 @@ bool AMDRyzenCPUPowerManagement::getPCIService(){
         if (!firstAMD) firstAMD = dev;
     }
     if (!service && firstAMD) {
-        IOLog("AMDRyzenCPUPowerManagement::getPCIService: AMD root complex 00:00.0 not found, using %u:%u.%u\n",
-              firstAMD->getBusNumber(), firstAMD->getDeviceNumber(), firstAMD->getFunctionNumber());
-        service = firstAMD;
+        // Is 00:00.0 AMD's at all? It is not in a virtual machine that only
+        // has an AMD card or USB controller passed through, and 0x60 of that
+        // host bridge is some other register.
+        IOPCIAddressSpace root;
+        root.bits = 0;
+        const uint16_t rootVendor = (uint16_t)firstAMD->configRead32(root, kIOPCIConfigVendorID);
+        if (rootVendor == kAMD_HOST_BRIDGE_VENDOR) {
+            IOLog("AMDRyzenCPUPowerManagement::getPCIService: AMD root complex 00:00.0 not published, reaching it through %u:%u.%u\n",
+                  firstAMD->getBusNumber(), firstAMD->getDeviceNumber(), firstAMD->getFunctionNumber());
+            service = firstAMD;
+        } else {
+            IOLog("AMDRyzenCPUPowerManagement::getPCIService: 00:00.0 is not an AMD root complex (vendor %04x), leaving it alone.\n",
+                  rootVendor);
+        }
     }
     service_iter->release();
 

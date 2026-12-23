@@ -38,3 +38,11 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
 xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -I"$OUT" gpu_temperature_test.cpp -o "$OUT/gpu_temperature_test"
 "$OUT/gpu_temperature_test"
+
+{
+    cut_out $DRIVER.cpp "bool AMDRyzenCPUPowerManagement::getPCIService(" "#pragma mark - GPU Enumeration"
+    cut_out $DRIVER.cpp "uint32_t AMDRyzenCPUPowerManagement::smnRead32(" "#pragma mark - SMU Command Sets"
+} > "$OUT/root_complex.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" root_complex_test.cpp -o "$OUT/root_complex_test"
+"$OUT/root_complex_test"
