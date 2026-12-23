@@ -68,7 +68,7 @@ final class RecorderExporter {
             naturalSize: naturalSize,
             preferredTransform: preferredTransform).size
         guard sourceSize.width > 0, sourceSize.height > 0 else { return .noVideo }
-        let frameRate = Int(((try? await videoTrack.load(.nominalFrameRate)) ?? 60).rounded())
+        let frameRate = await RecorderCaptureRate.frameRate(of: videoTrack)
 
         // The file is written beside the destination and only takes its place
         // once it is whole. Save as can be pointed at a recording that already
@@ -85,7 +85,7 @@ final class RecorderExporter {
                                         document: document,
                                         trim: trim,
                                         sourceSize: sourceSize,
-                                        frameRate: RecorderSupport.sanitizedFrameRate(frameRate),
+                                        frameRate: frameRate,
                                         to: staged,
                                         progress: progress)
         case .gif:
@@ -133,8 +133,7 @@ final class RecorderExporter {
         guard sourceSize.width > 0, sourceSize.height > 0 else {
             return (nil, .noVideo)
         }
-        let frameRate = RecorderSupport.sanitizedFrameRate(
-            Int(((try? await videoTrack.load(.nominalFrameRate)) ?? 60).rounded()))
+        let frameRate = await RecorderCaptureRate.frameRate(of: videoTrack)
         guard let directory = Self.shareDirectory() else { return (nil, .writeFailed) }
         let destination = directory
             .appendingPathComponent(UUID().uuidString, isDirectory: false)
@@ -605,12 +604,12 @@ final class RecorderExporter {
 
         // Rendered through the same composer as the video, so a background and
         // a smoothed pointer are in it too.
-        let frameRate = Int(((try? await videoTrack.load(.nominalFrameRate)) ?? 60).rounded())
+        let frameRate = await RecorderCaptureRate.frameRate(of: videoTrack)
         let track = RecorderPointerTrack.decoded(try? Data(contentsOf: pointerURL))
         let plan = RecorderComposer.makePlan(document: document,
                                              track: track,
                                              sourceSize: sourceSize,
-                                             frameRate: RecorderSupport.sanitizedFrameRate(frameRate),
+                                             frameRate: frameRate,
                                              duration: duration,
                                              outputScale: CGFloat(document.outputScale(for: .gif)),
                                              outputFormat: .gif)
@@ -619,7 +618,7 @@ final class RecorderExporter {
         // corrupt input frames with black rather than reporting a missing frame.
         let scaleOnly = composer != nil && RecorderComposer.makePlan(
             document: document, track: track, sourceSize: sourceSize,
-            frameRate: RecorderSupport.sanitizedFrameRate(frameRate), duration: duration) == nil
+            frameRate: frameRate, duration: duration) == nil
         let resizeContext = scaleOnly ? CIContext() : nil
         // GIF dimensions are independent of the video bitrate and size preset.
         let canvas = composer?.canvasSize
@@ -637,7 +636,7 @@ final class RecorderExporter {
                 track: timelineVideo,
                 asset: timeline,
                 duration: (try? await timeline.load(.duration)) ?? .zero,
-                frameRate: RecorderSupport.sanitizedFrameRate(frameRate),
+                frameRate: frameRate,
                 composer: composer,
                 sourceSize: sourceSize,
                 outputSize: canvas,
