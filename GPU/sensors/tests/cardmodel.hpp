@@ -45,8 +45,9 @@ struct Card {
   int32_t cur[gpuctl::kOd8Count]{};
   uint32_t notAllowed{0xfffcc0f2};
   int objects[8]{};
-  int* object{&objects[0]};
-  int hwmgr{0};
+  int* object{nullptr};
+  int hwmgrs[8]{};  // each inside its object
+  int* hwmgr{nullptr};
   bool asleep{false};
   bool stopping{false};          // powering off, or the GPU went away
   uint64_t readyAtMs{0};         // calls are fine from here on
@@ -92,8 +93,8 @@ struct Card {
   // A whole sleep of `asleepMs`, on the calling thread.
   void sleepAndWake(uint64_t asleepMs);
   // The driver starts its power management again, on the same object or a new
-  // one; the old one is gone then.
-  void restartDriver(bool sameObject);
+  // one; the old one is gone then. `up`: the framebuffer reads the limit after.
+  void restartDriver(bool sameObject, bool up = true);
 };
 extern Card card;
 

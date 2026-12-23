@@ -268,14 +268,15 @@ std::vector<Result> runAll(const std::vector<size_t>& which) {
   return results;
 }
 
-// How many steps `body` takes once the Mac has started.
-uint64_t countSteps(const std::function<void()>& body) {
+// How many steps `body` takes once the Mac has started and a program connected.
+uint64_t countSteps(const std::function<void(Client&)>& body) {
   bool loud = sim::verbose;
   sim::verbose = false;
   newMac();
   start();
+  Client c;
   uint64_t from = sim::steps;
-  body();
+  body(c);
   uint64_t n = sim::steps - from;
   newMac();  // no thread is left when the processes are made
   sim::verbose = loud;
@@ -358,7 +359,7 @@ Reply sayTo(Client& c, char word) {
 }
 // An event right after every single step of the kext, while a program takes
 // `words`, holds each for 2 s and gives everything back.
-enum class Then { Open, Gone };  // how writing is left by the event
+enum class Then { Open, Off, Gone };  // how writing is left by the event
 struct Event {
   const char* name;
   std::function<void(Client&)> run;
@@ -380,6 +381,10 @@ const std::vector<Event>& events() {
        Then::Open},
       {"another program's undervolt",
        [](Client&) { (new Client)->od8(onlyVolt()); }, Then::Open},
+      {"the driver starts again", [](Client&) { card.restartDriver(true); },
+       Then::Open},
+      {"the driver starts again with a new object",
+       [](Client&) { card.restartDriver(false); }, Then::Off},
       {"the Mac powers off",
        [](Client&) {
          sim::systemMessage(kIOMessageSystemWillPowerOff);
@@ -405,10 +410,7 @@ void takeHoldGiveBack(Client& c, const std::string& words) {
   wait(2000);
 }
 void anyMoment(const std::string& name, const std::string& words) {
-  uint64_t n = countSteps([&words] {
-    Client c;
-    takeHoldGiveBack(c, words);
-  });
+  uint64_t n = countSteps([&words](Client& c) { takeHoldGiveBack(c, words); });
   for (const Event& e : events())
     for (uint64_t at = 1; at <= n; at++)
       add(name + ", " + words + ", after step " + std::to_string(at) + " of " +
@@ -424,7 +426,9 @@ void anyMoment(const std::string& name, const std::string& words) {
             wait(kAliveTimeoutMs + 5000);
             if (e.then == Then::Gone) return;
             backAtStock("at the end");
-            check(!c->status().flag(kFlagOff), "writing is still open");
+            check(c->status().flag(kFlagOff) == (e.then == Then::Off),
+                  "writing is still open");
+            if (e.then == Then::Off) return;
             Client again;
             Rules rules;
             for (char word : words) {
@@ -520,6 +524,45 @@ void alone() {
           });
         }
       }
+}
+
+// The driver starts its power management again while something is held.
+void restarts() {
+  for (char word : std::string("PRU")) {
+    std::string held = word == 'U'   ? "the undervolt"
+                       : word == 'P' ? "230 W"
+                                     : "260 W";
+    add("the driver starts again: " + held + " goes back, and is taken again",
+        [=] {
+          start();
+          Client c;
+          check(sayTo(c, word) == Reply::Ok, "taken");
+          wait(kGap);
+          size_t from = card.calls.size();
+          card.restartDriver(true);
+          check(card.calls.size() == from, "nothing is sent before the margin");
+          wait(4000);
+          check(card.calls.size() != from, "the way back is sent");
+          backAtStock("after the start");
+          check(c.alive() == Reply::NotOwner, "the program has to ask again");
+          wait(kGap);
+          check(sayTo(c, word) == Reply::Ok, "taken again");
+        });
+    add("the driver starts again: a new object that never comes up, " + held,
+        [=] {
+          start();
+          Client c;
+          check(sayTo(c, word) == Reply::Ok, "taken");
+          wait(kGap);
+          size_t from = card.calls.size();
+          card.restartDriver(false, false);
+          wait(60000);
+          Status s = c.status();
+          check(card.calls.size() == from, "nothing is sent to it");
+          check(s.off() == WriteOff::SecondObject && s.flag(kFlagChanged),
+                "writing is off, and what was held is not known to be back");
+        });
+  }
 }
 
 void twoPrograms() {
@@ -659,6 +702,7 @@ int main(int argc, char** argv) {
   sim::verbose = !only.empty();
   for (const char* words : {"P", "R", "UV"}) anyMoment("one kind", words);
   alone();
+  restarts();
   twoPrograms();
   compatible();
   atRest();

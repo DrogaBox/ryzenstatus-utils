@@ -257,6 +257,7 @@ When the start-up limit goes back:
 | the Mac sleeps | nothing is sent between sleep and wake; the program loses the hold |
 | the Mac wakes, and a change was held before the sleep | 2 s after the framebuffer has read the limit again (or after 10 + 2 s) |
 | a dark wake ends in another sleep before that | nothing; it waits for the next wake |
+| the driver starts its power management again | as for a sleep and a wake; if it did so with a new object the way back goes to that one, never to the old one, and writing is off until restart |
 | the GPU is busy or not up during a way back | tried 3 times, 500 ms apart; then writing is off until restart |
 | a way back fails for good, or writing goes off for any other reason with something held | 3 more tries, 500 ms apart, once; `WriteState` says what is still not confirmed |
 | power-off, restart, or the GPU goes away | nothing more is sent |

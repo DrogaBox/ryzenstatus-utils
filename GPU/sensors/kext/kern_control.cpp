@@ -216,12 +216,14 @@ uint32_t gWakes{0};
 // ---------------------------------------------------------- the write path --
 //
 // Set by routed functions, with atomic builtins only:
-void* gPP{nullptr};         // the first AtiPowerPlayServices, after its init
+void* gPP{nullptr};         // the last AtiPowerPlayServices, after its init
 void* gHwmgr{nullptr};      // the first hwmgr GetPowerLimit was called with
 uint32_t gSecondObject{0};  // 1: another object or hwmgr showed up
-uint32_t gInSleep{0};       // 1 from ppSleep's start to ppWake's end
-uint64_t gSleepGen{0};      // bumped at each ppSleep
+uint32_t gInSleep{0};       // 1 from ppSleep's start to ppWake's end, and
+                            // while the driver starts again
+uint64_t gSleepGen{0};      // bumped each time gInSleep is set
 uint64_t gReadsAtWake{0};   // gReads right before ppWake ran
+uint64_t gReadsAtNew{0};    // gReads right before a second object's init
 thread_t gWorkerThread{nullptr};
 // Written by set_power_limit only on the worker's thread, cleared by the
 // worker before each 0x6e and read by it after: never shared.
@@ -316,8 +318,66 @@ uint32_t bootW() {
   return (boot >> 32) != 0 ? static_cast<uint32_t>(boot) : 0;
 }
 
+// The sleep handshake (control_logic.hpp, kSleepWaitMs), also used when the
+// driver starts its power management again. Before the original takes the
+// PowerPlay lock, under gStateLock: the sleep flag is set, then a ppCWDDE call
+// already in flight is waited for, 3 s at most. callCwdde checks the flag and
+// marks its call in flight under the same lock, so a call either ends before
+// the sleep starts (the SMU still fully up) or is never made.
+// gInSleep is set before the generation moves, so a worker that sees the new
+// generation also sees the sleep. Nothing else here blocks or allocates; the
+// log line is only for a call that outlived the 3 s.
+// Returns whether the calls were paused already.
+bool pauseCalls(const char* why) {
+  bool late = false;
+  IOLock* lock = gStateLock;  // made in init(), before anything is routed
+  if (lock != nullptr) IOLockLock(lock);
+  bool already = __atomic_exchange_n(&gInSleep, 1, __ATOMIC_SEQ_CST) != 0;
+  __atomic_fetch_add(&gSleepGen, 1, __ATOMIC_SEQ_CST);
+  if (lock != nullptr) {
+    if (gInFlight) {
+      uint64_t deadline = 0;
+      clock_interval_to_deadline(static_cast<uint32_t>(gpuctl::kSleepWaitMs),
+                                 kMillisecondScale, &deadline);
+      while (gInFlight)
+        if (IOLockSleepDeadline(lock, &gInFlight, deadline, THREAD_UNINT) ==
+            THREAD_TIMED_OUT) {
+          late = gInFlight;
+          break;
+        }
+    }
+    IOLockUnlock(lock);
+  }
+  signalWorker();
+  if (late)
+    SYSLOG("gpuctl", "%s: a ppCWDDE call still runs after %u ms; going on",
+           why, static_cast<unsigned>(gpuctl::kSleepWaitMs));
+  return already;
+}
+// The other end, in two steps: noteReads before the original runs (the
+// framebuffer's next read of the limit is counted from there), resumeCalls
+// after it. The worker then still waits for that read and the margin.
+void noteReads() {
+  __atomic_store_n(&gReadsAtWake, __atomic_load_n(&gReads, __ATOMIC_ACQUIRE),
+                   __ATOMIC_RELAXED);
+}
+void resumeCalls() {
+  __atomic_store_n(&gInSleep, 0, __ATOMIC_SEQ_CST);
+  // A copy read before the sleep is not a reading of the card that just woke,
+  // and the clock its age comes from may pause while the Mac sleeps. Drop it
+  // so nothing is published until the driver samples again.
+  PMLogCopy::invalidate();
+  signalWorker();
+}
+
 // Runs where the framebuffer starts the power management (thread context,
 // before PowerPlay takes its lock), so setting a property is fine here.
+//
+// A later start (0.10.0) is handled like a sleep and its wake, on the same
+// object or a new one: no call runs into it, the program loses its hold, and
+// what was held goes back to stock once the framebuffer read the limit again.
+// With a new object the old one is not called any more (it may be gone): the
+// way back goes to the new one, never before that read, and writing goes off.
 uint64_t wrapPPInit(void* self, void* config) {
   // The boot profile changes the card's behaviour: never on a read-only card.
   if (gAsked && gWatching && gGpuCount != 0 && !gReadOnlyCard) {
@@ -330,14 +390,23 @@ uint64_t wrapPPInit(void* self, void* config) {
     gSetCards = set;
     gSetDone = 1;
   }
+  void* before = __atomic_load_n(&gPP, __ATOMIC_ACQUIRE);
+  bool again = before != nullptr, already = false;
+  if (again) {
+    already = pauseCalls("the driver starts again");
+    noteReads();
+    if (before != self)
+      __atomic_store_n(&gReadsAtNew, __atomic_load_n(&gReads, __ATOMIC_ACQUIRE),
+                       __ATOMIC_RELAXED);
+  }
   uint64_t result = reinterpret_cast<t_ppinit>(orgPPInit)(self, config);
   // The object the control calls ppCWDDE on, kept once its init returned.
-  void* none = nullptr;
-  if (!__atomic_compare_exchange_n(&gPP, &none, self, false, __ATOMIC_RELEASE,
-                                   __ATOMIC_RELAXED) &&
-      none != self) {
-    __atomic_store_n(&gSecondObject, 1, __ATOMIC_RELEASE);
-    signalWorker();  // the worker turns writing off now
+  if (before != self) __atomic_store_n(&gPP, self, __ATOMIC_RELEASE);
+  if (again) {
+    if (before != self) __atomic_store_n(&gSecondObject, 1, __ATOMIC_RELEASE);
+    SYSLOG("gpuctl", "the driver started its power management again (%s)",
+           before == self ? "the same object" : "a new object");
+    if (!already) resumeCalls();  // inside a sleep, ppWake does it
   }
   return result;
 }
@@ -405,56 +474,19 @@ uint64_t wrapSetLimit(void* smu, const gpuctl::SetLimit* request) {
   }
   return result;
 }
-// The sleep handshake (control_logic.hpp, kSleepWaitMs). Before the original
-// takes the PowerPlay lock, under gStateLock: the sleep flag is set, then a
-// ppCWDDE call already in flight is waited for, 3 s at most. callCwdde checks
-// the flag and marks its call in flight under the same lock, so a call either
-// ends before the sleep starts (the SMU still fully up) or is never made.
-// gInSleep is set before the generation moves, so a worker that sees the new
-// generation also sees the sleep. Nothing else here blocks or allocates; the
-// log line is only for a call that outlived the 3 s.
+// Before the driver's own sleep starts; see pauseCalls.
 uint64_t wrapSleep(void* self) {
-  bool late = false;
-  IOLock* lock = gStateLock;  // made in init(), before anything is routed
-  if (lock != nullptr) IOLockLock(lock);
-  __atomic_store_n(&gInSleep, 1, __ATOMIC_SEQ_CST);
-  __atomic_fetch_add(&gSleepGen, 1, __ATOMIC_SEQ_CST);
   __atomic_fetch_add(&gSleeps, 1, __ATOMIC_RELAXED);
-  if (lock != nullptr) {
-    if (gInFlight) {
-      uint64_t deadline = 0;
-      clock_interval_to_deadline(static_cast<uint32_t>(gpuctl::kSleepWaitMs),
-                                 kMillisecondScale, &deadline);
-      while (gInFlight)
-        if (IOLockSleepDeadline(lock, &gInFlight, deadline, THREAD_UNINT) ==
-            THREAD_TIMED_OUT) {
-          late = gInFlight;
-          break;
-        }
-    }
-    IOLockUnlock(lock);
-  }
-  signalWorker();
-  if (late)
-    SYSLOG("gpuctl", "sleep: a ppCWDDE call still runs after %u ms; going on",
-           static_cast<unsigned>(gpuctl::kSleepWaitMs));
+  pauseCalls("sleep");
   return reinterpret_cast<t_event>(orgSleep)(self);
 }
-// gInSleep is cleared only after the original ppWake returned: between the
-// GPU's power-up (before ppWake) and the end of ppWake nothing is sent (phase
-// 0d, window C), and the worker then still waits for the framebuffer's read
-// and the margin.
+// Between the GPU's power-up (before ppWake) and the end of ppWake nothing is
+// sent (phase 0d, window C), so the calls go on only after the original.
 uint64_t wrapWake(void* self) {
-  __atomic_store_n(&gReadsAtWake, __atomic_load_n(&gReads, __ATOMIC_ACQUIRE),
-                   __ATOMIC_RELAXED);
+  noteReads();
   uint64_t result = reinterpret_cast<t_event>(orgWake)(self);
   __atomic_fetch_add(&gWakes, 1, __ATOMIC_RELAXED);
-  __atomic_store_n(&gInSleep, 0, __ATOMIC_SEQ_CST);
-  // A copy read before the sleep is not a reading of the card that just woke,
-  // and the clock its age comes from may pause while the Mac sleeps. Drop it
-  // so nothing is published until the driver samples again.
-  PMLogCopy::invalidate();
-  signalWorker();
+  resumeCalls();
   return result;
 }
 void turnOffLocked(gpuctl::WriteOff why);
@@ -630,10 +662,15 @@ bool callCwdde(const void* in, uint32_t inSize, void* out, uint32_t* outSize,
                uint32_t* ret) {
   IOLockLock(gStateLock);
   void* pp = __atomic_load_n(&gPP, __ATOMIC_ACQUIRE);
+  // A second object is only known to be up once the framebuffer read the limit
+  // after its init: without that read nothing is sent to it.
+  bool notUp = __atomic_load_n(&gSecondObject, __ATOMIC_ACQUIRE) != 0 &&
+               __atomic_load_n(&gReads, __ATOMIC_ACQUIRE) ==
+                   __atomic_load_n(&gReadsAtNew, __ATOMIC_RELAXED);
   // Without the sleep and wake watchers the sleep count never moves, so an
   // object from before a sleep would pass: refuse here as well, not only in
   // the start-up refusal (review F4).
-  if (gTornDown || pp == nullptr || gCwdde == 0 || !gWatchSleep ||
+  if (gTornDown || pp == nullptr || notUp || gCwdde == 0 || !gWatchSleep ||
       !gWatchWake || sleepingLocked() ||
       __atomic_load_n(&gSleepGen, __ATOMIC_SEQ_CST) != wSeenGen) {
     IOLockUnlock(gStateLock);

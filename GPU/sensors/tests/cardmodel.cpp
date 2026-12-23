@@ -12,7 +12,10 @@ constexpr uint32_t kBusy = 0xE00002BC;
 
 // The driver's own functions; the kext's wrappers are reached through
 // sim::entryPoint, as the driver's callers do.
-uint64_t ppInitialize(void*, void*) {
+uint64_t ppInitialize(void* self, void*) {
+  card.readyAtMs = ~0ULL;
+  card.object = static_cast<int*>(self);
+  card.hwmgr = &card.hwmgrs[card.object - card.objects];
   sim::sleepMs(20);
   card.toStock();
   return 0;
@@ -48,7 +51,7 @@ uint32_t ppCwdde(void* self, const void* in, uint32_t inSize, void* out,
 void sendLimit(uint32_t watts) {
   SetLimit r{0, 0, static_cast<uint16_t>(watts)};
   reinterpret_cast<uint64_t (*)(void*, const SetLimit*)>(
-      sim::entryPoint(kSetLimitSymbol))(&card.hwmgr, &r);
+      sim::entryPoint(kSetLimitSymbol))(card.hwmgr, &r);
 }
 template <size_t N>
 std::vector<uint8_t> bytes(const uint8_t (&b)[N]) {
@@ -58,6 +61,8 @@ std::vector<uint8_t> bytes(const uint8_t (&b)[N]) {
 
 // The OD8 data the owner's card gave on 2026-11-19.
 void Card::init() {
+  object = &objects[0];
+  hwmgr = &hwmgrs[0];
   table = Od8InitialOut{};
   table.count = kOd8Count;
   table.caps = 0x33f0d;
@@ -215,7 +220,7 @@ uint32_t Card::od8Set(const void* in, uint32_t inSize, void* out,
 void Card::framebufferReads() {
   uint32_t w = 0;
   reinterpret_cast<uint64_t (*)(void*, uint32_t*)>(
-      sim::entryPoint(kGetLimitSymbol))(&hwmgr, &w);
+      sim::entryPoint(kGetLimitSymbol))(hwmgr, &w);
   readyAtMs = ms() + kWakeReadyMarginMs;
 }
 void Card::sleepAndWake(uint64_t asleepMs) {
@@ -240,16 +245,14 @@ void Card::sleepAndWake(uint64_t asleepMs) {
   framebufferReads();
   sendLimit(tableW);
 }
-void Card::restartDriver(bool sameObject) {
+void Card::restartDriver(bool sameObject, bool up) {
   if (stopping || asleep) return;
   sim::log("-- the driver starts again, %s object --",
            sameObject ? "the same" : "a new");
-  readyAtMs = ~0ULL;
-  if (!sameObject) object++;
   reinterpret_cast<uint64_t (*)(void*, void*)>(sim::entryPoint(kPPInitSymbol))(
-      object, nullptr);
+      sameObject ? object : object + 1, nullptr);
   sim::sleepMs(200);
-  framebufferReads();
+  if (up) framebufferReads();
 }
 
 // ------------------------------------------------- the copy of the PMLog --
