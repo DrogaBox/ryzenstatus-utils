@@ -22,33 +22,75 @@ enum SavedList {
     /// The entries this version can read, in order. Nil when the data is not
     /// a list at all. A healthy list costs what it did before.
     static func decode<Item: Decodable>(_ type: Item.Type, from data: Data) -> [Item]? {
-        let decoder = JSONDecoder()
-        if let items = try? decoder.decode([Item].self, from: data) { return items }
-        return (try? decoder.decode([Entry<Item>].self, from: data))?.compactMap(\.value)
+        read(type, from: data)?.items
     }
 
-    /// The same entries, with the JSON of each one `decode` leaves out,
-    /// untouched. A healthy list is still decoded only once.
-    static func read<Item: Decodable>(_ type: Item.Type, from data: Data) -> (items: [Item], unreadable: [Any])? {
+    /// What a saved list gives back.
+    struct Reading<Item> {
+        var items: [Item] = []
+        /// The JSON of each entry this version cannot read, untouched.
+        var unreadable: [Any] = []
+        /// The entries that are not even JSON, as they were found. Written back
+        /// among the others they would spoil the list, so they wait aside.
+        var damaged: Data?
+    }
+
+    /// The same entries, with each one `decode` leaves out. A healthy list is
+    /// still decoded only once.
+    static func read<Item: Decodable>(_ type: Item.Type, from data: Data) -> Reading<Item>? {
         let decoder = JSONDecoder()
-        if let items = try? decoder.decode([Item].self, from: data) { return (items, []) }
-        guard let entries = try? decoder.decode([Entry<Item>].self, from: data),
-              let raw = (try? JSONSerialization.jsonObject(with: data)) as? [Any],
+        if let items = try? decoder.decode([Item].self, from: data) { return Reading(items: items) }
+        guard let raw = (try? JSONSerialization.jsonObject(with: data)) as? [Any],
+              let entries = try? decoder.decode([Entry<Item>].self, from: data),
               raw.count == entries.count
-        else { return nil }
-        return (entries.compactMap(\.value), zip(raw, entries).filter { $0.1.value == nil }.map(\.0))
+        else { return salvage(type, from: data) }
+        return Reading(items: entries.compactMap(\.value),
+                       unreadable: zip(raw, entries).filter { $0.1.value == nil }.map(\.0))
+    }
+
+    /// One wrong byte, or a file cut short, and the array is not JSON any
+    /// more. Its entries are read one by one. They are cut apart where one
+    /// object ends and the next begins: inside a text those bytes cannot
+    /// follow each other, because its quotes are escaped. Nil when no entry
+    /// is left.
+    private static func salvage<Item: Decodable>(_ type: Item.Type, from data: Data) -> Reading<Item>? {
+        let boundary = Data("},{\"".utf8)
+        guard data.starts(with: Data("[{\"".utf8)) else { return nil }
+        var reading = Reading<Item>()
+        var damaged: [Data] = []
+        let decoder = JSONDecoder()
+        var start = data.startIndex + 1
+        while start < data.endIndex {
+            let next = data.range(of: boundary, in: start..<data.endIndex)
+            var piece = Data(data[start..<(next.map { $0.lowerBound + 1 } ?? data.endIndex)])
+            if next == nil, piece.last == 0x5D { piece.removeLast() }
+            if let item = try? decoder.decode(Item.self, from: piece) {
+                reading.items.append(item)
+            } else if let raw = (try? JSONSerialization.jsonObject(with: piece)) as? [String: Any] {
+                reading.unreadable.append(raw)
+            } else {
+                damaged.append(piece)
+            }
+            start = next.map { $0.lowerBound + 2 } ?? data.endIndex
+        }
+        guard !reading.items.isEmpty || !reading.unreadable.isEmpty else { return nil }
+        if !damaged.isEmpty { reading.damaged = Data("[".utf8) + damaged.joined(separator: Data(",".utf8)) + Data("]".utf8) }
+        return reading
     }
 
     /// Encodes `items`, followed by what this version cannot read in `stored`,
-    /// the list they replace. When that is not a list, it is kept in `aside`.
+    /// the list they replace. What is not JSON in it, or all of it when it is
+    /// not a list, is kept in `aside`.
     static func encode<Item: Codable>(_ items: [Item], replacing stored: Data?,
                                       aside: @autoclosure () -> SavedListAside? = nil) -> Data? {
         guard let encoded = try? JSONEncoder().encode(items) else { return nil }
         guard let stored, !stored.isEmpty else { return encoded }
-        guard let kept = read(Item.self, from: stored)?.unreadable else {
+        guard let reading = read(Item.self, from: stored) else {
             aside()?.keep(stored)
             return encoded
         }
+        if let damaged = reading.damaged { aside()?.keep(damaged) }
+        let kept = reading.unreadable
         guard !kept.isEmpty else { return encoded }
         guard let readable = (try? JSONSerialization.jsonObject(with: encoded)) as? [Any] else { return nil }
         return try? JSONSerialization.data(withJSONObject: readable + kept)

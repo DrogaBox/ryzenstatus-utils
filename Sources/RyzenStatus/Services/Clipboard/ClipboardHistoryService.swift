@@ -1228,8 +1228,10 @@ final class ClipboardHistoryService: ObservableObject {
             saved = Self.decodedHistory(legacy)
             if saved == nil, historyAside?.keep(legacy) == true { reportHistoryAside() }
         }
+        let keptDamaged = saved?.damaged.flatMap { historyAside?.keep($0) } == true
         imagesSetAside = historyAside?.imageFiles ?? []
         guard let saved else { return }
+        if keptDamaged { Self.log.error("damaged entries of the saved clipboard history were set aside") }
         let unreadable = ClipboardUnreadableEntry.entries(saved.unreadable)
         unreadableEntries = ClipboardUnreadableEntry.retained(unreadable, retentionDays: retentionDays)
         if !unreadable.isEmpty {
@@ -1257,13 +1259,14 @@ final class ClipboardHistoryService: ObservableObject {
         sweepImages()
         // A history read from the legacy blob migrates right away instead of
         // waiting for the next copy: launching once is enough to leave
-        // UserDefaults behind.
-        if migrateLegacyBlob {
+        // UserDefaults behind. One with damaged entries is written clean once
+        // they are safe in a file of their own.
+        if migrateLegacyBlob || keptDamaged {
             save()
         }
     }
 
-    private static func decodedHistory(_ data: Data?) -> (items: [ClipboardHistoryEntry], unreadable: [Any])? {
+    private static func decodedHistory(_ data: Data?) -> SavedList.Reading<ClipboardHistoryEntry>? {
         guard let data, ClipboardHistoryEditing.canLoadEncodedHistory(byteCount: data.count) else { return nil }
         return SavedList.read(ClipboardHistoryEntry.self, from: data)
     }

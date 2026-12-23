@@ -14,7 +14,9 @@ enum SavedListTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         snippets(suite, folder)
         links(suite)
+        damagedEntries(suite, folder.appendingPathComponent("snippets", isDirectory: true))
         unreadableCopies(suite)
+        damagedCopy(suite, folder.appendingPathComponent("copy", isDirectory: true))
         history(suite, folder.appendingPathComponent("history", isDirectory: true))
         damagedHistory(suite, folder.appendingPathComponent("damaged", isDirectory: true))
         oldPreferences(suite, folder.appendingPathComponent("old", isDirectory: true))
@@ -84,7 +86,65 @@ enum SavedListTests {
                      "and outlives the next save")
     }
 
+    /// Changes the bytes of `text`, which is in `data` once.
+    private static func damage(_ data: Data, _ text: String, _ bytes: [UInt8]) -> Data {
+        var data = data
+        if let found = data.range(of: Data(text.utf8)) { data.replaceSubrange(found, with: bytes) }
+        return data
+    }
+
+    /// One wrong byte is enough for the list to stop being JSON.
+    private static func damagedEntries(_ suite: TestSuite, _ folder: URL) {
+        let names = ["First", "Bad", "Tricky"]
+        let list = names.map { name -> TextSnippet in
+            var snippet = TextSnippet()
+            (snippet.name, snippet.trigger) = (name, ";" + name)
+            // The same bytes that part two entries, in somebody's text.
+            snippet.replacement = #"a},{"id":"b"},{"c"#
+            return snippet
+        }
+        let whole = TextSnippetSupport.encode(list) ?? Data()
+        for (what, text, bytes) in [("a byte that is no text", "Bad\"", [0xFF, 0x22]), ("a control character", "Bad\"", [0x01, 0x22]),
+                                    ("a lost quote", "Bad\"", [0x42, 0x20]), ("half a character", "Bad\"", Array(#"\ud83d""#.utf8)),
+                                    ("a lost colon", "\"Bad", [0x3B, 0x42])] as [(String, String, [UInt8])] {
+            let damaged = damage(whole, text, bytes)
+            let aside = SavedListAside(original: folder.appendingPathComponent("\(UUID().uuidString).json"))
+            suite.expect(damaged != whole && TextSnippetSupport.decode(damaged) == [list[0], list[2]],
+                         "\(what) leaves the other snippets in place")
+            let saved = SavedList.encode([list[0]], replacing: damaged, aside: aside)
+            suite.expect(TextSnippetSupport.decode(saved) == [list[0]], "\(what) does not spoil the next save")
+            let kept = aside.files.first.flatMap { try? Data(contentsOf: $0) } ?? Data()
+            suite.expect(aside.files.count == 1 && kept.range(of: Data(bytes)) != nil && kept.range(of: Data("First".utf8)) == nil,
+                         "\(what) waits in a file, without the snippets that can be read")
+        }
+        suite.expect(TextSnippetSupport.decode(whole.dropLast(20)) == Array(list[0...1]), "a list cut short keeps what is whole")
+    }
+
     // MARK: Clipboard history
+
+    /// A history with one wrong byte is still the person's history.
+    private static func damagedCopy(_ suite: TestSuite, _ folder: URL) {
+        let store = folder.appendingPathComponent("ClipboardHistory.json")
+        let aside = SavedListAside(original: store)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var pinned = ClipboardHistoryEntry(text: "pinned")
+        pinned.pinnedAt = Date()
+        let list = [pinned, ClipboardHistoryEntry(text: "broken"), ClipboardHistoryEntry(text: "last")]
+        let damaged = damage(ClipboardHistoryEditing.encodedHistory(list)?.data ?? Data(), "broken", [0x62, 0xFF, 0x6E])
+        try? damaged.write(to: store)
+
+        let service = ClipboardHistoryService(storeURL: store)
+        suite.expect(service.entries.map(\.text) == ["pinned", "last"], "a copy with a wrong byte leaves the others in place")
+        settle(service)
+        let kept = aside.files.first.flatMap { try? Data(contentsOf: $0) } ?? Data()
+        suite.expect(aside.files.count == 1 && kept.range(of: Data([0x62, 0xFF, 0x6E])) != nil
+                        && kept.range(of: Data("pinned".utf8)) == nil, "it waits in a file, alone")
+        suite.expect(objects(try? Data(contentsOf: store)).map { $0["text"] as? String } == ["pinned", "last"],
+                     "and the history is written clean at once")
+        let reopened = ClipboardHistoryService(storeURL: store)
+        settle(reopened)
+        suite.expect(reopened.entries == service.entries && aside.files.count == 1, "so the next launch has nothing to mend")
+    }
 
     private static func read(_ data: Data, at date: Date) -> [ClipboardUnreadableEntry] {
         ClipboardUnreadableEntry.entries(SavedList.read(ClipboardHistoryEntry.self, from: data)?.unreadable ?? [],
@@ -154,7 +214,7 @@ enum SavedListTests {
                      "a first launch sets nothing aside")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let image = UUID().uuidString + ".png"
-        let damaged = Data(#"[{"text":"","kind":"image","imageFile":"\#(image)"},{"text":"cut of"#.utf8)
+        let damaged = Data(#"[{"kind":"image","imageFile":"\#(image)","text":"cut of"#.utf8)
         try? damaged.write(to: store)
 
         let service = ClipboardHistoryService(storeURL: store)
