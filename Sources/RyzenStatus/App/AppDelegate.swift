@@ -42,9 +42,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var metricAnchorSwitchSerial = 0
     private var popoverCloseCompletions: [() -> Void] = []
     private var isTerminating = false
-    /// A quit is waiting for the Command Bar to hand back the keyboard
-    /// layout it borrowed (see applicationShouldTerminate).
-    private var inputSourceRestorationPending = false
+    /// A quit is waiting for a recording to be closed, or for the Command Bar
+    /// to hand back the keyboard layout it borrowed. Every way out of the app
+    /// goes through it: the menu, a restart, the updater, the uninstaller and
+    /// a new copy that asks for this one's place.
+    private var quitIsWaiting = false
     private var cancellables = Set<AnyCancellable>()
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
@@ -300,17 +302,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // Quitting is never refused below, only delayed.
         SingleInstance.noteQuitting()
-        if inputSourceRestorationPending { return .terminateLater }
-        // An audio-only recording is finished and saved before the process
-        // goes. The recorder is asked only when it is installed: quitting must
-        // not build a feature just to learn it has nothing to finish.
-        let audioPending = AppFeature.screenRecorder.isAvailable
+        if quitIsWaiting { return .terminateLater }
+        // A recording is finished and saved before the process goes, also one
+        // that was stopped a moment ago: until its file is closed no player
+        // opens it. The recorder is asked only when something used it:
+        // quitting must not build a feature just to learn it has nothing to
+        // finish.
+        let recordingPending = ScreenRecorderService.isLoaded
             && ScreenRecorderService.shared.beginTermination()
+        if recordingPending { SingleInstance.noteQuitting(saving: true) }
         // The borrowed layout is the neutral owner's, not the bar's: quitting
         // must not build a feature that is not installed just to give a
         // keyboard layout back.
-        guard audioPending || InputSourceBorrow.restoreTo != nil else { return .terminateNow }
-        inputSourceRestorationPending = true
+        guard recordingPending || InputSourceBorrow.restoreTo != nil else { return .terminateNow }
+        quitIsWaiting = true
         // Terminate-later runs a modal loop, which may be nested inside a
         // main-queue callback. Both steps are delivered on the main run loop
         // in its ordinary and modal modes.
@@ -318,13 +323,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             RunLoop.main.perform(inModes: [.default, .modalPanel]) { [weak self] in
                 MainActor.assumeIsolated {
                     InputSourceBorrow.restoreAll()
-                    self?.inputSourceRestorationPending = false
+                    self?.quitIsWaiting = false
+                    if recordingPending { SingleInstance.noteQuitting() }
                     sender.reply(toApplicationShouldTerminate: true)
                 }
             }
         }
-        if audioPending {
-            ScreenRecorderService.shared.finishAudioBeforeTermination(restoreAndReply)
+        if recordingPending {
+            ScreenRecorderService.shared.finishBeforeTermination(restoreAndReply)
         } else {
             restoreAndReply()
         }
@@ -2092,16 +2098,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// Quits and reopens the app. Full Disk Access only applies to a fresh
     /// process, so this is how the uninstaller picks up a just-granted grant.
     func relaunchApp() {
-        let path = Bundle.main.bundlePath
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 0.3; /usr/bin/open \"$1\"", "ryzenstatus-relaunch", path]
-        do {
-            try task.run()
-            NSApp.terminate(nil)
-        } catch {
-            // If spawn failed, do not terminate to prevent leaving the user with a dead app.
-        }
+        FeatureRuntime.shared.relaunchApp()
     }
 
     func showOnboarding(mode: OnboardingMode = .full) {

@@ -8,9 +8,13 @@ import SwiftUI
 /// Report visibility asynchronously so clients can suspend live previews
 /// without changing SwiftUI state during a layout pass.
 struct WindowVisibilityReader: NSViewRepresentable {
+    /// Counts an open window as visible even with others over it.
+    var includeCovered = false
     let onChange: (Bool) -> Void
 
-    func makeNSView(context: Context) -> WindowVisibilityView { WindowVisibilityView() }
+    func makeNSView(context: Context) -> WindowVisibilityView {
+        WindowVisibilityView(includeCovered: includeCovered)
+    }
     func updateNSView(_ view: WindowVisibilityView, context: Context) {
         view.onChange = onChange
         view.reportVisibility()
@@ -20,12 +24,14 @@ struct WindowVisibilityReader: NSViewRepresentable {
 
 final class WindowVisibilityView: NSView {
     var onChange: ((Bool) -> Void)?
-    private var observer: NSObjectProtocol?
+    private let includeCovered: Bool
+    private var observers: [NSObjectProtocol] = []
     private var pending: DispatchWorkItem?
     private var reported: Bool?
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
+    init(includeCovered: Bool = false) {
+        self.includeCovered = includeCovered
+        super.init(frame: .zero)
         setAccessibilityElement(false)
     }
     required init?(coder: NSCoder) { nil }
@@ -33,16 +39,25 @@ final class WindowVisibilityView: NSView {
 
     deinit {
         pending?.cancel()
-        if let observer { NotificationCenter.default.removeObserver(observer) }
+        stopObserving()
+    }
+
+    private func stopObserving() {
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = window.map { window in
-            NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
-                                                   object: window, queue: .main) { [weak self] _ in
-                self?.reportVisibility()
+        stopObserving()
+        if let window {
+            // A covered window can close without its occlusion changing.
+            let changes = [NSWindow.didChangeOcclusionStateNotification]
+                + (includeCovered ? [NSWindow.willCloseNotification] : [])
+            observers = changes.map {
+                NotificationCenter.default.addObserver(forName: $0, object: window, queue: .main) { [weak self] _ in
+                    self?.reportVisibility()
+                }
             }
         }
         reportVisibility()
@@ -55,7 +70,8 @@ final class WindowVisibilityView: NSView {
         let work = DispatchWorkItem { [weak self] in
             guard let self, let onChange = self.onChange else { return }
             let visible = !self.isHiddenOrHasHiddenAncestor
-                && self.window?.isVisible == true && self.window?.occlusionState.contains(.visible) == true
+                && self.window?.isVisible == true
+                && (self.includeCovered || self.window?.occlusionState.contains(.visible) == true)
             guard self.reported != visible else { return }
             self.reported = visible
             onChange(visible)
@@ -68,7 +84,6 @@ final class WindowVisibilityView: NSView {
         pending?.cancel()
         pending = nil
         onChange = nil
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = nil
+        stopObserving()
     }
 }

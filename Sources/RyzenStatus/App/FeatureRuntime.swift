@@ -36,15 +36,18 @@ final class FeatureRuntime: ObservableObject {
         loadedThisSession.contains { !$0.isAvailable }
     }
 
+    /// Opens the app at `$1` once the process `$2` is gone. A quit can take a
+    /// while (a recording is closed first), and opening the app before that
+    /// only reaches the copy that is leaving: nothing would come back.
+    static let relaunchCommand =
+        "while /bin/kill -0 \"$2\" 2>/dev/null; do /bin/sleep 0.1; done; /usr/bin/open \"$1\""
+
     /// Relaunches the app in place: a detached `open` fires after the process
     /// exits, so the fresh instance starts without the uninstalled features.
     func relaunchApp() {
-        let path = Bundle.main.bundlePath
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 0.3; /usr/bin/open \"$1\"", "ryzenstatus-relaunch", path]
         do {
-            try task.run()
+            try DetachedProcess.spawn("/bin/sh", ["-c", Self.relaunchCommand, "ryzenstatus-relaunch",
+                                                  Bundle.main.bundlePath, String(getpid())])
             NSApp.terminate(nil)
         } catch {
             // If spawn failed, do not terminate

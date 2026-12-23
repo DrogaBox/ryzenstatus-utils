@@ -3,6 +3,24 @@
 
 import Foundation
 
+/// The pages that show the cleaner on screen. The panel, the launcher and
+/// Settings can show the same scan at once, and the schedule has to tell a
+/// page somebody just opened from one that was there all along.
+final class CleanerViewers {
+    private var ids: Set<UUID> = []
+    /// Every time a page comes on screen, the same one again included.
+    private(set) var visits: UInt = 0
+    var isEmpty: Bool { ids.isEmpty }
+
+    func update(_ id: UUID, visible: Bool) {
+        if !visible { ids.remove(id) } else if ids.insert(id).inserted { visits += 1 }
+    }
+
+    /// A moment to ask about later. A page on screen right now sees it.
+    var mark: UInt { ids.isEmpty ? visits : visits - 1 }
+    func haveLooked(since mark: UInt) -> Bool { visits > mark }
+}
+
 /// Pure decision logic for the junk cleaner, kept free of AppKit and the file
 /// system so the unit tests can pin every safety rule.
 ///
