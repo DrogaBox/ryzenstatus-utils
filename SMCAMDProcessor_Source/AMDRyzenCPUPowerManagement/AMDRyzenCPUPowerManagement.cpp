@@ -37,6 +37,15 @@ static constexpr float  kTHERMAL_THROTTLE_CLEAR_C    = 85.0f;
 // two samples (500 ms apart) in a row for each move.
 static constexpr float    kOC_THERMAL_LIMIT_DEFAULT_C = 90.0f;  // Tjmax, 105 W Ryzen 5000
 static constexpr float    kOC_THERMAL_RESTORE_HYST_C  = 10.0f;
+
+// A temperature for IOLog, which has no floating point and prints a %.1f
+// without its number: whole degrees and tenths, for a "%d.%d".
+struct LogTemp {
+    int whole, tenth;
+    explicit constexpr LogTemp(float c) : whole((int)(c * 10.0f + 0.5f) / 10), tenth((int)(c * 10.0f + 0.5f) % 10) {}
+};
+static_assert(LogTemp(95.26f).whole == 95 && LogTemp(95.26f).tenth == 3, "LogTemp rounds to a tenth");
+static_assert(LogTemp(89.97f).whole == 90 && LogTemp(89.97f).tenth == 0, "LogTemp carries");
 static constexpr uint8_t  kOC_THERMAL_SAMPLES         = 2;
 static constexpr uint32_t kOC_THERMAL_STEP_MHZ        = 200;
 static constexpr uint32_t kOC_THERMAL_FLOOR_MHZ       = 2000;
@@ -3211,11 +3220,13 @@ void AMDRyzenCPUPowerManagement::updatePackageTemp(){
     if (cppcActiveMode) {
         if (!cppcThrottled && currentTemp > kTHERMAL_THROTTLE_TEMP_C) {
             cppcThrottled = true;
-            IOLog("AMDRyzenCPUPowerManagement: Thermal limit reached (%.1f°C). Throttling CPPC EPP to Power Save.\n", currentTemp);
+            IOLog("AMDRyzenCPUPowerManagement: Thermal limit reached (%d.%d C). Throttling CPPC EPP to Power Save.\n",
+                  LogTemp(currentTemp).whole, LogTemp(currentTemp).tenth);
             applyEPPControl();
         } else if (cppcThrottled && currentTemp < kTHERMAL_THROTTLE_CLEAR_C) {
             cppcThrottled = false;
-            IOLog("AMDRyzenCPUPowerManagement: Thermal condition cleared (%.1f°C). Restoring CPPC EPP.\n", currentTemp);
+            IOLog("AMDRyzenCPUPowerManagement: Thermal condition cleared (%d.%d C). Restoring CPPC EPP.\n",
+                  LogTemp(currentTemp).whole, LogTemp(currentTemp).tenth);
             applyEPPControl();
         }
     }
@@ -3238,8 +3249,8 @@ void AMDRyzenCPUPowerManagement::updatePackageTemp(){
             /* OC mode on, but this driver set no fixed frequency: a stock boost
                part has no value the kext may pick safely. Say so once. */
             if (!ocThermalNoFreqLogged) {
-                IOLog("AMDRyzenCPUPowerManagement: package at %.1f C with OC mode on and no fixed frequency set by this driver: nothing to lower (%.0f C limit).\n",
-                      currentTemp, limit);
+                IOLog("AMDRyzenCPUPowerManagement: package at %d.%d C with OC mode on and no fixed frequency set by this driver: nothing to lower (%d C limit).\n",
+                      LogTemp(currentTemp).whole, LogTemp(currentTemp).tenth, (int)limit);
                 ocThermalNoFreqLogged = true;
             }
             ocThermalHotSamples = 0;
@@ -3283,8 +3294,8 @@ void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
     }
     if (!lower) {
         if (!ocThermalFloorLogged) {
-            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: the fixed frequency is already at the %u MHz floor and the package is at %.1f C. Nothing more to lower at this VID.\n",
-                  (unsigned)kOC_THERMAL_FLOOR_MHZ, tempC);
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: the fixed frequency is already at the %u MHz floor and the package is at %d.%d C. Nothing more to lower at this VID.\n",
+                  (unsigned)kOC_THERMAL_FLOOR_MHZ, LogTemp(tempC).whole, LogTemp(tempC).tenth);
             ocThermalFloorLogged = true;
         }
         return;
@@ -3296,8 +3307,8 @@ void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
     memcpy(copyCcd, ocFreqMHzPerCcd, sizeof copyCcd);
     bool first = !ocThermalThrottling;
 
-    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: package at %.1f C, above the %.0f C limit for %u samples.\n",
-          tempC, limit, (unsigned)kOC_THERMAL_SAMPLES);
+    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: package at %d.%d C, above the %d C limit for %u samples.\n",
+          LogTemp(tempC).whole, LogTemp(tempC).tenth, (int)limit, (unsigned)kOC_THERMAL_SAMPLES);
 
     bool anyOk = false;
     if (perCcd) {
@@ -3343,8 +3354,8 @@ void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
         ocThermalStartC = tempC;
         ocUserFreqMHzAllCores = copyAll;
         memcpy(ocUserFreqMHzPerCcd, copyCcd, sizeof ocUserFreqMHzPerCcd);
-        IOLog("AMDRyzenCPUPowerManagement: OC heat throttle on: the user's fixed frequencies are kept and come back when the package has cooled %.0f C below the limit. OC mode and the VID stay as they are.\n",
-              kOC_THERMAL_RESTORE_HYST_C);
+        IOLog("AMDRyzenCPUPowerManagement: OC heat throttle on: the user's fixed frequencies are kept and come back when the package has cooled %d C below the limit. OC mode and the VID stay as they are.\n",
+              (int)kOC_THERMAL_RESTORE_HYST_C);
     }
 
     /* highest fixed MHz in force now, for selector 49 */
@@ -3375,8 +3386,8 @@ bool AMDRyzenCPUPowerManagement::ocThermalRestoreLocked(void) {
         IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: the restore is not complete; it is tried again on the next cool samples.\n");
         return false;
     }
-    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle off: the package cooled %.0f C below the limit, the fixed frequencies are the user's own again (VID unchanged).\n",
-          kOC_THERMAL_RESTORE_HYST_C);
+    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle off: the package cooled %d C below the limit, the fixed frequencies are the user's own again (VID unchanged).\n",
+          (int)kOC_THERMAL_RESTORE_HYST_C);
     return true;
 }
 

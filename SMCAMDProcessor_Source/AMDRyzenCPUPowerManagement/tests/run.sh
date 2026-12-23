@@ -46,3 +46,11 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
 xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -I"$OUT" root_complex_test.cpp -o "$OUT/root_complex_test"
 "$OUT/root_complex_test"
+
+# IOLog has no floating point: a "%.1f" loses its number.
+if grep -rnE '"[^"]*%[-+ #0-9.]*l?[aefgAEFG]' ../.. --include='*.cpp' --include='*.hpp' --include='*.c' \
+    --exclude-dir=tests --exclude-dir=Tools; then
+    echo "FAIL floating point in a kernel log line"
+    exit 1
+fi
+echo "log lines: no floating point"
