@@ -35,21 +35,22 @@ final class GeneralPasteboardAccess {
     }
 
     static let pollInterval: TimeInterval = 0.8
+    private static let pollTimers = NSHashTable<Timer>.weakObjects()
 
     /// A repeating look at the pasteboard, on the main run loop. macOS
     /// tells nobody about a copy, so each feature that follows them has to
-    /// ask. Every one starts on the same beat, whenever it is switched on:
-    /// half an interval apart, two of them wake the Mac twice as often.
+    /// ask. One switched on while another already looks falls in with it:
+    /// half an interval apart, the two would wake the Mac twice as often.
     static func pollTimer(_ look: @escaping () -> Void) -> Timer {
-        let timer = Timer(fire: nextBeat(after: Date()), interval: pollInterval, repeats: true) { _ in look() }
+        // The other timer is asked, and not the clock: its beat drifts from
+        // the clock every time the Mac sleeps.
+        let beat = pollTimers.allObjects.first(where: \.isValid)?.fireDate
+        let timer = Timer(fire: beat ?? Date(timeIntervalSinceNow: pollInterval),
+                          interval: pollInterval, repeats: true) { _ in look() }
         timer.tolerance = 0.25
         RunLoop.main.add(timer, forMode: .common)
+        pollTimers.add(timer)
         return timer
-    }
-
-    static func nextBeat(after date: Date) -> Date {
-        let beats = (date.timeIntervalSinceReferenceDate / pollInterval).rounded(.down) + 1
-        return Date(timeIntervalSinceReferenceDate: beats * pollInterval)
     }
 
     func async(_ work: @escaping () -> Void) {
