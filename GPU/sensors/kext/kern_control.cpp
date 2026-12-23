@@ -335,13 +335,14 @@ uint32_t bootW() {
 // gInSleep is set before the generation moves, so a worker that sees the new
 // generation also sees the sleep. Nothing else here blocks or allocates; the
 // log line is only for a call that outlived the 3 s.
-// Returns whether the calls were paused already.
-bool pauseCalls(const char* why) {
+// Returns whether the calls were paused already; `gen` gets this pause's number.
+bool pauseCalls(const char* why, uint64_t* gen = nullptr) {
   bool late = false;
   IOLock* lock = gStateLock;  // made in init(), before anything is routed
   if (lock != nullptr) IOLockLock(lock);
   bool already = __atomic_exchange_n(&gInSleep, 1, __ATOMIC_SEQ_CST) != 0;
-  __atomic_fetch_add(&gSleepGen, 1, __ATOMIC_SEQ_CST);
+  uint64_t mine = __atomic_add_fetch(&gSleepGen, 1, __ATOMIC_SEQ_CST);
+  if (gen != nullptr) *gen = mine;
   if (lock != nullptr) {
     if (gInFlight) {
       uint64_t deadline = 0;
@@ -369,8 +370,16 @@ void noteReads() {
   __atomic_store_n(&gReadsAtWake, __atomic_load_n(&gReads, __ATOMIC_ACQUIRE),
                    __ATOMIC_RELAXED);
 }
-void resumeCalls() {
-  __atomic_store_n(&gInSleep, 0, __ATOMIC_SEQ_CST);
+// With `gen`, only the pause of that number is ended: a sleep that began after it
+// has its own ppWake. Both sides look under gStateLock, so none slips between.
+void resumeCalls(const uint64_t* gen = nullptr) {
+  IOLock* lock = gen != nullptr ? gStateLock : nullptr;
+  if (lock != nullptr) IOLockLock(lock);
+  bool ours = gen == nullptr ||
+              __atomic_load_n(&gSleepGen, __ATOMIC_SEQ_CST) == *gen;
+  if (ours) __atomic_store_n(&gInSleep, 0, __ATOMIC_SEQ_CST);
+  if (lock != nullptr) IOLockUnlock(lock);
+  if (!ours) return;
   // A copy read before the sleep is not a reading of the card that just woke,
   // and the clock its age comes from may pause while the Mac sleeps. Drop it
   // so nothing is published until the driver samples again.
@@ -400,8 +409,9 @@ uint64_t wrapPPInit(void* self, void* config) {
   }
   void* before = __atomic_load_n(&gPP, __ATOMIC_ACQUIRE);
   bool again = before != nullptr, already = false;
+  uint64_t pause = 0;
   if (again) {
-    already = pauseCalls("the driver starts again");
+    already = pauseCalls("the driver starts again", &pause);
     noteReads();
     if (before != self)
       __atomic_store_n(&gReadsAtNew, __atomic_load_n(&gReads, __ATOMIC_ACQUIRE),
@@ -414,7 +424,8 @@ uint64_t wrapPPInit(void* self, void* config) {
     if (before != self) __atomic_store_n(&gSecondObject, 1, __ATOMIC_RELEASE);
     SYSLOG("gpuctl", "the driver started its power management again (%s)",
            before == self ? "the same object" : "a new object");
-    if (!already) resumeCalls();  // inside a sleep, ppWake does it
+    // Inside a sleep, begun before this start or during it, ppWake does it.
+    if (!already) resumeCalls(&pause);
   }
   return result;
 }
