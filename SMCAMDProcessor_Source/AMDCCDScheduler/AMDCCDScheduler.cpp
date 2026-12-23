@@ -19,14 +19,17 @@
 //  so an all-core job still spreads over both CCDs.
 //  Realtime threads, threads with an explicit affinity set and kernel_task threads are left alone.
 //
-//  With the firmware's core ranking (AMDRyzenCPUPowerManagement 3.48.0 publishes it) mode 1 also
+//  Two more rules, both off until they are asked for:
+//
+//  ccd_rank, with the firmware's core ranking (AMDRyzenCPUPowerManagement 3.48.0 publishes it), also
 //  chooses the core. xnu keeps a waking thread on its last core while that one is idle, and so does
 //  this; any other thread gets the lowest-numbered idle core from xnu, and the best idle one here.
-//  A process that only one thread works for has nobody to stay close to: that thread goes to the
-//  better CCD while more than half of it is idle, and takes its process along.
+//  And a process with one thread at work, which has nobody to stay close to, borrows the better CCD
+//  while nobody works there. It goes home when it rests or when somebody else starts to work there.
 //
-//  A home is not for life: when a process wakes up after a second without a placement, and its CCD is
-//  more than half busy while another one is more than half idle, that one becomes its home.
+//  ccd_rest: a home is not for life. When a process wakes up after a second without a placement, none
+//  of its threads is running, its CCD is more than half busy and another one is more than half idle,
+//  that one becomes its home.
 //
 //  Mode 2 is the 0.1.0 behaviour (only a thread's first placement, towards task->pset_hint), kept
 //  for comparisons. Mode 0 calls the original only.
@@ -37,8 +40,8 @@
 //  debug.ccd_log.
 //
 //  Boot-args: -ccdoff (do not load), -ccddbg (Lilu debug log), ccdmode=0|1|2 (start mode, default 1),
-//             ccdrank=0|1 (use the core ranking, default 1), ccdrest=<ms> (rest after which a home is
-//             chosen again, default 1000, 0 never).
+//             ccdrank=0|1 (use the core ranking, default 0), ccdrest=<ms> (rest after which a home is
+//             chosen again, 100 to 60000; default 0, never).
 //  sysctls:   debug.ccd_mode, debug.ccd_rank, debug.ccd_rest (rw, root), debug.ccd_state,
 //             debug.ccd_stat, debug.ccd_log (read).
 //
@@ -48,15 +51,19 @@
 #include <sys/sysctl.h>
 
 // ---- Layouts (IDA/Hex-Rays of each kernel's _choose_starting_pset and CPU picker) ---------------
-// Same in every build: thread->sched_pri (int16), pset->pset_id (uint32 at +0) and
-// processor->processor_set (the load after last_processor in every kHead).
+// Same in every build: thread->sched_pri (int16), pset->pset_id (uint32 at +0),
+// processor->processor_set (the load after last_processor in every kHead) and
+// processor->active_thread (kWork).
 static constexpr size_t kThreadSchedPri     = 0x434;  // thread->sched_pri (int16)
 static constexpr size_t kPsetId             = 0x0;    // pset->pset_id (read as uint32 by the kernel)
 static constexpr size_t kProcessorSet       = 0x28;   // processor->processor_set
+static constexpr size_t kActiveThread       = 0x10;   // processor->active_thread
 static constexpr int16_t kBasePriRtQueues   = 97;     // BASEPRI_RTQUEUES
 
 // A byte check at an offset of _choose_starting_pset (more) or of the CPU picker (hint).
 struct SigAt { size_t off; uint8_t bytes[13]; size_t len; };
+// The same in another function, by its symbol.
+struct SigIn { const char *function; SigAt at; };
 
 struct Layout {
     const char *name;
@@ -71,6 +78,7 @@ struct Layout {
     size_t psetPrimaryMap;     // pset->primary_map (processor_set_primary clears SMT siblings)
     size_t procPrimary;        // processor->processor_primary
     size_t procCpuId;          // processor->cpu_id (int)
+    size_t threadCpuUsage;     // thread->cpu_usage (uint32)
     // Bytes of _choose_starting_pset from offset 0; 0x100 = "any byte" (relative displacements).
     const uint16_t *head; size_t headLen;
     size_t callOff;            // e8 rel32 of the get_threadtask call, checked against the symbol
@@ -79,6 +87,9 @@ struct Layout {
     const char *picker; size_t pickerOff; const uint8_t *pick; size_t pickLen;
     // The CPU picker's loads of the hint's processor_primary and cpu_id.
     const SigAt *hint; size_t hintLen;
+    // Only for the two optional rules: where the kernel uses cpu_usage and active_thread. Without a
+    // match those rules cannot be switched on; the rest works as always.
+    const SigIn *work; size_t workLen;
 };
 
 // macOS 26.7.2 / 26.7.3 (25G332 / 25G342: the same kernel) and 26.7.4 (25G429). Booted and measured
@@ -112,6 +123,11 @@ static const SigAt kHint25[] = {
     { 0x1c,  {0x4c, 0x8b, 0xb6, 0x18, 0x06, 0x00, 0x00}, 7 },                          // mov r14,[rsi+0x618]  processor_primary
     { 0x97,  {0x41, 0x8b, 0x56, 0x48}, 4 },                                            // mov edx,[r14+0x48]  cpu_id
 };
+static const SigIn kWork25[] = {
+    // add r14d,[rbx+0x4fc]  cpu_usage; mov dword [rbx+0x500],0  cpu_delta
+    { "_update_priority", { 0x8c, {0x44, 0x03, 0xb3, 0xfc, 0x04, 0x00, 0x00, 0xc7, 0x83, 0x00, 0x05, 0x00, 0x00}, 13 } },
+    { "_set_sched_pri", { 0x112, {0x48, 0x39, 0x78, 0x10, 0x0f, 0x85}, 6 } },          // cmp [rax+0x10],rdi  active_thread
+};
 
 // macOS 15.8.2 / 15.8.3 (24H232 / 24H241: the same kernel). Not booted by us.
 static const uint16_t kHead24[] = {
@@ -141,6 +157,11 @@ static const uint8_t kPick24[] = {0x48, 0x8b, 0x4a, 0x70, 0x48, 0x23, 0x4a, 0x58
 static const SigAt kHint24[] = {
     { 0x21,  {0x48, 0x8b, 0x86, 0x88, 0x05, 0x00, 0x00}, 7 },                          // mov rax,[rsi+0x588]  processor_primary
     { 0x7d,  {0x8b, 0x50, 0x48}, 3 },                                                  // mov edx,[rax+0x48]  cpu_id
+};
+static const SigIn kWork24[] = {
+    // add r14d,[rbx+0x4f4]  cpu_usage; mov dword [rbx+0x4f8],0  cpu_delta
+    { "_update_priority", { 0x96, {0x44, 0x03, 0xb3, 0xf4, 0x04, 0x00, 0x00, 0xc7, 0x83, 0xf8, 0x04, 0x00, 0x00}, 13 } },
+    { "_set_sched_pri", { 0x113, {0x48, 0x39, 0x78, 0x10, 0x0f, 0x85}, 6 } },          // cmp [rax+0x10],rdi  active_thread
 };
 
 // macOS 14.8.9 (23J631). Not booted by us. No choose_processor_smt in this kernel: choose_processor
@@ -174,17 +195,22 @@ static const SigAt kHint23[] = {
     { 0x21,  {0x4c, 0x8b, 0xbe, 0x88, 0x05, 0x00, 0x00}, 7 },                          // mov r15,[rsi+0x588]  processor_primary
     { 0x89,  {0x41, 0x8b, 0x57, 0x4c}, 4 },                                            // mov edx,[r15+0x4c]  cpu_id
 };
+static const SigIn kWork23[] = {
+    // add r14d,[rbx+0x4fc]  cpu_usage; mov dword [rbx+0x500],0  cpu_delta
+    { "_update_priority", { 0x92, {0x44, 0x03, 0xb3, 0xfc, 0x04, 0x00, 0x00, 0xc7, 0x83, 0x00, 0x05, 0x00, 0x00}, 13 } },
+    { "_set_sched_pri", { 0xff, {0x48, 0x39, 0x5f, 0x10, 0x0f, 0x85}, 6 } },           // cmp [rdi+0x10],rbx  active_thread
+};
 
 static const Layout kLayouts[] = {
-    { "macOS 26.7.2-26.7.4 (25G332/25G342/25G429)", 0x570, 0x4b8, 0x68, 0x8, 0x18, 0x30, 0x58, 0x70, 0x618, 0x48,
+    { "macOS 26.7.2-26.7.4 (25G332/25G342/25G429)", 0x570, 0x4b8, 0x68, 0x8, 0x18, 0x30, 0x58, 0x70, 0x618, 0x48, 0x4fc,
       kHead25, arrsize(kHead25), 0x43, kMore25, arrsize(kMore25), "_choose_processor_smt", 0x201, kPick25, arrsize(kPick25),
-      kHint25, arrsize(kHint25) },
-    { "macOS 15.8.2-15.8.3 (24H232/24H241)", 0x568, 0x4b0, 0x68, 0x4, 0x20, 0x30, 0x58, 0x70, 0x588, 0x48,
+      kHint25, arrsize(kHint25), kWork25, arrsize(kWork25) },
+    { "macOS 15.8.2-15.8.3 (24H232/24H241)", 0x568, 0x4b0, 0x68, 0x4, 0x20, 0x30, 0x58, 0x70, 0x588, 0x48, 0x4f4,
       kHead24, arrsize(kHead24), 0x4d, kMore24, arrsize(kMore24), "_choose_processor_smt", 0x1ac, kPick24, arrsize(kPick24),
-      kHint24, arrsize(kHint24) },
-    { "macOS 14.8.9 (23J631)", 0x570, 0x4b8, 0x70, 0x4, 0x28, 0x58, 0x80, 0x98, 0x588, 0x4c,
+      kHint24, arrsize(kHint24), kWork24, arrsize(kWork24) },
+    { "macOS 14.8.9 (23J631)", 0x570, 0x4b8, 0x70, 0x4, 0x28, 0x58, 0x80, 0x98, 0x588, 0x4c, 0x4fc,
       kHead23, arrsize(kHead23), 0x4e, kMore23, arrsize(kMore23), "_choose_processor", 0x60e, kPick23, arrsize(kPick23),
-      kHint23, arrsize(kHint23) },
+      kHint23, arrsize(kHint23), kWork23, arrsize(kWork23) },
 };
 // The layout in use: the one whose bytes matched at install (the user-space tests set it directly).
 static Layout gL = kLayouts[0];
@@ -214,21 +240,25 @@ static int gPsets;
 //   homes:  processes that got their home pset
 //   full:   the home pset had no idle primary core, so the kernel's choice was kept
 //   best:   placements sent to the best idle core by rank
-//   better: processes with one thread at work that moved to the better CCD
+//   better: processes with one thread at work that borrowed the better CCD
 //   rested: processes that woke up after a rest and got a quieter home
 struct alignas(64) CpuCounters { uint64_t placed, kept, same, homes, full, best, better, rested; };
 static constexpr int kMaxCpus = 256;
 static CpuCounters gCount[kMaxCpus];
 
-// Home pset per task. One 64-bit word per slot: (task pointer << 8) | (pset_id + 1). Kernel
-// pointers have their top 8 bits set, so the shift loses nothing. Lock-free (CAS on empty slots).
-// gUsed goes with it: the low half is the last tick with a placement of the task, the high
-// half says whose they were: the tag of the thread while it is one thread, 0 once it is several. It
-// is written at most twice a tick. A dead process stops, so when a probe window is full the oldest
-// slot goes first. All of it is a hint; a torn order of writes just evicts a different slot or
-// takes two threads for one until the next tick.
+// Home pset per task. One 64-bit word per slot: (task pointer << 8) | (pset_id + 1), plus kLent while
+// the process has the better CCD on loan. Kernel pointers have their top 8 bits set, so the shift
+// loses nothing. Lock-free (CAS on empty slots).
+// gUsed goes with it: bits 0-31 are the last tick with a placement of the task. With the ranking in
+// use, bits 36-63 say whose they were, the tag of the thread while it is one thread and 0 once it is
+// several, and bits 32-35 count the looks in a row that spoke for a change of CCD (lend()). A slot is
+// written a few times a tick at most. A dead process stops, so when a probe window is full the oldest
+// slot goes first. All of it is a hint; a torn order of writes just evicts a different slot or takes
+// two threads for one until the next tick.
 static constexpr size_t kSlots = 16384;
 static constexpr size_t kProbe = 8;
+static constexpr uint64_t kLent = 0x80;
+static constexpr uint32_t kWhoMask = 0x0fffffff;
 static uint64_t gHome[kSlots];
 static uint64_t gUsed[kSlots];
 
@@ -245,20 +275,29 @@ static inline uint64_t tsc() {
 #endif
 static constexpr int kTickShift = 28;
 static inline uint32_t tickNow() { return static_cast<uint32_t>(CCD_NOW() >> kTickShift); }
+// Ticks from `then` to `now`. Another CPU can have stored the next tick between this one's look at the
+// clock and its look at the slot: that is no time at all, not 2^32 ticks.
+static inline uint32_t ticksSince(uint32_t now, uint64_t then) {
+    const uint32_t ticks = now - static_cast<uint32_t>(then);
+    return ticks == UINT32_MAX ? 0 : ticks;
+}
 
-// The rest after which a process may get another home. Linux lets go after 50 ms, but it sees which
-// threads run; this hook only sees them wake up, and a pool that computes in long slices looks at rest
-// too. A second keeps the price of taking one for the other, filling an L3 again, below a thousandth.
-static constexpr int kRestMs = 1000;
-static int gRestMs = kRestMs;
 static uint64_t gTscHz = 3300000000ULL;   // replaced by xnu's own number at install
-static uint32_t gRestTicks;               // 0: never
-static void setRest(int ms) {
+static uint32_t ticksFor(int ms) {
     // Rounded up and one more: a tick that has just begun must not count as a whole one.
     const uint64_t counts = static_cast<uint64_t>(ms) * (gTscHz / 1000);
-    gRestTicks = ms == 0 ? 0 : static_cast<uint32_t>((counts + (1ULL << kTickShift) - 1) >> kTickShift) + 1;
+    return static_cast<uint32_t>((counts + (1ULL << kTickShift) - 1) >> kTickShift) + 1;
+}
+
+// The rest after which a process may get another home, and the one that ends a loan.
+static int gRestMs;
+static uint32_t gRestTicks;               // 0: never
+static void setRest(int ms) {
+    gRestTicks = ms == 0 ? 0 : ticksFor(ms);
     gRestMs = ms;
 }
+static constexpr int kLoanRestMs = 1000;
+static uint32_t gLoanRestTicks = 14;      // set at install
 
 // The core ranking, by CPU number: the firmware's highest performance of each core. Written once by
 // takeRanking(), then gRanked (the number of CPUs) is stored with release and the hook may read.
@@ -269,7 +308,20 @@ static uint8_t gRankOf[kMaxRanked];
 static uint8_t gPrimaryOf[kMaxRanked];        // the CPU number of the core's first thread
 static void *gBetterPset;                     // the pset with the best core
 static uint32_t gRanked;
-static int gRankOn = 1;
+static int gRankOn;
+
+// Who works. The kernel says which thread each CPU runs (processor->active_thread), but whose it is
+// only behind a pointer that may be freed meanwhile. So while one of the two rules is on, every
+// placement notes the process of its thread here: tag of the thread << 32 | tag of the task. A thread
+// is placed before it runs, so what a CPU runs is either in the table or not known, and not known
+// never speaks for a move.
+static constexpr size_t kThreads = 16384;
+static uint64_t gOwner[kThreads];
+static bool gCanTell;                         // cpu_usage and active_thread are where the layout says
+// thread->cpu_usage at half a core. The kernel adds up the CPU time of a thread and keeps 5/8 of the sum
+// every 125 ms (update_priority), so a thread that never sleeps settles at 5/3 of 125000000 ns. It
+// brings the value up to date right before it asks where to start the thread.
+static constexpr uint32_t kHalfCore = 125000000u / 3 * 5 / 2;
 
 static char gLog[1024];
 static size_t gLogLen;
@@ -308,16 +360,15 @@ static inline bool psetUsable(void *node, void *pset, uint32_t *idOut) {
     return true;
 }
 
-// The pset's recommended primary CPUs, and those of them that are idle. Read without the pset lock,
-// as a hint.
-static inline uint64_t primaries(void *pset) {
-    return __atomic_load_n(reinterpret_cast<uint64_t *>(reinterpret_cast<uint8_t *>(pset) + gL.psetRecommended), __ATOMIC_RELAXED)
-        & __atomic_load_n(reinterpret_cast<uint64_t *>(reinterpret_cast<uint8_t *>(pset) + gL.psetPrimaryMap), __ATOMIC_RELAXED);
+// The pset's CPU maps, read without its lock, as a hint: the recommended CPUs, the idle ones, the
+// recommended first threads of a core, and those of them that are idle.
+static inline uint64_t mapOf(void *pset, size_t off) {
+    return __atomic_load_n(reinterpret_cast<uint64_t *>(reinterpret_cast<uint8_t *>(pset) + off), __ATOMIC_RELAXED);
 }
-static inline uint64_t idlePrimaries(void *pset) {
-    return primaries(pset)
-        & __atomic_load_n(reinterpret_cast<uint64_t *>(reinterpret_cast<uint8_t *>(pset) + gL.psetIdleCpus), __ATOMIC_RELAXED);
-}
+static inline uint64_t cpusOf(void *pset) { return mapOf(pset, gL.psetRecommended); }
+static inline uint64_t idleCpus(void *pset) { return mapOf(pset, gL.psetIdleCpus); }
+static inline uint64_t primaries(void *pset) { return cpusOf(pset) & mapOf(pset, gL.psetPrimaryMap); }
+static inline uint64_t idlePrimaries(void *pset) { return primaries(pset) & idleCpus(pset); }
 // More than half of the pset's cores are idle: there is room for more work than what is waking up.
 static inline bool quiet(void *pset) {
     return 2 * __builtin_popcountll(idlePrimaries(pset)) > __builtin_popcountll(primaries(pset));
@@ -328,13 +379,51 @@ static inline bool crowded(void *pset) {
     return 2 * __builtin_popcountll(idlePrimaries(pset)) < __builtin_popcountll(primaries(pset));
 }
 
+// ---- Who works ---------------------------------------------------------------------------------------
+// Threads and tasks are longer than 32 bytes, and 64 GB apart before two of them look alike.
+static inline uint32_t tagOf(void *object) { return static_cast<uint32_t>(reinterpret_cast<uint64_t>(object) >> 4) | 1; }
+static inline uint64_t &ownerSlot(uint32_t thread) { return gOwner[thread * 0x9E3779B1u >> 18]; }
+
+static inline void noteOwner(void *thread, void *task) {
+    const uint32_t tag = tagOf(thread);
+    const uint64_t want = static_cast<uint64_t>(tag) << 32 | tagOf(task);
+    uint64_t &slot = ownerSlot(tag);
+    if (__atomic_load_n(&slot, __ATOMIC_RELAXED) != want) __atomic_store_n(&slot, want, __ATOMIC_RELAXED);
+}
+
+// Whether a CPU may be running a thread of the task at this moment, `waking` aside. A thread nobody
+// noted counts as one: in doubt a process stays where it is. This reads a line or two of every busy
+// CPU, so it comes last, once everything else speaks for a move.
+static bool mayRun(void *node, void *task, void *waking) {
+    if (gProcessorArray == nullptr) return true;
+    for (uint64_t ids = fld<uint64_t>(node, gL.nodePsetMap); ids != 0; ids &= ids - 1) {
+        void *pset = __atomic_load_n(&gSeenPset[__builtin_ctzll(ids)], __ATOMIC_RELAXED);
+        if (pset == nullptr) return true;
+        for (uint64_t busy = cpusOf(pset) & ~idleCpus(pset); busy != 0; busy &= busy - 1) {
+            void *processor = __atomic_load_n(&gProcessorArray[__builtin_ctzll(busy)], __ATOMIC_RELAXED);
+            if (processor == nullptr) return true;
+            // The pointer is compared, never followed.
+            void *running = __atomic_load_n(reinterpret_cast<void **>(static_cast<uint8_t *>(processor) + kActiveThread), __ATOMIC_RELAXED);
+            if (running == waking) continue;
+            const uint32_t tag = tagOf(running);
+            const uint64_t owner = __atomic_load_n(&ownerSlot(tag), __ATOMIC_RELAXED);
+            if (static_cast<uint32_t>(owner >> 32) != tag || static_cast<uint32_t>(owner) == tagOf(task)) return true;
+        }
+    }
+    return false;
+}
+
+// ---- Homes -------------------------------------------------------------------------------------------
 struct Home {
     int pset;        // pset id, -1 if none can be kept
     bool assigned;   // just now
     uint32_t rested; // ticks since the last placement of the process, 0 within the same one
     bool alone;      // the first placement of a tick, and this thread made all of the last one with any
-    uint64_t *slot;
-    uint64_t word;   // what the slot held
+    uint32_t looks;  // looks in a row that spoke for a change of CCD, up to that one
+    bool lent;       // it has the better CCD on loan
+    uint64_t *slot, *used;
+    uint64_t word;   // what the slot holds
+    uint64_t mark;   // what gUsed got for this tick
 };
 
 // The task's home, `proposed` the first time. `tag` stands for the thread, 0 when nobody asks who
@@ -343,50 +432,54 @@ static inline Home homeFor(void *task, uint32_t tag, int proposed) {
     const uint64_t key = reinterpret_cast<uint64_t>(task) << 8;
     const size_t h = static_cast<size_t>((reinterpret_cast<uint64_t>(task) >> 4) * 0x9E3779B97F4A7C15ULL >> 50);
     const uint32_t now = tickNow();
-    const uint64_t mine = static_cast<uint64_t>(tag) << 32 | now;
+    const uint64_t mine = static_cast<uint64_t>(tag) << 36 | now;
     size_t oldest = h & (kSlots - 1);
     uint32_t oldestAge = 0;
     for (size_t j = 0; j < kProbe; j++) {
         const size_t i = (h + j) & (kSlots - 1);
         uint64_t v = __atomic_load_n(&gHome[i], __ATOMIC_RELAXED);
         if (v == 0) {
-            if (proposed < 0) return {-1, false, 0, false, nullptr, 0};
+            if (proposed < 0) return {-1, false, 0, false, 0, false, nullptr, nullptr, 0, 0};
             uint64_t want = key | static_cast<uint64_t>(proposed + 1);
             if (__atomic_compare_exchange_n(&gHome[i], &v, want, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
                 __atomic_store_n(&gUsed[i], mine, __ATOMIC_RELAXED);
-                return {proposed, true, 0, false, &gHome[i], want};
+                return {proposed, true, 0, false, 0, false, &gHome[i], &gUsed[i], want, mine};
             }
             // Lost the race: v now holds the winner's word, check it below.
         }
         const uint64_t used = __atomic_load_n(&gUsed[i], __ATOMIC_RELAXED);
         if ((v & ~0xffULL) == key) {
-            Home home = {static_cast<int>(v & 0xff) - 1, false, now - static_cast<uint32_t>(used), false, &gHome[i], v};
-            const uint32_t who = static_cast<uint32_t>(used >> 32);
+            Home home = {static_cast<int>(v & 0x7f) - 1, false, ticksSince(now, used), false, 0, (v & kLent) != 0,
+                         &gHome[i], &gUsed[i], v, mine};
+            const uint32_t who = static_cast<uint32_t>(used >> 36);
             if (home.rested != 0) {
                 home.alone = tag != 0 && who == tag;
+                if (home.alone) home.looks = static_cast<uint32_t>(used >> 32) & 0xf;
                 __atomic_store_n(&gUsed[i], mine, __ATOMIC_RELAXED);
             } else if (who != tag && who != 0) {
-                __atomic_store_n(&gUsed[i], static_cast<uint64_t>(now), __ATOMIC_RELAXED);
+                __atomic_store_n(&gUsed[i], used & 0xffffffff, __ATOMIC_RELAXED);
             }
             return home;
         }
-        const uint32_t age = now - static_cast<uint32_t>(used);
+        const uint32_t age = ticksSince(now, used);
         if (age > oldestAge) { oldestAge = age; oldest = i; }
     }
-    if (proposed < 0) return {-1, false, 0, false, nullptr, 0};
+    if (proposed < 0) return {-1, false, 0, false, 0, false, nullptr, nullptr, 0, 0};
     // Probe window full of other tasks: replace the one hit longest ago.
     const uint64_t want = key | static_cast<uint64_t>(proposed + 1);
     __atomic_store_n(&gHome[oldest], want, __ATOMIC_RELAXED);
     __atomic_store_n(&gUsed[oldest], mine, __ATOMIC_RELAXED);
-    return {proposed, true, 0, false, &gHome[oldest], want};
+    return {proposed, true, 0, false, 0, false, &gHome[oldest], &gUsed[oldest], want, mine};
 }
 
-// Gives the process another home, unless its slot went to somebody else meanwhile.
-static bool moveHome(Home &home, uint32_t pset) {
-    uint64_t want = (home.word & ~0xffULL) | (pset + 1);
+// Gives the process this home, with or without the better CCD on loan, unless its slot went to
+// somebody else meanwhile.
+static bool moveHome(Home &home, uint32_t pset, bool lent) {
+    uint64_t want = (home.word & ~0xffULL) | (lent ? kLent : 0) | (pset + 1);
     if (!__atomic_compare_exchange_n(home.slot, &home.word, want, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return false;
     home.word = want;
     home.pset = static_cast<int>(pset);
+    home.lent = lent;
     return true;
 }
 
@@ -434,6 +527,33 @@ static inline void startOnBest(void *pset, void **processor_hint, uint32_t ranke
     c.best++;
 }
 
+// The better CCD, for a process with one thread at work: more than half a core of CPU time, and no
+// other thread of the process placed for kLooks ticks in a row. It is a loan. The process gets it when
+// nobody at all was running there at any of those looks, and gives it back when somebody was at every
+// one of them, or when it wakes up after a rest. At the change no other thread of the process may be
+// running, or it would be split over two CCDs.
+// A look is a wakeup of the thread, at no fixed point of what others do. Twelve in a row take a second:
+// a CCD where a game runs three quarters of the time looks free at all of them once in twenty million
+// tries, and one that only sees short wakeups now and then does within some seconds.
+static constexpr uint32_t kLooks = 12;
+static_assert(kLooks <= 15, "gUsed has four bits for them");
+
+static void lend(void *node, void *task, void *thread, bool working, Home &home, CpuCounters &c) {
+    if (working && home.alone) {
+        const uint64_t cpus = cpusOf(gBetterPset);
+        const bool empty = cpus != 0 && (cpus & ~idleCpus(gBetterPset)) == 0;
+        if (empty == home.lent) return;     // fine as it is: homeFor() has begun a new count
+        const uint64_t looks = home.looks + 1 < kLooks ? home.looks + 1 : kLooks;
+        __atomic_store_n(home.used, home.mark | looks << 32, __ATOMIC_RELAXED);
+        if (looks < kLooks) return;
+    } else if (!home.lent || working || home.rested < gLoanRestTicks) {
+        return;
+    }
+    if (mayRun(node, task, thread) || !moveHome(home, static_cast<uint32_t>(home.pset), !home.lent)) return;
+    if (home.lent) c.better++;
+    __atomic_store_n(home.used, home.mark, __ATOMIC_RELAXED);
+}
+
 // ---- Hook ----------------------------------------------------------------------------------------
 static void *ccdLegacyFirstPlacement(void *node, void *thread, void **processor_hint);
 
@@ -447,6 +567,9 @@ static void *ccdChooseStartingPset(void *node, void *thread, void **processor_hi
 
     void *task = gGetThreadTask(thread);
     void *orig = gOrg(node, thread, processor_hint);
+    const uint32_t ranked = gRankOn ? __atomic_load_n(&gRanked, __ATOMIC_ACQUIRE) : 0;
+    const uint32_t rest = gRestTicks;
+    if ((ranked | rest) != 0 && task != nullptr) noteOwner(thread, task);
     if (task == nullptr || task == gKernelTask) return orig;
 
     CpuCounters &c = counters();
@@ -457,31 +580,36 @@ static void *ccdChooseStartingPset(void *node, void *thread, void **processor_hi
     uint32_t hintId = 0;
     int proposed = psetUsable(node, fld<void *>(task, gL.taskPsetHint), &hintId) ? static_cast<int>(hintId)
                                                                                 : static_cast<int>(origId);
-    const uint32_t ranked = gRankOn ? __atomic_load_n(&gRanked, __ATOMIC_ACQUIRE) : 0;
-    const uint32_t tag = ranked ? static_cast<uint32_t>(reinterpret_cast<uint64_t>(thread) >> 4) | 1 : 0;
+    const uint32_t tag = ranked ? tagOf(thread) & kWhoMask : 0;
     Home home = homeFor(task, tag, proposed);
     if (home.assigned) c.homes++;
-    if (home.alone) {
-        uint32_t better = 0;
-        if (psetUsable(node, gBetterPset, &better) && static_cast<int>(better) != home.pset && quiet(gBetterPset) &&
-            moveHome(home, better)) c.better++;
-    }
-    const uint32_t rest = gRestTicks;
-    if (rest != 0 && home.rested >= rest && home.pset >= 0) {
-        void *homePset = __atomic_load_n(&gSeenPset[home.pset], __ATOMIC_RELAXED);
-        if (homePset != nullptr && crowded(homePset)) {
-            const int quieter = quietest(node, home.pset);
-            if (quieter >= 0 && moveHome(home, static_cast<uint32_t>(quieter))) c.rested++;
+    uint32_t better = 0;
+    const bool lends = ranked && psetUsable(node, gBetterPset, &better) && home.pset != static_cast<int>(better);
+    if (!lends) home.lent = false;
+    bool settle = false;
+    if (home.rested != 0 && home.pset >= 0) {   // the first placement of the process in this tick
+        if (ranked) {
+            const bool working = fld<uint32_t>(thread, gL.threadCpuUsage) >= kHalfCore;
+            settle = working && home.alone;
+            if (lends) lend(node, task, thread, working, home, c);
+        }
+        if (rest != 0 && home.rested >= rest && !home.lent) {
+            void *homePset = __atomic_load_n(&gSeenPset[home.pset], __ATOMIC_RELAXED);
+            if (homePset != nullptr && crowded(homePset)) {
+                const int quieter = quietest(node, home.pset);
+                if (quieter >= 0 && !mayRun(node, task, thread) && moveHome(home, static_cast<uint32_t>(quieter), false)) c.rested++;
+            }
         }
     }
+    const int where = home.lent ? static_cast<int>(better) : home.pset;
 
     void *start = orig;
-    if (home.pset < 0 || static_cast<uint32_t>(home.pset) == origId) {
+    if (where < 0 || static_cast<uint32_t>(where) == origId) {
         c.same++;
     } else {
-        void *homePset = __atomic_load_n(&gSeenPset[home.pset], __ATOMIC_RELAXED);
+        void *homePset = __atomic_load_n(&gSeenPset[where], __ATOMIC_RELAXED);
         uint32_t check = 0;
-        if (!psetUsable(node, homePset, &check) || check != static_cast<uint32_t>(home.pset)) return orig;
+        if (!psetUsable(node, homePset, &check) || check != static_cast<uint32_t>(where)) return orig;
         // Pull to home only while home has an idle primary (physical) core, the same test
         // choose_processor_smt() makes first. An idle SMT sibling of a busy core does not count: when the
         // process fills its CCD (an all-core job) its threads stay where the kernel puts them.
@@ -494,7 +622,7 @@ static void *ccdChooseStartingPset(void *node, void *thread, void **processor_hi
             start = homePset;
         }
     }
-    if (ranked && processor_hint != nullptr) startOnBest(start, processor_hint, ranked, home.alone, c);
+    if (ranked && processor_hint != nullptr) startOnBest(start, processor_hint, ranked, settle, c);
     return start;
 }
 
@@ -528,11 +656,24 @@ static int ccdModeSysctl SYSCTL_HANDLER_ARGS {
 }
 SYSCTL_PROC(_debug, OID_AUTO, ccd_mode, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0, ccdModeSysctl, "I",
             "AMDCCDScheduler: 1 keeps each process's threads on its CCD, 2 first placement only (0.1.0), 0 off");
+// Before a rule is switched on: what it left behind the last time is out of date. A thread noted then
+// may be another one's address by now, and a loan is over.
+static void beginRule() {
+    if (gRankOn) return;
+    for (auto &home : gHome) {
+        uint64_t v = __atomic_load_n(&home, __ATOMIC_RELAXED);
+        if (v & kLent) __atomic_compare_exchange_n(&home, &v, v & ~kLent, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+    }
+    if (gRestTicks != 0) return;
+    for (auto &owner : gOwner) __atomic_store_n(&owner, 0, __ATOMIC_RELAXED);
+}
 static int ccdRankSysctl SYSCTL_HANDLER_ARGS {
     int v = gRankOn;
     int err = sysctl_handle_int(oidp, &v, 0, req);
     if (err || !req->newptr) return err;
     if (v < 0 || v > 1) return EINVAL;
+    if (v != 0 && !gCanTell) return ENOTSUP;
+    if (v != 0) beginRule();
     gRankOn = v;
     return 0;
 }
@@ -543,6 +684,8 @@ static int ccdRestSysctl SYSCTL_HANDLER_ARGS {
     int err = sysctl_handle_int(oidp, &v, 0, req);
     if (err || !req->newptr) return err;
     if (v != 0 && (v < 100 || v > 60000)) return EINVAL;
+    if (v != 0 && !gCanTell) return ENOTSUP;
+    if (v != 0) beginRule();
     setRest(v);
     return 0;
 }
@@ -678,9 +821,9 @@ static void ccdInstall(KernelPatcher &patcher) {
     PE_parse_boot_argn("ccdmode", &gMode, sizeof(gMode));
     if (gMode < 0 || gMode > 2) gMode = 1;
     PE_parse_boot_argn("ccdrank", &gRankOn, sizeof(gRankOn));
-    if (gRankOn < 0 || gRankOn > 1) gRankOn = 1;
+    if (gRankOn < 0 || gRankOn > 1) gRankOn = 0;
     PE_parse_boot_argn("ccdrest", &gRestMs, sizeof(gRestMs));
-    if (gRestMs != 0 && (gRestMs < 100 || gRestMs > 60000)) gRestMs = kRestMs;
+    if (gRestMs != 0 && (gRestMs < 100 || gRestMs > 60000)) gRestMs = 0;
     sysctl_register_oid(&sysctl__debug_ccd_mode);
     sysctl_register_oid(&sysctl__debug_ccd_rank);
     sysctl_register_oid(&sysctl__debug_ccd_rest);
@@ -703,6 +846,7 @@ static void ccdInstall(KernelPatcher &patcher) {
     void *node0 = reinterpret_cast<void *>(solve("_pset_node0"));
     if (auto tscFreq = reinterpret_cast<uint64_t *>(solve("_tscFreq")); tscFreq && *tscFreq >= 1000000000ULL) gTscHz = *tscFreq;
     setRest(gRestMs);
+    gLoanRestTicks = ticksFor(kLoanRestMs);
     if (!fn || !gtt || !kernelTask || !cpuNum || (!numPsets && !node0)) {
         gState = 2;
         ccdLog("symbols: choose_starting_pset %s, get_threadtask %s, kernel_task %s, cpu_number %s, pset count %s",
@@ -723,6 +867,19 @@ static void ccdInstall(KernelPatcher &patcher) {
         return;
     }
     gL = *found;
+
+    gCanTell = true;
+    for (size_t i = 0; i < gL.workLen && gCanTell; i++) {
+        const SigIn &sig = gL.work[i];
+        const mach_vm_address_t at = solve(sig.function);
+        if (at && memcmp(reinterpret_cast<const uint8_t *>(at) + sig.at.off, sig.at.bytes, sig.at.len) == 0) continue;
+        gCanTell = false;
+        ccdLog("ccd_rank and ccd_rest stay off: %s is not as expected", sig.function + 1);
+    }
+    if (!gCanTell) {
+        gRankOn = 0;
+        setRest(0);
+    }
 
     gPsets = numPsets ? static_cast<int>(*numPsets) : __builtin_popcountll(fld<uint64_t>(node0, gL.nodePsetMap));
     if (gPsets < 2) {
