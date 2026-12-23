@@ -31,11 +31,14 @@ struct OSData {
 static int gPublished;
 static char gResource[64];
 static OSData gRanking;
+struct IOLock { bool held; };
+static IOLock gLock;
 struct IOService {
     static void publishResource(const char *key, OSData *value) {
         snprintf(gResource, sizeof(gResource), "%s", key);
         gRanking = *value;
         gPublished++;
+        if (gLock.held) __builtin_trap();   // whoever waits for it runs in here
     }
 };
 
@@ -60,11 +63,16 @@ static uint64_t gNow;
 static uint64_t getCurrentTimeNs() { return gNow; }
 static void IODelay(uint32_t us) { gNow += us * 1000ull; }
 
+static void IOLockLock(IOLock *lock) { if (lock->held) __builtin_trap(); lock->held = true; }
+static void IOLockUnlock(IOLock *lock) { if (!lock->held) __builtin_trap(); lock->held = false; }
+
 class AMDRyzenCPUPowerManagement {
 public:
 #include "cppc_declarations.inc"
     uint32_t apicId_perCpu[CPUInfo::MaxCpus] {};
     uint32_t totalNumberOfLogicalCores {0};
+    bool cppcMsrSupported {false};
+    IOLock *rendezvousLock {&gLock};
 };
 
 // MARK: the firmware
@@ -257,6 +265,35 @@ int main() {
         kext->publishCoreRanking();
     }
     CHECK(gPublished == 0, "not for a number of CPUs the table cannot hold");
+
+    // The driver asks at the first tick and whenever it goes to rest, until it has the ranking.
+    kext = boot(32);
+    rankCores();
+    gFirmware = Firmware::refuses;
+    kext->settleCoreRanking();
+    CHECK(gPublished == 0 && kext->cppcCapHighest == 0, "the firmware was busy at the first tick");
+    gFirmware = Firmware::answers;
+    kext->settleCoreRanking();
+    CHECK(gPublished == 1 && gReads == 1 && gRanking.bytes[8] == 231, "read and published at the next one");
+    for (int i = 0; i < 10; i++) kext->settleCoreRanking();
+    CHECK(gPublished == 1 && gReads == 1, "and that was it");
+    kext = boot(32);
+    rankCores();
+    gFirmware = Firmware::refuses;
+    for (int i = 0; i < 10; i++) kext->settleCoreRanking();
+    CHECK(gLogLines == 3, "three tries, not one at every rest (%d)", gLogLines);
+    // EPP applied later on brings it as well, and MSR CPPC has it from the cores.
+    gFirmware = Firmware::answers;
+    CHECK(kext->applyEPPAcpi(0x80, 0, 0), "EPP applied");
+    kext->settleCoreRanking();
+    CHECK(gPublished == 1 && gReads == 1, "published without another read");
+    kext = boot(32);
+    kext->cppcMsrSupported = true;
+    kext->settleCoreRanking();
+    CHECK(gPublished == 0 && gReads == 0, "no ACPI read on MSR CPPC");
+    for (uint32_t cpu = 0; cpu < 32; cpu++) kext->cppcHighestPerf_perCore[cpu] = kCores[cpu / 2];
+    kext->settleCoreRanking();
+    CHECK(gPublished == 1, "published from the cores' values");
 
     kext = boot(32);
     kext->acpiCppc.supported = false;

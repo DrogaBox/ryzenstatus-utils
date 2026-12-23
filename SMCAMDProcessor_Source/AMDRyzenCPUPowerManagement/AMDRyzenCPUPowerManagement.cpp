@@ -320,9 +320,6 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
             provider->reapplyPerCoreConfig();
             // -amdcppcactive: hand the cores to CPPC from boot.
             if (provider->cppcActiveMode) provider->applyEPPControlLocked();
-            // The core ranking and the perf range, also while CPPC is off.
-            // Linux reads them the same way at every boot (cppc_acpi).
-            if (!provider->cppcMsrSupported && provider->cppcCapHighest == 0) provider->readAcpiCapabilities();
 
             //Make all cores P0 state by default.
             provider->PStateCtl = 0;
@@ -330,7 +327,9 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
             provider->serviceInitialized = true;
             provider->timerEvent_main->setTimeoutMS(1);
             IOLockUnlock(provider->rendezvousLock);
-            provider->publishCoreRanking();
+            // The core ranking and the perf range, also while CPPC is off.
+            // Linux reads them the same way at every boot (cppc_acpi).
+            provider->settleCoreRanking();
             return;
         }
 
@@ -368,6 +367,7 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
             provider->pollProcessorParameters();
             provider->pollSmuVersion();
             IOLockUnlock(provider->rendezvousLock);
+            provider->settleCoreRanking();
             provider->mainSamplingIdle = true;
             provider->seedNextSample = true;
             return;
@@ -2221,6 +2221,17 @@ void AMDRyzenCPUPowerManagement::publishCoreRanking() {
     IOService::publishResource(kCoreRankingResource, ranking);
     ranking->release();
     coreRankingPublished = true;
+}
+
+void AMDRyzenCPUPowerManagement::settleCoreRanking() {
+    if (coreRankingPublished) return;
+    if (!cppcMsrSupported && cppcCapHighest == 0 && acpiCppc.supported && coreRankingTries < kCoreRankingTries) {
+        coreRankingTries++;
+        IOLockLock(rendezvousLock);
+        readAcpiCapabilities();
+        IOLockUnlock(rendezvousLock);
+    }
+    publishCoreRanking();
 }
 
 // Autonomous mode through ACPI CPPC, like amd-pstate shared memory mode: a

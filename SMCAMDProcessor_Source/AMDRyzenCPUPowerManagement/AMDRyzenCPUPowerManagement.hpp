@@ -445,6 +445,12 @@ public:
     void publishCoreRanking();
     static constexpr const char *kCoreRankingResource = "AMDRyzenCoreRanking";
     bool coreRankingPublished {false};
+    /// Reads the ranking from ACPI CPPC if that is where it is and publishes
+    /// it. The firmware can be busy: three tries, then it is left alone.
+    /// Workloop thread, no lock held; does nothing once it is published.
+    void settleCoreRanking();
+    static constexpr uint32_t kCoreRankingTries = 3;
+    uint32_t coreRankingTries {0};
     /// The _CPC that describes a CPU, matched by APIC id. nullptr when none.
     const CpcValue *cpcForCpu(uint32_t cpu) const;
     // minLimit/maxLimit: cppcMinPerfLimit/cppcMaxPerfLimit, or 0/0 for the
