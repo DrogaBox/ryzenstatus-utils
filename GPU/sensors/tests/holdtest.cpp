@@ -261,6 +261,7 @@ void launch(Worker* w) {
       newMac();
       gChecks[w->list[i]].body();
       noRuleBroken();
+      alarm(0);  // the wait for whoever reads the results does not count
       uint64_t head[2] = {gFailed ? 0ULL : 1ULL, gOutput.size()};
       writeAll(p[1], head, sizeof(head));
       writeAll(p[1], gOutput.data(), gOutput.size());
