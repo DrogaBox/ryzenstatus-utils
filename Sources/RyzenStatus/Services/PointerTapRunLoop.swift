@@ -14,9 +14,9 @@ import Foundation
 /// and, when the wait crosses the system's limit, as events the window server
 /// drops on its way to disabling the tap.
 ///
-/// This thread does nothing else: no UI, no timers, no Accessibility. A tap
-/// served here answers as soon as the event arrives, whatever the rest of the
-/// app is doing.
+/// This thread does nothing else: no UI and no timers, and Accessibility only
+/// for a side button pressed in a browser, a moment at most. A tap served here
+/// answers as soon as the event arrives, whatever the rest of the app is doing.
 enum PointerTapRunLoop {
     /// Serves `source` on the pointer thread. The tap callback runs there, so
     /// everything it touches has to be safe away from the main thread.
@@ -29,9 +29,10 @@ enum PointerTapRunLoop {
     ///
     /// Never waits for that thread or a callback still in flight. The port is
     /// only invalidated after the tap has been switched off, so nothing arrives
-    /// once the block has run.
-    static func remove(_ source: CFRunLoopSource, invalidating port: CFMachPort?) {
-        thread.remove(source, invalidating: port)
+    /// once the block has run, which is when `finished` is called.
+    static func remove(_ source: CFRunLoopSource, invalidating port: CFMachPort?,
+                       then finished: (() -> Void)? = nil) {
+        thread.remove(source, invalidating: port, then: finished)
     }
 
     /// Built on first use: a feature that never runs never starts the thread.
@@ -80,6 +81,35 @@ enum MediaKeyTapRunLoop {
     private static let thread = TapThread(name: "RyzenStatus Media Keys")
 }
 
+/// The run loop that serves the taps standing in the path of ordinary typing:
+/// quit protection, cleaning mode, and the ones that are up only while a
+/// shortcut is recorded, a window is being placed from the keyboard or a Dock
+/// preview is open.
+///
+/// Served by the main run loop, each of them would make every key in every app
+/// wait for whatever this app is doing. Here the keys that belong to nobody are
+/// let go at once, and the few that do matter are put to the main thread
+/// through `MainThreadGate`, which never waits for it without a limit.
+///
+/// It is not the pointer thread, so that a key waiting for its answer never
+/// holds a click.
+enum KeyTapRunLoop {
+    /// As `PointerTapRunLoop.add`, on the key thread.
+    static func add(_ source: CFRunLoopSource) {
+        thread.add(source)
+    }
+
+    /// As `PointerTapRunLoop.remove`, on the key thread. `finished` runs there
+    /// too, once no callback of this tap can start or be running any more.
+    static func remove(_ source: CFRunLoopSource, invalidating port: CFMachPort?,
+                       then finished: (() -> Void)? = nil) {
+        thread.remove(source, invalidating: port, then: finished)
+    }
+
+    /// Built on first use, like the pointer thread.
+    private static let thread = TapThread(name: "RyzenStatus Key Input")
+}
+
 /// A thread that runs its run loop for the taps handed to it and nothing else.
 private final class TapThread {
     private let runLoop: CFRunLoop
@@ -109,12 +139,13 @@ private final class TapThread {
         CFRunLoopAddSource(runLoop, source, .commonModes)
     }
 
-    func remove(_ source: CFRunLoopSource, invalidating port: CFMachPort?) {
+    func remove(_ source: CFRunLoopSource, invalidating port: CFMachPort?, then finished: (() -> Void)? = nil) {
         CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) {
             CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, .commonModes)
             if let port {
                 CFMachPortInvalidate(port)
             }
+            finished?()
         }
         CFRunLoopWakeUp(runLoop)
     }

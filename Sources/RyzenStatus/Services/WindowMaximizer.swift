@@ -24,8 +24,9 @@ final class WindowMaximizer: ObservableObject {
     /// Whether the press now down was taken from the app under the pointer, so
     /// its release is too. Under `pressLock`: the tap reads and writes it on
     /// the pointer thread, the main thread clears it when the tap goes. What
-    /// was pressed stays with the main thread, in the two above.
-    private var holdsPress = false
+    /// was pressed stays with the main thread, in the two above. Not private
+    /// for the tests, which press no button.
+    var holdsPress = false
     private let pressLock = NSLock()
     private var ownOriginalFrames: [Int: NSRect] = [:]
     private var originalFrames: [CGWindowID: AXFrame] = [:]
@@ -110,9 +111,12 @@ final class WindowMaximizer: ObservableObject {
     /// Runs on the pointer thread. A click anywhere but on a possible green
     /// button is settled here from the window server's list; only a press that
     /// may be ours waits for the main thread, and a release never does.
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            // The release of the press taken before may have gone by while the
+            // tap was off, and the next one belongs to a click of the app's.
+            pressLock.withLock { holdsPress = false }
             PointerTapQuestion.tell { [weak self] in self?.recoverDisabledTap() }
             return Unmanaged.passUnretained(event)
 
@@ -147,6 +151,8 @@ final class WindowMaximizer: ObservableObject {
         // Our own stop() is reported like a disable by the system. A tap
         // already let go of has nothing to recover.
         guard let tap else { return }
+        pendingClick = nil
+        pendingOwnWindow = nil
         if SessionActivity.shared.isActive, AXIsProcessTrusted() {
             CGEvent.tapEnable(tap: tap, enable: true)
         } else {
@@ -202,7 +208,7 @@ final class WindowMaximizer: ObservableObject {
               !isExcluded(pid: candidate.pid),
               let element = elementAt(point: point),
               let window = topLevelWindow(from: element),
-              role(of: window) == (kAXWindowRole as String),
+              isNamedWindow(window),
               pid(of: window) == candidate.pid,
               !boolAttribute(window, "AXFullScreen"),
               let buttonFrame = greenButtonFrame(in: window, containing: point),
@@ -396,17 +402,30 @@ final class WindowMaximizer: ObservableObject {
         return CFEqual(element, AXUIElementCreateApplication(pid))
     }
 
+    /// For an element another element named as its window. Premiere Pro 2026
+    /// gives its project window the layout area role; the parent walk below
+    /// keeps asking for the window role, since a layout area can also sit
+    /// inside a window.
+    private func isNamedWindow(_ element: AXUIElement) -> Bool {
+        let role = role(of: element)
+        if role == (kAXWindowRole as String) { return true }
+        guard role == "AXLayoutArea", let pid = pid(of: element) else { return false }
+        return SwitcherSupport.describesWindow(
+            role: role,
+            bundleIdentifier: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier)
+    }
+
     private func topLevelWindow(from element: AXUIElement) -> AXUIElement? {
         guard !isApplicationElement(element) else { return nil }
         if role(of: element) == (kAXWindowRole as String) { return element }
 
         if let window = elementAttribute(element, kAXWindowAttribute as String) {
             AXUIElementSetMessagingTimeout(window, 0.35)
-            if role(of: window) == (kAXWindowRole as String) { return window }
+            if isNamedWindow(window) { return window }
         }
         if let window = elementAttribute(element, kAXTopLevelUIElementAttribute as String) {
             AXUIElementSetMessagingTimeout(window, 0.35)
-            if role(of: window) == (kAXWindowRole as String) { return window }
+            if isNamedWindow(window) { return window }
         }
 
         // The chain above a window is the application element itself, so an

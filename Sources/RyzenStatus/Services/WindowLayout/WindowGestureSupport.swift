@@ -342,6 +342,25 @@ enum WindowDirectionalGestureSupport {
     static func shouldApplyKeyboardManualOverride(isAutorepeat: Bool) -> Bool {
         !isAutorepeat
     }
+
+    /// Space, Return and Up.
+    static let maximizeKeyCodes: Set<Int64> = [49, 36, 126]
+    /// M and Down.
+    static let minimizeKeyCodes: Set<Int64> = [46, 125]
+    /// Escape.
+    static let cancelKeyCode: Int64 = 53
+
+    /// Whether a layout driven by its own key has any use for this event. The
+    /// rest of the keyboard, and the extra mouse buttons, keep working.
+    static func tapMayTake(_ type: CGEventType, keyCode: Int64) -> Bool {
+        switch type {
+        case .scrollWheel, .leftMouseDown, .rightMouseDown: return true
+        case .keyDown:
+            return maximizeKeyCodes.contains(keyCode) || minimizeKeyCodes.contains(keyCode)
+                || keyCode == cancelKeyCode
+        default: return false
+        }
+    }
 }
 
 enum WindowEdgeDragClassification: Equatable {

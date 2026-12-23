@@ -24,8 +24,10 @@ import CoreGraphics
 ///
 /// The lists are written on the main thread; the taps that ask run on the
 /// pointer thread or the wheel thread (`PointerTapRunLoop`, `WheelTapRunLoop`),
-/// so everything they read is guarded by `lock`. Their callbacks reuse the last
-/// answer and schedule a refresh on the main thread without waiting for it.
+/// so everything they read is guarded by `lock`. A wheel tap reuses the last
+/// answer and schedules a refresh on the main thread without waiting for it. A
+/// press comes alone, with nothing before it to refresh the answer, so without
+/// a fresh one it asks the main thread, for a limited time.
 final class MouseAppExceptions: ObservableObject {
     static let shared = MouseAppExceptions()
 
@@ -107,8 +109,8 @@ final class MouseAppExceptions: ObservableObject {
         lock.withLock { (lookups[scope] ?? [], sourceProcessIDs[scope] ?? []) }
     }
 
-    /// AppKit answers on the main thread, since the taps that ask no longer
-    /// run there.
+    /// Published state changes on the main thread. Never for a tap's question:
+    /// it would hold every click for as long as that thread is busy.
     private static func onMain<T>(_ work: () -> T) -> T {
         Thread.isMainThread ? work() : DispatchQueue.main.sync(execute: work)
     }
@@ -163,12 +165,13 @@ final class MouseAppExceptions: ObservableObject {
            sources.contains(pid) {
             return true
         }
-        let answer = pointerIdentity(at: point)
-        guard answer.known else { return true }
-        if MouseAppExceptionSupport.isExcepted(answer.identities, exceptions: exceptions) {
+        guard let pressed = pressIdentities(at: point) else { return true }
+        if MouseAppExceptionSupport.isExcepted(pressed, exceptions: exceptions) {
             return true
         }
-        let frontmost = Self.onMain { identities(for: NSWorkspace.shared.frontmostApplication) }
+        // Read right here: the button taps ask from the pointer thread, and a
+        // click must not wait for the main one to say which app is in front.
+        let frontmost = identities(for: NSWorkspace.shared.frontmostApplication)
         return MouseAppExceptionSupport.isExcepted(frontmost, exceptions: exceptions)
     }
 
@@ -254,10 +257,27 @@ final class MouseAppExceptions: ObservableObject {
 
     // MARK: - Resolving
 
+    /// What the app a press at `point` belongs to answers to, or nil when the
+    /// main thread had no time to say. A wheel turn that finds no answer leaves
+    /// one for the next, a moment later; the next press can be minutes away and
+    /// over another app that fills the same rectangle.
+    private func pressIdentities(at point: CGPoint) -> [String]? {
+        if Thread.isMainThread { return pointerIdentity(at: point).identities }
+        let now = uptime()
+        let fresh = lock.withLock {
+            MouseAppExceptionSupport.cacheHolds(region: cachedRegion, resolvedPoint: cachedPoint,
+                                                resolvedAt: cachedAt, point: point, now: now)
+                ? cachedIdentities : nil
+        }
+        return fresh ?? PointerTapQuestion.ask(within: PointerTapQuestion.pressLimit) {
+            self.pointerIdentity(at: point).identities
+        }
+    }
+
     /// What the app that owns the window under the pointer answers to, falling
     /// back to the app in front when the pointer is over none. A surface that
     /// takes the event there answers in place of both. `known` is false only
-    /// on the pointer thread, which never waits for the main one.
+    /// away from the main thread, which is never waited for here.
     private func pointerIdentity(at point: CGPoint) -> (known: Bool, identities: [String]) {
         let now = uptime()
         // The pointer thread must return even while the main thread is busy.
