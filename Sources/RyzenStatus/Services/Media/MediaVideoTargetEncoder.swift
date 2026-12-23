@@ -108,8 +108,8 @@ enum MediaVideoTargetEncoder {
             }
         }
 
-        let settings = videoSettings(plan: plan, frameRate: source.frameRate)
-        guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
+        guard let settings = VideoKeyFrameLimit.accepted(videoSettings(plan: plan, frameRate: source.frameRate),
+            canApply: { writer.canApply(outputSettings: $0, forMediaType: .video) }) else {
             throw EncodeError.unsupported
         }
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
@@ -207,7 +207,7 @@ enum MediaVideoTargetEncoder {
         .failed(writer.error?.localizedDescription ?? "Video could not be encoded.")
     }
 
-    private static func videoSettings(plan: MediaVideoSizePlan, frameRate: Double) -> [String: Any] {
+    static func videoSettings(plan: MediaVideoSizePlan, frameRate: Double) -> [String: Any] {
         [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: Int(plan.size.width),

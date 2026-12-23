@@ -294,27 +294,26 @@ final class RecorderExporter {
             }
         }
 
-        let resolved: [String: Any]
+        let resolved: [String: Any]?
         if let sharingPlan {
-            resolved = Self.sharingVideoSettings(size: outputSize,
-                                                 frameRate: outputFrameRate,
-                                                 bitRate: sharingPlan.videoBitRate)
+            resolved = VideoKeyFrameLimit.accepted(Self.sharingVideoSettings(size: outputSize,
+                                                                             frameRate: outputFrameRate,
+                                                                             bitRate: sharingPlan.videoBitRate)) {
+                writer.canApply(outputSettings: $0, forMediaType: .video)
+            }
         } else {
-            let preferred = Self.videoSettings(size: outputSize,
-                                               frameRate: outputFrameRate,
-                                               quality: document.resolvedQuality,
-                                               codec: .hevc)
-            resolved = writer.canApply(outputSettings: preferred, forMediaType: .video)
-                && RecorderWriter.hevcEncodes(width: Int(outputSize.width), height: Int(outputSize.height))
-                ? preferred
-                : Self.videoSettings(size: outputSize,
-                                     frameRate: outputFrameRate,
-                                     quality: document.resolvedQuality,
-                                     codec: .h264)
+            resolved = RecorderVideoEncoding.automatic.settings(canApply: {
+                writer.canApply(outputSettings: $0, forMediaType: .video)
+            }, hevcEncodes: {
+                RecorderWriter.hevcEncodes(width: Int(outputSize.width), height: Int(outputSize.height))
+            }, for: {
+                Self.videoSettings(size: outputSize,
+                                   frameRate: outputFrameRate,
+                                   quality: document.resolvedQuality,
+                                   codec: $0)
+            })
         }
-        guard writer.canApply(outputSettings: resolved, forMediaType: .video) else {
-            return .writeFailed
-        }
+        guard let resolved else { return .writeFailed }
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: resolved)
         videoInput.expectsMediaDataInRealTime = false
         guard writer.canAdd(videoInput) else { return .writeFailed }
@@ -433,10 +432,10 @@ final class RecorderExporter {
         }
     }
 
-    private static func videoSettings(size: CGSize,
-                                      frameRate: Int,
-                                      quality: RecorderSupport.Quality,
-                                      codec: AVVideoCodecType) -> [String: Any] {
+    static func videoSettings(size: CGSize,
+                              frameRate: Int,
+                              quality: RecorderSupport.Quality,
+                              codec: AVVideoCodecType) -> [String: Any] {
         let width = Int(size.width)
         let height = Int(size.height)
         var compression: [String: Any] = [
@@ -459,9 +458,9 @@ final class RecorderExporter {
         ]
     }
 
-    private static func sharingVideoSettings(size: CGSize,
-                                             frameRate: Int,
-                                             bitRate: Int) -> [String: Any] {
+    static func sharingVideoSettings(size: CGSize,
+                                     frameRate: Int,
+                                     bitRate: Int) -> [String: Any] {
         [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: Int(size.width),

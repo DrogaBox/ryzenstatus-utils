@@ -4,12 +4,41 @@
 import AVFoundation
 import CoreVideo
 import Foundation
+import VideoToolbox
 
 /// Synthetic takes for the recorder suites: frames drawn here, never a capture
 /// of the screen, written by the recorder's own writer into a folder that the
 /// caller deletes.
+///
+/// Everything here encodes and decodes on the processor. The graphics card's
+/// video block is shared with the whole Mac, and a test that hangs it takes the
+/// Mac down with it.
 enum RecorderFixtures {
-    enum Failure: Error { case write, dropped, read }
+    enum Failure: Error { case write, dropped, read, hardware }
+
+    static func software(_ codec: AVVideoCodecType = .h264) -> RecorderVideoEncoding {
+        RecorderVideoEncoding(codec: codec, softwareOnly: true)
+    }
+
+    /// Throws unless asking for the software encoder really gives it. Only
+    /// opens a session: no frame is encoded.
+    static func requireSoftwareEncoder(_ codec: AVVideoCodecType) throws {
+        var session: VTCompressionSession?
+        guard VTCompressionSessionCreate(
+            allocator: nil, width: Int32(width), height: Int32(height),
+            codecType: codec == .hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264,
+            encoderSpecification: RecorderVideoEncoding.softwareSpecification as CFDictionary,
+            imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil,
+            compressionSessionOut: &session) == noErr, let session else { throw Failure.hardware }
+        defer { VTCompressionSessionInvalidate(session) }
+        var value: CFTypeRef?
+        let status = withUnsafeMutablePointer(to: &value) {
+            VTSessionCopyProperty(session, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
+                                  allocator: nil, valueOut: $0)
+        }
+        // An encoder with no such property is a software one.
+        guard status != noErr || (value as? Bool) != true else { throw Failure.hardware }
+    }
 
     static let width = 320
     static let height = 180
@@ -131,12 +160,15 @@ enum RecorderFixtures {
     /// frames of `rate`, and nothing while the screen rests.
     static func record(rate: Int, slots: [Int], seconds: Double, sound: Bool = false, in folder: URL,
                        size: CGSize = CGSize(width: width, height: height),
+                       encoding: RecorderVideoEncoding = software(),
                        frame: (Int) throws -> CVPixelBuffer = grey) async throws -> RecorderTakeStore.Take {
+        guard encoding.softwareOnly, let codec = encoding.codec else { throw Failure.hardware }
+        try requireSoftwareEncoder(codec)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let take = RecorderTakeStore.Take(id: UUID(), folder: folder)
         guard let writer = RecorderWriter(url: take.videoURL, pixelSize: size, frameRate: rate,
                                           capturesSystemAudio: sound, capturesMicrophone: false,
-                                          pauseClock: RecorderPauseClock()),
+                                          pauseClock: RecorderPauseClock(), encoding: encoding),
               writer.start() else { throw Failure.write }
         let origin = CMTime(value: 100, timescale: 1)
         writer.beginSession(at: origin)
@@ -177,12 +209,19 @@ enum RecorderFixtures {
         var isH264: Bool { codec == kCMVideoCodecType_H264 }
     }
 
+    /// Where the picture starts in the file's own time. Stored frames carry
+    /// that time, and one with reordered frames does not start at zero.
+    private static func start(of track: AVAssetTrack) async throws -> Double {
+        try await track.load(.segments).first { !$0.isEmpty }?.timeMapping.source.start.seconds ?? 0
+    }
+
     static func inspect(_ url: URL) async throws -> File {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw Failure.read }
         var file = File()
         file.codec = try await track.load(.formatDescriptions).first.map(CMFormatDescriptionGetMediaSubType) ?? 0
         file.picture = try await track.load(.timeRange).end.seconds
+        let start = try await start(of: track)
         if let audio = try await asset.loadTracks(withMediaType: .audio).first {
             file.sound = try await audio.load(.timeRange).end.seconds
         }
@@ -192,7 +231,7 @@ enum RecorderFixtures {
         guard reader.startReading() else { throw Failure.read }
         while let sample = output.copyNextSampleBuffer() {
             guard CMSampleBufferGetNumSamples(sample) > 0 else { continue }
-            let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+            let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds - start
             let marks = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
             if marks?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true { file.keyTimes.append(time) }
             file.times.append(time)
@@ -204,23 +243,111 @@ enum RecorderFixtures {
         return file
     }
 
-    /// Every frame a player shows, with its time.
+    /// Every frame a player shows, in order and with its time.
     static func decode(_ url: URL, _ body: (Double, CVPixelBuffer) throws -> Void) async throws {
         let asset = AVURLAsset(url: url)
-        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw Failure.read }
+        guard let track = try await asset.loadTracks(withMediaType: .video).first,
+              let format = try await track.load(.formatDescriptions).first else { throw Failure.read }
+        let start = try await start(of: track)
+        var session: VTDecompressionSession?
+        guard VTDecompressionSessionCreate(
+            allocator: nil, formatDescription: format,
+            decoderSpecification: [
+                kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder: false,
+            ] as CFDictionary,
+            imageBufferAttributes: [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA] as CFDictionary,
+            outputCallback: nil, decompressionSessionOut: &session) == noErr, let session
+        else { throw Failure.read }
+        defer { VTDecompressionSessionInvalidate(session) }
+        var hardware: CFTypeRef?
+        let status = withUnsafeMutablePointer(to: &hardware) {
+            VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+                                  allocator: nil, valueOut: $0)
+        }
+        guard status != noErr || (hardware as? Bool) != true else { throw Failure.hardware }
+
         let reader = try AVAssetReader(asset: asset)
-        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-        ])
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
         reader.add(output)
         guard reader.startReading() else { throw Failure.read }
+        // Frames can be stored in another order than they are shown. No frame
+        // is stored more than a few places away from where it is shown.
+        var held: [(time: Double, pixels: CVPixelBuffer)] = []
+        func show(keeping count: Int) throws {
+            held.sort { $0.time < $1.time }
+            while held.count > count {
+                let next = held.removeFirst()
+                CVPixelBufferLockBaseAddress(next.pixels, .readOnly)
+                defer { CVPixelBufferUnlockBaseAddress(next.pixels, .readOnly) }
+                try body(next.time, next.pixels)
+            }
+        }
         while let sample = output.copyNextSampleBuffer() {
-            guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
-            CVPixelBufferLockBaseAddress(pixels, .readOnly)
-            defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
-            try body(CMSampleBufferGetPresentationTimeStamp(sample).seconds, pixels)
+            guard CMSampleBufferGetNumSamples(sample) > 0 else { continue }
+            var decoded: CVPixelBuffer?
+            // No flags: the handler has run when the call returns.
+            guard VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [], infoFlagsOut: nil,
+                                                    outputHandler: { _, _, image, _, _ in decoded = image }) == noErr,
+                  let decoded else { throw Failure.read }
+            held.append((CMSampleBufferGetPresentationTimeStamp(sample).seconds - start, decoded))
+            try show(keeping: 16)
         }
         guard reader.status == .completed else { throw Failure.read }
+        try show(keeping: 0)
+    }
+
+    /// Writes a file the way a saved video is written: `frames` with their
+    /// places at `rate`, and silence under all of it when asked.
+    static func save(_ frames: [(place: Int, pixels: CVPixelBuffer)], rate: Int, seconds: Double, sound: Bool = false,
+                     settings: [String: Any], to url: URL) async throws {
+        guard let codec = settings[AVVideoCodecKey] as? AVVideoCodecType else { throw Failure.write }
+        try requireSoftwareEncoder(codec)
+        var settings = settings
+        settings[AVVideoEncoderSpecificationKey] = RecorderVideoEncoding.softwareSpecification
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw Failure.write }
+        let video = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        video.expectsMediaDataInRealTime = false
+        writer.add(video)
+        var audio: AVAssetWriterInput?
+        if sound {
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
+                AVEncoderBitRateKey: 160_000,
+            ])
+            input.expectsMediaDataInRealTime = false
+            writer.add(input)
+            audio = input
+        }
+        guard writer.startWriting() else { throw Failure.write }
+        writer.startSession(atSourceTime: .zero)
+
+        var left = try frames.map { try sample($0.pixels, at: CMTime(value: Int64($0.place), timescale: CMTimeScale(rate))) }[...]
+        func nextFrame() -> CMSampleBuffer? { left.popFirst() }
+        var picture = nextFrame()
+        var written = 0
+        let samples = Int((seconds * 48_000).rounded())
+        while picture != nil || (audio != nil && written < samples) {
+            guard writer.status == .writing else { throw Failure.write }
+            var moved = false
+            if let next = picture, video.isReadyForMoreMediaData {
+                guard video.append(next) else { throw Failure.write }
+                picture = nextFrame()
+                if picture == nil { video.markAsFinished() }
+                moved = true
+            }
+            if let audio, written < samples, audio.isReadyForMoreMediaData {
+                let count = min(1_024, samples - written)
+                guard audio.append(try Self.audio(count: count, at: CMTime(value: Int64(written), timescale: 48_000)))
+                else { throw Failure.write }
+                written += count
+                if written == samples { audio.markAsFinished() }
+                moved = true
+            }
+            if !moved { try await Task.sleep(nanoseconds: 1_000_000) }
+        }
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw Failure.write }
     }
 
     /// The grey in the middle of each frame a player shows.

@@ -119,7 +119,8 @@ final class RecorderWriter {
           frameRate: Int,
           capturesSystemAudio: Bool,
           capturesMicrophone: Bool,
-          pauseClock: RecorderPauseClock) {
+          pauseClock: RecorderPauseClock,
+          encoding: RecorderVideoEncoding = .automatic) {
         guard !audioOnly || capturesSystemAudio || capturesMicrophone else { return nil }
         let container = RecorderTakeStore.AudioContainer(systemAudio: capturesSystemAudio,
                                                          microphone: capturesMicrophone)
@@ -136,18 +137,13 @@ final class RecorderWriter {
         if !audioOnly {
             let width = Int(pixelSize.width)
             let height = Int(pixelSize.height)
-            let settings = Self.videoSettings(width: width,
-                                              height: height,
-                                              frameRate: frameRate,
-                                              codec: .hevc)
-            let resolved = writer.canApply(outputSettings: settings, forMediaType: .video)
-                && Self.hevcEncodes(width: width, height: height)
-                ? settings
-                : Self.videoSettings(width: width,
-                                     height: height,
-                                     frameRate: frameRate,
-                                     codec: .h264)
-            guard writer.canApply(outputSettings: resolved, forMediaType: .video) else { return nil }
+            guard let resolved = encoding.settings(canApply: {
+                writer.canApply(outputSettings: $0, forMediaType: .video)
+            }, hevcEncodes: {
+                Self.hevcEncodes(width: width, height: height, softwareOnly: encoding.softwareOnly)
+            }, for: {
+                Self.videoSettings(width: width, height: height, frameRate: frameRate, codec: $0)
+            }) else { return nil }
 
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: resolved)
             videoInput = input
@@ -197,10 +193,12 @@ final class RecorderWriter {
     /// `canApply` accepts HEVC for sizes the machine's encoder then rejects on
     /// the first frame (-12902 on some Intel Macs for small frames), which
     /// fails the whole file. Encoding one blank frame is the only reliable test.
-    static func hevcEncodes(width: Int, height: Int) -> Bool {
+    static func hevcEncodes(width: Int, height: Int, softwareOnly: Bool = false) -> Bool {
         var session: VTCompressionSession?
         guard VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),
-                                         codecType: kCMVideoCodecType_HEVC, encoderSpecification: nil,
+                                         codecType: kCMVideoCodecType_HEVC,
+                                         encoderSpecification: softwareOnly
+                                             ? RecorderVideoEncoding.softwareSpecification as CFDictionary : nil,
                                          imageBufferAttributes: nil, compressedDataAllocator: nil,
                                          outputCallback: nil, refcon: nil,
                                          compressionSessionOut: &session) == noErr,
@@ -229,10 +227,10 @@ final class RecorderWriter {
         func set(_ value: Bool) { lock.lock(); stored = value; lock.unlock() }
     }
 
-    private static func videoSettings(width: Int,
-                                      height: Int,
-                                      frameRate: Int,
-                                      codec: AVVideoCodecType) -> [String: Any] {
+    static func videoSettings(width: Int,
+                              height: Int,
+                              frameRate: Int,
+                              codec: AVVideoCodecType) -> [String: Any] {
         let bitRate = RecorderSupport.averageBitRate(width: width,
                                                      height: height,
                                                      fps: frameRate,
