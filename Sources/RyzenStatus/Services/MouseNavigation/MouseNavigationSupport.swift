@@ -88,6 +88,22 @@ enum MouseNavigationSupport {
         return first.isUppercase
     }
 
+    /// Every menu item found carrying one shortcut. Only an explicit enabled
+    /// state lets the shortcut be typed when the press is refused; an item
+    /// that did not say is treated like one that reads disabled.
+    struct MenuMatches<Item> {
+        private(set) var enabled: Item?
+        private(set) var unconfirmed: [Item] = []
+
+        mutating func record(_ item: Item, enabled state: Bool?) {
+            if state == true {
+                if enabled == nil { enabled = item }
+            } else {
+                unconfirmed.append(item)
+            }
+        }
+    }
+
     /// The menu item to press for Back or Forward, the shortcut it carries,
     /// and whether it read enabled. For each shortcut the command may sit on,
     /// most likely first, `enabled` holds the first item found carrying it
@@ -134,13 +150,13 @@ enum MouseNavigationSupport {
     /// press, or menus that did not answer, keep the click, since the app may
     /// well have the command. So does a press that landed on another app's
     /// window, a switch to another app while the menus were searched, or a
-    /// pointer that moved onto another app's window: the click was never
-    /// meant for that app.
+    /// pointer that moved onto another window, even one of the same app: the
+    /// click was never meant for that window.
     static func returnsClick(miss: MouseNavigationMenuMiss,
                              appStillInFront: Bool,
                              pressedOverApp: Bool,
-                             pointerOverApp: Bool) -> Bool {
-        miss == .absent && appStillInFront && pressedOverApp && pointerOverApp
+                             pointerOverSameWindow: Bool) -> Bool {
+        miss == .absent && appStillInFront && pressedOverApp && pointerOverSameWindow
     }
 
     /// Apps whose side buttons must reach them untouched. These handle Back
@@ -190,5 +206,88 @@ enum MouseNavigationSupport {
         // Apple apps stay on the menu-command path, including the system browser.
         return !bundleIdentifier.hasPrefix("com.apple.")
             && webURLHandlers.contains(bundleIdentifier)
+    }
+
+    // MARK: - Open and save dialogs
+
+    /// AppKit's Accessibility identifiers for its open and save dialogs.
+    static let filePanelIdentifiers: Set<String> = ["open-panel", "save-panel"]
+
+    static func isFilePanel(identifier: String?) -> Bool {
+        identifier.map(filePanelIdentifiers.contains) ?? false
+    }
+
+    /// An open or save dialog with the keyboard. A sheet can share its window
+    /// number with its parent, so the focused element counts too: a new sheet
+    /// cannot inherit a press meant for the one before it.
+    struct FilePanel: Equatable {
+        let pid: pid_t
+        let windowID: UInt32
+        let identifier: String
+        let element: CFTypeRef
+
+        init?(pid: pid_t, windowID: UInt32?, identifier: String?, element: CFTypeRef) {
+            guard pid > 0, let windowID, windowID > 0,
+                  let identifier, isFilePanel(identifier: identifier) else { return nil }
+            self.pid = pid
+            self.windowID = windowID
+            self.identifier = identifier
+            self.element = element
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.pid == rhs.pid && lhs.windowID == rhs.windowID && lhs.identifier == rhs.identifier
+                && CFEqual(lhs.element, rhs.element)
+        }
+
+        /// Whether a click that landed on `receiver` was a click on this dialog.
+        func takes(frontPID: pid_t?, receiver: UInt32?, owner: @autoclosure () -> pid_t?) -> Bool {
+            frontPID == pid && receiver == windowID && owner() == pid
+        }
+    }
+
+    /// Where the keyboard was when a side button went down.
+    struct Focus<Element: AnyObject> {
+        let element: Element
+        let windowID: UInt32?
+        let panel: FilePanel?
+
+        /// Whether a menu command found meanwhile still reaches the window it
+        /// was for. A sheet can take the keyboard without changing the window
+        /// number, and an app that did not say either time is taken at its
+        /// word: being in front is checked apart.
+        static func menuStillFits(from start: Self?, to current: Self?) -> Bool {
+            if current?.panel != nil { return false }
+            guard let start else { return true }
+            guard start.panel == nil, let current else { return false }
+            return start.windowID == current.windowID && CFEqual(start.element, current.element)
+        }
+    }
+
+    /// How long a side click may take to do its work. An app with large menus
+    /// can need over a second to say what is in them; that time is allowed up
+    /// to a hard limit, and time spent waiting for a turn is not.
+    enum PressLife {
+        static let limit: TimeInterval = 2
+        static let queueLimit: TimeInterval = 0.75
+
+        static func isCurrent(age: TimeInterval, searched: TimeInterval) -> Bool {
+            age < limit && age - max(searched, 0) < queueLimit
+        }
+    }
+
+    /// The side buttons held right now whose Down was taken. The rest of a
+    /// gesture follows its Down whatever changes meanwhile, or an app would
+    /// get half a click.
+    struct Gestures {
+        private var taken: Set<Int64> = []
+
+        mutating func begin(_ button: Int64, taken isTaken: Bool) {
+            if isTaken { taken.insert(button) } else { taken.remove(button) }
+        }
+
+        mutating func consumes(_ button: Int64, released: Bool) -> Bool {
+            released ? taken.remove(button) != nil : taken.contains(button)
+        }
     }
 }
