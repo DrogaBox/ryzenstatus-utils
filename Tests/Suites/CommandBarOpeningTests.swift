@@ -113,6 +113,12 @@ enum CommandBarOpeningTests {
         _ = list()
         walks.forget()
         suite.expect(!kept(), "turning the bar off lets the walk go")
+
+        _ = walks.walk(for: request) { _ in
+            walks.forget()
+            return .init(apps: [], seen: [])
+        }
+        suite.expect(!kept(), "even one that was being made at that moment")
     }
 
     private static func spotlightAnswers(_ suite: TestSuite) {

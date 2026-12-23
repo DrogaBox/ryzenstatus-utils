@@ -504,10 +504,13 @@ final class ApplicationWalks: @unchecked Sendable {
 
     private let lock = NSLock()
     private var kept: (request: Request, walk: Walk, stamps: [Stamp])?
+    /// Bumped by `forget`, so a walk still being made then is not kept.
+    private var generation = 0
 
     /// The kept walk if nothing it read has changed, or a new one.
     func walk(for request: Request, reading: (inout [Stamp]?) -> Walk) -> Walk {
-        if let kept = lock.withLock({ kept }), kept.request == request,
+        let (kept, generation) = lock.withLock { (self.kept, self.generation) }
+        if let kept, kept.request == request,
            kept.stamps.allSatisfy({ $0 == Stamp($0.path) }) {
             return kept.walk
         }
@@ -519,11 +522,19 @@ final class ApplicationWalks: @unchecked Sendable {
         // change right after the first one would look the same. While an app
         // is being copied the walk is not kept.
         let changing = read.contains { (started - 2...started + 60).contains($0.seconds) }
-        lock.withLock { kept = changing ? nil : (request, walk, read) }
+        lock.withLock {
+            guard self.generation == generation else { return }
+            self.kept = changing ? nil : (request, walk, read)
+        }
         return walk
     }
 
-    func forget() { lock.withLock { kept = nil } }
+    func forget() {
+        lock.withLock {
+            kept = nil
+            generation &+= 1
+        }
+    }
 }
 
 /// How the uninstaller's app list is ordered. Size puts the biggest first;
