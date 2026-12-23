@@ -107,8 +107,8 @@ final class MouseAppExceptions: ObservableObject {
         lock.withLock { (lookups[scope] ?? [], sourceProcessIDs[scope] ?? []) }
     }
 
-    /// AppKit answers on the main thread, since the taps that ask no longer
-    /// run there.
+    /// Published state changes on the main thread. Never for a tap's question:
+    /// it would hold every click for as long as that thread is busy.
     private static func onMain<T>(_ work: () -> T) -> T {
         Thread.isMainThread ? work() : DispatchQueue.main.sync(execute: work)
     }
@@ -168,7 +168,9 @@ final class MouseAppExceptions: ObservableObject {
         if MouseAppExceptionSupport.isExcepted(answer.identities, exceptions: exceptions) {
             return true
         }
-        let frontmost = Self.onMain { identities(for: NSWorkspace.shared.frontmostApplication) }
+        // Read right here: the button taps ask from the pointer thread, and a
+        // click must not wait for the main one to say which app is in front.
+        let frontmost = identities(for: NSWorkspace.shared.frontmostApplication)
         return MouseAppExceptionSupport.isExcepted(frontmost, exceptions: exceptions)
     }
 

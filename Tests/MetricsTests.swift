@@ -14845,6 +14845,7 @@ struct MetricsTests {
                 ("Batch180Tests", Batch180Tests.run),
                 ("Batch185Tests", Batch185Tests.run),
                 ("PointerTapRoutingTests", PointerTapRoutingTests.run),
+                ("MainThreadGateTests", MainThreadGateTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),

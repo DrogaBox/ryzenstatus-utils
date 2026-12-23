@@ -278,10 +278,11 @@ final class FinderCutPaste: ObservableObject {
               keyCode == Key.x || keyCode == Key.c || keyCode == Key.v
         else { return Unmanaged.passUnretained(event) }
 
-        var verdict: Unmanaged<CGEvent>?
-        DispatchQueue.main.sync {
-            verdict = self.handle(event: event)
-        }
+        // The main thread gets a limited time to decide. A keystroke it does
+        // not answer for goes on to its app as typed, instead of holding the
+        // keyboard of every app until the main thread is free.
+        let outcome = MainThreadGate.main.run { self.handle(event: event) }
+        guard case .completed(let verdict) = outcome else { return Unmanaged.passUnretained(event) }
         return verdict
     }
 
