@@ -118,6 +118,11 @@ enum AutoQuitWindowTests {
             suite.expect(serverHasWindow([window(id: id)]) && !serverHasWindow([window(id: id)], beforeQuit: false),
                          "a surface without a number keeps an app open, but does not prove that it had a window")
         }
+        // Before macOS 26 there is no minimized mark, and no answer kept every
+        // app that hides its window open.
+        if #unavailable(macOS 26.0) {
+            suite.expect(SpaceWindowBridge.isMinimized(.max - 1) == false, "macOS 14 and 15 leave the decision to the app's own list")
+        }
         suite.expect(SpaceWindowBridge.minimizedState(of: .max - 1) == nil, "a window nobody knows has no known state")
     }
 
