@@ -1,0 +1,9 @@
+# The function of Apple's driver that VCNEncodeFloor hooks for the clock floor: it reads the
+# request whose fields floorPMRequest looks at and fills (kern_start.cpp).
+# kextcheck/gen_table.py makes encode_code.hpp from this list.
+namespace encodecode
+
+image Floor6000 com.apple.kext.AMDRadeonX6000HWLibs
+fn kPMRequest _PEM_CWDDEPM_PMRequest
+
+image Floor6800 com.apple.kext.AMDRadeonX6800HWLibs like Floor6000

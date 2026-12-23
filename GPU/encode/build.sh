@@ -34,7 +34,7 @@ KX=$B/VCNEncodeFloor.kext
 mkdir -p $KX/Contents/MacOS
 KFLAGS=(-std=c++17 -target x86_64-apple-macos10.15 -fapple-kext -mkernel -nostdlib -nostdinc++
         -DMODULE_VERSION=$VERSION -DPRODUCT_NAME=VCNEncodeFloor
-        -I"$LILU/Contents/Resources" -I"$MKSDK/Headers"
+        -I"$LILU/Contents/Resources" -I"$MKSDK/Headers" -I"$ROOT/kextcheck"
         -Oz -flto=thin -fno-exceptions -fno-rtti -Wall -Wno-unused-parameter)
 xcrun clang++ $KFLAGS -c kext/kern_start.cpp -o $B/kext/kern_start.o
 xcrun clang++ $KFLAGS -c "$LILU/Contents/Resources/Library/plugin_start.cpp" -o $B/kext/plugin_start.o 2>/dev/null

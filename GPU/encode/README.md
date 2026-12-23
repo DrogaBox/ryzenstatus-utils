@@ -296,7 +296,7 @@ source does it on your card.
 - **VCNEncodeFloor.kext** is a Lilu plugin. Each encode session sends AMD's power manager one clock request when it
   starts, and that request has a field for a minimum video clock that Apple's driver leaves at zero. The kext fills
   it (1400 MHz video clock, 1225 MHz decode clock) for encoder requests only. The minimum ends with the session,
-  so the card idles as before. It only hooks AMD's power library if that library is the exact validated build.
+  so the card idles as before. It only hooks AMD's power library if the function it changes is the exact code it was made for.
 - **vcnencodefix** is a small root service (LaunchDaemon `com.droga.vcnencodefix`). For every `VTEncoderXPCService`
   process (where macOS runs hardware encoders) it changes a few instructions in that process's memory, the way a
   debugger sets a breakpoint. Files on disk, the system volume and other processes are never touched.
@@ -349,8 +349,8 @@ source does it on your card.
 
 ## Limitations
 
-- Only the five macOS builds listed under Requirements (see there for what was run on a GPU). Other builds: both
-  halves stay off (`doctor.sh` says why).
+- Only the five macOS builds listed under Requirements (see there for what was run on a GPU). On another
+  build the service stays off (`doctor.sh` says why); the kext works if AMD did not change the function it uses.
 - Tested here on one RX 6800 XT, and by testers on an RX 6900 XT. Other Navi 21 cards use the same driver code but
   were not tested.
 - With NootRX, macOS loads AMDRadeonX6800HWLibs instead of AMDRadeonX6000HWLibs. The kext hooks both (the function
@@ -392,8 +392,8 @@ source does it on your card.
   is loaded, and that `-vcnflooroff` is not in your boot-args. On macOS 14 or 15, an entry written by 1.2.0 or
   earlier has `MinKernel` 25.0.0 (Tahoe only) and OpenCore skips the kext: `efi-check` says "old entry", and
   `sudo ./install.sh --efi /Volumes/EFI` from 1.2.1 or later changes it to 23.0.0.
-- `off: AMDRadeonX6000HWLibs build not validated` (or `X6800`): this macOS build's AMD power library differs from
-  the validated ones; the kext stays off.
+- `off: AMDRadeonX6000HWLibs: _PEM_CWDDEPM_PMRequest is not the code this version was made for` (or `X6800`): this
+  macOS build changed the function the kext uses; it stays off. Versions before 1.5.7 say `build not validated`.
 - `waiting for AMDRadeonX6000HWLibs or AMDRadeonX6800HWLibs` stays after boot: neither Navi 21 power library loaded,
   so the GPU is not a Navi 21 driven by macOS's AMD driver.
 - The service log is full of `task_for_pid failed ((os/kern) failure)` and nothing gets patched: SIP's Debugging

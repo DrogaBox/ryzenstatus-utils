@@ -6,9 +6,10 @@ starts it. The VideoToolbox plug-in `JPEGVCNDecoder.bundle` (`decode/jpeg/`) han
 to the kext. Apps that play or read Motion JPEG through VideoToolbox (`jpeg` and `dmb1`:
 webcam recordings, some cameras' clips) then decode on the GPU instead of the CPU.
 
-It is optional, off by default, and for **macOS 14.8.9 (23J631), 15.8.2 (24H232), 15.8.3
-(24H241), 26.7.3 (25G342), 26.7.4 (25G422) and 26.7.4 (25G429) only**. On any other build the
-kext does nothing, and VideoToolbox uses Apple's software decoder as before.
+It is optional, off by default, and for macOS 14 to 26. Apple's driver was read in 14.8.9,
+15.8.2, 15.8.3, 26.7.3 and 26.7.4. On another build the kext works if the driver's code is the
+same, which it checks by itself; if not, it does nothing, says why in its state, and
+VideoToolbox uses Apple's software decoder as before.
 
 Still pictures opened by Preview, Photos or Safari do not go through VideoToolbox. They are
 not changed.
@@ -34,20 +35,11 @@ not changed.
   block left on would come back without its settings and no picture would ever finish.
 - A picture that does not finish within 3 s, or that writes past its buffer, stops the
   decoder until the next restart. New sessions then go to Apple's software decoder.
-- When the driver loads, the kext checks the UUID of `AMDRadeonX6000HWLibs` and of
-  `AMDRadeonX6000`, finds every function it uses by symbol (by offset in 14.8.9, whose
-  HWLibs has no local symbols) and checks its place and start. If anything differs, it stays
-  off.
-
-The state is on IOResources:
-
-```bash
-ioreg -rd1 -c IOResources | grep VCNJpeg
-```
-
-`State` is `ready, block off` when it is waiting for pictures, `decoding, block on` while it
-works, and `off: <reason>` or `stuck: ...` when it does not decode. `Jobs`, `PowerOns`,
-`Failures` and `Sleeps` count since boot.
+- When the driver loads, the kext finds every function it uses or relies on (47 of
+  `AMDRadeonX6000HWLibs`, 5 of `AMDRadeonX6000`) by symbol, or by its code in macOS 14, whose
+  HWLibs has none, and compares the whole code of each with what was read. A macOS update that
+  leaves them alone changes nothing. If one instruction differs, the kext stays off and its
+  state names the function.
 
 ## Install
 
@@ -94,6 +86,7 @@ copy of Mesa. Without them, those parts are skipped.
 The GPU test is `decode/tests/gpu/vtjpegtest`: it decodes Motion JPEG clips through
 VideoToolbox and compares every frame with FFmpeg's.
 
-`kext/hwlibs_expect.hpp` (the functions the kext checks at load, one entry per build) comes
-from the KDK or the system kernel collection through `tools/gen_expect.py`. A new macOS build gets its own table only after the code
-that uses each function was read again; see [docs/macos-updates.md](../docs/macos-updates.md).
+`kext/jpeg_code.hpp` (the functions the kext checks at load) is made by
+`kextcheck/gen_table.py` from `kext/jpeg_code.txt` and the kernel collections of the macOS
+builds that were read. `kextcheck/build/check_build` says whether another build has the same
+code; see [docs/macos-updates.md](../docs/macos-updates.md).

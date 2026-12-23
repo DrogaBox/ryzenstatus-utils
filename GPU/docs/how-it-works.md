@@ -14,8 +14,8 @@ Four parts, each independent of the others except where noted:
 | Encoding fix | the kernel (VCNEncodeFloor) and a root service (vcnencodefix) | `AMDRadeonX6000HWLibs` or `AMDRadeonX6800HWLibs`; `AMDRadeonVADriver2` and `AppleGVAHEVCEncoder` inside `VTEncoderXPCService` |
 | GPU sensors (`sensors/`) | the kernel, as a Lilu plug-in | `AMDRadeonX6000HWLibs` or `AMDRadeonX6800HWLibs` |
 
-Every part checks the exact build of the Apple code it touches and does nothing on any
-other build. [macos-updates.md](macos-updates.md) says what that means when macOS updates.
+Every part checks the Apple code it touches and does nothing when it is not the code it was
+made for. [macos-updates.md](macos-updates.md) says what that means when macOS updates.
 
 ## The decoders
 
@@ -360,11 +360,10 @@ the session's power client, so the card idles as before.
 
 macOS has two Navi 21 power libraries, `AMDRadeonX6000HWLibs` and `AMDRadeonX6800HWLibs`
 (the second with NootRX). The function is the same code in both, and the kext hooks
-whichever loads; it has only run with X6000. It routes the function only when the library's
-`LC_UUID` is in its per-build tables (`kX6000Builds`, `kX6800Builds`). On 15.8.x and
-26.7.3 it finds the function by symbol. On 14.8.9, whose libraries are stripped, it uses a
-fixed offset and first compares 32 bytes there. Its state is the `VCNEncodeFloor` property
-of `IOResources`.
+whichever loads; it has only run with X6000. It routes the function only when its whole code
+is the one that was read (`encode/kext/encode_code.hpp`, `kextcheck/code_check.hpp`), whatever
+the macOS build. It finds the function by symbol, or by its code on 14.8.9, whose libraries
+are stripped. Its state is the `VCNEncodeFloor` property of `IOResources`.
 
 The floor must stay inside each chip's own video clock levels: the firmware takes the
 value / 100 as the VCLK minimum in MHz, rounded up to a level, and its low 16 bits as the

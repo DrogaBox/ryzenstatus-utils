@@ -77,18 +77,18 @@ for (( i = 0; i < count; i++ )); do
   print -r -- "  $build  $uuid  av1=${value[$((i + 1)):av1]}  vp9=${value[$((i + 1)):vp9]}  legacy=${value[$((i + 1)):legacy]}  encode=$encode"
 done
 
-# ---- the JPEG kext: only the builds of its table may be other than false ---------------------
-jbuilds=(${(f)"$(sed -n 's/.*== x6000 [0-9A-F-]* .*(\([0-9A-Z]*\)) hwlibs [0-9]*$/\1/p' jpeg/kext/hwlibs_expect.hpp 2>/dev/null)"})
-(( ${#jbuilds} )) || die "jpeg/kext/hwlibs_expect.hpp has no AMDRadeonX6000 build"
+# ---- the JPEG kext: the builds its code table was made from are the ones other than false ----
+jbuilds=(${(f)"$(sed -n 's/^\/\/ == X6000 .*(\([0-9A-Z]*\)) [0-9A-F-]*$/\1/p' jpeg/kext/jpeg_code.hpp 2>/dev/null)"})
+(( ${#jbuilds} )) || die "jpeg/kext/jpeg_code.hpp has no AMDRadeonX6000 build"
 for (( i = 1; i <= count; i++ )); do
   v=${value[$i:jpeg]}
   if (( ${jbuilds[(Ie)${builds[$i]}]} )); then
-    [[ $v != false ]] || problem "jpeg: ${builds[$i]} is in jpeg/kext/hwlibs_expect.hpp but is false in the JSON"
+    [[ $v != false ]] || problem "jpeg: ${builds[$i]} is in jpeg/kext/jpeg_code.hpp but is false in the JSON"
   elif [[ $v != false ]]; then
-    problem "jpeg: ${builds[$i]} is '$v' in the JSON, but the VCNJpeg kext only knows ${jbuilds[*]}"
+    problem "jpeg: ${builds[$i]} is '$v' in the JSON, but the table of the VCNJpeg kext was made from ${jbuilds[*]}"
   fi
 done
-print "== jpeg: the VCNJpeg kext knows ${jbuilds[*]}"
+print "== jpeg: the table of the VCNJpeg kext was made from ${jbuilds[*]}"
 
 # ---- compare, one codec at a time ------------------------------------------------------------
 for codec in av1 vp9 legacy; do

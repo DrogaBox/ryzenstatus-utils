@@ -31,9 +31,12 @@ It never opens the GPU, loads a kext or changes the system. It checks:
 8. the GPU sensors: they build twice to the same bytes, their decisions (which buffers are
    a filled sensor table, the names of the ids the driver reads), and that the kext accepts
    the driver function of the Mac the tests run on;
-9. every symbol the three kexts import exists in the running kernel or in Lilu
-   (`tools/kextlinks.sh`; nothing is loaded);
-10. the encoding fix: its wide patch run on the CPU at each validated build's call site, and the
+9. the check VCNJpeg and VCNEncodeFloor make of Apple's driver before they touch it: on a
+   made-up driver that was moved or damaged, and on the driver of the Mac the tests run on
+   (`kextcheck/`);
+10. every symbol the three kexts import exists in the running kernel or in Lilu
+    (`tools/kextlinks.sh`; nothing is loaded);
+11. the encoding fix: its wide patch run on the CPU at each validated build's call site, and the
     OpenCore config editing on copies of a sample config.
 
 The streams are downloaded by `tests/fetch_media.sh` and checked against
