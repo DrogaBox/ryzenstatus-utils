@@ -16,6 +16,8 @@ enum SwitcherWindowRulesTests {
         testStaleMinimizedClaim(suite)
         testLayoutAreaWindows(suite)
         testOverlays(suite)
+        testHiddenWindowSearch(suite)
+        testLeavingDuringTheSearch(suite)
     }
 
     // MARK: - Closing
@@ -112,5 +114,49 @@ enum SwitcherWindowRulesTests {
                      "a watermark leaves when its app has a real window, and a lone surface stays")
         suite.expect(Support.overlaysBesideAnotherWindow([10, 11], windows: windows).isEmpty,
                      "two overlays do not count as each other's window")
+    }
+
+    // MARK: - Reaching a window on another desktop
+
+    private static func testHiddenWindowSearch(_ suite: TestSuite) {
+        let release = DispatchSemaphore(value: 0), searching = DispatchSemaphore(value: 0), done = DispatchSemaphore(value: 0)
+        var found: Int?, answeredOnMain = false, searchedOnMain = true
+        HiddenWindowSearch<Int> { _ in
+            searchedOnMain = Thread.isMainThread
+            searching.signal()
+            release.wait()
+            return 42
+        }.start { found = $0; answeredOnMain = Thread.isMainThread; done.signal() }
+        suite.expect(searching.wait(timeout: .now() + 5) == .success && !searchedOnMain,
+                     "a long search runs while the main thread is free")
+        suite.expect(found == nil, "nothing is answered before it ends")
+        release.signal()
+        MainThreadGateTests.turnMainLoop(until: done, limit: 5)
+        suite.expect(found == 42 && answeredOnMain, "the window arrives on the main thread")
+
+        let looping = DispatchSemaphore(value: 0), stopped = DispatchSemaphore(value: 0)
+        var answered = false
+        let search = HiddenWindowSearch<Int> { isCancelled in
+            looping.signal()
+            let limit = ProcessInfo.processInfo.systemUptime + 5
+            while !isCancelled(), ProcessInfo.processInfo.systemUptime < limit { usleep(200) }
+            if isCancelled() { stopped.signal() }
+            return 7
+        }
+        search.start { _ in answered = true }
+        suite.expect(looping.wait(timeout: .now() + 5) == .success, "the second search started")
+        search.cancel()
+        suite.expect(stopped.wait(timeout: .now() + 2) == .success, "choosing another window ends the search")
+        MainThreadGateTests.turnMainLoop(until: DispatchSemaphore(value: 0), limit: 0.05)
+        suite.expect(!answered, "and its window does not come forward afterwards")
+    }
+
+    private static func testLeavingDuringTheSearch(_ suite: TestSuite) {
+        func left(_ before: pid_t?, _ now: pid_t?) -> Bool {
+            SpaceHopSupport.wentElsewhere(frontmostBefore: before, frontmostNow: now, partOfSwitch: [1, 2, 3])
+        }
+        suite.expect(left(1, 9), "somebody who opened a third app meanwhile stays in it")
+        suite.expect(!left(1, 1) && !left(1, 2) && !left(1, nil) && !left(9, 9) && !left(nil, 3),
+                     "the switch goes on when the front did not change or changed because of it")
     }
 }

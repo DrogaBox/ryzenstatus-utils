@@ -1803,15 +1803,26 @@ enum WindowActivator {
         return isCurrent() && raised == .success
     }
 
+    static func canRaiseOnHiddenSpace(pid: pid_t) -> Bool {
+        Permissions.shared.accessibility && pid > 0 && pid != ProcessInfo.processInfo.processIdentifier
+    }
+
+    /// The hidden-Space window when its app still names it. Anything else takes
+    /// a search that is too long for the main thread.
+    static func namedWindowOnHiddenSpace(windowID: CGWindowID, pid: pid_t) -> AXUIElement? {
+        guard canRaiseOnHiddenSpace(pid: pid) else { return nil }
+        let axApp = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(axApp, 0.35)
+        return axElement(windowID: windowID, in: axApp)
+    }
+
     /// Ask the exact hidden-Space window to travel before application activation
     /// or synthetic input can select a sibling. Success acknowledges the raise;
     /// SpaceHop still verifies arrival and falls back if no travel takes place.
-    static func raiseWindowOnHiddenSpace(windowID: CGWindowID, pid: pid_t) -> Bool {
-        guard Permissions.shared.accessibility,
-              pid > 0, pid != ProcessInfo.processInfo.processIdentifier else { return false }
+    static func raiseWindowOnHiddenSpace(_ axWindow: AXUIElement, pid: pid_t) -> Bool {
+        guard canRaiseOnHiddenSpace(pid: pid) else { return false }
         let axApp = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(axApp, 0.35)
-        guard let axWindow = axElement(windowID: windowID, in: axApp, pid: pid) else { return false }
         AXUIElementSetMessagingTimeout(axWindow, 0.35)
         AXUIElementSetAttributeValue(axApp, kAXMainWindowAttribute as CFString, axWindow)
         AXUIElementSetAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, axWindow)

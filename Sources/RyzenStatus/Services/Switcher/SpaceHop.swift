@@ -3,6 +3,34 @@
 
 import AppKit
 
+/// Looks for one window away from the main thread and answers on it, once, or
+/// not at all when it was cancelled.
+final class HiddenWindowSearch<Found> {
+    private let lock = NSLock()
+    private var cancelled = false
+    private let search: (_ isCancelled: () -> Bool) -> Found?
+
+    init(search: @escaping (_ isCancelled: () -> Bool) -> Found?) {
+        self.search = search
+    }
+
+    var isCancelled: Bool { lock.withLock { cancelled } }
+
+    func cancel() {
+        lock.withLock { cancelled = true }
+    }
+
+    func start(then completion: @escaping (Found?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let found = self.isCancelled ? nil : self.search { self.isCancelled }
+            DispatchQueue.main.async {
+                guard !self.isCancelled else { return }
+                completion(found)
+            }
+        }
+    }
+}
+
 /// Takes a switcher or dock-preview selection to a window that lives on a
 /// Space the user is not looking at. The hop runs in stages, each
 /// verified against the window server and escalating only when the previous
@@ -71,6 +99,7 @@ final class SpaceHop {
     static func cancelPending() {
         current?.restoreCursorIfNeeded()
         current?.cancelled = true
+        current?.search?.cancel()
         current?.writeGuard?.invalidate()
         current = nil
     }
@@ -82,6 +111,7 @@ final class SpaceHop {
     private let focusState: SwitcherWindowFocusRetryState
     private let app: NSRunningApplication
     private var cancelled = false
+    private var search: HiddenWindowSearch<AXUIElement>?
     private var writeGuard: SwitcherActivationWriteGuard?
     private var arrowPressesLeft = SpaceHopSupport.maximumArrowSteps
     private var originalCursorLocation: CGPoint?
@@ -103,8 +133,41 @@ final class SpaceHop {
         // Snapshot before raising: the target may already become visible while
         // Accessibility is processing the request.
         let appIsAlreadyHere = appHasWindowOnVisibleSpace()
-        let directRaiseSucceeded = WindowActivator.raiseWindowOnHiddenSpace(windowID: windowID,
-                                                                             pid: windowOwnerPID)
+        let windowID = windowID, ownerPID = windowOwnerPID
+        if let window = WindowActivator.namedWindowOnHiddenSpace(windowID: windowID, pid: ownerPID) {
+            travel(appIsAlreadyHere: appIsAlreadyHere, raising: window)
+            return
+        }
+        guard WindowActivator.canRaiseOnHiddenSpace(pid: ownerPID) else {
+            travel(appIsAlreadyHere: appIsAlreadyHere, raising: nil)
+            return
+        }
+        // The app leaves the window out of its answers. Looking for it can take
+        // half a second, so the main thread does not wait for it.
+        let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let search = HiddenWindowSearch<AXUIElement> { isCancelled in
+            AXWindowResolver.chosenWindowOnHiddenSpace(windowID, pid: ownerPID, isCancelled: isCancelled)
+        }
+        self.search = search
+        search.start { window in
+            self.search = nil
+            guard !self.cancelled else { return }
+            guard !self.app.isTerminated, !SpaceHopSupport.wentElsewhere(
+                frontmostBefore: frontmost,
+                frontmostNow: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                partOfSwitch: Set([self.appPID, ownerPID, ProcessInfo.processInfo.processIdentifier]
+                                  + [self.sourcePID].compactMap { $0 })) else {
+                self.finish()
+                return
+            }
+            self.travel(appIsAlreadyHere: appIsAlreadyHere, raising: window)
+        }
+    }
+
+    private func travel(appIsAlreadyHere: Bool, raising window: AXUIElement?) {
+        let directRaiseSucceeded = window.map {
+            WindowActivator.raiseWindowOnHiddenSpace($0, pid: windowOwnerPID)
+        } ?? false
         let firstStage = SpaceHopSupport.firstStage(appHasWindowOnVisibleSpace: appIsAlreadyHere,
                                                     directRaiseSucceeded: directRaiseSucceeded)
         if firstStage == .moveASpace {

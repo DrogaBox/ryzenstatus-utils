@@ -33,6 +33,14 @@ enum SpaceHopSupport {
         return appHasWindowOnVisibleSpace ? .moveASpace : .waitForActivationTravel
     }
 
+    /// Whether the user went to a third app while the hop was still looking
+    /// for its window. The app in front before, the one the switch started
+    /// from, the target and our own panel closing are all part of the switch.
+    static func wentElsewhere(frontmostBefore: pid_t?, frontmostNow: pid_t?, partOfSwitch: Set<pid_t>) -> Bool {
+        guard let frontmostNow, frontmostNow != frontmostBefore else { return false }
+        return !partOfSwitch.contains(frontmostNow)
+    }
+
     /// Whether an arrival pulse should run the focus pass again.
     /// The first pulse always runs: it is the one Accessibility has to settle
     /// for. A later pulse only repeats it when the earlier pass has not landed,
