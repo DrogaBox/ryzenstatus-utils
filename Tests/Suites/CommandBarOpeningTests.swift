@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 RyzenStatus
 
+import Carbon.HIToolbox
 import Foundation
 
-/// What opening the Command Bar costs. The app folders are read again only
-/// after something in them changed, and a change always shows at once.
+/// What opening the Command Bar costs, and what a key held through it may do.
+/// The app folders are read again only after something in them changed, and a
+/// change always shows at once.
 enum CommandBarOpeningTests {
     static func run(_ suite: TestSuite) {
         keptWalk(suite)
         spotlightAnswers(suite)
         latinTitles(suite)
+        heldReturn(suite)
     }
 
     private static func keptWalk(_ suite: TestSuite) {
@@ -146,5 +149,27 @@ enum CommandBarOpeningTests {
             if text as String != before { changed.append(String(value, radix: 16)) }
         }
         suite.expect(changed.isEmpty, "nothing below the Han blocks is romanized: \(changed.prefix(5))")
+    }
+
+    /// Holding Return on Restart opened the question and answered it.
+    private static func heldReturn(_ suite: TestSuite) {
+        typealias Mode = CommandBarService.Mode
+        let returns = [kVK_Return, kVK_ANSI_KeypadEnter]
+        for mode in [Mode.confirm(entryID: "action.power.restart"), .confirm(entryID: "action.power.shutDown"),
+                     .confirm(entryID: "action.emptyTrash"), .uninstallReview(entryID: "app"),
+                     .uninstallHomebrewConfirm(entryID: "app")] {
+            suite.expect(returns.allSatisfy { mode.ignoresRepeatedReturn($0, isRepeat: true) },
+                         "\(mode) is not answered by a key still held")
+            suite.expect(!returns.contains { mode.ignoresRepeatedReturn($0, isRepeat: false) },
+                         "\(mode) is answered by a new press")
+            suite.expect(![kVK_Escape, kVK_UpArrow, kVK_DownArrow, kVK_Tab].contains {
+                mode.ignoresRepeatedReturn($0, isRepeat: true)
+            }, "\(mode) leaves the other keys alone")
+        }
+        for mode in [Mode.search, .argument(entryID: "volume"), .actions(entryID: "app"),
+                     .naming(entryID: "app"), .capturingShortcut(entryID: "app")] {
+            suite.expect(!returns.contains { mode.ignoresRepeatedReturn($0, isRepeat: true) },
+                         "\(mode) asks nothing, so Return works as before")
+        }
     }
 }
