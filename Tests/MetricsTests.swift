@@ -14850,6 +14850,7 @@ struct MetricsTests {
                 ("FinderCutPasteTests", FinderCutPasteTests.run),
                 ("MouseNavigationPressTests", MouseNavigationPressTests.run),
                 ("TextSnippetExpansionTests", TextSnippetExpansionTests.run),
+                ("SwitcherWindowRulesTests", SwitcherWindowRulesTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
