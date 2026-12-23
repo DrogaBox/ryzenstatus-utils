@@ -90,12 +90,11 @@ enum CommandBarOpeningTests {
         _ = makeApp("Tool", id: "com.example.tool", in: tools)
         suite.expect(list() == ["First", "Third", "Tool"], "a tool added inside an app shows at once")
 
+        suite.expect(kept(), "and the walk after it is kept")
         writeInfo("com.example.renamed", in: third)
         settle([third.appendingPathComponent("Contents/Info.plist")])
-        let ids = InstalledApps.installedApplications(includeBundledApplications: true, roots: [root], walks: walks)
-            .compactMap(\.bundleID)
-        suite.expect(ids.contains("com.example.renamed") && !ids.contains("com.example.third"),
-                     "an app updated in place is read again")
+        suite.expect(!kept(), "an app updated in place is read again")
+        walks.forget()
 
         try? Data().write(to: vendor.appendingPathComponent("now"))
         _ = list()
