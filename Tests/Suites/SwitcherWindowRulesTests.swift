@@ -7,9 +7,15 @@ import Foundation
 /// Which windows the switcher lists, how often it reads them and how it reaches
 /// one. Other apps' windows are never touched here.
 enum SwitcherWindowRulesTests {
+    private typealias Support = SwitcherSupport
+
     static func run(_ suite: TestSuite) {
         testCloseTargets(suite)
         testTitleBursts(suite)
+        testProhibitedHelpers(suite)
+        testStaleMinimizedClaim(suite)
+        testLayoutAreaWindows(suite)
+        testOverlays(suite)
     }
 
     // MARK: - Closing
@@ -63,5 +69,48 @@ enum SwitcherWindowRulesTests {
         suite.expect(delay(0.1, 0) == nil && delay(0.1, -3) == nil, "when the turn is due it is read at once")
         suite.expect(delay(0.5, 1.5) == nil && delay(60, 1.5) == nil, "a window that was quiet is read at once")
         suite.expect(delay(0.1, 900) == 2, "and never later than two seconds")
+    }
+
+    private static func testProhibitedHelpers(_ suite: TestSuite) {
+        let helpers: [(pid_t, Bool)] = [(1, true), (2, false), (3, true), (3, false), (4, false), (4, true)]
+        suite.expect(Support.pidsAlwaysProhibited(helpers) == [1],
+                     "only a helper that can never show a window is not asked for its windows")
+        suite.expect(Support.pidsAlwaysProhibited([(pid_t, Bool)]()).isEmpty, "no helpers, nothing to leave out")
+    }
+
+    private static func testStaleMinimizedClaim(_ suite: TestSuite) {
+        func stale(onScreen: Bool = false, hidden: Bool = false, ordered: Bool? = false, tagged: Bool? = false) -> Bool {
+            Support.minimizedClaimIsStale(isOnScreen: onScreen, isAppHidden: hidden,
+                                          isOrderedIn: { ordered }, hasMinimizedTag: { tagged })
+        }
+        suite.expect(stale(), "a closed window its app still calls minimized leaves the list")
+        suite.expect(!stale(tagged: true), "a window in the Dock stays")
+        suite.expect(!stale(onScreen: true) && !stale(hidden: true) && !stale(ordered: true),
+                     "so does a visible one, one of a hidden app and one that is still in order")
+        suite.expect(!stale(ordered: nil) && !stale(tagged: nil), "and any window macOS says nothing about")
+        var asked = 0
+        _ = Support.minimizedClaimIsStale(isOnScreen: true, isAppHidden: false,
+                                          isOrderedIn: { asked += 1; return false },
+                                          hasMinimizedTag: { asked += 1; return false })
+        suite.expect(asked == 0, "a window in sight costs no question")
+    }
+
+    private static func testLayoutAreaWindows(_ suite: TestSuite) {
+        suite.expect(Support.describesWindow(role: "AXWindow", bundleIdentifier: nil), "a window is a window")
+        suite.expect(Support.describesWindow(role: "AXLayoutArea", bundleIdentifier: "com.adobe.PremierePro.26"),
+                     "the project window of a video editor is one too")
+        for (role, app) in [("AXLayoutArea", "com.apple.Safari"), ("AXLayoutArea", nil),
+                            ("AXGroup", "com.adobe.PremierePro.26"), (nil, "com.adobe.PremierePro.26")] as [(String?, String?)] {
+            suite.expect(!Support.describesWindow(role: role, bundleIdentifier: app),
+                         "\(role ?? "nothing") of \(app ?? "an unknown app") is not")
+        }
+    }
+
+    private static func testOverlays(_ suite: TestSuite) {
+        let windows: [(id: CGWindowID, pid: pid_t)] = [(10, 1), (11, 1), (20, 2), (30, 3)]
+        suite.expect(Support.overlaysBesideAnotherWindow([11, 20], windows: windows) == [11],
+                     "a watermark leaves when its app has a real window, and a lone surface stays")
+        suite.expect(Support.overlaysBesideAnotherWindow([10, 11], windows: windows).isEmpty,
+                     "two overlays do not count as each other's window")
     }
 }
