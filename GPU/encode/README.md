@@ -392,8 +392,10 @@ source does it on your card.
   is loaded, and that `-vcnflooroff` is not in your boot-args. On macOS 14 or 15, an entry written by 1.2.0 or
   earlier has `MinKernel` 25.0.0 (Tahoe only) and OpenCore skips the kext: `efi-check` says "old entry", and
   `sudo ./install.sh --efi /Volumes/EFI` from 1.2.1 or later changes it to 23.0.0.
-- `off: AMDRadeonX6000HWLibs: _PEM_CWDDEPM_PMRequest is not the code this version was made for` (or `X6800`): this
-  macOS build changed the function the kext uses; it stays off. Versions before 1.5.7 say `build not validated`.
+- `off: Apple's AMD driver changed and this version does not know the new one`: this macOS build changed the function
+  the kext uses, named after that sentence; it stays off. Versions before 1.5.7 say `build not validated`.
+- `off: another plug-in is using the same part of Apple's AMD driver`: some other Lilu plug-in took the function named
+  after that sentence in a way that cannot be shared. Without that plug-in the kext works again.
 - `waiting for AMDRadeonX6000HWLibs or AMDRadeonX6800HWLibs` stays after boot: neither Navi 21 power library loaded,
   so the GPU is not a Navi 21 driven by macOS's AMD driver.
 - The service log is full of `task_for_pid failed ((os/kern) failure)` and nothing gets patched: SIP's Debugging

@@ -43,7 +43,8 @@ not changed.
   `AMDRadeonX6000HWLibs`, 5 of `AMDRadeonX6000`) by symbol, or by its code in macOS 14, whose
   HWLibs has none, and compares the whole code of each with what was read. A macOS update that
   leaves them alone changes nothing. If one instruction differs, the kext stays off and its
-  state names the function.
+  state says so and names the function. Another plug-in may route the same functions, before
+  or after it.
 
 ## Install
 

@@ -621,8 +621,8 @@ static void onHWLibsLoad(void*, KernelPatcher& patcher, size_t index,
   codecheck::Fault f =
       codecheck::find(patcher, index, address, size, code, found, &stripped);
   if (!f.ok()) {
-    static char text[160];
-    snprintf(text, sizeof(text), "off: %s: %s %s", code.image, f.symbol, f.why);
+    static char text[320];
+    codecheck::explain(text, sizeof(text), code, f);
     SYSLOG("vcnfloor", "%s", text);
     publishState(text);
     return;
@@ -633,9 +633,9 @@ static void onHWLibsLoad(void*, KernelPatcher& patcher, size_t index,
     KernelPatcher::RouteRequest requests[]{
         {symbol, kWrappers[k], orgPMRequest[k]},
     };
-    routed = patcher.routeMultiple(index, requests, address, size);
+    routed = patcher.routeMultipleLong(index, requests, address, size);
   } else {
-    // routeMultiple only takes symbols, so a stripped library uses the
+    // routeMultipleLong only takes symbols, so a stripped library uses the
     // address-based call Lilu marks deprecated.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"

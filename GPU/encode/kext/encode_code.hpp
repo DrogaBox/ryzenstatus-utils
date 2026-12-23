@@ -19,7 +19,8 @@ constexpr codecheck::Function kFloor6000Functions[]{
     {"_PEM_CWDDEPM_PMRequest", 0, 1},
 };
 constexpr codecheck::Form kFloor6000Forms[]{
-    {0x4c126d967d9f473cull, 0xc520b142, 1630, 16, 0, 36},
+    {0x4c126d967d9f473cull, 0xc520b142, 1630, 16, 0, 36,
+     {0x0c3a117669bc2bf9ull, 0x82d75a35aabe38aaull, 0xceebf04328a13d3dull}},
 };
 constexpr codecheck::Hole kFloor6000Holes[]{
     {49, 255}, {66, 255}, {268, 255}, {275, 255}, {352, 255}, {359, 255}, {407, 255}, {618, 255},
@@ -28,8 +29,10 @@ constexpr codecheck::Hole kFloor6000Holes[]{
     {1363, 255}, {1370, 255}, {1407, 255}, {1414, 255}, {1421, 255}, {1428, 255}, {1435, 255}, {1461, 255},
     {1498, 255}, {1503, 255}, {1546, 255}, {1593, 255},
 };
+constexpr uint8_t kFloor6000Routes[]{kPMRequest};
 constexpr codecheck::Table kFloor6000{
-    "AMDRadeonX6000HWLibs", kFloor6000Functions, kFloor6000Count, kFloor6000Forms, kFloor6000Holes, nullptr, 0};
+    "AMDRadeonX6000HWLibs", kFloor6000Functions, kFloor6000Count, kFloor6000Forms, kFloor6000Holes, nullptr, 0,
+    kFloor6000Routes, 1};
 
 // com.apple.kext.AMDRadeonX6800HWLibs: read in
 // == Floor6800 26.7.3 (25G342) 277B8059-8C8E-3A34-8B72-194AE937AAE1
@@ -42,7 +45,8 @@ constexpr codecheck::Function kFloor6800Functions[]{
     {"_PEM_CWDDEPM_PMRequest", 0, 1},
 };
 constexpr codecheck::Form kFloor6800Forms[]{
-    {0x0cfe93f6789314caull, 0xc520b142, 1630, 16, 0, 36},
+    {0x0cfe93f6789314caull, 0xc520b142, 1630, 16, 0, 36,
+     {0x0c3a117669bc2bf9ull, 0x82d75a35aabe38aaull, 0xceebf04328a13d3dull}},
 };
 constexpr codecheck::Hole kFloor6800Holes[]{
     {49, 255}, {66, 255}, {268, 255}, {275, 255}, {352, 255}, {359, 255}, {407, 255}, {618, 255},
@@ -51,7 +55,9 @@ constexpr codecheck::Hole kFloor6800Holes[]{
     {1363, 255}, {1370, 255}, {1407, 255}, {1414, 255}, {1421, 255}, {1428, 255}, {1435, 255}, {1461, 255},
     {1498, 255}, {1503, 255}, {1546, 255}, {1593, 255},
 };
+constexpr uint8_t kFloor6800Routes[]{kPMRequest};
 constexpr codecheck::Table kFloor6800{
-    "AMDRadeonX6800HWLibs", kFloor6800Functions, kFloor6000Count, kFloor6800Forms, kFloor6800Holes, nullptr, 0};
+    "AMDRadeonX6800HWLibs", kFloor6800Functions, kFloor6000Count, kFloor6800Forms, kFloor6800Holes, nullptr, 0,
+    kFloor6800Routes, 1};
 
 }  // namespace encodecode

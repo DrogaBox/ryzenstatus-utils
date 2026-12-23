@@ -43,8 +43,8 @@ A line such as `vcnav1_create: AMDRadeonVADriver2 build ... not validated` (AV1)
 **The encoding service stays off** on a build that is not listed for it and leaves Apple's
 encoder alone. Hardware encoding still works, at the speed it has without the fix. Its kext
 does not need the list: it stays on unless AMD changed the function it uses, and then its
-state says so (`off: AMDRadeonX6000HWLibs: _PEM_CWDDEPM_PMRequest is not the code this
-version was made for`).
+state says so (`off: Apple's AMD driver changed and this version does not know the new one`,
+with the library and the function after it).
 
 ### Before you update
 
@@ -286,7 +286,21 @@ These two have no list of macOS builds. When the driver loads they look for ever
 they call, hook or whose layout they rely on, and compare its whole code with the one that was
 read (`kextcheck/code_check.hpp`). The addresses the linker fills in are left out, because they
 move with every build; where such an address leads to another function of the list, it must lead
-there. Whatever does not match, the kext does nothing and its state names the function.
+there. Whatever does not match, the kext does nothing and its state says why, in one of two
+sentences:
+
+- `off: Apple's AMD driver changed and this version does not know the new one`;
+- `off: another plug-in is using the same part of Apple's AMD driver`.
+
+The library, the function and the detail follow in brackets. `install/jpeg.sh check` and
+`install/encoder.sh check` print the state as it is.
+
+Another Lilu plug-in may route a function of the list before or after them: Lilu writes a jump
+over its first bytes, and the check compares the rest and goes on. The second sentence is only
+for a function the kext has to route itself when the other plug-in left a short jump there,
+which Lilu answers with a panic. None of the plug-ins looked at (the kexts of this folder,
+WhateverGreen 1.7.2, RadeonSensor 0.3.3 and the usual ones from the same authors) uses a
+function of the lists.
 
 To know before an update whether they will work with it, give the new build's kernel collection
 to the same check:
@@ -296,7 +310,8 @@ kextcheck/build.sh
 kextcheck/build/check_build <SystemKernelExtensions.kc of the new build>
 ```
 
-Without a file it looks at this Mac's. If it says `the code it was made for` for every line,
+Without a file it looks at this Mac's, and with `--routed` it also loads the kexts beside each
+other, in both orders, and beside a plug-in that routed each function before. If it says `the code it was made for` for every line,
 nothing has to be done. If a function changed, read what changed in it, correct the kext if
 needed, and make the tables again with the builds that are to be supported. A function that was
 read in two shapes keeps both. The builds with symbols go first, because 14.8.9 ships the
@@ -314,8 +329,8 @@ for t in jpeg/kext/jpeg_code encode/kext/encode_code; do
 done
 ```
 
-A kext that starts to use one more function needs it in its `.txt` first. Do not list a
-function that another plug-in hooks: once hooked, its first bytes are not Apple's any more.
+A kext that starts to use one more function needs it in its `.txt` first, with `routed` at the
+end of the line if the kext routes it.
 
 `jpeg/kext/jpeg_layout.hpp` holds the offsets VCNJpeg reads inside the driver's objects; the
 functions that use those offsets are in its list. Only 26.7.3 ran on a GPU (RX 6800 XT). In `install/validated-builds.json`, `jpeg` is `true` or `"untested-on-gpu"` for

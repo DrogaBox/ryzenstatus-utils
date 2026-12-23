@@ -17,6 +17,7 @@ The spec has one line per item:
   image <Prefix> <bundle identifier>        what follows is in this kext
   image <Prefix> <bundle identifier> like <Prefix>    the same functions in another kext
   fn <enum name> <symbol>
+  fn <enum name> <symbol> routed            one that the kext routes itself
   data <function enum> <symbol> <bytes>     constants that this function reads
 
 Needs the Command Line Tools (clang and objdump). A function's code goes from its symbol to
@@ -27,6 +28,7 @@ import re, struct, subprocess, sys, tempfile, uuid
 
 START = bytes.fromhex("554889e5")
 PREFIX = 16
+JUMPS = (5, 6, 14)  # kJumps of code_check.hpp
 ELSEWHERE = 255
 MASK = (1 << 64) - 1
 
@@ -195,12 +197,17 @@ def read_spec(path):
         if words[0] == "namespace":
             space = words[1]
         elif words[0] == "image":
-            images.append(dict(prefix=words[1], bundle=words[2], fns=[], data=[], like=None))
+            images.append(dict(prefix=words[1], bundle=words[2], fns=[], data=[], routes=[], like=None))
             if len(words) > 3:
                 like = [i for i in images if i["prefix"] == words[4]][0]
-                images[-1].update(like=like["prefix"], fns=like["fns"], data=like["data"])
+                images[-1].update(like=like["prefix"], fns=like["fns"], data=like["data"],
+                                  routes=like["routes"])
         elif words[0] == "fn":
             images[-1]["fns"].append((words[1], words[2]))
+            if words[3:] == ["routed"]:
+                images[-1]["routes"].append(words[1])
+            elif words[3:]:
+                raise SystemExit("not understood in %s: %s" % (path, line))
         elif words[0] == "data":
             images[-1]["data"].append((words[1], words[2], int(words[3])))
         else:
@@ -286,8 +293,10 @@ def build_image(spec, builds):
         for code, holes, links in forms[i]:
             n = min([PREFIX, len(code)] + holes)
             h = fnv(code[:n])
-            forms_c.append("    {0x%016xull, 0x%08x, %d, %d, %d, %d}," % (
-                fnv(code), (h ^ (h >> 32)) & 0xFFFFFFFF, len(code), n, len(holes_c), len(holes)))
+            after = ["0x%016xull" % (fnv(code[:j]) if j <= len(code) else 0) for j in JUMPS]
+            forms_c.append("    {0x%016xull, 0x%08x, %d, %d, %d, %d,\n     {%s}}," % (
+                fnv(code), (h ^ (h >> 32)) & 0xFFFFFFFF, len(code), n, len(holes_c), len(holes),
+                ", ".join(after)))
             holes_c += ["{%d, %d}" % (at, to) for at, to in zip(holes, links)]
     o.append("constexpr codecheck::Function k%sFunctions[]{" % p)
     o += fns_c + ["};"]
@@ -300,8 +309,11 @@ def build_image(spec, builds):
         for sym, (i, h, at, size) in data.items():
             o.append('    {"%s", 0x%016xull, %d, %d, %d},' % (sym, h, size, at, i))
         o.append("};")
-    o.append("constexpr codecheck::Table k%s{\n    \"%s\", k%sFunctions, k%sCount, k%sForms, k%sHoles, %s, %d};"
-             % (p, spec["bundle"].split(".")[-1], p, names, p, p, "k%sData" % p if data else "nullptr", len(data)))
+    if spec["routes"]:
+        o.append("constexpr uint8_t k%sRoutes[]{%s};" % (p, ", ".join(spec["routes"])))
+    o.append("constexpr codecheck::Table k%s{\n    \"%s\", k%sFunctions, k%sCount, k%sForms, k%sHoles, %s, %d,\n    %s, %d};"
+             % (p, spec["bundle"].split(".")[-1], p, names, p, p, "k%sData" % p if data else "nullptr", len(data),
+                "k%sRoutes" % p if spec["routes"] else "nullptr", len(spec["routes"])))
     print("%s: %d functions, %d bytes of code, %d forms, %d addresses left out" % (
         spec["bundle"], len(fns), sum(len(f[0]) for i in forms for f in i), len(forms_c), len(holes_c)))
     return o

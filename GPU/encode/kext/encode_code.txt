@@ -4,6 +4,6 @@
 namespace encodecode
 
 image Floor6000 com.apple.kext.AMDRadeonX6000HWLibs
-fn kPMRequest _PEM_CWDDEPM_PMRequest
+fn kPMRequest _PEM_CWDDEPM_PMRequest routed
 
 image Floor6800 com.apple.kext.AMDRadeonX6800HWLibs like Floor6000

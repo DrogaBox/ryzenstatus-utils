@@ -299,6 +299,8 @@ if [[ -f $SKC && -x kextcheck/build/check_build ]]; then
   if kextcheck/build/check_build $SKC > decode/build/tests/thisdriver.txt; then
     check "both kexts know this Mac's driver by its code, with symbols and without" \
       kextcheck/build/check_build --strip $SKC
+    check "they load in any order, and beside a plug-in that routes the same functions" \
+      kextcheck/build/check_build --routed $SKC
   elif install/check_lists.sh | grep -q "made from .*$(/usr/bin/sw_vers -buildVersion)"; then
     this_driver() { cat decode/build/tests/thisdriver.txt; return 1; }
     check "both kexts know this Mac's driver by its code" this_driver

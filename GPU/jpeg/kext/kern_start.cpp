@@ -15,7 +15,8 @@
 //     kextcheck/gen_table.py). The macOS build is not looked at: an update that
 //     leaves these functions alone changes nothing, and one that touches a
 //     single instruction of them turns the plug-in off. Anything different: it
-//     does nothing, and its state says which function.
+//     does nothing, and its state says which function. A function that another
+//     Lilu plug-in routed first still counts as the known one.
 //
 //  2. It routes AmdTtlServices::startMMEngineQueues(), where the driver creates
 //     its VCN queues while it starts. After the original it creates the JPEG
@@ -878,8 +879,8 @@ static bool codeKnown(KernelPatcher& patcher, size_t index,
   codecheck::Fault f =
       codecheck::find(patcher, index, address, size, table, found, stripped);
   if (f.ok()) return true;
-  static char text[200];
-  snprintf(text, sizeof(text), "off: %s: %s %s", table.image, f.symbol, f.why);
+  static char text[320];
+  codecheck::explain(text, sizeof(text), table, f);
   say("%s", text);
   publish(text);
   gRefused = true;
@@ -906,7 +907,7 @@ static void onX6000Load(KernelPatcher& patcher, size_t index,
   gPowerResolved = true;
   KernelPatcher::RouteRequest requests[]{
       {kX6000Functions[kVideoSendPM].symbol, wrapVideoPM, orgVideoPM}};
-  if (patcher.routeMultiple(index, requests, address, size) &&
+  if (patcher.routeMultipleLong(index, requests, address, size) &&
       orgVideoPM != nullptr) {
     gDoorRouted = true;
   } else {
@@ -948,9 +949,9 @@ static void onHWLibsLoad(KernelPatcher& patcher, size_t index,
         {kHWLibsFunctions[kStartMM].symbol, wrapStartMM, orgStartMM},
         {kHWLibsFunctions[kStopMM].symbol, wrapStopMM, orgStopMM},
     };
-    routed = patcher.routeMultiple(index, requests, address, size);
+    routed = patcher.routeMultipleLong(index, requests, address, size);
   } else {
-    // routeMultiple only takes symbols, so a stripped library uses the
+    // routeMultipleLong only takes symbols, so a stripped library uses the
     // address-based call Lilu marks deprecated (as GPU/encode does).
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"

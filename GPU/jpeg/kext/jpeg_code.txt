@@ -4,8 +4,8 @@ namespace jpegcode
 
 image HWLibs com.apple.kext.AMDRadeonX6000HWLibs
 # hooked
-fn kStartMM __ZN14AmdTtlServices19startMMEngineQueuesEv
-fn kStopMM __ZN14AmdTtlServices18stopMMEngineQueuesEv
+fn kStartMM __ZN14AmdTtlServices19startMMEngineQueuesEv routed
+fn kStopMM __ZN14AmdTtlServices18stopMMEngineQueuesEv routed
 # called
 fn kCreateEngine __ZN14AmdTtlServices12createEngineE19AMD_SWIP_QUEUE_TYPEjP21_TtlCreateEngineInput
 fn kNotifyEngine __ZN14AmdTtlServices12notifyEngineE19AMD_SWIP_QUEUE_TYPEj20AMD_TTL_ENGINE_EVENT
@@ -59,7 +59,7 @@ data kCreateEngine __ZZN14AmdTtlServices16getTtlEngineTypeE19AMD_SWIP_QUEUE_TYPE
 
 image X6000 com.apple.kext.AMDRadeonX6000
 fn kSendPMCommand __ZN37AMDRadeonX6000_AMDGraphicsAccelerator13sendPMCommandEPv
-fn kVideoSendPM __ZN35AMDRadeonX6000_AMDAccelVideoContext13sendPMCommandEPvS0_yPy
+fn kVideoSendPM __ZN35AMDRadeonX6000_AMDAccelVideoContext13sendPMCommandEPvS0_yPy routed
 # how Apple asks PowerPlay for a video session, and how it reads the GART TTL left free
 fn kSetClocks __ZN33AMDRadeonX6000_AMDAccelVCNContext9setClocksEv
 fn kNotifyPMContext __ZN35AMDRadeonX6000_AMDAccelVideoContext15notifyPMContextE21_CWDDEPM_SCHEDULER_IDjyjj
