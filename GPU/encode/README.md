@@ -174,21 +174,28 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
 
 ## When the video engine hangs
 
-From 1.5.7 the kext starts the video engine again after it hangs. macOS notices a hang by itself: it gives up a video job
-that makes no progress for some seconds, and Apple's driver stops the queue the job was in. But nothing ever starts that
-queue again, so from then on video decoding or encoding fails, or waits for seconds each time, until every program that
-was using it has quit. The kext lets Apple's driver do its part, stops the other queues of that engine the same way, which
-is what cuts its power, and starts again all that were running. The program whose video hung the engine loses that video.
-The work of the others is sent again.
+macOS notices a hang by itself: it gives up a video job that makes no progress for some seconds, Apple's driver stops the
+queue the job was in and sends the work again, with the jobs of the program that hung marked as empty. But the video part
+of the driver throws an empty job away without saying that it is done, and nothing ever starts the queue again. So the
+same job hangs again a few seconds later, and again. While that lasts the desktop waits too, and after some minutes the
+Mac restarts by itself. That happened on an RX 6800 XT on 2026-12-23, without this version: 51 resets in six minutes for
+one job.
 
-It is on by itself and does nothing until Apple's driver reports a hang. It stops trying after three hangs with less than
-ten minutes between them, after ten since the Mac started, or once the engine did not come back, and then everything is
-as it was before. `-vcnrecoveroff` in boot-args turns off only this.
+From 1.5.7 the kext finishes those empty jobs, so the second round does not happen. It also stops the other queues of the
+engine, which is what cuts its power, and starts again all that were running. The program whose video hung the engine
+loses that video, and the work of the others is sent again.
+
+If the engine does not come back, or at the fourth hang with less than ten minutes between them, or the eleventh since the
+Mac started, the kext switches video off until the Mac restarts. Jobs on that engine are over at once without reaching the
+card, so nothing waits for them, and a program that asks for hardware video is told that there is none. Many of them go on
+with the processor. The rest of the card keeps working.
+
+It is on by itself and does nothing until Apple's driver reports a hang. `-vcnrecoveroff` in boot-args turns off only this.
 
 It has not been tried on a real hang, because that would mean hanging a card on purpose. What was run is its code on a
-made-up video engine with Apple's own driver functions, and there the engine comes back, nothing is lost and nothing runs
-twice. A real card may still do something else. If it happens to you, `./doctor.sh` says how many hangs there were, when
-the last one was and how it ended; please send that.
+made-up video engine with Apple's own driver functions, with that same hang: Apple's driver alone goes on for ever, and
+with the kext it is over after the first reset. A real card may still do something else. If it happens to you, `./doctor.sh`
+says how many hangs there were, when the last one was and how it ended; please send that.
 
 ## Low-latency H.264 for chosen apps (llrc)
 

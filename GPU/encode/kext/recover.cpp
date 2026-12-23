@@ -1,24 +1,33 @@
 //
-//  recover.cpp - hooks the two functions behind the recovery of a hung video
+//  recover.cpp - hooks the functions behind the recovery of a hung video
 //  engine (recover_logic.hpp, which tells what is done and why):
 //
 //    AMDRadeonX6000, AMDHWEngine::reset      the accelerator resets a ring that
 //                                            IOAcceleratorFamily2 found hung
 //    AMDRadeonX6000HWLibs or X6800HWLibs,    where that goes for the hardware's
 //    TtlRtsResetEngine                       part, on the same thread
+//    AMDRadeonX6000, AMDVCN2DecChannel and   the last step of every video job
+//    AMDVCN2EncChannel::commitIndirectCommandBuffer
+//    AMDRadeonX6000,                         a program opens the video engine
+//    AMDAccelVideoContext::contextStart
 //
 //  The second only does more than Apple's function while the first is on the
-//  stack, so without both, or in a reset that comes from anywhere else, the
-//  driver does what it always did. Each library is only touched while the
+//  stack, so in a reset that comes from anywhere else the driver does what it
+//  always did. The next two are not called by the graphics, and a video job that
+//  is not empty costs two reads. Each library is only touched while the
 //  functions this relies on are the ones that were read (recover_code.txt).
+//  With the hardware library unknown, a hung engine cannot be started again and
+//  is switched off.
 //
 //  It cannot be proved on a card without hanging one on purpose, which was
 //  not done: tests/recover_test.cpp runs it on a made-up engine.
 //
 //  What it did is in the property "VCNRecovery" of IOResources (ioreg -rd1 -c
 //  IOResources -k VCNRecovery): State, Hangs (video rings that Apple's driver
-//  reset), Restarts, Failed, and of the last one LastTime (seconds since 1970),
-//  LastEngine (0 or 1) and LastResult. And one line in the log each time.
+//  reset), Restarts, SwitchedOff (0 or 1: no video on the card until the Mac
+//  restarts), Refused (how many times a program was told so), and of the last
+//  hang LastTime (seconds since 1970), LastEngine (0 or 1) and LastResult. And
+//  one line in the log each time.
 //
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wshadow"
@@ -64,20 +73,26 @@ static vr::Library gLibrary[kLibraries]{};
 static vr::EngineReset orgEngineReset = nullptr;
 static vr::Passes gPasses;
 static vr::Engines gEngines;
+static vr::SwitchedOff gOff;
+static vr::Commit orgCommit[2]{};  // decode, encode
+static vr::Poll gPoll = nullptr;
+using VideoOpen = bool (*)(void* context);
+static VideoOpen orgVideoOpen = nullptr;
 
 // What VCNRecovery shows. The lock guards all of it: two cards can be in a
 // reset at once, and the drivers load on another thread.
 static IOLock* gLock = nullptr;
 static bool gLibraryIn = false, gAccelIn = false;
 static char gState[320] = "";
-static uint32_t gHangs = 0, gRestarts = 0, gFailed = 0;
+static uint32_t gHangs = 0, gRestarts = 0, gRefused = 0;
+static bool gSwitchedOff = false;
 static uint32_t gLastEngine = 0;
 static uint64_t gLastTime = 0;
 static const char* gLastResult = nullptr;
 
 static void publishLocked() {
   IOService* res = IOService::getResourceService();
-  OSDictionary* d = OSDictionary::withCapacity(7);
+  OSDictionary* d = OSDictionary::withCapacity(8);
   if (res == nullptr || d == nullptr) {
     OSSafeReleaseNULL(d);
     return;
@@ -95,7 +110,8 @@ static void publishLocked() {
   str("State", gState);
   num("Hangs", gHangs);
   num("Restarts", gRestarts);
-  num("Failed", gFailed);
+  num("SwitchedOff", gSwitchedOff);
+  num("Refused", gRefused);
   if (gLastResult != nullptr) {
     num("LastTime", gLastTime);
     num("LastEngine", gLastEngine);
@@ -112,7 +128,13 @@ static void record(uint32_t engine, const vr::Report& r) {
   IOLockLock(gLock);
   gHangs++;
   if (r.outcome == vr::Outcome::Restarted) gRestarts++;
-  if (r.outcome == vr::Outcome::Failed) gFailed++;
+  if (r.outcome == vr::Outcome::Off) {
+    gSwitchedOff = true;
+    snprintf(gState, sizeof(gState),
+             "video is off until the Mac restarts: the video engine hung and "
+             "%s",
+             r.why);
+  }
   gLastEngine = engine;
   gLastTime = seconds;
   gLastResult = r.outcome == vr::Outcome::Restarted ? "restarted" : r.why;
@@ -127,8 +149,9 @@ static void record(uint32_t engine, const vr::Report& r) {
   else
     SYSLOG("vcnfloor", "video engine %u hung (%u since the start): %s: %s",
            engine, hangs,
-           r.outcome == vr::Outcome::Failed ? "not restarted"
-                                            : "left to Apple's driver",
+           r.outcome == vr::Outcome::Off
+               ? "switched off until the Mac restarts"
+               : "not restarted",
            r.why);
 }
 
@@ -147,11 +170,29 @@ static_assert(arrsize(kWrappers) == kLibraries, "one wrapper per library");
 
 static bool wrapEngineReset(void* engine, uint32_t ring, uint32_t* mask) {
   vr::Report report;
-  bool done = vr::resetEngine(orgEngineReset, gPasses, current_thread(), engine,
-                              ring, mask, report);
+  bool done = vr::resetEngine(orgEngineReset, gPasses, gOff, current_thread(),
+                              engine, ring, mask, report);
   if (report.outcome != vr::Outcome::None)
     record(vr::rd<uint32_t>(engine, vr::kEngineType) - vr::kVcn0, report);
   return done;
+}
+
+template <size_t Ring>
+static uint32_t wrapCommit(void* channel, void* job) {
+  return vr::commit(orgCommit[Ring], gPoll, gOff, channel, job,
+                    [] { IOSleep(1); });
+}
+
+// Apple's own function can answer false too: the program is told that it gets
+// no video engine, and the context is let go.
+static bool wrapVideoOpen(void* context) {
+  if (__atomic_load_n(&gOff.any, __ATOMIC_ACQUIRE) == 0)
+    return orgVideoOpen(context);
+  IOLockLock(gLock);
+  gRefused++;
+  publishLocked();
+  IOLockUnlock(gLock);
+  return false;
 }
 
 // ---- the drivers ----
@@ -182,6 +223,7 @@ static void hooked(bool done, bool& in) {
     if (!in) show("off: Apple's AMD driver could not be hooked");
     return;
   }
+  if (gSwitchedOff) return;
   in = true;
   if (gLibraryIn && gAccelIn) {
     SYSLOG("vcnfloor", "a hung video engine will be restarted");
@@ -225,11 +267,19 @@ static void onAccelLoad(void*, KernelPatcher& patcher, size_t index,
   if (!known(patcher, index, address, size, rc::kAccel, found, &stripped,
              false))
     return;
-  hooked(codecheck::route(patcher, index, address, size,
-                          rc::kAccel.functions[rc::kEngineReset],
-                          found[rc::kEngineReset], stripped,
-                          reinterpret_cast<mach_vm_address_t>(wrapEngineReset),
-                          reinterpret_cast<mach_vm_address_t&>(orgEngineReset)),
+  auto route = [&](size_t fn, auto hook, auto& original) {
+    return codecheck::route(patcher, index, address, size,
+                            rc::kAccel.functions[fn], found[fn], stripped,
+                            reinterpret_cast<mach_vm_address_t>(hook),
+                            reinterpret_cast<mach_vm_address_t&>(original));
+  };
+  gPoll = reinterpret_cast<vr::Poll>(
+      reinterpret_cast<uintptr_t>(found[rc::kPoll]));
+  // In this order: each one is safe without those after it.
+  hooked(route(rc::kDecodeCommit, wrapCommit<0>, orgCommit[0]) &&
+             route(rc::kEncodeCommit, wrapCommit<1>, orgCommit[1]) &&
+             route(rc::kVideoOpen, wrapVideoOpen, orgVideoOpen) &&
+             route(rc::kEngineReset, wrapEngineReset, orgEngineReset),
          gAccelIn);
 }
 

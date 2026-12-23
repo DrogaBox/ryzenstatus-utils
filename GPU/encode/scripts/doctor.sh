@@ -37,8 +37,10 @@ if [[ -n $kv ]]; then
     say "  Restart of a hung video engine: $rec"
     hangs=$(hang Hangs)
     if [[ $hangs == <1-> ]]; then
-      say "    hangs since the Mac started: $hangs, restarted $(hang Restarts), did not come back $(hang Failed)"
+      say "    hangs since the Mac started: $hangs, restarted $(hang Restarts)"
       say "    the last one, $(date -r $(hang LastTime) '+%Y-%m-%d %H:%M'), engine $(hang LastEngine): $(hang LastResult)"
+      refused=$(hang Refused)
+      [[ $refused == <1-> ]] && say "    programs told that there is no video on the card: $refused"
     fi
   fi
 else

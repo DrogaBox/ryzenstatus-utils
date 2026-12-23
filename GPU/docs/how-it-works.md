@@ -383,31 +383,40 @@ When a video job makes no progress for seconds, `IOAcceleratorFamily2` declares 
 and `AMDRadeonX6000` calls `AMDHWEngine::reset` for the ring. That goes through
 `TtlRtsResetEngine` of the HWLibs to `vcn_queue_reset`, which stops the queue without waiting for
 it and powers the engine down if it was the last one. The accelerator then sends the unfinished
-work again, without the culprit's, to a queue that nobody has started: it only starts one when
-the first program opens it, and this one is still open. So the work hangs again, and the engine
-is dead for everybody until all of them have closed it.
+work again (`AMDAccelChannel::replayBuffers`), with the jobs of the program that hung marked as
+empty. Two things go wrong there. Nobody starts the queue again: the accelerator only does it when
+the first program opens it, and this one is still open. And `commitIndirectCommandBuffer` of the
+video channels skips an empty job whole, where the one of the copy engine still sends the mark
+that says it is done. So the empty job never ends, is declared hung and goes round again. The
+desktop waits in each round, until the watchdog stops the Mac. The 20 reports of a hang on
+2026-12-23 show it: the same job, a new number for each of 51 resets, and the read and write
+pointers of the ring at 0 in all but the first.
 
-VCNEncodeFloor routes `AMDHWEngine::reset` and `TtlRtsResetEngine` (`encode/kext/recover.cpp`).
-Inside that call, and only after Apple's part worked, it resets the other queues of the engine with the same `vcn_queue_reset`, so
-that the engine loses its power, and starts all that were running with `vcn_start_queue`, the
-function Apple starts them with. Then it adds their channels to the accelerator's answer, which
-sends their work again as well. Linux also resets a hung VCN 3 as a whole. The JPEG block has its
-own power and is not touched.
+VCNEncodeFloor routes that last step of the video channels, `AMDHWEngine::reset`,
+`TtlRtsResetEngine` and `AMDAccelVideoContext::contextStart` (`encode/kext/recover.cpp`). An empty
+job is finished when its turn comes, by writing its number where the engine would have, which is
+what `AMDHWChannel::reset` does. Inside the reset, once Apple's part worked, the kext resets the
+other queues of the engine with the same `vcn_queue_reset`, so that the engine loses its power,
+and starts all that were running with `vcn_start_queue`, the function Apple starts them with. Then
+it adds their channels to the accelerator's answer, which sends their work again as well. Linux
+also resets a hung VCN 3 as a whole. The JPEG block has its own power and is not touched.
 
 After a start the ring begins at 0, in the hardware and in the driver's only copy, the queue's
 next frame. Apple's start of an encode ring clears that copy only when the ring was off
 altogether, so the kext clears it. The accelerator calls the reset with its lock held, the one it
 also starts, stops and feeds the queues under, and on the thread that sends the work again, so
-nothing else is in the engine meanwhile. A page fault is left to Apple's driver, which repairs it
-without a restart.
+nothing else is in the engine meanwhile. A page fault that Apple's driver knows about is left to
+it, because it repairs it without a restart, and counts as a hang.
 
-An engine or a queue that is not exactly the one that was read is left alone, and so is one that
-hangs too often (`encode/kext/recover_logic.hpp` has the rules and the reasons). An engine that
-does not start again is left stopped, as Apple's driver leaves it, and is not tried again. The
-state, the counters and the last result are the `VCNRecovery` property of `IOResources`, and each
-hang leaves one line in the log. `encode/tests/recover_test.cpp` runs all of it on a made-up
-engine, with a made-up driver and with Apple's own functions out of the KDK. It has never met a
-real hang.
+An engine that does not start again, that hangs too often (`encode/kext/recover_logic.hpp` has the
+numbers), that Apple's driver cannot stop, or that is not exactly the one that was read, is
+switched off until the Mac restarts. Its channels finish every job at once and send nothing, and
+no program gets a new video context. When Apple's driver cannot stop an engine, it closes the
+whole card to every program; the kext answers that the reset worked and switches off that engine
+alone. The state, the counters and the last result are the `VCNRecovery` property of
+`IOResources`, and each hang leaves one line in the log. `encode/tests/recover_test.cpp` runs all
+of it on a made-up engine, with a made-up driver and with Apple's own functions out of the KDK. It
+has never met a real hang.
 
 ### vcnencodefix: the service
 

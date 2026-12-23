@@ -10,19 +10,34 @@
 //  ring, which goes through TtlRtsResetEngine of the hardware library to its
 //  vcn_queue_reset. That one stops the queue without waiting for it, and powers
 //  the engine down if no other queue of it was running. Then the accelerator
-//  sends the unfinished work again, except the program's that hung. But nobody
-//  starts the queue again: the work goes to a stopped one, hangs, and the video
-//  engine is dead for every program that had it open, until all of them have
-//  closed it.
+//  sends the unfinished work again, with the jobs of the program that hung
+//  marked as empty, and two things go wrong:
+//    - nobody starts the queue again. The work of the others goes to a stopped
+//      one and hangs;
+//    - a channel of the graphics or of the copies sends an empty job as a bare
+//      "finished" mark. The video channels skip it whole
+//      (commitIndirectCommandBuffer), so it never ends: after some seconds it
+//      is declared hung, reset and sent empty again, for ever. Everything waits
+//      for each round, the desktop too, until the watchdog stops the Mac. That
+//      is what 20 reports of 23 December 2026 show: 51 resets in six minutes of
+//      the same job, with the ring's pointers at 0.
 //
-//  What is added here, only inside that call, once Apple's code has done its
-//  part: the other queues of the same engine are stopped the same way, so the
+//  What is added here. An empty video job is finished in its turn (commit), the
+//  way Apple's AMDHWChannel::reset does it: its number is written where the
+//  engine would have. And inside the reset, once Apple's code has done its
+//  part, the other queues of the same engine are stopped the same way, so the
 //  engine powers down whole, which is what frees a hung VCN (Linux does the
 //  same with every ring), and then all that were running are started, with the
 //  function Apple starts them with. Both functions are what the driver runs at
 //  each sleep and at the first and the last use of the engine. The accelerator
 //  is then told that the other channels lost their work too, so that it sends
 //  it again as it does with the first.
+//
+//  And it ends. An engine that does not start, that hangs again and again, or
+//  that is not the one that was read, is switched off until the Mac restarts:
+//  its channels finish every job at once without sending it, so nothing waits
+//  for them and nothing is declared hung again, and no program can open the
+//  video engine any more (open), so that it uses the processor or fails.
 //
 //  The place in the ring. The hardware's read and write pointers go back to 0
 //  at a start, and the only copy the driver keeps is the queue's frame number.
@@ -36,8 +51,8 @@
 //  and there is nothing to lock here. Two cards can be in it at once: what is
 //  known about an engine is kept apart, by its context.
 //
-//  Anything that is not exactly the engine that was read is left as Apple's
-//  driver leaves it.
+//  A job is sent, and finished here, on the thread that sends it, under the
+//  scheduler's sleeping lock. Apple's interrupt does the same steps without it.
 //
 #pragma once
 #include <stddef.h>
@@ -107,9 +122,9 @@ struct Library {
 
 // ---- how often ----
 // A film that hangs the engine at every try must not keep the accelerator
-// busy with restarts: three hangs with less than ten minutes between them, or
-// ten since the Mac started, and the rest is left to Apple's driver alone. An
-// engine that did not come back is not tried again.
+// busy with restarts: at the fourth hang with less than ten minutes between
+// them, or the eleventh since the Mac started, the engine is switched off. An
+// engine that did not come back is switched off at once.
 constexpr uint32_t kMostInARow = 3;
 constexpr uint32_t kMost = 10;
 constexpr uint64_t kForgetMs = 10 * 60 * 1000;
@@ -133,14 +148,20 @@ inline const char* hang(Limits& l, uint64_t now) {
 enum class Outcome : uint8_t {
   None,       // no video queue was reset
   Restarted,  // the engine works again
-  Failed,     // it did not start
-  Left,       // only Apple's part was done; why says the reason
+  Repaired,   // Apple's driver did it by itself (a bad address)
+  Off,        // it stays off until the Mac restarts; why says the reason
+};
+// What is switched off with it.
+enum class Reach : uint8_t {
+  Queue,   // the hung one: the others were not touched
+  Engine,  // all of them were stopped
 };
 struct Report {
   Outcome outcome = Outcome::None;
   const char* why = "";
   uint32_t queues = 0;  // started again
   bool resend = false;  // the engine's other channels lost their work
+  Reach reach = Reach::Queue;
 };
 
 constexpr const char* kUnknown = "this version does not know this video engine";
@@ -187,39 +208,55 @@ inline const char* studied(const Library& lib, void* ctx, void* queue,
   return nullptr;
 }
 
+// Stops what still runs of `r`, as Apple's driver stops the hung one.
+inline void stopAll(const Library& lib, void* ctx, const Running& r) {
+  for (size_t i = 0; i < r.count; i++)
+    if ((rd<uint32_t>(r.queue[i], 0) & kQueueStarted) != 0)
+      lib.reset(ctx, r.queue[i]);
+}
+
 // A video queue that hung. `apple` does the driver's part, and what it answers
 // is the answer, always.
 template <typename Apple>
 inline uint32_t reset(const Library& lib, void* ctx, void* queue, Limits& l,
                       uint64_t now, Report& report, Apple apple) {
   Running run;
-  report = {Outcome::Left, studied(lib, ctx, queue, run), 0, false};
+  report = {Outcome::Off, studied(lib, ctx, queue, run), 0, false,
+            Reach::Queue};
   bool known = report.why == nullptr;
   bool fault = known && (rd<uint32_t>(queue, 0) & kQueuePageFault) != 0;
   if (known) report.why = hang(l, now);
   uint32_t result = apple();
-  if (!known) return result;
   if (result != 0) {
     report.why = "Apple's driver could not stop it";
     return result;
   }
+  if (!known) return result;
+  l.inARow++;
+  l.total++;
   if (fault) {
     // A bad address, not a hang: Apple's part waits for the engine to report
     // it and starts the ring again by itself, without the frame number when
     // it is an encode ring.
-    report.why = "Apple's driver repaired it (a bad address)";
-    if ((rd<uint32_t>(queue, 0) & kQueuePageFault) == 0)
-      wr<uint32_t>(queue, kQueueFrame, 0);
-    else
+    if ((rd<uint32_t>(queue, 0) & kQueuePageFault) != 0) {
       report.why = "Apple's driver could not repair a bad address";
+      return result;
+    }
+    if (report.why == nullptr) {
+      wr<uint32_t>(queue, kQueueFrame, 0);
+      report.outcome = Outcome::Repaired;
+      report.why = "Apple's driver repaired it (a bad address)";
+      return result;
+    }
+  }
+  void* engine = rd<void*>(ctx, kCtxEngine);
+  report.reach = Reach::Engine;
+  if (report.why != nullptr) {
+    stopAll(lib, ctx, run);
     return result;
   }
-  if (report.why != nullptr) return result;
-  l.inARow++;
-  l.total++;
   for (size_t i = 0; i < run.count; i++)
     if (run.queue[i] != queue) lib.reset(ctx, run.queue[i]);
-  void* engine = rd<void*>(ctx, kCtxEngine);
   bool off = (rd<uint32_t>(engine, 0) & kEngineUp) == 0;
   bool up = true;
   for (size_t i = 0; i < run.count && up; i++) {
@@ -230,14 +267,18 @@ inline uint32_t reset(const Library& lib, void* ctx, void* queue, Limits& l,
     if (up) {
       wr<uint32_t>(q, kQueueFrame, 0);
       report.queues++;
-    } else {
-      lib.reset(ctx, q);  // Apple's start marks it as running all the same
     }
   }
-  report.resend = up;
-  report.outcome = off && up ? Outcome::Restarted : Outcome::Failed;
+  if (off && up) {
+    report.outcome = Outcome::Restarted;
+    report.resend = true;
+    return result;
+  }
+  // Apple's start marks a queue as running even when its engine did not start.
+  stopAll(lib, ctx, run);
+  report.queues = 0;
   report.why = off ? "it did not start" : "it did not power down";
-  if (report.outcome == Outcome::Failed) l.ended = true;
+  l.ended = true;
   return result;
 }
 
@@ -246,21 +287,93 @@ constexpr size_t kEngineType = 12;
 constexpr uint32_t kVcn0 = 8, kVcn1 = 9;
 constexpr size_t kEngineRings = 72;  // how many rings it has
 constexpr size_t kMostRings = 14;
+constexpr size_t kEngineRing = 80;
 constexpr size_t kEngineChannels = 192;
+constexpr size_t kRingEnable = 304;    // of its virtual functions
 constexpr size_t kChannelIndex = 288;  // of its virtual functions
 
-// The channels of an engine, as the bits AMDHWEngine::reset answers with.
+// A channel, and those of an engine, as the bits AMDHWEngine::reset answers
+// with.
+inline uint32_t bitOf(void* channel) {
+  auto index = rd<uint32_t (*)(void*)>(rd<void*>(channel, 0), kChannelIndex);
+  uint32_t bit = index(channel);
+  return bit < 32 ? 1u << bit : 0;
+}
 inline uint32_t channelsOf(void* engine) {
   uint32_t bits = 0;
   uint32_t rings = rd<uint32_t>(engine, kEngineRings);
   for (size_t i = 0; i < rings && i < kMostRings; i++) {
     void* channel = rd<void*>(engine, kEngineChannels + i * sizeof(void*));
-    if (channel == nullptr) continue;
-    auto index = rd<uint32_t (*)(void*)>(rd<void*>(channel, 0), kChannelIndex);
-    uint32_t bit = index(channel);
-    if (bit < 32) bits |= 1u << bit;
+    if (channel != nullptr) bits |= bitOf(channel);
   }
   return bits;
+}
+
+// ---- the jobs ----
+constexpr size_t kChannelStamp = 192;  // where the engine writes the number of
+                                       // the job it finished
+constexpr size_t kJobFlags = 0;
+constexpr uint8_t kJobEmpty = 2;
+constexpr size_t kJobNumber = 24;
+constexpr uint32_t kTurnMs = 200;  // how long an empty job waits for its turn
+
+// The channels that are switched off. They only grow.
+struct SwitchedOff {
+  static constexpr size_t kMany = 16;
+  const void* channel[kMany]{};
+  uint32_t any = 0;
+  bool has(const void* c) const {
+    if (__atomic_load_n(&any, __ATOMIC_ACQUIRE) == 0) return false;
+    for (const void* const& o : channel)
+      if (__atomic_load_n(&o, __ATOMIC_ACQUIRE) == c) return true;
+    return false;
+  }
+  void add(const void* c) {
+    for (const void*& o : channel) {
+      const void* was = nullptr;
+      if (__atomic_compare_exchange_n(&o, &was, c, false, __ATOMIC_ACQ_REL,
+                                      __ATOMIC_ACQUIRE) ||
+          was == c)
+        break;
+    }
+    __atomic_store_n(&any, 1u, __ATOMIC_RELEASE);
+  }
+};
+
+// The hook of commitIndirectCommandBuffer of the video channels, the last step
+// of every video job: Apple's writes the frame in the ring, and does nothing
+// when the job is empty. `poll` is how the driver looks at what is done,
+// `sleep` waits 1 ms.
+using Commit = uint32_t (*)(void* channel, void* job);
+using Poll = bool (*)(void* channel);
+template <typename Sleep>
+inline uint32_t commit(Commit apple, Poll poll, const SwitchedOff& off,
+                       void* channel, void* job, Sleep sleep) {
+  if (job == nullptr) return apple(channel, job);
+  bool isOff = off.has(channel);
+  if (!isOff && (rd<uint8_t>(job, kJobFlags) & kJobEmpty) == 0)
+    return apple(channel, job);
+  uint32_t number = rd<uint32_t>(job, kJobNumber);
+  if (!isOff) {
+    uint32_t sent = apple(channel, job);
+    if (sent != number) return sent;
+  }
+  auto stamp = rd<uint32_t*>(channel, kChannelStamp);
+  if (stamp == nullptr) return number;
+  auto left = [&] {
+    return static_cast<int32_t>(number -
+                                __atomic_load_n(stamp, __ATOMIC_ACQUIRE));
+  };
+  // What another program sent before it may still be running. If it hangs, the
+  // driver finds out by itself, and this job is sent empty again.
+  if (!isOff)
+    for (uint32_t ms = 0; left() > 1; ms++) {
+      if (ms == kTurnMs) return number;
+      sleep();
+    }
+  if (left() > 0) __atomic_store_n(stamp, number, __ATOMIC_SEQ_CST);
+  poll(channel);
+  return number;
 }
 
 // The resets that are going on, by the thread that makes them: how the hook in
@@ -294,11 +407,12 @@ struct Passes {
 };
 
 // The hook of AMDHWEngine::reset. `mask` is where it answers with the channels
-// that lost their work.
+// that lost their work. An answer of false would close the whole card to every
+// program, so an engine that is switched off counts as reset.
 using EngineReset = bool (*)(void* engine, uint32_t ring, uint32_t* mask);
-inline bool resetEngine(EngineReset apple, Passes& passes, const void* thread,
-                        void* engine, uint32_t ring, uint32_t* mask,
-                        Report& report) {
+inline bool resetEngine(EngineReset apple, Passes& passes, SwitchedOff& off,
+                        const void* thread, void* engine, uint32_t ring,
+                        uint32_t* mask, Report& report) {
   uint32_t type = rd<uint32_t>(engine, kEngineType);
   Passes::Pass* pass =
       type == kVcn0 || type == kVcn1 ? passes.enter(thread) : nullptr;
@@ -306,6 +420,25 @@ inline bool resetEngine(EngineReset apple, Passes& passes, const void* thread,
   bool done = apple(engine, ring, mask);
   report = pass->report;
   Passes::leave(pass);
+  // Reset without the hook in the hardware library: that one is not known.
+  if ((!done || *mask != 0) && report.outcome == Outcome::None)
+    report = {Outcome::Off, kUnknown, 0, false, Reach::Queue};
+  if (report.outcome == Outcome::Off) {
+    uint32_t rings = rd<uint32_t>(engine, kEngineRings);
+    for (uint32_t i = 0; i < rings && i < kMostRings; i++) {
+      if (i != ring && report.reach == Reach::Queue) continue;
+      void* channel = rd<void*>(engine, kEngineChannels + i * sizeof(void*));
+      if (channel == nullptr) continue;
+      off.add(channel);
+      *mask |= bitOf(channel);
+    }
+    // Apple's reset disables the ring first and enables it when it worked. A
+    // disabled one would keep the jobs from getting as far as commit().
+    void* object = rd<void*>(engine, kEngineRing + ring * sizeof(void*));
+    if (!done && object != nullptr)
+      rd<bool (*)(void*)>(rd<void*>(object, 0), kRingEnable)(object);
+    return true;
+  }
   if (done && report.resend) *mask |= channelsOf(engine);
   return done;
 }
@@ -347,7 +480,7 @@ inline uint32_t resetEngineQueue(const Library& lib, Passes& passes,
   void* ctx = rd<void*>(list, kIpiCtx);
   Limits* limits = engines.of(ctx);
   if (rd<Library::Call>(list, kIpiReset) != lib.reset || limits == nullptr) {
-    pass->report = {Outcome::Left, kUnknown, 0, false};
+    pass->report = {Outcome::Off, kUnknown, 0, false, Reach::Queue};
     return apple();
   }
   return reset(lib, ctx, rd<void*>(handle, kHandleQueue), *limits, now,

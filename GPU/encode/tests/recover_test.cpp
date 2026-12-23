@@ -11,7 +11,9 @@
 //  the pause of the encode rings, and an engine that runs the frames it finds
 //  in the rings and hangs on a bad one until its power goes. So a queue that is
 //  not started, a ring position that is off, or work that nobody sends again,
-//  shows as a frame that does not run, or one that runs twice.
+//  shows as a frame that does not run, or one that runs twice. The accelerator
+//  over it numbers the jobs of each channel and waits for the number of the last
+//  one, as Apple's does: a job that nobody finishes is one it waits for.
 //
 #include <fcntl.h>
 #include <mach-o/loader.h>
@@ -401,11 +403,14 @@ struct Driver {
       *idle[2], *frame[2], *initRing[2];  // decode, encode
   size_t before;  // how much earlier the engine of this library has its fields
   EngineReset accelerator;  // Apple's AMDHWEngine::reset
+  Commit commit[2];         // the last step of a job: decode, encode
+  Poll poll;                // checkForTimestampUpdate
 };
 
 struct Sent {
   uint32_t id;
   int program;
+  uint32_t number;
 };
 struct World {
   Driver& d;
@@ -419,29 +424,56 @@ struct World {
   Report report;
   uint64_t now = 1000;
   bool hooked = true;  // false: Apple's driver alone
+  bool ends = true;    // false: nobody finishes the empty jobs
   bool asked = true;   // false: the reset comes from somewhere else
+  SwitchedOff off;
   int resets = 0;      // calls of Apple's vcn_queue_reset
   std::vector<Sent> waiting[kQueues + 1];
   std::vector<uint32_t> dropped;
 
   // the accelerator's engine: three rings and their channels
   alignas(8) uint8_t accel[1024]{}, interface[64]{}, services[64]{};
-  alignas(8) uint8_t ring[3][64]{}, channel[3][64]{};
+  alignas(8) uint8_t ring[3][64]{}, channel[3][512]{};
   void* table[128];
+  void* frames[1]{table2};  // what a channel builds and sends its frames with
+  void* table2[32]{};
+  uint32_t stamp[3]{}, frame[3][kFrameBytes * 2 / 4]{};
+  uint32_t sendsTo = 0;  // the queue type of the job on its way
+  int sentToCard = 0, ringsEnabled = 0;
   // the hardware library's way from the card to the VCN module's two engines
   alignas(8) uint8_t ttl[8]{}, parts[24 * 24]{}, ipi[256]{}, vcn[64]{};
   alignas(8) uint8_t modules[2 * 328]{}, handle[kQueues + 1][16]{};
   static World* current;
+  static bool refuses;  // Apple's driver cannot stop the queue
+  bool hooks = true;    // false: the hardware library is not known
 
   static bool nothing(void*) { return true; }
+  static bool enableRing(void*) {
+    current->ringsEnabled++;
+    return true;
+  }
+  static uint32_t frameSize(void*, uint32_t, uint32_t, uint32_t, void* out) {
+    memset(out, 0, 16);
+    return 0;
+  }
+  static uint32_t frameBuild(void*, uint32_t, uint32_t, void*, void*) {
+    return 0;
+  }
+  static uint32_t frameSend(void*, uint32_t, uint32_t, void* f) {
+    World& w = *current;
+    w.sentToCard++;
+    return w.d.submit(w.ctx, w.queue[w.sendsTo], f);
+  }
+  static uint32_t at(uint32_t type) { return type == 1 ? 0 : type - 2; }
   static void* servicesOf(void*) { return current->services; }
   static uint32_t channelIndex(void* c) { return rd<uint32_t>(c, 8); }
   static uint32_t resetByType(void*, uint32_t type) {
+    if (refuses && !current->hooks) return 5;
     return current->hook(current->handle[type]);
   }
   static uint32_t countedReset(void* c, void* q) {
     current->resets++;
-    return current->d.lib.reset(c, q);
+    return refuses ? 5 : current->d.lib.reset(c, q);
   }
 
   explicit World(Driver& driver, uint32_t which = 0) : d(driver) {
@@ -508,8 +540,13 @@ struct World {
       put(handle[type], 8, static_cast<void*>(queue[type]));
     }
     for (void*& f : table) f = reinterpret_cast<void*>(Image::missing);
+    for (void*& f : table2) f = reinterpret_cast<void*>(Image::missing);
+    table2[144 / 8] = reinterpret_cast<void*>(frameSize);
+    table2[152 / 8] = reinterpret_cast<void*>(frameBuild);
+    table2[160 / 8] = reinterpret_cast<void*>(frameSend);
     table[288 / 8] = reinterpret_cast<void*>(channelIndex);
-    table[304 / 8] = reinterpret_cast<void*>(nothing);
+    table[304 / 8] = reinterpret_cast<void*>(enableRing);
+    table[560 / 8] = table[720 / 8] = reinterpret_cast<void*>(nothing);
     put(accel, 12, 8 + which);
     put(accel, 24, static_cast<void*>(interface));
     put(accel, kEngineRings, 3u);
@@ -520,6 +557,11 @@ struct World {
       for (uint8_t* o : {ring[i], channel[i]})
         put(o, 0, static_cast<void*>(table));
       put(channel[i], 8, 7 + i);  // its number for the accelerator
+      put(channel[i], 56, static_cast<void*>(ring[i]));
+      put(channel[i], kChannelStamp, static_cast<void*>(&stamp[i]));
+      put(channel[i], 224, ~0ull);  // no scheduler
+      put(channel[i], 320, static_cast<void*>(frames));
+      for (size_t f : {328, 344}) put(channel[i], f, static_cast<void*>(frame[i]));
     }
     put(interface, 0, static_cast<void*>(interfaceTable));
     put(services, 0, static_cast<void*>(servicesTable));
@@ -532,7 +574,7 @@ struct World {
   void* servicesTable[128]{};
 
   uint32_t hook(void* h) {
-    if (!hooked) return d.lib.resetEngine(ttl, h);
+    if (!hooked || !hooks) return d.lib.resetEngine(ttl, h);
     Library lib = d.lib;
     lib.reset = countedReset;
     int self = 0;
@@ -546,20 +588,50 @@ struct World {
   uint32_t frameOf(uint32_t type) const {
     return rd<uint32_t>(queue[type], kQueueFrame);
   }
-  void send(uint32_t type, uint32_t id, int program) {
-    uint32_t frame[kFrameBytes / 4]{id};
-    waiting[type].push_back({id, program});
-    d.submit(ctx, queue[type], frame);
+  uint32_t& sent(uint32_t type) {
+    return *reinterpret_cast<uint32_t*>(channel[at(type)] + 128);
   }
-  // The card works, and the accelerator sees what is done.
+  uint32_t& seen(uint32_t type) {
+    return *reinterpret_cast<uint32_t*>(channel[at(type)] + 132);
+  }
+  // A job, as AMDHWChannel::submitCommandBuffer sends it.
+  void send(uint32_t type, uint32_t id, int program, bool empty = false) {
+    alignas(8) uint8_t job[128]{};
+    uint32_t number = ++sent(type);
+    waiting[type].push_back({id, program, number});
+    wr<uint8_t>(job, kJobFlags, empty ? kJobEmpty : 0);
+    wr(job, kJobNumber, number);
+    wr(job, 76, 16u);
+    frame[at(type)][0] = id;
+    sendsTo = type;
+    Commit apple = d.commit[type != 1];
+    void* c = channel[at(type)];
+    uint32_t r = hooked && ends
+                     ? commit(apple, d.poll, off, c, job, [this] { work(); })
+                     : apple(c, job);
+    CHECK(r == number, "a job is taken");
+    look();
+  }
+  // What the accelerator sees that is done.
+  void look() {
+    for (uint32_t type : {1u, 3u, 4u}) {
+      auto& w = waiting[type];
+      uint32_t done = seen(type);
+      w.erase(std::remove_if(w.begin(), w.end(),
+                             [&](Sent s) { return s.number <= done; }),
+              w.end());
+    }
+  }
+  // The card works, writes what it did and interrupts.
   void work() {
     size_t from = card.ran.size();
     card.run();
     for (size_t i = from; i < card.ran.size(); i++)
-      for (auto& w : waiting)
-        w.erase(std::remove_if(w.begin(), w.end(),
-                               [&](Sent s) { return s.id == card.ran[i]; }),
-                w.end());
+      for (uint32_t type : {1u, 3u, 4u})
+        for (Sent s : waiting[type])
+          if (s.id == card.ran[i]) stamp[at(type)] = s.number;
+    for (uint32_t type : {1u, 3u, 4u}) seen(type) = stamp[at(type)];
+    look();
   }
   bool allDone() const {
     for (auto& w : waiting)
@@ -577,12 +649,12 @@ struct World {
   }
   // What the accelerator does with a channel that IOAcceleratorFamily2 found
   // hung: AMDHWEngine::reset, then the work of every channel in its answer
-  // again, without the culprit's.
+  // again, the culprit's empty.
   uint32_t hang(uint32_t type) {
-    uint32_t mask = 0, ringIndex = type == 1 ? 0 : type - 2;
+    uint32_t mask = 0, ringIndex = at(type);
     int culprit = waiting[type].empty() ? -1 : waiting[type][0].program;
     report = {};
-    bool done = hooked ? resetEngine(d.accelerator, passes, this, accel,
+    bool done = hooked ? resetEngine(d.accelerator, passes, off, this, accel,
                                      ringIndex, &mask, report)
                        : d.accelerator(accel, ringIndex, &mask);
     CHECK(done, "Apple's reset of the ring answers that it worked");
@@ -591,18 +663,30 @@ struct World {
       uint32_t t = i == 0 ? 1 : i + 2;
       std::vector<Sent> again;
       again.swap(waiting[t]);
-      for (Sent s : again)
-        if (s.program == culprit)
-          dropped.push_back(s.id);
-        else
-          send(t, s.id, s.program);
+      stamp[i] = seen(t) = sent(t);  // AMDHWChannel::reset
+      for (Sent s : again) {
+        if (s.program == culprit) dropped.push_back(s.id);
+        send(t, s.id, s.program, s.program == culprit);
+      }
     }
     return mask;
   }
 };
 World* World::current = nullptr;
+bool World::refuses = false;
 
-// AMDHWEngine::reset, made up
+// The two video channels' commitIndirectCommandBuffer, checkForTimestampUpdate
+// and AMDHWEngine::reset, made up
+static uint32_t channelCommit(void* c, void* job) {
+  if ((rd<uint8_t>(job, 0) & 2) == 0)
+    World::frameSend(nullptr, 0, 0, World::current->frame[rd<uint32_t>(c, 8) - 7]);
+  return rd<uint32_t>(job, 24);
+}
+static bool channelPoll(void* c) {
+  uint32_t now = *rd<uint32_t*>(c, 192), was = rd<uint32_t>(c, 132);
+  wr(c, 132, now);
+  return now != was;
+}
 static bool acceleratorReset(void* e, uint32_t ring, uint32_t* mask) {
   *mask = 0;
   uint32_t type = rd<uint32_t>(e, 416 + 8 * ring);
@@ -629,6 +713,41 @@ static void checks(Driver& d, const std::string& name) {
     CHECK(!w.running(1) && !w.up() && !w.allDone(),
           "after a hang the queue stays stopped and other programs' work is "
           "lost");
+  }
+  // ---- the hang of 23 December 2026 ----
+  // One program, one job with a bad address in the low latency queue. In the
+  // reports each reset sent it again under a new number, and the ring's
+  // pointers stayed at 0.
+  for (int with = 0; with < 3; with++) {
+    about = name + (with == 0   ? ", 23 December, Apple's driver alone"
+                    : with == 1 ? ", 23 December, only starting the queue"
+                                : ", 23 December, with the recovery");
+    World w(d);
+    w.hooked = with != 0;
+    w.ends = with == 2;
+    w.start(4);
+    w.send(4, 1, 1);
+    w.work();
+    w.send(4, kBad, 1);
+    w.work();
+    int before = w.sentToCard, rounds = 0;
+    while (!w.allDone() && rounds < 20) {
+      w.hang(4);
+      w.work();
+      rounds++;
+    }
+    CHECK(w.sentToCard == before && w.card.reg[kRings[4].wptr] == 0,
+          "nothing is sent to the card again");
+    CHECK(w.sent(4) == 2u + static_cast<uint32_t>(rounds),
+          "the job gets a new number each time");
+    if (with == 2) {
+      CHECK(rounds == 1, "and it is over after the first reset");
+      w.send(4, 2, 2);
+      w.work();
+      CHECK(w.allDone() && w.cleanRun(), "the next program's job runs");
+    } else {
+      CHECK(rounds == 20 && !w.allDone(), "and it never ends");
+    }
   }
   // ---- one queue ----
   for (bool keeps : {true, false}) {
@@ -718,20 +837,23 @@ static void checks(Driver& d, const std::string& name) {
     w.work();
     w.card.dead = true;
     uint32_t mask = w.hang(1);
-    CHECK(w.report.outcome == Outcome::Failed && w.report.queues == 0,
-          "that is what the record says");
-    CHECK(mask == 1u << 7, "the accelerator hears what Apple's driver says");
+    CHECK(w.report.outcome == Outcome::Off && w.report.queues == 0 &&
+              w.report.reach == Reach::Engine && w.off.any,
+          "is switched off");
+    CHECK(mask == 7u << 7, "with all its channels");
     CHECK(!w.up() && w.started() == 0 && !w.running(1) && !w.running(3),
-          "everything is left stopped, as Apple's driver leaves it");
+          "and everything in it stopped");
+    CHECK(w.allDone(), "what was waiting is over");
     w.card.dead = false;
     w.start(1);
-    w.send(1, kBad + 1, 1);
-    w.work();
-    w.now += kForgetMs * 5;
-    int before = w.resets;
-    w.hang(1);
-    CHECK(w.report.outcome == Outcome::Left && w.resets == before + 1,
-          "it is not tried twice");
+    int before = w.sentToCard;
+    for (uint32_t i = 0; i < 100; i++)
+      for (uint32_t t : {1u, 3u, 4u}) {
+        w.send(t, 10 + i, static_cast<int>(i % 5));
+        if (!w.allDone()) i = 1000;
+      }
+    CHECK(w.allDone() && w.sentToCard == before && w.card.ran.empty(),
+          "every later job is over at once, and none gets to the card");
   }
   // ---- how often ----
   {
@@ -747,17 +869,38 @@ static void checks(Driver& d, const std::string& name) {
     };
     int restarted = 0;
     while (restarted < 20 && again() == Outcome::Restarted) restarted++;
-    CHECK(restarted == 3, "three restarts, and then Apple's driver alone");
-    CHECK(again() == Outcome::Left && !w.running(1),
-          "for as long as it goes on");
-    w.now += kForgetMs;
-    CHECK(again() == Outcome::Restarted,
-          "ten quiet minutes later it may again");
-    for (int i = 0; i < 40; i++) {
+    CHECK(restarted == 3 && w.report.outcome == Outcome::Off &&
+              !w.running(1) && !w.up() && w.allDone(),
+          "three restarts, and at the fourth hang it is switched off");
+  }
+  {
+    about = name + ", a film that hangs it now and then";
+    World w(d);
+    int restarted = 0;
+    do {
       w.now += kForgetMs;
-      if (again() == Outcome::Restarted) restarted++;
-    }
-    CHECK(restarted + 1 == 10, "ten times at most since the Mac started");
+      if (!w.running(1)) w.start(1);
+      w.send(1, kBad, 1);
+      w.work();
+      w.hang(1);
+      restarted++;
+    } while (restarted < 40 && w.report.outcome == Outcome::Restarted);
+    CHECK(restarted == 11 && w.report.outcome == Outcome::Off,
+          "ten restarts at most since the Mac started");
+  }
+  // ---- an empty job waits for its turn ----
+  {
+    about = name + ", an empty job behind another program's";
+    World w(d);
+    w.start(1);
+    w.send(1, 1, 1);
+    w.send(1, 2, 2, true);
+    CHECK(w.allDone() && w.card.ran.size() == 1, "is over after it");
+    w.card.booted = false;  // nothing moves
+    w.send(1, 3, 1);
+    uint32_t was = w.stamp[0];
+    w.send(1, 4, 2, true);
+    CHECK(w.stamp[0] == was && !w.allDone(), "and never before");
   }
   // ---- a bad address ----
   for (bool keeps : {true, false}) {
@@ -772,16 +915,28 @@ static void checks(Driver& d, const std::string& name) {
     w.card.shared[7] = w.card.shared[5] = w.card.shared[9] = 1;
     int cuts = w.card.powerCuts;
     w.hang(3);
-    CHECK(w.report.outcome == Outcome::Left && w.card.powerCuts == cuts &&
+    CHECK(w.report.outcome == Outcome::Repaired && w.card.powerCuts == cuts &&
               w.running(1) && w.running(3),
           "is Apple's to repair, and the engine keeps going");
     w.send(3, 9, 1);
     w.work();
     CHECK(w.allDone() && w.cleanRun(), "its next frame runs, and no old one");
+    int repaired = 1;
+    while (repaired < 20) {
+      w.send(3, kBad, 1);
+      w.queue[3][0] |= kQueuePageFault;
+      w.card.shared[7] = w.card.shared[5] = w.card.shared[9] = 1;
+      w.hang(3);
+      if (w.report.outcome != Outcome::Repaired) break;
+      repaired++;
+    }
+    CHECK(repaired == 3 && w.report.outcome == Outcome::Off && !w.up() &&
+              w.started() == 0 && w.allDone(),
+          "but not for ever: at the fourth it is switched off");
   }
-  // ---- left alone ----
+  // ---- what is not known is not started again, only switched off ----
   auto alone = [&](const char* what, auto change) {
-    about = name + ", left to Apple's driver";
+    about = name + ", switched off";
     World w(d);
     w.start(1);
     w.start(3);
@@ -790,7 +945,9 @@ static void checks(Driver& d, const std::string& name) {
     change(w);
     uint32_t mask = w.hang(1);
     CHECK(w.resets == 1 && !w.running(1) && mask == 1u << 7 &&
-              w.report.outcome != Outcome::Restarted,
+              w.report.outcome == Outcome::Off &&
+              w.report.reach == Reach::Queue && w.off.has(w.channel[0]) &&
+              !w.off.has(w.channel[1]) && w.allDone(),
           what);
   };
   alone("a reset that the accelerator did not ask for",
@@ -839,6 +996,8 @@ static Driver madeUp(const Layout& at) {
   d.submit = model::submit;
   d.before = kIn6000.initialize - at.initialize;
   d.accelerator = acceleratorReset;
+  d.commit[0] = d.commit[1] = channelCommit;
+  d.poll = channelPoll;
   const void* both[][2]{{p(model::decodeResetRing), p(model::encodeResetRing)},
                         {p(model::decodeInitRing), p(model::encodeInitRing)}};
   for (int i = 0; i < 2; i++) {
@@ -869,6 +1028,15 @@ static Driver apples(const Image& hw, const Image& accel, const Layout& at) {
   d.before = kIn6000.initialize - at.initialize;
   d.accelerator = accel.fn<EngineReset>(
       "__ZN26AMDRadeonX6000_AMDHWEngine5resetE18_eAMD_HW_RING_TYPEPj");
+  const char* last = "Channel27commitIndirectCommandBufferEP30"
+                     "AMD_SUBMIT_COMMAND_BUFFER_INFO";
+  for (int i = 0; i < 2; i++)
+    d.commit[i] = accel.fn<Commit>(
+        (std::string("__ZN32AMDRadeonX6000_AMDVCN2") + (i ? "Enc" : "Dec") +
+         last)
+            .c_str());
+  d.poll = accel.fn<Poll>(
+      "__ZN27AMDRadeonX6000_AMDHWChannel23checkForTimestampUpdateEv");
   for (int i = 0; i < 2; i++) {
     std::string ring = i == 0 ? "_queue_decode_3_0_" : "_queue_encode_3_0_";
     auto of = [&](const char* n) { return hw.fn<void*>((ring + n).c_str()); };
@@ -888,13 +1056,37 @@ int main(int argc, char** argv) {
     Driver a = madeUp(kIn6000), b = madeUp(kIn6800);
     checks(a, "made up, X6000HWLibs");
     checks(b, "made up, X6800HWLibs");
-    about = "a reset of the JPEG engine";
+    about = "a reset of an engine that is not video";
     World w(a);
     w.start(1);
-    wr<uint32_t>(w.handle[1], 0, 15);
+    wr<uint32_t>(w.accel, kEngineType, 10);
     w.hang(1);
-    CHECK(w.report.outcome == Outcome::None && w.resets == 0 && w.running(1),
+    CHECK(w.report.outcome == Outcome::None && !w.running(1) && !w.off.any,
           "goes through untouched, and is not in the record");
+    about = "a reset that Apple's driver cannot do";
+    for (bool hooks : {true, false}) {
+      World v(a);
+      v.hooks = hooks;
+      v.start(1);
+      v.send(1, kBad, 1);
+      v.work();
+      World::refuses = true;
+      v.hang(1);
+      World::refuses = false;
+      CHECK(v.report.outcome == Outcome::Off && v.off.has(v.channel[0]) &&
+                v.ringsEnabled == 1 && v.allDone(),
+            "does not close the card to every program");
+    }
+    about = "a hardware library that is not known";
+    World u(a);
+    u.hooks = false;
+    u.start(1);
+    u.send(1, kBad, 1);
+    u.work();
+    u.hang(1);
+    CHECK(u.report.outcome == Outcome::Off && u.off.has(u.channel[0]) &&
+              u.allDone(),
+          "the engine is switched off at the first hang");
   } else if (argc == 3) {
     bool is6800 = strstr(argv[1], "X6800HWLibs") != nullptr;
     Image hw(argv[1]), accel(argv[2]);
