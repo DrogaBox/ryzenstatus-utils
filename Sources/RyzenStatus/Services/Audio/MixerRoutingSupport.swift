@@ -1147,6 +1147,54 @@ final class TapLevelRamp {
     }
 }
 
+/// What a tap tied to its app's own output does when the app's device list
+/// moves.
+///
+/// macOS takes apart and rebuilds the device behind every app on the default
+/// output whenever some audio device comes or goes. A monitor that drops its
+/// audio while it sleeps does that every few seconds, and for a moment the
+/// app reports no device, or another one, although its sound never leaves the
+/// output it was captured on. So a list that differs is read again after a
+/// moment, with the sound still playing, and only a move that lasted costs a
+/// new tap. A format, rate or output that changed cannot wait: the samples
+/// would be read as something they are not.
+struct MixerTapWhereabouts {
+    enum Reading: Equatable {
+        case unchanged
+        /// Every format as it was, but the app reports playing to another device.
+        case elsewhere
+        case changed
+    }
+
+    enum Verdict: Equatable {
+        case keep(recheckAfter: Double?)
+        case rebuild
+    }
+
+    /// How long a move has to last before it counts.
+    static let settle: Double = 1
+
+    private var elsewhereSince: Double?
+
+    mutating func verdict(for reading: Reading, now: Double) -> Verdict {
+        guard reading == .elsewhere else {
+            elsewhereSince = nil
+            return reading == .changed ? .rebuild : .keep(recheckAfter: nil)
+        }
+        let since = elsewhereSince ?? now
+        elsewhereSince = since
+        // A timer can come back a hair early; that is still the full wait.
+        let remaining = Self.settle - (now - since)
+        return remaining > 0.01 ? .keep(recheckAfter: remaining) : .rebuild
+    }
+
+    /// Whether a notice about these properties has to silence the engine until
+    /// they are read again.
+    static func suspendsRendering(_ changed: [AudioObjectPropertySelector]) -> Bool {
+        changed.isEmpty || changed.contains { $0 != kAudioProcessPropertyDevices }
+    }
+}
+
 /// Names Core Audio listener registrations by number.
 ///
 /// A listener registered with a plain callback gets its client pointer back

@@ -3511,6 +3511,9 @@ final class AtomicFloatBox {
 /// Observes the contract captured by one IO callback. A format notification
 /// suspends rendering immediately; HAL reads happen on a separate queue. A
 /// real change leaves the old callback silent until the mixer replaces it.
+/// The app's own device list is only a hint: it empties and fills with every
+/// pause, and moves for a moment when some other device comes or goes, so a
+/// notice about it leaves the sound playing (`MixerTapWhereabouts`).
 /// Even a callback still arriving after stop has a retained, inert client.
 @available(macOS 14.4, *)
 private final class MixerTapConfiguration {
@@ -3540,6 +3543,8 @@ private final class MixerTapConfiguration {
     private var immediatePending = false
     private var stopped = false
     private var lastReadAt: CFAbsoluteTime = 0
+    /// Touched only on `queue`.
+    private var whereabouts = MixerTapWhereabouts()
     private var registrations: [(AudioObjectID, AudioObjectPropertyAddress)] = []
     private var client: UnsafeMutableRawPointer?
 
@@ -3617,7 +3622,11 @@ private final class MixerTapConfiguration {
             }
             guard shouldRead else { return }
             lastReadAt = CFAbsoluteTimeGetCurrent()
-            let unchanged = isCurrent()
+            let verdict = whereabouts.verdict(for: reading(), now: ProcessInfo.processInfo.systemUptime)
+            let unchanged = verdict != .rebuild
+            if case .keep(let recheckAfter?) = verdict {
+                queue.asyncAfter(deadline: .now() + recheckAfter) { [weak self] in self?.refresh(immediately: true) }
+            }
             let notify = lock.withLock {
                 let notify = !stopped && !requiresRebuild && !unchanged
                 if !unchanged {
@@ -3634,7 +3643,18 @@ private final class MixerTapConfiguration {
         }
     }
 
-    private func isCurrent() -> Bool {
+    private func reading() -> MixerTapWhereabouts.Reading {
+        guard formatsAreCurrent() else { return .changed }
+        guard let source else { return .unchanged }
+        let devices = Set(objects.flatMap {
+            AppVolumeMixer.objectList($0, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeOutput)
+        })
+        // Silence alone does not move the app. A resumed process on a
+        // different output needs a new capture even if its target stayed.
+        return devices.isEmpty || devices == [source.device] ? .unchanged : .elsewhere
+    }
+
+    private func formatsAreCurrent() -> Bool {
         var currentFormat = AudioStreamBasicDescription()
         var currentRate: Float64 = 0
         guard AppVolumeMixer.read(tap, kAudioTapPropertyFormat, &currentFormat),
@@ -3650,12 +3670,6 @@ private final class MixerTapConfiguration {
         if let source {
             guard AppVolumeMixer.read(source.stream, kAudioStreamPropertyVirtualFormat, &currentFormat),
                   MixerTapFormat(currentFormat) == source.format else { return false }
-            let devices = Set(objects.flatMap {
-                AppVolumeMixer.objectList($0, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeOutput)
-            })
-            // Silence alone does not move the app. A resumed process on a
-            // different output needs a new capture even if its target stayed.
-            guard devices.isEmpty || devices == [source.device] else { return false }
         }
         return true
     }
@@ -3680,10 +3694,11 @@ private final class MixerTapConfiguration {
         }
     }
 
-    private static let listener: AudioObjectPropertyListenerProc = { _, _, _, client in
+    private static let listener: AudioObjectPropertyListenerProc = { _, count, addresses, client in
         guard let client else { return noErr }
         let watch = Unmanaged<MixerTapConfiguration>.fromOpaque(client).takeUnretainedValue()
-        watch.refresh(immediately: true, suspend: true)
+        let changed = UnsafeBufferPointer(start: addresses, count: Int(count)).map(\.mSelector)
+        watch.refresh(immediately: true, suspend: MixerTapWhereabouts.suspendsRendering(changed))
         return noErr
     }
 }
