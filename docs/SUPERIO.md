@@ -512,8 +512,10 @@ firmware lacks the methods, 4 when the controller stopped answering.
 `kIOReturnNoDevice` means the board is not in the list. A pump that stops after
 it has turned is a valid 0.
 
-`Tools/board-sensors.py` prints them. Not tried on the hardware when this was
-written: compare the pump, VRM and chipset with the BIOS screen first.
+`Tools/board-sensors.py` prints them. On a ROG Crosshair VII Hero (macOS 26.7.4,
+2026-12-23) it reads the pump (about 3070 RPM), the CPU current, the VRM (42 to
+45 C) and the chipset (48 to 49 C), also after a sleep. They have not been
+compared with the BIOS screen yet.
 
 ### The board's name
 

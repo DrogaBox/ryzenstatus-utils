@@ -10,7 +10,7 @@ Writing the test for that turned up four older faults, all fixed. One error answ
 
 `WriteState` has a new number, `NotBack`, that names what could not be put back when writing went off. `VersionInfo` reads `REL-0100-` and the date. RyzenStatus only sends values to kexts it knows, so an older app says the GPU package is out of date and leaves GPU control off with this kext; the readings go on. The app still holds one kind at a time.
 
-All of this was tested against a model of the card, not on a card.
+The faults and both kinds at once were tested against a model of the card, not on a card. On an RX 6800 XT with macOS 26.7.4 the kext gives its readings, holds the app's undervolt and gives it back at a sleep.
 
 ## Decoders 0.3.16, loader 1.1.4 and GPU sensors 0.9.6
 
