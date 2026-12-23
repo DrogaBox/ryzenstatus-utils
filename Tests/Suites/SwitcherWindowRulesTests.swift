@@ -9,6 +9,7 @@ import Foundation
 enum SwitcherWindowRulesTests {
     static func run(_ suite: TestSuite) {
         testCloseTargets(suite)
+        testTitleBursts(suite)
     }
 
     // MARK: - Closing
@@ -52,5 +53,15 @@ enum SwitcherWindowRulesTests {
             suite.expect(SwitcherCloseTarget.targets(for: [reused])[reused.id]?.isCurrent == false,
                          "a window that belongs to another app now is not closed")
         }
+    }
+
+    // MARK: - Reading
+
+    private static func testTitleBursts(_ suite: TestSuite) {
+        let delay = SwitcherWindowInventory.titleReadDelay
+        suite.expect(delay(0.1, 1.5) == 1.5, "a title that keeps changing is read again when its turn comes")
+        suite.expect(delay(0.1, 0) == nil && delay(0.1, -3) == nil, "when the turn is due it is read at once")
+        suite.expect(delay(0.5, 1.5) == nil && delay(60, 1.5) == nil, "a window that was quiet is read at once")
+        suite.expect(delay(0.1, 900) == 2, "and never later than two seconds")
     }
 }
