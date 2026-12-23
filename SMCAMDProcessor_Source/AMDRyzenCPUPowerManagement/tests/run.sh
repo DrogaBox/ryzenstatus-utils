@@ -1,6 +1,7 @@
 #!/bin/zsh
-# User-space tests of the CPU kext: the GPU that feeds the fan curve, the core a
-# waking thread goes to, and the core ranking out of ACPI CPPC.
+# User-space tests of the CPU kext: the GPU that feeds the fan curve and its
+# temperature, the core a waking thread goes to, the core ranking out of ACPI
+# CPPC, and the small decisions of the driver.
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT="$(mktemp -d)"
@@ -11,8 +12,7 @@ xcrun clang -std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -fsani
     -Istub wake_core_test.c -o "$OUT/wake_core_test"
 "$OUT/wake_core_test"
 
-# The ACPI CPPC code lives in the driver's class; the test runs those very
-# lines. cut_out <file> <first line> <last line, left out> fails when the
+# The rest lives in the driver's classes; the tests run those very lines. cut_out <file> <first line> <last line, left out> fails when the
 # source no longer has them.
 cut_out() {
     awk -v first="$2" -v last="$3" '
@@ -30,3 +30,11 @@ cut_out $DRIVER.hpp "    // ACPI CPPC (Linux amd-pstate" "    // CC6 idle (selec
 xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -I"$OUT" cppc_ranking_test.cpp -o "$OUT/cppc_ranking_test"
 "$OUT/cppc_ranking_test"
+
+{
+    cut_out ../AMDGPU.cpp "static constexpr UInt32 mmCG_MULT_THERMAL_STATUS_SI" "// SMU7 mailbox"
+    cut_out ../AMDGPU.cpp "// MARK: - Temperature" "// MARK: - Power"
+} > "$OUT/gpu_temperature.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" gpu_temperature_test.cpp -o "$OUT/gpu_temperature_test"
+"$OUT/gpu_temperature_test"
