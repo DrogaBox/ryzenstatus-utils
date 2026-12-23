@@ -61,14 +61,36 @@ final class RecorderTakeStore: @unchecked Sendable {
     // MARK: - Location
 
     /// Space left where recordings are written, the way the system reports it
-    /// for something the person actually wants to keep.
+    /// for something the person actually wants to keep. Before the first
+    /// recording the folder is not there: the closest one above it is asked. A
+    /// path that cannot be used never answers with the space of another disk.
     func freeBytes() -> Int64 {
-        guard let root else { return 0 }
-        let probe = manager.fileExists(atPath: root.path)
-            ? root
-            : manager.homeDirectoryForCurrentUser
-        let values = try? probe.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage ?? 0
+        guard var directory = root, directory.isFileURL else { return 0 }
+        var info = stat()
+        while lstat(directory.path, &info) != 0 {
+            guard errno == ENOENT, directory.path != "/" else { return 0 }
+            directory.deleteLastPathComponent()
+        }
+        // The folder of the app may be a link to another disk.
+        guard stat(directory.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return 0 }
+        return freeBytes(at: directory.resolvingSymlinksInPath())
+    }
+
+    private func freeBytes(at url: URL) -> Int64 {
+        var probe = url
+        // A cached answer would hide what a recording has just written.
+        probe.removeAllCachedResourceValues()
+        let important = try? probe.resourceValues(
+            forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        return Self.availableBytes(important: important, raw: try? probe.resourceValues(
+            forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity)
+    }
+
+    /// Some disks that can be written report no space for important use. What
+    /// is physically free is read then, so they are not taken for full.
+    static func availableBytes(important: Int64?, raw: @autoclosure () -> Int?) -> Int64 {
+        if let important, important > 0 { return important }
+        return Int64(max(0, raw() ?? 0))
     }
 
     // MARK: - Lifecycle
@@ -195,11 +217,6 @@ final class RecorderTakeStore: @unchecked Sendable {
             try? manager.removeItem(at: folder)
             return nil
         }
-    }
-
-    private func freeBytes(at url: URL) -> Int64 {
-        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage ?? 0
     }
 
     /// Sharing never accepts a raw caller-supplied URL. The staged master must

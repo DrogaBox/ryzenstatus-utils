@@ -14863,6 +14863,7 @@ struct MetricsTests {
                 ("RecorderQuitTests", RecorderQuitTests.run),
                 ("RecorderEncodingTests", RecorderEncodingTests.run),
                 ("RecorderEndingTests", RecorderEndingTests.run),
+                ("RecorderDiskSpaceTests", RecorderDiskSpaceTests.run),
                 ("ScratchDefaultsTests", ScratchDefaultsTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
