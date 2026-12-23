@@ -314,6 +314,7 @@ uint64_t countSteps(const std::function<void(Client&)>& body) {
   sim::verbose = loud;
   return n;
 }
+uint64_t ms() { return sim::now() / 1000000; }
 // Runs `event` on a thread of its own right after step `at` from now on.
 void after(uint64_t at, std::function<void()> event) {
   uint64_t from = sim::steps;
@@ -621,7 +622,11 @@ const std::vector<Event>& events() {
        [](Client&) { card.restartDriver(false); }, Then::Off},
       {"the Mac powers off",
        [](Client&) {
+         uint64_t before = ms();
          sim::systemMessage(kIOMessageSystemWillPowerOff);
+         check(card.stock(), "power off: the card is at stock");
+         check(ms() - before <= kPowerOffWaitMs,
+               "power off: it does not wait longer than it says");
          sim::sleepMs(10);  // a call that ran already may end
          card.stopping = true;
        },
@@ -1222,6 +1227,56 @@ void compatible() {
 
 // What it costs: the worker sleeps until it is signalled when nothing is
 // held, and until the program's 30 s are over when something is.
+// Power off and restart with something still held or on its way back.
+void powerOff() {
+  static const UInt32 kMessages[] = {kIOMessageSystemWillPowerOff,
+                                     kIOMessageSystemWillRestart};
+  for (UInt32 message : kMessages)
+    for (const char* words : {"P", "R", "UV", "UPV", "URV"})
+      for (bool closed : {false, true})
+        for (uint32_t busy : {0u, 1u, kAlways})
+          add(std::string("power off, ") +
+                  (message == kMessages[0] ? "" : "restart, ") +
+                  (closed ? "the program just died, " : "still held, ") +
+                  (busy == 0   ? "the card answers: "
+                   : busy == 1 ? "busy once: "
+                               : "busy for good: ") +
+                  words,
+              [=] {
+                start();
+                Client c;
+                for (const char* w = words; *w != 0; w++) {
+                  check(sayTo(c, *w) == Reply::Ok, "taken");
+                  wait(kGap, &c);
+                }
+                check(!card.stock(), "something is held");
+                if (busy != 0)
+                  card.fault =
+                      failing(kEscapeIsGPUAccessible, Fault::Busy, busy);
+                if (closed) c.close();
+                uint64_t before = ms();
+                sim::systemMessage(message);
+                uint64_t took = ms() - before;
+                if (busy != kAlways)
+                  check(card.stock(), "the card is at stock");
+                check(took <= kPowerOffWaitMs + 20, "it waits 1 s at most");
+                size_t calls = card.calls.size();
+                sim::sleepMs(20);
+                card.stopping = true;
+                wait(20000);
+                check(card.calls.size() <= calls + 1, "nothing more is sent");
+              });
+  add("power off, nothing held: no wait", [] {
+    start();
+    Client c;
+    wait(kGap, &c);
+    size_t calls = card.calls.size();
+    uint64_t before = ms();
+    sim::systemMessage(kIOMessageSystemWillPowerOff);
+    check(ms() == before && card.calls.size() == calls, "no time and no call");
+  });
+}
+
 void atRest() {
   add("at rest: the kext's thread never wakes", [] {
     start();
@@ -1272,6 +1327,7 @@ int main(int argc, char** argv) {
   twoPrograms();
   randomised();
   compatible();
+  powerOff();
   atRest();
   std::vector<size_t> which;
   for (size_t i = 0; i < gChecks.size(); i++)

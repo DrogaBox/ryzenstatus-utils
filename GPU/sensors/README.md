@@ -261,7 +261,8 @@ When the start-up limit goes back:
 | the driver starts its power management again | as for a sleep and a wake; if it did so with a new object the way back goes to that one, never to the old one, and writing is off until restart |
 | the GPU is busy or not up during a way back | tried 3 times, 500 ms apart; then writing is off until restart |
 | a way back fails for good, or writing goes off for any other reason with something held | 3 more tries, 500 ms apart, once; `NotBack` in `WriteState` says what is still not confirmed |
-| power-off, restart, or the GPU goes away | nothing more is sent |
+| power-off or restart | what is still held, or on its way back, gets 1 s at most to go back (0.10.0), then nothing more is sent; with nothing held there is no wait |
+| the GPU goes away | nothing more is sent |
 | restart | nothing is kept: the card starts with its own limit |
 
 `gpucontrol hold` releases when the command ends, on Ctrl-C, SIGTERM (passed on to the

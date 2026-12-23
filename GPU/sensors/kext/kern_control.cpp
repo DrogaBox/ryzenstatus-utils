@@ -1663,18 +1663,40 @@ uint64_t workerPass() {
   }
 }
 
+// Power off and restart (0.10.0), under gStateLock, before the teardown. By
+// then every program is gone and what it held is going back since its
+// connection closed; if that is not over, or a change was still being sent, it
+// gets kPowerOffWaitMs at most, looked at every 10 ms. The drivers hear of the
+// power off after the priority clients (this one), so the GPU is still up. With
+// nothing held it does not wait.
+void finishWayBackLocked() {
+  uint64_t until = nowMs() + gpuctl::kPowerOffWaitMs;
+  while (gHeld.any() && gWorkerUp && !gTornDown && !sleepingLocked() &&
+         nowMs() < until) {
+    dropLocked(gOwner.owner());
+    // Nobody left to send it: every try was used.
+    if (gPendingRevert == 0 && gOffBackLeft == 0 && !gSlot.busy()) return;
+    signalWorker();
+    uint64_t soon = 0;
+    clock_interval_to_deadline(10, kMillisecondScale, &soon);
+    IOLockSleepDeadline(gStateLock, &gHeld, soon, THREAD_UNINT);
+  }
+}
+
 // Teardown: the GPU went away, or the Mac is powering off or restarting.
-// Nothing is sent from now on. Power off and restart return at once; GPU
-// termination waits at most kTeardownWaitMs for one call already running.
-void teardown(bool waitForCall) {
+// Nothing is sent from now on. Power off and restart only wait while something
+// is held (finishWayBackLocked); GPU termination waits at most kTeardownWaitMs
+// for one call already running.
+void teardown(bool gpuGone) {
   bool late = false;
   IOLockLock(gStateLock);
+  if (!gpuGone) finishWayBackLocked();
   gTornDown = true;
   // The object dies with the GPU: drop it here too, so the pointer itself
   // never names a dead object (review F3; gTornDown already stops every call).
   __atomic_store_n(&gPP, static_cast<void*>(nullptr), __ATOMIC_RELEASE);
   turnOffLocked(gpuctl::WriteOff::Teardown);
-  if (waitForCall && gInFlight) {
+  if (gpuGone && gInFlight) {
     uint64_t deadline = 0;
     clock_interval_to_deadline(static_cast<uint32_t>(gpuctl::kTeardownWaitMs),
                                kMillisecondScale, &deadline);

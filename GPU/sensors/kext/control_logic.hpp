@@ -497,8 +497,12 @@ inline WakeWait wakeMargin(uint64_t sleepGenAtWake, uint64_t sleepGenNow,
 // starts or is never made.
 constexpr uint64_t kSleepWaitMs = 3000;
 // GPU termination: wait at most 2 s for a ppCWDDE call already running, then
-// let the driver finish tearing down. Power off and restart do not wait.
+// let the driver finish tearing down. Power off and restart do not wait for
+// that.
 constexpr uint64_t kTeardownWaitMs = 2000;
+// Power off and restart (0.10.0): while something is still held, the way back
+// gets at most this long before nothing more is sent.
+constexpr uint64_t kPowerOffWaitMs = 1000;
 
 // --------------------------------------------------------------- OD8 reads --
 //
