@@ -164,12 +164,31 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   section). `install.sh` keeps only the options of its last run, so give your other options again each time.
 - `sudo ./install.sh --widedec`: also hardware decode of HEVC wider than 4096 (off by default; see
   [its section](#hardware-decode-of-wide-hevc-widedec)).
-- Boot arguments for the kext: `-vcnflooroff` turns it off; `-vcnfloorall` also applies the floor to hardware
+- Boot arguments for the kext: `-vcnflooroff` turns it off; `-vcnrecoveroff` leaves a hung video engine to Apple's
+  driver (see [the next section](#when-the-video-engine-hangs)); `-vcnfloorall` also applies the floor to hardware
   *decoding* (not tested); `vcnfloor=N` replaces the floor value the kext requests (default 132297; 0 is ignored;
   only the default was measured); `-vcnhevc10` (off by default; with the service's `hevc10` fix it gives a correct 10-bit picture, measured on 26.7.3, see `hevc10` below) prepares
   `IOGVAHEVCEncode` = `"2"` and profile 2 (HEVC Main10) in `IOGVAHEVCEncodeCapabilities` on supported AMD
   accelerators, and with the 1.2.6 kext publishes Main10 only while the running `vcnencodefix` service reports the `hevc10` driver patch active through `hw.vcnhevc10` (waiting at `waiting for vcnencodefix service` or restoring the originals at `off: service says the driver patch is not active` if the macOS build is not validated, `--no-hevc10` is set, or the service stops; needs the 1.2.6 kext on the EFI and a reboot, and without the new kext nothing changes). Its state is in `VCNHEVC10` on `IOResources`; `-vcnfloordbg` and `-vcnfloorbeta` are
   Lilu's usual debug and newer-macOS switches.
+
+## When the video engine hangs
+
+From 1.5.7 the kext starts the video engine again after it hangs. macOS notices a hang by itself: it gives up a video job
+that makes no progress for some seconds, and Apple's driver stops the queue the job was in. But nothing ever starts that
+queue again, so from then on video decoding or encoding fails, or waits for seconds each time, until every program that
+was using it has quit. The kext lets Apple's driver do its part, stops the other queues of that engine the same way, which
+is what cuts its power, and starts again all that were running. The program whose video hung the engine loses that video.
+The work of the others is sent again.
+
+It is on by itself and does nothing until Apple's driver reports a hang. It stops trying after three hangs with less than
+ten minutes between them, after ten since the Mac started, or once the engine did not come back, and then everything is
+as it was before. `-vcnrecoveroff` in boot-args turns off only this.
+
+It has not been tried on a real hang, because that would mean hanging a card on purpose. What was run is its code on a
+made-up video engine with Apple's own driver functions, and there the engine comes back, nothing is lost and nothing runs
+twice. A real card may still do something else. If it happens to you, `./doctor.sh` says how many hangs there were, when
+the last one was and how it ended; please send that.
 
 ## Low-latency H.264 for chosen apps (llrc)
 
@@ -297,6 +316,7 @@ source does it on your card.
   starts, and that request has a field for a minimum video clock that Apple's driver leaves at zero. The kext fills
   it (1400 MHz video clock, 1225 MHz decode clock) for encoder requests only. The minimum ends with the session,
   so the card idles as before. It only hooks AMD's power library if the function it changes is the exact code it was made for.
+  It also starts a hung video engine again, with two more functions of the driver under the same condition.
 - **vcnencodefix** is a small root service (LaunchDaemon `com.droga.vcnencodefix`). For every `VTEncoderXPCService`
   process (where macOS runs hardware encoders) it changes a few instructions in that process's memory, the way a
   debugger sets a breakpoint. Files on disk, the system volume and other processes are never touched.
@@ -350,7 +370,9 @@ source does it on your card.
 ## Limitations
 
 - Only the five macOS builds listed under Requirements (see there for what was run on a GPU). On another
-  build the service stays off (`doctor.sh` says why); the kext works if AMD did not change the function it uses.
+  build the service stays off (`doctor.sh` says why); the kext works if AMD did not change the functions it uses.
+- The restart of a hung video engine was never seen on a card. If AMD changes only the functions it uses, it stays off
+  and the clock floor goes on.
 - Tested here on one RX 6800 XT, and by testers on an RX 6900 XT. Other Navi 21 cards use the same driver code but
   were not tested.
 - With NootRX, macOS loads AMDRadeonX6800HWLibs instead of AMDRadeonX6000HWLibs. The kext hooks both (the function

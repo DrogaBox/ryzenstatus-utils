@@ -170,6 +170,10 @@ static int besideOthers(const File& f, const char* bundle) {
   for (size_t i = 0; i < tables.size(); i++)
     for (size_t fn = 0; fn < tables[i]->count; fn++)
       for (int how = 0; how < 3; how++) {
+        // no route fits in a function shorter than its jump
+        const codecheck::Function& f = tables[i]->functions[fn];
+        if (tables[i]->forms[f.firstForm].length < codecheck::kJumps[how])
+          continue;
         fakelilu::Patcher lilu{image, slots(k)};
         uint64_t original;
         lilu.route(static_cast<size_t>(at[i][fn] - image), hook,

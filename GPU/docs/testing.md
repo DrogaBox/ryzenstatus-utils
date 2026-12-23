@@ -36,8 +36,9 @@ It never opens the GPU, loads a kext or changes the system. It checks:
    on that driver with other plug-ins' routes in it, in both orders (`kextcheck/`);
 10. every symbol the three kexts import exists in the running kernel or in Lilu
     (`tools/kextlinks.sh`; nothing is loaded);
-11. the encoding fix: its wide patch run on the CPU at each validated build's call site, and the
-    OpenCore config editing on copies of a sample config.
+11. the encoding fix: its wide patch run on the CPU at each validated build's call site, the
+    restart of a hung video engine on a made-up one (with Apple's own driver functions too when
+    Apple's KDK for 26.7.3 is there), and the OpenCore config editing on copies of a sample config.
 
 The streams are downloaded by `tests/fetch_media.sh` and checked against
 `tests/media-sha256.txt`; no video is committed.

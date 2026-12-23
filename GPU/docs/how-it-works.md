@@ -377,6 +377,38 @@ starts with `off:`, unless `vcnfloor=N` is on the boot arguments, which is taken
 user's own value. If Lilu cannot list the GPUs, it works as before. 1.2.4 has been booted on
 Navi 21 only.
 
+### VCNEncodeFloor: a hung video engine
+
+When a video job makes no progress for seconds, `IOAcceleratorFamily2` declares its channel hung
+and `AMDRadeonX6000` calls `AMDHWEngine::reset` for the ring. That goes through
+`TtlRtsResetEngine` of the HWLibs to `vcn_queue_reset`, which stops the queue without waiting for
+it and powers the engine down if it was the last one. The accelerator then sends the unfinished
+work again, without the culprit's, to a queue that nobody has started: it only starts one when
+the first program opens it, and this one is still open. So the work hangs again, and the engine
+is dead for everybody until all of them have closed it.
+
+VCNEncodeFloor routes `AMDHWEngine::reset` and `TtlRtsResetEngine` (`encode/kext/recover.cpp`).
+Inside that call, and only after Apple's part worked, it resets the other queues of the engine with the same `vcn_queue_reset`, so
+that the engine loses its power, and starts all that were running with `vcn_start_queue`, the
+function Apple starts them with. Then it adds their channels to the accelerator's answer, which
+sends their work again as well. Linux also resets a hung VCN 3 as a whole. The JPEG block has its
+own power and is not touched.
+
+After a start the ring begins at 0, in the hardware and in the driver's only copy, the queue's
+next frame. Apple's start of an encode ring clears that copy only when the ring was off
+altogether, so the kext clears it. The accelerator calls the reset with its lock held, the one it
+also starts, stops and feeds the queues under, and on the thread that sends the work again, so
+nothing else is in the engine meanwhile. A page fault is left to Apple's driver, which repairs it
+without a restart.
+
+An engine or a queue that is not exactly the one that was read is left alone, and so is one that
+hangs too often (`encode/kext/recover_logic.hpp` has the rules and the reasons). An engine that
+does not start again is left stopped, as Apple's driver leaves it, and is not tried again. The
+state, the counters and the last result are the `VCNRecovery` property of `IOResources`, and each
+hang leaves one line in the log. `encode/tests/recover_test.cpp` runs all of it on a made-up
+engine, with a made-up driver and with Apple's own functions out of the KDK. It has never met a
+real hang.
+
 ### vcnencodefix: the service
 
 A root LaunchDaemon (`com.droga.vcnencodefix`) watches for `VTEncoderXPCService`

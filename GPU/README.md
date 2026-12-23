@@ -14,7 +14,7 @@ without replacing any Apple driver:
 | Part | What you get | How |
 |---|---|---|
 | **Decoders** (`decode/`) | Safari and Chrome play AV1 and VP9 video (YouTube up to 4K60 and 8K) on the GPU instead of the CPU | Two of macOS's VideoToolbox plug-ins that send AV1 and VP9 to the card's video engine through Apple's own driver |
-| **Encoding fix** (`encode/`, optional) | Hardware HEVC/H.264 encoding at full speed: OBS at 4K60 without repeated frames, sizes wider than 4096 without GPU stalls | A small kernel extension for Lilu (a kext OpenCore loads, 1.7.0 or newer) that keeps the video engine's clocks up while encoding, and a service that corrects two settings in Apple's encoder process |
+| **Encoding fix** (`encode/`, optional) | Hardware HEVC/H.264 encoding at full speed: OBS at 4K60 without repeated frames, sizes wider than 4096 without GPU stalls | A small kernel extension for Lilu (a kext OpenCore loads, 1.7.0 or newer) that keeps the video engine's clocks up while encoding and starts the engine again if it hangs, and a service that corrects two settings in Apple's encoder process |
 | **GPU sensors** (`sensors/`, optional) | Edge, memory and VR temperatures, voltages, throttling, video and fabric clocks, and PCIe link | A Lilu kernel extension that publishes the readings Apple's AMD driver already takes and hides, and `gpusensors` to print them |
 | **JPEG decoder** (`jpeg/`, optional, macOS 26.7.3 only) | Motion JPEG (webcam recordings, camera clips) decoded on the GPU in apps that use VideoToolbox | A Lilu kernel extension that starts the card's JPEG block, which Apple's driver carries but never uses, and a VideoToolbox plug-in for `jpeg` and `dmb1` |
 | **Installer app** (`installer/`, optional) | Graphical front end for checking, installing, updating and removing each part | A SwiftUI app for the command-line tools in `install/` |
@@ -51,7 +51,7 @@ Full test results, dates and what has never been tried are in [docs/status.md](d
 - **macOS:** the decoders run on Sequoia 15.8.2 and 15.8.3 and on Tahoe 26.7.1 to 26.7.3;
   the encoding fix on Sonoma 14.8.9, Sequoia 15.8.2 and 15.8.3 and Tahoe 26.7.3
   (`install/validated-builds.json`; on 14.8.9 only the encoding fix, not run on a GPU there). Every part
-  checks the exact build of the Apple file it works with and stays off on any other build,
+  checks that the Apple code it works with is the one it was made for and stays off otherwise,
   so a macOS update can switch a feature off but cannot make it misbehave.
 - **x86_64 only.** There is nothing here for Apple silicon.
 
@@ -116,6 +116,9 @@ in [install/README.md](install/README.md#undo-everything).
 - A wrong message to the video engine can hang the GPU until a reboot. That is why every
   part refuses to run on a driver build it was not validated against, and why the test
   programs that reach the GPU must be armed by hand.
+- If the video engine hangs anyway, the encoding fix's kext starts it again once Apple's driver
+  has given it up. This has only run on a made-up engine, never on a real hang;
+  [encode/README.md](encode/README.md#when-the-video-engine-hangs) says what it does.
 - Each kernel extension has its own off switch in boot-args (`-vcnflooroff`, `-vcnvtoff`,
   `-gpusensoff`).
 - The decoder plug-ins are not signed by Apple, so macOS has to be told to accept them.

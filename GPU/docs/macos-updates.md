@@ -124,7 +124,7 @@ They start only on the macOS versions in their Lilu settings: VCNVTLoader and GP
 Sequoia 15 and Tahoe 26, VCNEncodeFloor on Sonoma 14 to Tahoe 26. The boot arguments
 `-vcnvtbeta`, `-gpusensbeta` and `-vcnfloorbeta` lift only that version limit, not the
 build checks above. Each kext has its own off switch too: `-vcnvtoff`, `-gpusensoff`,
-`-vcnflooroff`.
+`-vcnflooroff`; `-vcnrecoveroff` turns off only the restart of a hung video engine.
 
 ## For the maintainer
 
@@ -312,13 +312,14 @@ kextcheck/build/check_build <SystemKernelExtensions.kc of the new build>
 
 Without a file it looks at this Mac's, and with `--routed` it also loads the kexts beside each
 other, in both orders, and beside a plug-in that routed each function before. If it says `the code it was made for` for every line,
-nothing has to be done. If a function changed, read what changed in it, correct the kext if
+nothing has to be done. The lines `engine recovery` are the part of VCNEncodeFloor that starts a
+hung video engine again: if only those say otherwise, the clock floor goes on without it. If a function changed, read what changed in it, correct the kext if
 needed, and make the tables again with the builds that are to be supported. A function that was
 read in two shapes keeps both. The builds with symbols go first, because 14.8.9 ships the
 libraries stripped and its functions are found by the code of the others:
 
 ```sh
-for t in jpeg/kext/jpeg_code encode/kext/encode_code; do
+for t in jpeg/kext/jpeg_code encode/kext/encode_code encode/kext/recover_code; do
   python3 kextcheck/gen_table.py $t.txt $t.hpp \
     --build "26.7.3 (25G342)" <SystemKernelExtensions.kc of 25G342> \
     --build "26.7.4 (25G422)" <SystemKernelExtensions.kc of 25G422> \

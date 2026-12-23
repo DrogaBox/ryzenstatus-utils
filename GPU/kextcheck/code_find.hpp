@@ -38,6 +38,34 @@ inline Fault find(KernelPatcher& patcher, size_t index,
   return f;
 }
 
+// Hooks one of the functions find() was happy with. `original` is written
+// before the hook can be called: the driver has not started yet.
+inline bool route(KernelPatcher& patcher, size_t index,
+                  mach_vm_address_t address, size_t size, const Function& f,
+                  const uint8_t* at, bool stripped, mach_vm_address_t hook,
+                  mach_vm_address_t& original) {
+  bool done = false;
+  if (!stripped) {
+    KernelPatcher::RouteRequest request{f.symbol, hook, original};
+    done = patcher.routeMultipleLong(index, &request, 1, address, size);
+  } else {
+    // routeMultipleLong only takes symbols, so a stripped library uses the
+    // address-based call Lilu marks deprecated.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    auto wrapper = patcher.routeFunction(
+        reinterpret_cast<mach_vm_address_t>(at), hook, true);
+#pragma clang diagnostic pop
+    done = patcher.getError() == KernelPatcher::Error::NoError && wrapper != 0;
+    if (done) original = wrapper;
+  }
+  if (!done) {
+    SYSLOG("codecheck", "%s not hooked (%d)", f.symbol, patcher.getError());
+    patcher.clearError();
+  }
+  return done;
+}
+
 // What the kext publishes and logs when it leaves a driver alone.
 inline void explain(char* text, size_t size, const Table& t, const Fault& f) {
   snprintf(text, size, "%s (%s: %s %s)", plain(f), t.image, f.symbol, f.why);

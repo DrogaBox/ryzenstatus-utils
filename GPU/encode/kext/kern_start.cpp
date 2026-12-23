@@ -30,6 +30,10 @@
 //  stripped. The state is published as the property "VCNEncodeFloor" on
 //  IOResources (ioreg -rd1 -c IOResources | grep VCNEncodeFloor).
 //
+//  Apart from that, and on by itself: when Apple's driver finds a video queue
+//  hung, the plugin starts the video engine again, which Apple's driver does
+//  not (recover_logic.hpp; its state is the property "VCNRecovery").
+//
 //  The floor must stay inside each chip's own video clock levels, and the same
 //  driver family also runs chips whose top levels are below it (an RX 5600 XT
 //  table tops out at VCLK 1267 / DCLK 1086 MHz). So requests are changed only
@@ -44,6 +48,7 @@
 //  (decode); -vcnhevc10 (experimental, off by default) prepares HEVC Main10
 //  on supported AMD accelerators and publishes it only while the root service
 //  (vcnencodefix) sets hw.vcnhevc10=1 (state in "VCNHEVC10" on IOResources);
+//  -vcnrecoveroff leaves a hung video engine to Apple's driver;
 //  -vcnfloordbg / -vcnfloorbeta are Lilu's usual debug / beta switches.
 //
 #include <IOKit/IOLocks.h>
@@ -68,6 +73,7 @@
 #include "encode_code.hpp"
 #include "floor_logic.hpp"
 #include "hevc10_gate.hpp"
+#include "recover.hpp"
 
 // 132297 in 10 kHz units: VCLK soft minimum 1322 MHz, which the firmware rounds
 // up to its 1400 MHz level; the DCLK request of PEM_CWDDEPM_PMRequest is 0, so
@@ -132,6 +138,7 @@ static KernelPatcher::KextInfo kHWLibs[]{
 static const codecheck::Table* const kFloorCode[]{&encodecode::kFloor6000,
                                                   &encodecode::kFloor6800};
 static_assert(arrsize(kFloorCode) == arrsize(kHWLibs), "one per library");
+static_assert(recover::kLibraries == arrsize(kHWLibs), "the same libraries");
 
 static void publishState(const char* state) {
   IOService* res = IOService::getResourceService();
@@ -609,11 +616,8 @@ static void checkGpus(void*, KernelPatcher&) {
   if (gRouted) publishActive();
 }
 
-static void onHWLibsLoad(void*, KernelPatcher& patcher, size_t index,
-                         mach_vm_address_t address, size_t size) {
-  size_t k = 0;
-  while (k < arrsize(kHWLibs) && kHWLibs[k].loadIndex != index) k++;
-  if (k == arrsize(kHWLibs)) return;
+static void hookFloor(size_t k, KernelPatcher& patcher, size_t index,
+                      mach_vm_address_t address, size_t size) {
   const codecheck::Table& code = *kFloorCode[k];
 
   const uint8_t* found[encodecode::kFloor6000Count]{};
@@ -627,38 +631,28 @@ static void onHWLibsLoad(void*, KernelPatcher& patcher, size_t index,
     publishState(text);
     return;
   }
-  const char* symbol = code.functions[encodecode::kPMRequest].symbol;
-  bool routed = false;
-  if (!stripped) {
-    KernelPatcher::RouteRequest requests[]{
-        {symbol, kWrappers[k], orgPMRequest[k]},
-    };
-    routed = patcher.routeMultipleLong(index, requests, address, size);
-  } else {
-    // routeMultipleLong only takes symbols, so a stripped library uses the
-    // address-based call Lilu marks deprecated.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    auto wrapper = patcher.routeFunction(
-        reinterpret_cast<mach_vm_address_t>(found[encodecode::kPMRequest]),
-        reinterpret_cast<mach_vm_address_t>(kWrappers[k]), true);
-#pragma clang diagnostic pop
-    if (patcher.getError() == KernelPatcher::Error::NoError && wrapper != 0) {
-      orgPMRequest[k] = reinterpret_cast<t_pmRequest>(wrapper);
-      routed = true;
-    }
-  }
-  if (routed) {
+  if (codecheck::route(patcher, index, address, size,
+                       code.functions[encodecode::kPMRequest],
+                       found[encodecode::kPMRequest], stripped,
+                       reinterpret_cast<mach_vm_address_t>(kWrappers[k]),
+                       reinterpret_cast<mach_vm_address_t&>(orgPMRequest[k]))) {
     gRouted = true;
     SYSLOG("vcnfloor", "routed %s, VCN encode clock floor %u%s", code.image,
            gFloor, gAllClients ? " (all VCN clients)" : "");
     publishActive();
   } else {
-    SYSLOG("vcnfloor", "route failed (%d), driver left as it is",
-           patcher.getError());
-    patcher.clearError();
+    SYSLOG("vcnfloor", "route failed, driver left as it is");
     publishState("off: route failed");
   }
+}
+
+static void onHWLibsLoad(void*, KernelPatcher& patcher, size_t index,
+                         mach_vm_address_t address, size_t size) {
+  size_t k = 0;
+  while (k < arrsize(kHWLibs) && kHWLibs[k].loadIndex != index) k++;
+  if (k == arrsize(kHWLibs)) return;
+  hookFloor(k, patcher, index, address, size);
+  recover::library(k, patcher, index, address, size);
 }
 
 static const char* bootargOff[]{"-vcnflooroff"};
@@ -725,6 +719,7 @@ PluginConfiguration ADDPR(config){
       } else {
         publishHevc10("off");
       }
+      recover::start();
       // Not the ...Force calls: those stop the Mac when Lilu refuses.
       if (lilu.onPatcherLoad(checkGpus, nullptr) != LiluAPI::Error::NoError)
         SYSLOG("vcnfloor", "Lilu refused the callback, GPU check skipped");

@@ -29,6 +29,18 @@ kv=$(kextstat -l -b com.droga.VCNEncodeFloor 2>/dev/null | awk '{print $7}' | tr
 if [[ -n $kv ]]; then
   state=$(ioreg -rd1 -c IOResources -k VCNEncodeFloor | awk -F'"' '$2 == "VCNEncodeFloor" {print $4}')
   say "  VCNEncodeFloor: loaded $kv, ${state:-no state published (older build?)}"
+  # what the kext did with a hung video engine (1.5.7 or newer)
+  hang() {
+    ioreg -a -rd1 -c IOResources -k VCNRecovery 2>/dev/null | plutil -extract 0.VCNRecovery.$1 raw -o - - 2>/dev/null
+  }
+  if rec=$(hang State); then
+    say "  Restart of a hung video engine: $rec"
+    hangs=$(hang Hangs)
+    if [[ $hangs == <1-> ]]; then
+      say "    hangs since the Mac started: $hangs, restarted $(hang Restarts), did not come back $(hang Failed)"
+      say "    the last one, $(date -r $(hang LastTime) '+%Y-%m-%d %H:%M'), engine $(hang LastEngine): $(hang LastResult)"
+    fi
+  fi
 else
   say "  VCNEncodeFloor: not loaded (not in the OpenCore config, disabled, or not rebooted yet)"
   if (( $(uname -r | cut -d. -f1) < 25 )); then
