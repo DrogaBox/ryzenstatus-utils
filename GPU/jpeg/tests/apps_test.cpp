@@ -541,8 +541,23 @@ int main(int argc, char** argv) {
   CHECK(poolOk,
         "the block for 8..128 MiB keeps every part inside it, page aligned, "
         "never smaller than the fixed one");
-  CHECK(kPoolDefaultMiB == 128,
-        "the default block is 128 MiB, the size run on the GPU");
+  Pool usual = gP, p96 = gP;
+  appPoolFor(kPoolDefaultMiB, &usual);
+  appPoolFor(96, &p96);
+  jc::Layout video{};
+  CHECK(kPoolDefaultMiB == 48,
+        "the default block takes 48 MiB of the Mac's memory");
+  CHECK(jc::outputLayout(4096, 2160, usual.surfaceCap, &video,
+                         jc::Chroma::k422) &&
+            jc::outputLayout(5760, 2880, usual.surfaceCap, &video,
+                             jc::Chroma::k422) &&
+            usual.bitstreamCap >= 12u << 20,
+        "that holds 4:2:2 video up to 5760x2880 and frames of 12 MiB");
+  CHECK(!jc::outputLayout(7680, 4320, usual.surfaceCap, &video,
+                          jc::Chroma::k422) &&
+            jc::outputLayout(7680, 4320, p96.surfaceCap, &video,
+                             jc::Chroma::k422),
+        "7680x4320 in 4:2:2 needs vcnjpegpool=96");
   Pool p128 = gP, p32 = gP;
   appPoolFor(128, &p128);
   appPoolFor(32, &p32);

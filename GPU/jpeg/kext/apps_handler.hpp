@@ -316,9 +316,12 @@ static bool appEntry(void* self, const void* in, uint64_t inSize, void* out,
 
 // The block for `mib` MiB (clamped to kPoolMinMiB..kPoolMaxMiB): a quarter for
 // the JPEG, never less than a megabyte, the rest for the picture, then the
-// guard.
+// guard. The Mac loses this memory while it runs, used or not, so the default
+// is what the Motion JPEG of cameras needs (4K, 4:2:2) with room to spare;
+// still pictures do not come this way. A larger video does not fit, and the
+// plug-in leaves it to Apple's software decoder.
 static constexpr uint32_t kPoolMinMiB = 8, kPoolMaxMiB = 128,
-                          kPoolDefaultMiB = 128;
+                          kPoolDefaultMiB = 48;
 static void appPoolFor(uint32_t mib, Pool* p) {
   if (mib < kPoolMinMiB) mib = kPoolMinMiB;
   if (mib > kPoolMaxMiB) mib = kPoolMaxMiB;

@@ -17,7 +17,7 @@ not changed.
 ## How it works
 
 - When the driver starts its video queues, the kext creates the JPEG queue next to them and
-  takes one block of buffers (128 MiB by default) from the same allocator. Both have to
+  takes one block of buffers (48 MiB by default) from the same allocator. Both have to
   happen then: memory taken from it later lands on addresses the accelerator already uses.
 - A program reaches the kext through the accelerator's video context: the connection every
   program that decodes video may open. The kext answers only its own requests there, and
@@ -58,8 +58,10 @@ Then reboot.
 
 Boot arguments:
 - `-vcnjpegoff` turns the kext off.
-- `vcnjpegpool=<MiB>` sizes the block of buffers, from 8 to 128. The default, 128, holds a
-  48-megapixel 4:2:0 picture. A 4K 4:2:2 frame needs about 24.
+- `vcnjpegpool=<MiB>` sizes the block of buffers, from 8 to 128. The Mac cannot use
+  that memory for anything else. The default, 48, holds video up to 5760x2880 in 4:2:2; 4K needs
+  about 24 and 7680x4320 needs 96. Up to 1.0.3 the default was 128. A video that does not fit goes to
+  Apple's software decoder.
 
 ## What it takes
 

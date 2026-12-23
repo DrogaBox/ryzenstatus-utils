@@ -24,7 +24,7 @@
 # EFI/OC/Kexts and one entry is added to Kernel > Add after Lilu, with a backup of
 # config.plist written first and the edit verified.
 #
-# The kext takes a block of 128 MiB of the GPU's system-memory aperture when the driver
+# The kext takes a block of 48 MiB of the GPU's system-memory aperture when the driver
 # starts (vcnjpegpool=<MiB> in the boot arguments, 8 to 128, changes it). If the Mac does not
 # start after the reboot: start it from another EFI (a USB stick) and copy the backup over
 # EFI/OC/config.plist, or add -vcnjpegoff to the boot arguments.

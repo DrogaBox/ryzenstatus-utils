@@ -57,6 +57,7 @@ constexpr size_t kEngRegBase0 = 68;       // jpeg_internal_cgs_read_register 0x3
 constexpr size_t kEngRegBase1 = 72;
 constexpr size_t kEngVersion = 632;       // jpeg_get_ip_version 0x3c4db
 constexpr size_t kEngTiling = 636;        // jpeg_engine_hw_init 0x3d042
+// major and minor; the revision is not in it, so Navi 23 (3.0.16) reads the same
 constexpr uint32_t kVersionVcn30 = 0x30000;
 
 // jpeg queue manager (48 bytes)                               jpeg_queue_manager_2_0_initialize 0x3e214

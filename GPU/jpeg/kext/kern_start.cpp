@@ -60,8 +60,8 @@
 //  PowerOns, Failures, Resets, Sleeps.
 //
 //  Boot args: -vcnjpegoff disables the plugin; vcnjpegpool=<MiB> sizes the
-//  block (8 to 128, default 128: a 48-megapixel 4:2:0 picture fits; a 4K 4:2:2
-//  frame needs about 24); -vcnjpegdbg / -vcnjpegbeta are Lilu's usual switches.
+//  block (8 to 128, default 48: 4:2:2 video up to 5760x2880 fits; 7680x4320
+//  needs 96); -vcnjpegdbg / -vcnjpegbeta are Lilu's usual switches.
 //
 #include <IOKit/IOLib.h>
 #include <IOKit/IOLocks.h>
