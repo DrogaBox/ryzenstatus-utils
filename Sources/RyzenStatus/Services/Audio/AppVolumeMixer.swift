@@ -144,7 +144,7 @@ final class AppVolumeMixer: ObservableObject {
     /// never renders, the row stays untapped so system audio fails open.
     private var engineRecovery = MixerEngineRecovery()
     private var configurationRepairs: [String: CFAbsoluteTime] = [:]
-    private var engineReconcilePending = false
+    private var reconcileSchedule = MixerReconcileSchedule()
     /// Volumes and routes of rows without a bundle id: adjustable while the
     /// process runs, never written to disk.
     private var sessionVolumes: [String: Double] = [:]
@@ -317,6 +317,11 @@ final class AppVolumeMixer: ObservableObject {
                 // registered on it, and the level it reports then goes stale.
                 // Forgetting the registration makes this refresh subscribe again.
                 self.removeOutputControlListeners()
+                // An engine waiting for its app's next sound may be waiting on
+                // a device that did not survive the sleep.
+                for (id, engine) in self.engines where engine.io.isWaiting {
+                    self.rest(engine, for: id)
+                }
                 self.refreshApps()
                 self.reconcileEngines(with: self.apps)
                 self.scheduleEngineReconcile(after: 2)
@@ -1643,12 +1648,19 @@ final class AppVolumeMixer: ObservableObject {
     /// a second failure stays untapped, without suggesting a permission issue.
     private func retryInvalidatedEngine(for id: String) -> Bool {
         guard configurationRepairs[id] != nil || engines[id]?.requiresRebuild == true else { return false }
+        replaceEngine(for: id)
+        return true
+    }
+
+    /// Hands the app its own sound back, and builds it one more engine once the
+    /// device has had a moment.
+    private func replaceEngine(for id: String) {
         engines.removeValue(forKey: id)?.stop()
         engineRenderProgress.removeValue(forKey: id)
         guard let app = apps.first(where: { $0.id == id }), appNeedsEngine(app),
               let outputDeviceUID = app.effectiveOutputDeviceUID else {
             configurationRepairs.removeValue(forKey: id)
-            return true
+            return
         }
         let configuration = MixerEngineRecovery.Configuration(objects: app.audioObjects,
                                                               outputDeviceUID: outputDeviceUID)
@@ -1658,7 +1670,6 @@ final class AppVolumeMixer: ObservableObject {
         } else {
             configurationRepairs.removeValue(forKey: id)
         }
-        return true
     }
 
     /// An unrelated HAL event or an already queued reconcile must not spend
@@ -1895,7 +1906,12 @@ final class AppVolumeMixer: ObservableObject {
         // The pass resolved volumes from a copy captured when it was requested,
         // and a write made while it read the HAL is newer than that copy.
         let next = applyingCurrentVolumes(to: readApps)
-        guard audioEnvironmentChanged || next != apps else { return }
+        guard audioEnvironmentChanged || next != apps || next.contains(where: { app in
+            engines[app.id].map {
+                MixerRoutingSupport.engineRunsUnwatched(isPlaying: app.isPlaying, isWaiting: $0.io.isWaiting,
+                                                        silence: $0.silence)
+            } ?? false
+        }) else { return }
         if apps != next {
             apps = next
         }
@@ -2430,7 +2446,12 @@ final class AppVolumeMixer: ObservableObject {
             guard engine.tappedObjects != app.audioObjects
                 || engine.outputDeviceUID != app.effectiveOutputDeviceUID
                 || !(appNeedsEngine(app) || keepsAtUnity)
-                || clockIsGone else { continue }
+                || clockIsGone else {
+                if let delay = restWhileSilent(engine, for: app, now: now) {
+                    nextPassDelay = min(nextPassDelay ?? delay, delay)
+                }
+                continue
+            }
 
             engineChangeAt[id] = now
             guard appNeedsEngine(app) || (keepsAtUnity && !clockIsGone) else {
@@ -2460,20 +2481,54 @@ final class AppVolumeMixer: ObservableObject {
         }
     }
 
+    /// Lets a kept engine stop running once its app has been silent for a
+    /// while. Its tap stays, so the next sound starts it again by itself.
+    /// Returns when to look again, nil once there is nothing left to time.
+    private func restWhileSilent(_ engine: any GainEngine, for app: MixerApp, now: Double) -> Double? {
+        let verdict = MixerRoutingSupport.engineSilenceVerdict(previous: engine.silence,
+                                                               sounds: engine.io.sounds,
+                                                               isPlaying: app.isPlaying,
+                                                               isWaiting: engine.io.isWaiting,
+                                                               now: now)
+        engine.silence = nil
+        switch verdict {
+        case .wait(let silence, let recheckAfter):
+            engine.silence = silence
+            return recheckAfter
+        case .rest:
+            rest(engine, for: app.id)
+            return nil
+        case .atRest, nil:
+            return nil
+        }
+    }
+
+    private func rest(_ engine: any GainEngine, for id: String) {
+        engine.rest { [weak self, weak engine] in
+            DispatchQueue.main.async {
+                // A device that would not start again leaves a tap that can
+                // never play its app; a fresh one takes its place.
+                guard let self, !self.stopped, let engine, self.engines[id] === engine else { return }
+                self.replaceEngine(for: id)
+            }
+        }
+    }
+
     fileprivate func reconcileAudioConfigurationChanges() {
         guard listenerInstalled, !stopped else { return }
         reconcileEngines(with: apps)
     }
 
-    /// One shared trailing pass for pending rebuilds and render checks.
-    /// Playing engines keep checking their atomic counters; once all apps
-    /// are idle and no rebuild is pending, no further pass is scheduled.
+    /// One shared trailing pass for pending rebuilds, render checks and silent
+    /// apps, at the earliest time any of them asked for. Playing engines keep
+    /// checking their atomic counters; once every silent app's engine is
+    /// waiting and no rebuild is pending, no further pass is scheduled.
     private func scheduleEngineReconcile(after delay: Double) {
-        guard !engineReconcilePending else { return }
-        engineReconcilePending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(delay, 0.01)) { [weak self] in
-            guard let self else { return }
-            self.engineReconcilePending = false
+        let delay = max(delay, 0.01)
+        let deadline = ProcessInfo.processInfo.systemUptime + delay
+        guard reconcileSchedule.request(deadline) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.reconcileSchedule.fire(deadline) else { return }
             guard !self.stopped, self.listenerInstalled else { return }
             self.reconcileEngines(with: self.apps)
         }
@@ -3137,6 +3192,14 @@ final class AppVolumeMixer: ObservableObject {
         return status == noErr && device != kAudioObjectUnknown ? device : nil
     }
 
+    /// Whether any of these processes has its output running right now.
+    fileprivate static func isPlaying(_ objects: [AudioObjectID]) -> Bool {
+        objects.contains { object in
+            var running: UInt32 = 0
+            return read(object, kAudioProcessPropertyIsRunningOutput, &running) && running != 0
+        }
+    }
+
     @discardableResult
     fileprivate static func read<T>(_ object: AudioObjectID,
                                     _ selector: AudioObjectPropertySelector,
@@ -3179,6 +3242,13 @@ private protocol GainEngine: AnyObject {
     /// longer rendering, so the tap can only mute.
     var renderCycles: UInt64 { get }
     var requiresRebuild: Bool { get }
+    /// Whether the engine is running, and how it stops while its app is silent.
+    var io: MixerTapIO { get }
+    /// The silence being timed, nil while the app plays. Main thread.
+    var silence: MixerRoutingSupport.EngineSilence? { get set }
+    /// Puts the engine back to waiting for its app's next sound, away from the
+    /// calling thread. `onFailure` runs when the device would not start again.
+    func rest(onFailure: @escaping () -> Void)
     /// Reads again the output the app plays to, in case a move went
     /// unannounced, and corrects the tap's level for it. Unless `immediately`,
     /// at most once a second, however often it is asked.
@@ -3776,6 +3846,8 @@ private final class TapGainEngine: GainEngine {
     private var ioProc: AudioDeviceIOProcID?
     private var configuration: MixerTapConfiguration?
     private var levelWatch: LevelCompensationWatch?
+    let io = MixerTapIO()
+    var silence: MixerRoutingSupport.EngineSilence?
 
     init?(objects: [AudioObjectID], gain: Float, outputDeviceUID: String) {
         tappedObjects = objects
@@ -3861,11 +3933,21 @@ private final class TapGainEngine: GainEngine {
         let balance = self.balance
         let inserts = insertPoint
         let probe = self.probe
+        let io = self.io
         renderSampleRate = sampleRate
         let tapChannels = capture.format.channels
         guard AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregateID, nil, { now, input, _, output, _ in
             let inputBuffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
             let outputBuffers = UnsafeMutableAudioBufferListPointer(output)
+            // The fader or the pan may have moved while the engine waited.
+            // Sliding from where they were would play the wrong level, or a
+            // moment of an app that was muted meanwhile.
+            if io.beginCallback() {
+                limiterBox.reset()
+                appliedGain.reset()
+                balance.reset()
+                inserts.reset()
+            }
             // Never drain the previous format's lookahead into a new clock
             // or reinterpret a changed stream as the old Float32 layout.
             guard configuration.canRender else {
@@ -3912,6 +3994,8 @@ private final class TapGainEngine: GainEngine {
             balance.apply(to: outputBuffers, frames: frames)
             // What a desk's channel meter shows: after effects, fader and pan.
             probe.measure(outputBuffers, frames: frames)
+            // An echo or a reverb outlasts its app, and is heard to its end.
+            if stage != nil { io.noteEffects(outputBuffers, frames: frames) }
             cycles.increment()
         }) == noErr else {
             ioProc = nil
@@ -3934,6 +4018,16 @@ private final class TapGainEngine: GainEngine {
     func refreshLevelCompensation(immediately: Bool) {
         levelWatch?.refresh(immediately: immediately)
         configuration?.refresh(immediately: immediately)
+    }
+
+    func rest(onFailure: @escaping () -> Void) {
+        guard let ioProc, aggregateID != 0 else { return }
+        let aggregateID = self.aggregateID
+        let objects = tappedObjects
+        io.rest(unless: { AppVolumeMixer.isPlaying(objects) },
+                stop: { AudioDeviceStop(aggregateID, ioProc) },
+                start: { AudioDeviceStart(aggregateID, ioProc) == noErr },
+                onFailure: onFailure)
     }
 
     /// Where the new rate is read, away from whatever thread the answer
@@ -4055,11 +4149,13 @@ private final class TapGainEngine: GainEngine {
         // is being read. Stop that read before returning so audio is handed
         // back immediately; the cleanup calls after it may wait on a broken
         // HAL path and therefore run away from the main thread.
+        io.markStopped()
         if let ioProc, aggregateID != 0 {
             AudioDeviceStop(aggregateID, ioProc)
         }
 
-        Self.teardownQueue.addOperation {
+        Self.teardownQueue.addOperation { [io] in
+            io.finish()
             if let ioProc, aggregateID != 0 {
                 AudioDeviceDestroyIOProcID(aggregateID, ioProc)
             }
@@ -4095,6 +4191,8 @@ private final class AirPlayGainEngine: GainEngine {
     private let cycleBox = AtomicCycleBox()
     var renderCycles: UInt64 { cycleBox.value }
     private var levelWatch: LevelCompensationWatch?
+    let io = MixerTapIO()
+    var silence: MixerRoutingSupport.EngineSilence?
 
     var gain: Float {
         get { gainBox.value }
@@ -4158,8 +4256,12 @@ private final class AirPlayGainEngine: GainEngine {
         let box = self.gainBox
         let ramp = TapLevelRamp()
         let cycles = self.cycleBox
+        let io = self.io
 
         guard AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregateID, nil, { now, input, _, output, _ in
+            // Nothing here carries over from one block to the next, so the
+            // first one after a silence needs no reset.
+            _ = io.beginCallback()
             let inputBuffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
             let outputBuffers = UnsafeMutableAudioBufferListPointer(output)
 
@@ -4206,6 +4308,16 @@ private final class AirPlayGainEngine: GainEngine {
 
     func refreshLevelCompensation(immediately: Bool) { levelWatch?.refresh(immediately: immediately) }
 
+    func rest(onFailure: @escaping () -> Void) {
+        guard let ioProc, aggregateID != 0 else { return }
+        let aggregateID = self.aggregateID
+        let objects = tappedObjects
+        io.rest(unless: { AppVolumeMixer.isPlaying(objects) },
+                stop: { AudioDeviceStop(aggregateID, ioProc) },
+                start: { AudioDeviceStart(aggregateID, ioProc) == noErr },
+                onFailure: onFailure)
+    }
+
     /// Keeps the ring's rate current when the clock device renegotiates it
     /// under the running tap, the same way the device engines follow it for
     /// their limiter. A stale rate would play the app at the wrong speed.
@@ -4243,13 +4355,15 @@ private final class AirPlayGainEngine: GainEngine {
         levelWatch?.stop()
         levelWatch = nil
 
+        io.markStopped()
         if let proc, aggregate != 0 {
             AudioDeviceStop(aggregate, proc)
         }
 
         // The same bounded queue as the device engines: a teardown parked in a
         // wedged HAL must not take the shared thread pool with it.
-        TapGainEngine.teardownQueue.addOperation {
+        TapGainEngine.teardownQueue.addOperation { [io] in
+            io.finish()
             if let listenerClient {
                 var mayRelease = aggregate == 0
                 if aggregate != 0 {

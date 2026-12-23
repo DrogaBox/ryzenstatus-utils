@@ -128,6 +128,20 @@ enum MixerRender {
         }
     }
 
+    /// Whether any sample of the first `frames` is louder than `level`.
+    static func containsSignal(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int,
+                               above level: Float = 0) -> Bool {
+        for buffer in buffers where buffer.mNumberChannels > 0 {
+            guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
+            let count = min(frames, self.frames(bytes: buffer.mDataByteSize, channels: buffer.mNumberChannels))
+            guard count > 0 else { continue }
+            var peak: Float = 0
+            vDSP_maxmgv(data, 1, &peak, vDSP_Length(count * Int(buffer.mNumberChannels)))
+            if peak > level { return true }
+        }
+        return false
+    }
+
     /// Renders one interleaved source buffer onto the output, scaled by
     /// `gain`, and answers how many frames it wrote. Whatever it does not
     /// write it silences, so the caller never has to think about the tail.

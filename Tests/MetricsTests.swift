@@ -14798,6 +14798,7 @@ struct MetricsTests {
                 ("AwdlActivityTests", AwdlActivityTests.run),
                 ("MixerPanTests", MixerPanTests.run),
                 ("MixerTapWhereaboutsTests", MixerTapWhereaboutsTests.run),
+                ("MixerSilenceTests", MixerSilenceTests.run),
                 ("MixerEffectsTests", MixerEffectsTests.run),
                 ("MixerMeterLevelTests", MixerMeterLevelTests.run),
                 ("MixerMeterHoldTests", MixerMeterHoldTests.run),

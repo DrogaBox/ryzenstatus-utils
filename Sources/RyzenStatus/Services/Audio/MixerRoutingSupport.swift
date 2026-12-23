@@ -696,6 +696,55 @@ enum MixerRoutingSupport {
         return .wedged
     }
 
+    /// A silence being timed: how often the engine had played something of its
+    /// own (`MixerTapIO.sounds`) when it was first seen, and when that was.
+    struct EngineSilence: Equatable {
+        let sounds: UInt64
+        let since: Double
+    }
+
+    enum EngineSilenceVerdict: Equatable {
+        /// Too early to tell; keep this and look again.
+        case wait(EngineSilence, recheckAfter: Double)
+        /// The IO is already waiting for the next sound: nothing to do, and no
+        /// further look is needed until something changes.
+        case atRest
+        /// Silent for the whole window with the IO still running.
+        case rest
+    }
+
+    /// How long an app has to stay silent before its engine stops running.
+    /// macOS holds an app's first sound back for a fifth of a second while a
+    /// waiting engine starts (nothing of it is lost), as it does with the first
+    /// sound after the engine is built. The pauses of a video, a game or a call
+    /// should not pay for that, so they keep the engine going.
+    static let engineSilenceWindow: Double = 30
+
+    /// Whether the engine of a silent app can stop running. Nil while the app
+    /// plays, which forgets the silence being timed. Effects can go on sounding
+    /// after the app stopped, and the window starts over while they do.
+    static func engineSilenceVerdict(previous: EngineSilence?,
+                                     sounds: UInt64,
+                                     isPlaying: Bool,
+                                     isWaiting: Bool,
+                                     now: Double,
+                                     window: Double = engineSilenceWindow) -> EngineSilenceVerdict? {
+        guard !isPlaying else { return nil }
+        guard !isWaiting else { return .atRest }
+        guard let previous, previous.sounds == sounds else {
+            return .wait(EngineSilence(sounds: sounds, since: now), recheckAfter: window)
+        }
+        let elapsed = max(0, now - previous.since)
+        return elapsed < window ? .wait(previous, recheckAfter: window - elapsed) : .rest
+    }
+
+    /// Whether a silent app's engine is running with nobody timing it. A sound
+    /// too short to be seen playing starts the engine all the same, and leaves
+    /// nothing else about the row changed.
+    static func engineRunsUnwatched(isPlaying: Bool, isWaiting: Bool, silence: EngineSilence?) -> Bool {
+        !isPlaying && !isWaiting && silence == nil
+    }
+
     /// What to put back as the system input device when the app stops steering
     /// it. Nil means leave the system alone: nothing was overridden, something
     /// else has chosen a different input since, or the original device is gone.
@@ -1144,6 +1193,102 @@ final class TapLevelRamp {
             seconds: Double(AudioConvertHostTimeToNanos(elapsed)) / 1_000_000_000)
         applied = value
         return value
+    }
+}
+
+/// One engine's IO across the silences of its app.
+///
+/// An engine's device starts with the first sound of its app, but nothing
+/// stops it again: its callback would go on running for as long as the app
+/// stays open, with the output held on, the Mac kept awake and the recording
+/// indicator showing for an app that makes no sound. Stopping the device and
+/// starting it again leaves it as it was when the engine was built, with the
+/// tap in place and waiting for the next sound.
+///
+/// Both calls go to the HAL, so they run on this object's own queue. The audio
+/// thread only counts here, one atomic word at a time.
+final class MixerTapIO {
+    private let queue = DispatchQueue(label: "com.ryzenstatus.utils.mixer.io", qos: .userInitiated)
+    private var callbackCount: Int64 = 0
+    private var soundCount: Int64 = 0
+    /// Set until the first callback after a start.
+    private var waiting: Int32 = 1
+    private var stopped: Int32 = 0
+
+    /// Below this level, -80 dB, what effects still play counts as silence.
+    static let silenceLevel: Float = 0.0001
+
+    /// Every callback, including one that found nothing to play.
+    var callbacks: UInt64 { UInt64(bitPattern: OSAtomicAdd64Barrier(0, &callbackCount)) }
+    /// Blocks in which the engine's effects played something. They can go on
+    /// after the app itself has gone quiet.
+    var sounds: UInt64 { UInt64(bitPattern: OSAtomicAdd64Barrier(0, &soundCount)) }
+    /// Started, or started again, and not yet called: the app has not played.
+    var isWaiting: Bool { OSAtomicAdd32Barrier(0, &waiting) != 0 }
+    private var isStopped: Bool { OSAtomicAdd32Barrier(0, &stopped) != 0 }
+
+    /// Audio thread, first thing in the callback. True for the first one after
+    /// a start, when nothing kept from before the silence may be played.
+    func beginCallback() -> Bool {
+        _ = OSAtomicIncrement64Barrier(&callbackCount)
+        return OSAtomicCompareAndSwap32Barrier(1, 0, &waiting)
+    }
+
+    /// Audio thread, with what the effects made of a block.
+    func noteEffects(_ output: UnsafeMutableAudioBufferListPointer, frames: Int) {
+        if MixerRender.containsSignal(output, frames: frames, above: Self.silenceLevel) {
+            _ = OSAtomicIncrement64Barrier(&soundCount)
+        }
+    }
+
+    /// Puts the device back to waiting for the app's next sound.
+    ///
+    /// `isBusy` is asked right before, since the app may have started playing
+    /// after this was decided. The engine can be stopped for good at any point
+    /// in here, from a thread that does not wait; whichever of the two comes
+    /// last stops the device. `onFailure` runs when it would not start again.
+    func rest(unless isBusy: @escaping () -> Bool, stop: @escaping () -> Void,
+              start: @escaping () -> Bool, onFailure: @escaping () -> Void) {
+        queue.async { [self] in
+            guard !isStopped, !isBusy() else { return }
+            stop()
+            _ = OSAtomicCompareAndSwap32Barrier(0, 1, &waiting)
+            guard !isStopped else { return }
+            let started = start()
+            if isStopped {
+                stop()
+            } else if !started {
+                onFailure()
+            }
+        }
+    }
+
+    /// Called before the engine stops its device for good.
+    func markStopped() { _ = OSAtomicCompareAndSwap32Barrier(0, 1, &stopped) }
+
+    /// Waits for a rest still using the device, before it is destroyed.
+    func finish() { queue.sync {} }
+}
+
+/// The one pending engine pass. A pass looks at every engine, so a single
+/// timer serves them all, but it has to be the earliest anyone asked for: the
+/// long wait of a silent app must not hold back another app's render check.
+/// Times are the system uptime, which stands still in sleep as the timers do.
+struct MixerReconcileSchedule {
+    private var deadline: Double?
+
+    /// Whether a timer has to be set for this time.
+    mutating func request(_ requested: Double) -> Bool {
+        if let deadline, deadline <= requested { return false }
+        deadline = requested
+        return true
+    }
+
+    /// Whether the timer set for this time is still the one to act on.
+    mutating func fire(_ fired: Double) -> Bool {
+        guard deadline == fired else { return false }
+        deadline = nil
+        return true
     }
 }
 
