@@ -3,7 +3,8 @@
 
 import Foundation
 
-struct NotchStrings {
+/// A class, because every reader of a text would copy a struct this large.
+final class NotchStrings: Sendable {
     let title: String
     let combineActivities: String
     let enable: String
@@ -105,6 +106,212 @@ struct NotchStrings {
     let restingGlassTransparencyHint: String
     let restingGlassFrost: String
     let restingGlassFrostHint: String
+
+    init(
+        title: String,
+        combineActivities: String,
+        enable: String,
+        description: String,
+        menuBarAccessHint: String,
+        display: String,
+        automatic: String,
+        builtIn: String,
+        mainDisplay: String,
+        followPointer: String,
+        allDisplays: String,
+        hover: String,
+        modules: String,
+        events: String,
+        clipboardActivity: String,
+        captureActivity: String,
+        privacy: String,
+        open: String,
+        collapse: String,
+        pin: String,
+        unpin: String,
+        panel: String,
+        dropHint: String,
+        empty: String,
+        volume: String,
+        inputSource: String,
+        brightness: String,
+        battery: String,
+        onBattery: String,
+        charging: String,
+        charged: String,
+        lowBattery: String,
+        controls: String,
+        system: String,
+        disabled: String,
+        hideInFullscreen: String,
+        hoverInFullscreen: String,
+        showInCaptures: String,
+        clipboardWindow: String,
+        size: String,
+        showOutline: String,
+        compact: String,
+        spacious: String,
+        hoverExpand: String,
+        shelfWindow: String,
+        dragReveal: String,
+        captureControls: String,
+        quickPanel: String,
+        appPanel: String,
+        idleContent: String,
+        idleNone: String,
+        coverMenus: String,
+        coverMenusHint: String,
+        controlShortcuts: String,
+        activity: String,
+        playingMusic: String,
+        custom: String,
+        width: String,
+        maximumHeight: String,
+        sizeHint: String,
+        cameraFit: String,
+        height: String,
+        cameraFitHint: String,
+        hideMenuBarGap: String,
+        hideMenuBarGapHint: String,
+        withoutNotch: String,
+        capsuleShape: String,
+        notchShape: String,
+        floatingShape: String,
+        floatingShapeHint: String,
+        withoutNotchUnreached: String,
+        showOnAllDisplays: String,
+        capsuleFit: String,
+        fromTop: String,
+        capsuleFitHint: String,
+        floatingFitHint: String,
+        hapticFeedback: String,
+        hapticHint: String,
+        playbackPosition: String,
+        musicHint: String,
+        music: String,
+        levelBelow: String,
+        levelBelowHint: String,
+        captures: String,
+        newTrack: String,
+        customizeTools: String,
+        switchSection: String,
+        sectionsTitle: String,
+        searchSections: String,
+        sectionKeyboardHint: String,
+        quickAccessLeft: String,
+        quickAccessRight: String,
+        translucentBackground: String,
+        translucentBackgroundHint: String,
+        translucentBackgroundGlassHint: String,
+        restingGlass: String,
+        restingGlassHint: String,
+        restingGlassTransparency: String,
+        restingGlassTransparencyHint: String,
+        restingGlassFrost: String,
+        restingGlassFrostHint: String
+    ) {
+        self.title = title
+        self.combineActivities = combineActivities
+        self.enable = enable
+        self.description = description
+        self.menuBarAccessHint = menuBarAccessHint
+        self.display = display
+        self.automatic = automatic
+        self.builtIn = builtIn
+        self.mainDisplay = mainDisplay
+        self.followPointer = followPointer
+        self.allDisplays = allDisplays
+        self.hover = hover
+        self.modules = modules
+        self.events = events
+        self.clipboardActivity = clipboardActivity
+        self.captureActivity = captureActivity
+        self.privacy = privacy
+        self.open = open
+        self.collapse = collapse
+        self.pin = pin
+        self.unpin = unpin
+        self.panel = panel
+        self.dropHint = dropHint
+        self.empty = empty
+        self.volume = volume
+        self.inputSource = inputSource
+        self.brightness = brightness
+        self.battery = battery
+        self.onBattery = onBattery
+        self.charging = charging
+        self.charged = charged
+        self.lowBattery = lowBattery
+        self.controls = controls
+        self.system = system
+        self.disabled = disabled
+        self.hideInFullscreen = hideInFullscreen
+        self.hoverInFullscreen = hoverInFullscreen
+        self.showInCaptures = showInCaptures
+        self.clipboardWindow = clipboardWindow
+        self.size = size
+        self.showOutline = showOutline
+        self.compact = compact
+        self.spacious = spacious
+        self.hoverExpand = hoverExpand
+        self.shelfWindow = shelfWindow
+        self.dragReveal = dragReveal
+        self.captureControls = captureControls
+        self.quickPanel = quickPanel
+        self.appPanel = appPanel
+        self.idleContent = idleContent
+        self.idleNone = idleNone
+        self.coverMenus = coverMenus
+        self.coverMenusHint = coverMenusHint
+        self.controlShortcuts = controlShortcuts
+        self.activity = activity
+        self.playingMusic = playingMusic
+        self.custom = custom
+        self.width = width
+        self.maximumHeight = maximumHeight
+        self.sizeHint = sizeHint
+        self.cameraFit = cameraFit
+        self.height = height
+        self.cameraFitHint = cameraFitHint
+        self.hideMenuBarGap = hideMenuBarGap
+        self.hideMenuBarGapHint = hideMenuBarGapHint
+        self.withoutNotch = withoutNotch
+        self.capsuleShape = capsuleShape
+        self.notchShape = notchShape
+        self.floatingShape = floatingShape
+        self.floatingShapeHint = floatingShapeHint
+        self.withoutNotchUnreached = withoutNotchUnreached
+        self.showOnAllDisplays = showOnAllDisplays
+        self.capsuleFit = capsuleFit
+        self.fromTop = fromTop
+        self.capsuleFitHint = capsuleFitHint
+        self.floatingFitHint = floatingFitHint
+        self.hapticFeedback = hapticFeedback
+        self.hapticHint = hapticHint
+        self.playbackPosition = playbackPosition
+        self.musicHint = musicHint
+        self.music = music
+        self.levelBelow = levelBelow
+        self.levelBelowHint = levelBelowHint
+        self.captures = captures
+        self.newTrack = newTrack
+        self.customizeTools = customizeTools
+        self.switchSection = switchSection
+        self.sectionsTitle = sectionsTitle
+        self.searchSections = searchSections
+        self.sectionKeyboardHint = sectionKeyboardHint
+        self.quickAccessLeft = quickAccessLeft
+        self.quickAccessRight = quickAccessRight
+        self.translucentBackground = translucentBackground
+        self.translucentBackgroundHint = translucentBackgroundHint
+        self.translucentBackgroundGlassHint = translucentBackgroundGlassHint
+        self.restingGlass = restingGlass
+        self.restingGlassHint = restingGlassHint
+        self.restingGlassTransparency = restingGlassTransparency
+        self.restingGlassTransparencyHint = restingGlassTransparencyHint
+        self.restingGlassFrost = restingGlassFrost
+        self.restingGlassFrostHint = restingGlassFrostHint
+    }
 }
 
 extension FeatureStrings {

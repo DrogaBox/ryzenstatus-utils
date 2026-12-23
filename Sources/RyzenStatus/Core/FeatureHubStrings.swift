@@ -6,7 +6,8 @@ import Foundation
 /// Strings for the Features hub and its permissions portal. Same contract as
 /// the other FeatureStrings structs: memberwise init with labeled arguments
 /// in declaration order, one static per language, all in this file.
-struct FeatureHubStrings {
+/// A class, because every reader of a text would copy a struct this large.
+final class FeatureHubStrings: Sendable {
     // Page chrome
     let pageTitle: String
     let searchPlaceholder: String
@@ -152,6 +153,284 @@ struct FeatureHubStrings {
     let neverUsedMessageFormat: String   // "…: %@. …" with the feature names
     let neverUsedUninstall: String
     let neverUsedKeep: String
+
+    init(
+        pageTitle: String,
+        searchPlaceholder: String,
+        intro: String,
+        tabFeatures: String,
+        tabPermissions: String,
+        activeCountFormat: String,
+        monitorAllOffNote: String,
+        titleDockClick: String,
+        titleMouseNavigation: String,
+        titleMusicBlock: String,
+        titleNowPlaying: String,
+        groupWindowsDock: String,
+        groupMouseKeyboard: String,
+        groupClipboardFiles: String,
+        groupSound: String,
+        groupEnergyDisplay: String,
+        groupTools: String,
+        groupMonitor: String,
+        permissionsIntro: String,
+        usedByFormat: String,
+        usedByNone: String,
+        unusedBanner: String,
+        statusGranted: String,
+        statusMissing: String,
+        statusUnknown: String,
+        requestButton: String,
+        promptBlocked: String,
+        openSystemSettings: String,
+        permAccessibility: String,
+        permScreenRecording: String,
+        permFullDisk: String,
+        permNotifications: String,
+        permAutomationFinder: String,
+        permAudioCapture: String,
+        permFilesAndFolders: String,
+        explainFilesAndFolders: String,
+        explainAccessibility: String,
+        explainScreenRecording: String,
+        explainFullDisk: String,
+        explainNotifications: String,
+        explainAutomationFinder: String,
+        explainAudioCapture: String,
+        descSwitcher: String,
+        descDockPreview: String,
+        descDockClick: String,
+        descWindowMaximizer: String,
+        descWindowLayout: String,
+        descAutoQuit: String,
+        descScrollInverter: String,
+        descSmoothScroll: String,
+        descMouseNavigation: String,
+        descMiddleClick: String,
+        descKeyboardDebounce: String,
+        descClipboardHistory: String,
+        descPastePlain: String,
+        descFinderCutPaste: String,
+        descShelf: String,
+        descURLCleaner: String,
+        descMixer: String,
+        descSoundOutputSwitcher: String,
+        titleAudioPriority: String,
+        descAudioPriority: String,
+        descMicMute: String,
+        descMusicBlock: String,
+        descNowPlaying: String,
+        descKeepAwake: String,
+        descExtraBrightness: String,
+        descQuickLauncher: String,
+        descColorPicker: String,
+        descScreenOCR: String,
+        descCleaningMode: String,
+        descMediaTools: String,
+        descCleaner: String,
+        descUninstaller: String,
+        descHomebrew: String,
+        descMonitorCPU: String,
+        descMonitorGPU: String,
+        descMonitorMemory: String,
+        descMonitorNetwork: String,
+        descMonitorDisk: String,
+        descMonitorPower: String,
+        titleMouseButtons: String,
+        titleSuperKey: String,
+        descMouseButtons: String,
+        descSuperKey: String,
+        titleNotchNotifications: String,
+        titleNotchGestures: String,
+        titleNotchTimer: String,
+        titleNotchAccessories: String,
+        titleNotchLyrics: String,
+        titleNotchLiveEqualizer: String,
+        titleNotchQueue: String,
+        titleNotchDownloads: String,
+        titleNotchWatch: String,
+        titleNotchMascot: String,
+        descNotchGestures: String,
+        descNotchMascot: String,
+        installButton: String,
+        uninstallButton: String,
+        footerNote: String,
+        restartNote: String,
+        restartButton: String,
+        installAllButton: String,
+        uninstallAllButton: String,
+        presetsTitle: String,
+        presetsCaption: String,
+        presetEssentialName: String,
+        presetEssentialDesc: String,
+        presetWindowsName: String,
+        presetWindowsDesc: String,
+        presetBatteryName: String,
+        presetBatteryDesc: String,
+        presetApplyButton: String,
+        presetConfirmFormat: String,
+        presetConfirmApply: String,
+        presetConfirmCancel: String,
+        energyIdle: String,
+        energyMouse: String,
+        energyPointer: String,
+        energyKeyboard: String,
+        energyInputs: String,
+        energyPeriodic: String,
+        energyHelp: String,
+        experimentalBadge: String,
+        explainAppManagement: String,
+        onboardingSelectedPermissionsTitle: String,
+        onboardingNoSelectedPermissions: String,
+        onboardingOtherPermissionsTitle: String,
+        onboardingOtherPermissionsCaption: String,
+        notchUninstallTitle: String,
+        notchUninstallMessageFormat: String,
+        notchUninstallWithExtensions: String,
+        notchUninstallKeepExtensions: String,
+        neverUsedTitle: String,
+        neverUsedMessageFormat: String,
+        neverUsedUninstall: String,
+        neverUsedKeep: String
+    ) {
+        self.pageTitle = pageTitle
+        self.searchPlaceholder = searchPlaceholder
+        self.intro = intro
+        self.tabFeatures = tabFeatures
+        self.tabPermissions = tabPermissions
+        self.activeCountFormat = activeCountFormat
+        self.monitorAllOffNote = monitorAllOffNote
+        self.titleDockClick = titleDockClick
+        self.titleMouseNavigation = titleMouseNavigation
+        self.titleMusicBlock = titleMusicBlock
+        self.titleNowPlaying = titleNowPlaying
+        self.groupWindowsDock = groupWindowsDock
+        self.groupMouseKeyboard = groupMouseKeyboard
+        self.groupClipboardFiles = groupClipboardFiles
+        self.groupSound = groupSound
+        self.groupEnergyDisplay = groupEnergyDisplay
+        self.groupTools = groupTools
+        self.groupMonitor = groupMonitor
+        self.permissionsIntro = permissionsIntro
+        self.usedByFormat = usedByFormat
+        self.usedByNone = usedByNone
+        self.unusedBanner = unusedBanner
+        self.statusGranted = statusGranted
+        self.statusMissing = statusMissing
+        self.statusUnknown = statusUnknown
+        self.requestButton = requestButton
+        self.promptBlocked = promptBlocked
+        self.openSystemSettings = openSystemSettings
+        self.permAccessibility = permAccessibility
+        self.permScreenRecording = permScreenRecording
+        self.permFullDisk = permFullDisk
+        self.permNotifications = permNotifications
+        self.permAutomationFinder = permAutomationFinder
+        self.permAudioCapture = permAudioCapture
+        self.permFilesAndFolders = permFilesAndFolders
+        self.explainFilesAndFolders = explainFilesAndFolders
+        self.explainAccessibility = explainAccessibility
+        self.explainScreenRecording = explainScreenRecording
+        self.explainFullDisk = explainFullDisk
+        self.explainNotifications = explainNotifications
+        self.explainAutomationFinder = explainAutomationFinder
+        self.explainAudioCapture = explainAudioCapture
+        self.descSwitcher = descSwitcher
+        self.descDockPreview = descDockPreview
+        self.descDockClick = descDockClick
+        self.descWindowMaximizer = descWindowMaximizer
+        self.descWindowLayout = descWindowLayout
+        self.descAutoQuit = descAutoQuit
+        self.descScrollInverter = descScrollInverter
+        self.descSmoothScroll = descSmoothScroll
+        self.descMouseNavigation = descMouseNavigation
+        self.descMiddleClick = descMiddleClick
+        self.descKeyboardDebounce = descKeyboardDebounce
+        self.descClipboardHistory = descClipboardHistory
+        self.descPastePlain = descPastePlain
+        self.descFinderCutPaste = descFinderCutPaste
+        self.descShelf = descShelf
+        self.descURLCleaner = descURLCleaner
+        self.descMixer = descMixer
+        self.descSoundOutputSwitcher = descSoundOutputSwitcher
+        self.titleAudioPriority = titleAudioPriority
+        self.descAudioPriority = descAudioPriority
+        self.descMicMute = descMicMute
+        self.descMusicBlock = descMusicBlock
+        self.descNowPlaying = descNowPlaying
+        self.descKeepAwake = descKeepAwake
+        self.descExtraBrightness = descExtraBrightness
+        self.descQuickLauncher = descQuickLauncher
+        self.descColorPicker = descColorPicker
+        self.descScreenOCR = descScreenOCR
+        self.descCleaningMode = descCleaningMode
+        self.descMediaTools = descMediaTools
+        self.descCleaner = descCleaner
+        self.descUninstaller = descUninstaller
+        self.descHomebrew = descHomebrew
+        self.descMonitorCPU = descMonitorCPU
+        self.descMonitorGPU = descMonitorGPU
+        self.descMonitorMemory = descMonitorMemory
+        self.descMonitorNetwork = descMonitorNetwork
+        self.descMonitorDisk = descMonitorDisk
+        self.descMonitorPower = descMonitorPower
+        self.titleMouseButtons = titleMouseButtons
+        self.titleSuperKey = titleSuperKey
+        self.descMouseButtons = descMouseButtons
+        self.descSuperKey = descSuperKey
+        self.titleNotchNotifications = titleNotchNotifications
+        self.titleNotchGestures = titleNotchGestures
+        self.titleNotchTimer = titleNotchTimer
+        self.titleNotchAccessories = titleNotchAccessories
+        self.titleNotchLyrics = titleNotchLyrics
+        self.titleNotchLiveEqualizer = titleNotchLiveEqualizer
+        self.titleNotchQueue = titleNotchQueue
+        self.titleNotchDownloads = titleNotchDownloads
+        self.titleNotchWatch = titleNotchWatch
+        self.titleNotchMascot = titleNotchMascot
+        self.descNotchGestures = descNotchGestures
+        self.descNotchMascot = descNotchMascot
+        self.installButton = installButton
+        self.uninstallButton = uninstallButton
+        self.footerNote = footerNote
+        self.restartNote = restartNote
+        self.restartButton = restartButton
+        self.installAllButton = installAllButton
+        self.uninstallAllButton = uninstallAllButton
+        self.presetsTitle = presetsTitle
+        self.presetsCaption = presetsCaption
+        self.presetEssentialName = presetEssentialName
+        self.presetEssentialDesc = presetEssentialDesc
+        self.presetWindowsName = presetWindowsName
+        self.presetWindowsDesc = presetWindowsDesc
+        self.presetBatteryName = presetBatteryName
+        self.presetBatteryDesc = presetBatteryDesc
+        self.presetApplyButton = presetApplyButton
+        self.presetConfirmFormat = presetConfirmFormat
+        self.presetConfirmApply = presetConfirmApply
+        self.presetConfirmCancel = presetConfirmCancel
+        self.energyIdle = energyIdle
+        self.energyMouse = energyMouse
+        self.energyPointer = energyPointer
+        self.energyKeyboard = energyKeyboard
+        self.energyInputs = energyInputs
+        self.energyPeriodic = energyPeriodic
+        self.energyHelp = energyHelp
+        self.experimentalBadge = experimentalBadge
+        self.explainAppManagement = explainAppManagement
+        self.onboardingSelectedPermissionsTitle = onboardingSelectedPermissionsTitle
+        self.onboardingNoSelectedPermissions = onboardingNoSelectedPermissions
+        self.onboardingOtherPermissionsTitle = onboardingOtherPermissionsTitle
+        self.onboardingOtherPermissionsCaption = onboardingOtherPermissionsCaption
+        self.notchUninstallTitle = notchUninstallTitle
+        self.notchUninstallMessageFormat = notchUninstallMessageFormat
+        self.notchUninstallWithExtensions = notchUninstallWithExtensions
+        self.notchUninstallKeepExtensions = notchUninstallKeepExtensions
+        self.neverUsedTitle = neverUsedTitle
+        self.neverUsedMessageFormat = neverUsedMessageFormat
+        self.neverUsedUninstall = neverUsedUninstall
+        self.neverUsedKeep = neverUsedKeep
+    }
 }
 
 extension FeatureStrings {

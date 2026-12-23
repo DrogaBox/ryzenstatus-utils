@@ -7,7 +7,8 @@ import Foundation
 /// contract as the other FeatureStrings structs: memberwise init with labeled
 /// arguments in declaration order, one static per language, all in this file.
 /// Sensor key names (TC0C, VC0C…) and CPUID values stay as the firmware gives them.
-struct SensorStrings {
+/// A class, because every reader of a text would copy a struct this large.
+final class SensorStrings: Sendable {
     let preciseTemperature: String
     let rawSensorsToggle: String
     let rawSensorsCaption: String
@@ -120,6 +121,232 @@ struct SensorStrings {
     let gpuSourceEdge: String
     let gpuSourceMemory: String
     let gpuTemperatureSourceHelp: String
+
+    init(
+        preciseTemperature: String,
+        rawSensorsToggle: String,
+        rawSensorsCaption: String,
+        namedSensors: String,
+        totalKeys: String,
+        exportHeader: String,
+        exportFooter: String,
+        exportButton: String,
+        cpuDetailsButton: String,
+        cpuSection: String,
+        gpuSection: String,
+        storageSection: String,
+        memorySection: String,
+        fansSection: String,
+        powerSection: String,
+        environmentSection: String,
+        rawSection: String,
+        readingSMC: String,
+        done: String,
+        oneSensor: String,
+        sensorsCountFormat: String,
+        cpuPackageTemp: String,
+        cpuPackagePower: String,
+        cpuCoreVoltageSVI2: String,
+        socVoltageSVI2: String,
+        ccdTemperaturesFormat: String,
+        coreTemperaturesFormat: String,
+        corePowerFormat: String,
+        coreFormat: String,
+        gpuDeviceFormat: String,
+        temperature: String,
+        power: String,
+        gpuTemperature: String,
+        gpuPower: String,
+        ccdTempFormat: String,
+        ccdClockFormat: String,
+        cpuPackage: String,
+        cpuCCDFormat: String,
+        cpuSocketFormat: String,
+        cpuVRM: String,
+        systemEnvironment: String,
+        chipsetVRM: String,
+        gpuDie: String,
+        gpuProximity: String,
+        gpuHotspot: String,
+        gpuMemory: String,
+        gpuDisplayEngine: String,
+        ssdDriveFormat: String,
+        ramModuleFormat: String,
+        ambientIntake: String,
+        ambientExhaust: String,
+        pcieCard: String,
+        cpuCoreVoltageVCore: String,
+        gpuVoltage: String,
+        cpuPowerConsumed: String,
+        gpuPowerConsumed: String,
+        fanSpeedFormat: String,
+        cpuSensorFormat: String,
+        gpuSensorFormat: String,
+        ssdSensorFormat: String,
+        ramSensorFormat: String,
+        airSensorFormat: String,
+        fanSensorFormat: String,
+        voltageSensorFormat: String,
+        powerSensorFormat: String,
+        categoryTemperature: String,
+        categoryFan: String,
+        categoryVoltage: String,
+        categoryPower: String,
+        categoryCurrent: String,
+        categoryOther: String,
+        cpuDetailsTitle: String,
+        processorSection: String,
+        name: String,
+        vendor: String,
+        physicalCores: String,
+        logicalCores: String,
+        architectureSection: String,
+        family: String,
+        model: String,
+        extModel: String,
+        extFamily: String,
+        stepping: String,
+        signature: String,
+        brand: String,
+        microcode: String,
+        featuresSection: String,
+        extFeaturesSection: String,
+        gpuEdgeTemperature: String,
+        gpuCoreVRMTemperature: String,
+        gpuSocVRMTemperature: String,
+        gpuMemoryVRMTemperature: String,
+        gpuMemoryVRMTemperatureFormat: String,
+        gpuSocVoltage: String,
+        gpuMemoryVoltage: String,
+        gpuMemoryActivity: String,
+        gpuSocClock: String,
+        gpuFabricClock: String,
+        gpuThrottling: String,
+        gpuThrottlingNone: String,
+        gpuPCIeLink: String,
+        gpuSensorsSource: String,
+        gpuThrottlePower: String,
+        gpuThrottleThermal: String,
+        gpuThrottleCurrent: String,
+        gpuHotspotEdgeGap: String,
+        gpuTemperatureSource: String,
+        gpuSourceHotspot: String,
+        gpuSourceEdge: String,
+        gpuSourceMemory: String,
+        gpuTemperatureSourceHelp: String
+    ) {
+        self.preciseTemperature = preciseTemperature
+        self.rawSensorsToggle = rawSensorsToggle
+        self.rawSensorsCaption = rawSensorsCaption
+        self.namedSensors = namedSensors
+        self.totalKeys = totalKeys
+        self.exportHeader = exportHeader
+        self.exportFooter = exportFooter
+        self.exportButton = exportButton
+        self.cpuDetailsButton = cpuDetailsButton
+        self.cpuSection = cpuSection
+        self.gpuSection = gpuSection
+        self.storageSection = storageSection
+        self.memorySection = memorySection
+        self.fansSection = fansSection
+        self.powerSection = powerSection
+        self.environmentSection = environmentSection
+        self.rawSection = rawSection
+        self.readingSMC = readingSMC
+        self.done = done
+        self.oneSensor = oneSensor
+        self.sensorsCountFormat = sensorsCountFormat
+        self.cpuPackageTemp = cpuPackageTemp
+        self.cpuPackagePower = cpuPackagePower
+        self.cpuCoreVoltageSVI2 = cpuCoreVoltageSVI2
+        self.socVoltageSVI2 = socVoltageSVI2
+        self.ccdTemperaturesFormat = ccdTemperaturesFormat
+        self.coreTemperaturesFormat = coreTemperaturesFormat
+        self.corePowerFormat = corePowerFormat
+        self.coreFormat = coreFormat
+        self.gpuDeviceFormat = gpuDeviceFormat
+        self.temperature = temperature
+        self.power = power
+        self.gpuTemperature = gpuTemperature
+        self.gpuPower = gpuPower
+        self.ccdTempFormat = ccdTempFormat
+        self.ccdClockFormat = ccdClockFormat
+        self.cpuPackage = cpuPackage
+        self.cpuCCDFormat = cpuCCDFormat
+        self.cpuSocketFormat = cpuSocketFormat
+        self.cpuVRM = cpuVRM
+        self.systemEnvironment = systemEnvironment
+        self.chipsetVRM = chipsetVRM
+        self.gpuDie = gpuDie
+        self.gpuProximity = gpuProximity
+        self.gpuHotspot = gpuHotspot
+        self.gpuMemory = gpuMemory
+        self.gpuDisplayEngine = gpuDisplayEngine
+        self.ssdDriveFormat = ssdDriveFormat
+        self.ramModuleFormat = ramModuleFormat
+        self.ambientIntake = ambientIntake
+        self.ambientExhaust = ambientExhaust
+        self.pcieCard = pcieCard
+        self.cpuCoreVoltageVCore = cpuCoreVoltageVCore
+        self.gpuVoltage = gpuVoltage
+        self.cpuPowerConsumed = cpuPowerConsumed
+        self.gpuPowerConsumed = gpuPowerConsumed
+        self.fanSpeedFormat = fanSpeedFormat
+        self.cpuSensorFormat = cpuSensorFormat
+        self.gpuSensorFormat = gpuSensorFormat
+        self.ssdSensorFormat = ssdSensorFormat
+        self.ramSensorFormat = ramSensorFormat
+        self.airSensorFormat = airSensorFormat
+        self.fanSensorFormat = fanSensorFormat
+        self.voltageSensorFormat = voltageSensorFormat
+        self.powerSensorFormat = powerSensorFormat
+        self.categoryTemperature = categoryTemperature
+        self.categoryFan = categoryFan
+        self.categoryVoltage = categoryVoltage
+        self.categoryPower = categoryPower
+        self.categoryCurrent = categoryCurrent
+        self.categoryOther = categoryOther
+        self.cpuDetailsTitle = cpuDetailsTitle
+        self.processorSection = processorSection
+        self.name = name
+        self.vendor = vendor
+        self.physicalCores = physicalCores
+        self.logicalCores = logicalCores
+        self.architectureSection = architectureSection
+        self.family = family
+        self.model = model
+        self.extModel = extModel
+        self.extFamily = extFamily
+        self.stepping = stepping
+        self.signature = signature
+        self.brand = brand
+        self.microcode = microcode
+        self.featuresSection = featuresSection
+        self.extFeaturesSection = extFeaturesSection
+        self.gpuEdgeTemperature = gpuEdgeTemperature
+        self.gpuCoreVRMTemperature = gpuCoreVRMTemperature
+        self.gpuSocVRMTemperature = gpuSocVRMTemperature
+        self.gpuMemoryVRMTemperature = gpuMemoryVRMTemperature
+        self.gpuMemoryVRMTemperatureFormat = gpuMemoryVRMTemperatureFormat
+        self.gpuSocVoltage = gpuSocVoltage
+        self.gpuMemoryVoltage = gpuMemoryVoltage
+        self.gpuMemoryActivity = gpuMemoryActivity
+        self.gpuSocClock = gpuSocClock
+        self.gpuFabricClock = gpuFabricClock
+        self.gpuThrottling = gpuThrottling
+        self.gpuThrottlingNone = gpuThrottlingNone
+        self.gpuPCIeLink = gpuPCIeLink
+        self.gpuSensorsSource = gpuSensorsSource
+        self.gpuThrottlePower = gpuThrottlePower
+        self.gpuThrottleThermal = gpuThrottleThermal
+        self.gpuThrottleCurrent = gpuThrottleCurrent
+        self.gpuHotspotEdgeGap = gpuHotspotEdgeGap
+        self.gpuTemperatureSource = gpuTemperatureSource
+        self.gpuSourceHotspot = gpuSourceHotspot
+        self.gpuSourceEdge = gpuSourceEdge
+        self.gpuSourceMemory = gpuSourceMemory
+        self.gpuTemperatureSourceHelp = gpuTemperatureSourceHelp
+    }
 
     /// "1 sensor" / "5 sensors". Russian, Ukrainian and Slovak use a
     /// "Sensors: 5" form for every count above one, so no plural rule is needed.
