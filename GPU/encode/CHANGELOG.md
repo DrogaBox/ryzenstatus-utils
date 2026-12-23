@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.7: a hung video engine no longer takes the desktop with it
+
+When a video job hangs, Apple's driver resets the queue and sends the job again marked as empty. Its video channels throw an empty job away without saying that it is done, and nobody starts the queue again, so the same job hangs every seven seconds while the desktop waits, until macOS restarts the Mac. The kext now finishes the empty job, cuts the power of the engine, starts it again and lets the other programs go on.
+
+If the engine does not come back, or hangs four times with less than ten minutes between them, or eleven times since the Mac started, video is switched off until the next restart. The programs are told that there is no hardware video, and the rest of the card keeps working. `doctor.sh` shows what happened and `-vcnrecoveroff` turns all of this off. It has run with Apple's own driver functions on a made-up card, never on a real hang.
+
+The kext does not look at the macOS build any more. It compares the driver functions it uses with the ones that were read, and when one changed it stays off and says which one.
+
 ## 1.5.6: optional hardware decode of HEVC wider than 4096
 
 The new `--widedec` option of `install.sh`, `watch` and `patch` lets the GPU decode HEVC wider than 4096, up to 8192x4320. Apple's driver has two width limits in its table, 4096 for everybody and 8192 for Apple's own internal apps, and the service makes it use the second one inside each `VTDecoderXPCService`, new or already running. The limit and the change were found by Izzy (wh0ami7), who published them for Sequoia in vcn-video-decoders 1.6.0-rc3 as `widedec`. Here it covers 15.8.2, 15.8.3, 26.7.3 and 26.7.4 (25G422 and 25G429).

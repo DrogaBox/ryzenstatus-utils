@@ -36,10 +36,10 @@ Inc.
 | AV1 decoder (`decode/av1/`) | 0.3.16 | 0.3.14 on RX 6800 XT (Tahoe 26.7.4, 242 of 244 libaom test vectors bit-exact, 2 refused); 0.3.11 on RX 6900 XT (Tahoe 26.7.3, user report); 0.3.3 on RX 6800 XT (Tahoe 26.7.3); 0.1 on RX 6900 XT (Sequoia 15.8.2) |
 | VP9 decoder (`decode/vp9/`) | 0.3.16 | 0.3.14 on RX 6800 XT (Tahoe 26.7.4, 304 of 318 libvpx test vectors bit-exact, 13 refused, 1 damaged on purpose); 0.3.11 on RX 6900 XT (Tahoe 26.7.3, user report); 0.3.3 on RX 6800 XT (Tahoe 26.7.3); 0.2 on RX 6900 XT (Sequoia 15.8.2) |
 | Loader kext (`decode/loader/`) | 1.1.5 | RX 6800 XT (Tahoe 26.7.3) with AMFIPass off; RX 6900 XT (Tahoe 26.7.3, no AMFIPass, user report); not run on Sequoia |
-| Encoding fix kext (`encode/kext/`) | 1.5.6 | RX 6800 XT (Tahoe 26.7.3); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); Navi 23 static only |
-| Encoding fix service (`encode/tool/`) | 1.5.6 | RX 6800 XT (Tahoe 26.7.3; FaceTime encoder part in a test process); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); cc decoder part run with an iPhone camera on RX 6900 XT (15.8.2); llrc only run on 26.7.3; widedec (HEVC decode wider than 4096, off by default) only run on an RX 6800 XT (26.7.4) |
+| Encoding fix kext (`encode/kext/`) | 1.5.7 | RX 6800 XT (Tahoe 26.7.3); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); Navi 23 static only |
+| Encoding fix service (`encode/tool/`) | 1.5.7 | RX 6800 XT (Tahoe 26.7.3; FaceTime encoder part in a test process); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); cc decoder part run with an iPhone camera on RX 6900 XT (15.8.2); llrc only run on 26.7.3; widedec (HEVC decode wider than 4096, off by default) only run on an RX 6800 XT (26.7.4) |
 | GPU sensors kext (`sensors/`) | 0.9.6 | 0.8.0 on RX 6800 XT (Tahoe 26.7.3); 0.9.4 has readings on RX 6900 XT (Tahoe 26.7.3, user report); 0.9.5 and 0.9.6 not run on a card |
-| JPEG decoder kext (`jpeg/`) | 1.0.3 | RX 6800 XT (Tahoe 26.7.3), one product test (1.0.2 code); other builds checked statically only |
+| JPEG decoder kext (`jpeg/`) | 1.0.4 | RX 6800 XT (Tahoe 26.7.3), one product test (1.0.2 code); other builds checked statically only |
 
 Full test results, dates and what has never been tried are in [docs/status.md](docs/status.md).
 
@@ -117,7 +117,8 @@ in [install/README.md](install/README.md#undo-everything).
   part refuses to run on a driver build it was not validated against, and why the test
   programs that reach the GPU must be armed by hand.
 - If the video engine hangs anyway, the encoding fix's kext starts it again once Apple's driver
-  has given it up. This has only run on a made-up engine, never on a real hang;
+  has given it up, and switches video off until the next restart when it does not come back,
+  so that the desktop goes on. This has only run on a made-up engine, never on a real hang;
   [encode/README.md](encode/README.md#when-the-video-engine-hangs) says what it does.
 - Each kernel extension has its own off switch in boot-args (`-vcnflooroff`, `-vcnvtoff`,
   `-gpusensoff`).
