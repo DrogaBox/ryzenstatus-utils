@@ -926,6 +926,42 @@ void alone() {
 
 // The driver starts its power management again while something is held.
 void restarts() {
+  // A sleep that begins while that start still runs: only its wake opens the
+  // way for calls. The long one leaves time for the way back to run into it.
+  for (uint64_t at : {1, 10, 19})
+    for (uint64_t asleep : {500, 60000})
+      add("the driver starts again, and a sleep begins " + std::to_string(at) +
+              " ms into it, " + std::to_string(asleep) + " ms long",
+          [=] {
+            start();
+            Client c;
+            holdBoth(c);
+            auto* t =
+                sim::spawn("init", [] { card.restartDriver(true, false); });
+            sim::sleepMs(at);
+            card.sleepAndWake(asleep);
+            sim::join(t);
+            wait(40000);
+            backAtStock("after the wake");
+          });
+  // And the other way round: the start comes in the middle of a sleep.
+  for (uint64_t at : {10, 30000, 60040})
+    add("the driver starts again " + std::to_string(at) + " ms into a sleep",
+        [=] {
+          start();
+          Client c;
+          holdBoth(c);
+          auto* t = sim::spawn("init", [=] {
+            sim::sleepMs(at);
+            reinterpret_cast<uint64_t (*)(void*, void*)>(
+                sim::entryPoint(kPPInitSymbol))(card.object, nullptr);
+          });
+          card.sleepAndWake(60000);
+          sim::join(t);
+          wait(20000);
+          backAtStock("after the wake");
+          check(!c.status().flag(kFlagOff), "writing stays open");
+        });
   for (char word : std::string("PRU")) {
     std::string held = word == 'U'   ? "the undervolt"
                        : word == 'P' ? "230 W"
