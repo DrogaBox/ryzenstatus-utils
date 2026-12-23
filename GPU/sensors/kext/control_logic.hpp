@@ -1408,7 +1408,8 @@ inline const char* writeOffText(WriteOff w,
 
 // ------------------------------------------------------------------- owner --
 //
-// One program at a time may hold a change. The change belongs to its
+// One program at a time may hold changes: a power limit, an OD8 state, or
+// (0.10.0) both; Held says which. They belong to its
 // connection: closing it (quit, crash, logout) puts everything back at once.
 // A program that hangs with the connection open stops sending its "still
 // here" every 5 s; after 30 s without one everything goes back. While nothing
@@ -1601,6 +1602,63 @@ class Owner {
   bool readOnly_{false};
 };
 
+// ------------------------------------------------------------ what is held --
+//
+// The one record of what is on the card and is not its start-up state
+// (0.10.0). It has two parts, because the driver has two ways in: the power
+// limit (escape 0x6e) and the OD8 state (0xa1: fan curve, zero RPM, clocks,
+// voltage). Until 0.9.6 only one part could be held at a time, so a program
+// with an undervolt got "busy" for a power limit. Now the program that owns
+// the control may hold both, and everything that ends a hold (release, close,
+// 30 s of silence, a sleep, the watchdog, a call that fails) takes back all of
+// the record, never one part of it.
+//
+// A part is marked before its call goes out and struck only when the way back
+// of that part was confirmed, so the record may say more than the card has but
+// never less.
+//
+// What each part does over a sleep (seen on an RX 6800 XT, 25G342):
+//  - The limit is lost. The driver writes its power table to the firmware when
+//    it powers the card up, and sends the start-up limit once more.
+//  - The OD8 state stays on the card: the fan still follows the held curve
+//    right after the wake, although every 0xa1 asks not to be replayed and the
+//    driver's replay list stays empty.
+// So after a wake the card has one part and not the other, and neither is as
+// it was asked for. Both go back, the limit too (that confirms it), and the
+// program asks again for what it wants.
+struct Held {
+  uint32_t watts{0};         // the confirmed limit, 0 = the start-up one
+  bool limitUnknown{false};  // a limit went out and was not confirmed
+  bool od8{false};           // OD8 may not be at stock
+  uint64_t od8Bits{0};       // kOd8Held* of the confirmed state
+  Od8Want want{};            // the confirmed state
+
+  bool power() const { return watts != 0 || limitUnknown; }
+  bool any() const { return power() || od8; }
+  bool both() const { return power() && od8; }
+  void powerBack() {
+    watts = 0;
+    limitUnknown = false;
+  }
+  void od8Back() {
+    od8 = false;
+    od8Bits = 0;
+  }
+};
+enum Part : uint32_t { kPartNone = 0, kPartPower = 1, kPartOd8 = 2 };
+// The part that goes back next, without the ones in `skip`. The card never
+// passes through more power than it has at either end of the way:
+//  - a limit above the start-up one, or one that is not known, goes back
+//    first, so an overclock or an undervolt is not left alone with it;
+//  - a limit below it goes back last, so an undervolt that was held under a
+//    lower limit never gets the full power it may not have been tried with.
+inline Part nextBack(const Held& h, uint32_t bootW, uint32_t skip) {
+  bool power = h.power() && (skip & kPartPower) == 0;
+  bool od8 = h.od8 && (skip & kPartOd8) == 0;
+  if (power && (!od8 || h.limitUnknown || h.watts > bootW)) return kPartPower;
+  return od8 ? kPartOd8 : kPartNone;
+}
+
 // ----------------------------------------------------------------- channel --
 //
 // The IOUserClient on DrogaBoxGPUSensors (0.5.0). Every call passes
@@ -1625,8 +1683,7 @@ class Owner {
 //            ceiling, PowerRange::ceilW); the 2-scalar form never raises.
 //   disarm   in {version}            anyone (0.8.0): closes writing again;
 //            StillApplied while anything is applied; arm reopens it
-// Version 2 (0.7.0): setOd8, and status grew. A power change and an OD8
-// change are never held together: the other kind answers "busy". 0.8.0 adds
+// Version 2 (0.7.0): setOd8, and status grew. 0.8.0 adds
 // disarm and two replies at the end and keeps version 2: nothing an older
 // program sends means anything else now. An older kext answers disarm with
 // kIOReturnBadArgument (an unknown selector). 0.9.0 adds the 14- and
@@ -1635,6 +1692,12 @@ class Owner {
 // four held bits, three status flags (kFlagGfxMin, kFlagVolt, kFlagRaise) and
 // one WriteOff (PowerWatchdog), and keeps version 2: an older kext answers
 // the new counts with kIOReturnBadArgument (a wrong count).
+// 0.10.0: the owner may hold a power limit and an OD8 state together
+// (kFlagBoth says so; before, the other kind answered "busy" and had to be
+// given back first, which still works). With both held, set with the start-up
+// watts gives back only the limit and setOd8 with the stock state only the
+// OD8 state; each is then a change like any other (it waits for the worker
+// and for the 2 s). With one held they give back everything, as always.
 // set and setOd8 answer Off (writing off, or a read-only card) and then
 // NotArmed (never armed since restart, or disarmed) before they look at any
 // value they carry (valueGate), so an absurd value still gets the real
@@ -1805,6 +1868,8 @@ enum : uint64_t {
   kFlagVolt = 1024,     // 0.9.0: setOd8 takes a GFX voltage (15 scalars)
   kFlagRaise = 2048,    // 0.9.0: setOd8 takes the overclock flag and set
                         // the raise form (3 scalars)
+  kFlagBoth = 4096,     // 0.10.0: a power limit and an OD8 state can be held
+                        // together by one program
 };
 enum : uint64_t {
   kOd8HeldCurve = 1,

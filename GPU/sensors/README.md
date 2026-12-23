@@ -93,7 +93,7 @@ The properties of `DrogaBoxGPUSensors` are:
 | `Power` | the power watch (0.4.0): `watching the power limit, sleep and wake`, `watching in part: see PowerWatch`, `waiting for ...`, or `off...` with the reason |
 | `PowerWatch` | `BootW` (the limit the card booted with, as the framebuffer read it), `LastReadW` and `Reads` (it reads again after each wake), `Sent`, `LastSentW`, `LastSentSource`, `LastSentResult` (limits sent to the power firmware by anyone; result 0 = sent), `Sleeps`, `Wakes`; each only when its function is watched, `BootW` and `LastReadW` once read, `LastSent*` once `Sent` is above 0 |
 | `Write` | the power limit write path (0.5.0): `off until restart: see WriteState`, `read only: this card can only be read (see WriteState)` (0.8.0; the RX 6900 XT until 0.9.4; the RX 6800, RX 6900 XT XTXH, RX 6950 XT and Navi 23 since 0.9.5), `waiting for ...`, `closed: sudo gpucontrol arm opens it until restart`, or `armed: ...` (nothing held, a program holds a lower limit, a program holds a fan or clock change (see `OD8Write`), a program is setting a limit, going back, between sleep and wake) |
-| `WriteState` | `WriteOff` and `WriteOffText` (why writing is off, 0 and empty when it is not; 15 = `ReadOnlyCard` since 0.8.0), `Armed`, `Owned`, `HeldW` (the limit now: the start-up one when nothing is held), `Changes` and `Reverts` (confirmed since boot), `LastReply` (the last `set`'s answer, numbered as in `control_logic.hpp`) |
+| `WriteState` | `WriteOff` and `WriteOffText` (why writing is off, 0 and empty when it is not; 15 = `ReadOnlyCard` since 0.8.0), `Armed`, `Owned`, `HeldW` (the limit now: the start-up one when nothing is held), `Changes` and `Reverts` (confirmed since boot), `LastReply` (the last `set`'s answer, numbered as in `control_logic.hpp`), `NotBack` (0.10.0: 0, or what could not be confirmed back at its start-up value once writing went off: 1 the limit, 2 the OD8 state, 3 both) |
 | `PowerRangeState` | the card's power range (0.8.0): `from the card: start-up limit less its OD8 power percent`, `not known yet: waiting for a clean OD8 read`, `not known: ...` (the start-up limit is not read or not believable for that card's window, or the OD8 power entry is not as expected), `the card offers no lower power limit: only the start-up limit`, `waiting for the driver's library` or `off...` |
 | `PowerRange` | (0.8.0) `Known` (1 once the floor is known), `FloorW` and `MaxW` (the lowest and highest limit `set` takes, W; only when known; equal when the card offers nothing lower), `CeilW` (0.9.0: the highest limit `set`'s raise form takes; `MaxW` when the card offers nothing higher; 261 on the test card), `StepW` (10), `PercentMin` and `PercentMax` (the card's OD8 power percent, signed 32-bit like the OD8 settings: -6 and 9 on the test RX 6800 XT; once OD8 was read). Published on a read-only card too (its own floor, for reading only: nothing is taken there). See [The power limit](#the-power-limit-050) |
 | `OD8State` | OD8, read only (0.6.0): `read`, `read, but an entry is not as expected`, `not available: ...`, `no data: ...`, `not read: ...`, `stopped: ...`, `waiting ...` or `off: ...` |
@@ -177,7 +177,8 @@ What the kext lets a program do, and nothing else:
   the start-up limit. Asking for the start-up limit itself is the same as `release`.
   Never raise anything: there is no way to ask for more than the card started with.
 - One program at a time; another program's `set` hears "busy". At most one change every
-  2 s.
+  2 s. That program may hold a fan, clock or voltage change as well since 0.10.0
+  ([Both together](#both-together-0100)).
 - Only after `sudo gpucontrol arm` since the last restart (the caller must be root).
   `gpucontrol disarm` (0.8.0) closes it again without a restart. Any program may: closing
   can only make it safer, and only `arm` (root) opens it again. It is refused ("a change
@@ -250,7 +251,7 @@ When the start-up limit goes back:
 
 | When | What the kext does |
 |---|---|
-| the program releases, or asks for the start-up limit | at once |
+| the program releases, or asks for the start-up limit | at once; with a fan, clock or voltage change held too, asking for the start-up limit gives back the limit only |
 | the program quits, crashes or is killed (its connection closes) | at once |
 | the program says nothing for 30 s (`hold` says "alive" every 5 s) | at 30 s |
 | `set` gets no answer in 5 s, or is interrupted | whatever that program held goes back |
@@ -259,7 +260,7 @@ When the start-up limit goes back:
 | a dark wake ends in another sleep before that | nothing; it waits for the next wake |
 | the driver starts its power management again | as for a sleep and a wake; if it did so with a new object the way back goes to that one, never to the old one, and writing is off until restart |
 | the GPU is busy or not up during a way back | tried 3 times, 500 ms apart; then writing is off until restart |
-| a way back fails for good, or writing goes off for any other reason with something held | 3 more tries, 500 ms apart, once; `WriteState` says what is still not confirmed |
+| a way back fails for good, or writing goes off for any other reason with something held | 3 more tries, 500 ms apart, once; `NotBack` in `WriteState` says what is still not confirmed |
 | power-off, restart, or the GPU goes away | nothing more is sent |
 | restart | nothing is kept: the card starts with its own limit |
 
@@ -280,6 +281,43 @@ look at any value they carry, so an absurd value still gets the real reason. The
 clock of `setOd8` is no longer cut at 5000 MHz on the wire (only what the 32-bit field
 cannot carry is malformed): its first check is the card's stock maximum. The numbers and
 answers are in `sensors/kext/control_logic.hpp` ("channel").
+
+### Both together (0.10.0)
+
+Until 0.9.6 a program that held a fan curve or an undervolt got "busy" for a power limit, and
+the other way round. Now it may hold both. The kext keeps one record of what is not at its
+start-up value, and there is one way back: whatever ends a hold (the list above) takes back
+all of it. Everything else stays as it was: the same limits for each, one program at a time,
+2 s between changes, the watchdog (a raised limit is watched next to an undervolt too). A
+program that holds one at a time, as every app before this does, sees no difference.
+
+The two go to the card through different calls and behave differently over a sleep. Seen on
+an RX 6800 XT:
+
+| | Power limit (0x6e) | Fan, clocks, voltage (0xa1) |
+|---|---|---|
+| after a sleep | gone: the driver writes its table again and sends the start-up limit | still on the card, though the driver keeps nothing for its replay |
+| what the kext does after the wake | sends the start-up limit all the same, which confirms it | sends the stock state |
+
+So a wake leaves half of what was held. The kext puts both at stock and the program asks
+again, as `gpucontrol hold` and the app do.
+
+The order of the way back never gives the card more power than it had with settings that are
+not stock: a limit above the start-up one, or one that could not be confirmed, goes back
+first; a limit below it goes back last. A part that is confirmed is struck from the record,
+so a sleep in the middle leaves only the rest for after the wake. If one part cannot be put
+back, the other one is all the same, writing goes off, what is left gets three more tries,
+and `NotBack` names it.
+
+The 0xa1 call writes the driver's whole table, the power percent included. Whether the power
+firmware then forgets a limit it got before is not known, so the kext sends a held limit
+again, and confirms it, after every such call. If the driver is too busy to take a new limit
+while a fan, clock or voltage change is held, nothing was sent: the program hears "busy" and
+keeps what it had.
+
+`status` says it can do this with flag 4096. In the channel, `set` with the start-up watts
+gives back only the limit when both are held, and `setOd8` with the stock state only the
+other part.
 
 ## OD8, read only (0.6.0)
 
@@ -371,8 +409,8 @@ recorded but never programmed (25G342, read 2026-11-25). The fan minimum speed a
 temperature are not offered by the driver while it offers the curve (feature 0; the driver
 skips them). A request
 that fails a check is refused with the reason, never clamped; `gpucontrol check` runs the
-same checks on the published OD8 and says what would be taken. OD8 and the power limit are
-never held together.
+same checks on the published OD8 and says what would be taken. One
+program may hold a power limit next to it ([Both together](#both-together-0100)).
 
 How it sends: on the kext's worker thread, each change reads 0x9f and 0xa0 fresh and checks
 that OD8 is still what it read at boot (the GFX pair may drift 25 MHz, as it does across a
