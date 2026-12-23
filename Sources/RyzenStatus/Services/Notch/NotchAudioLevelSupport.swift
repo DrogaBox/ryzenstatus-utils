@@ -30,6 +30,8 @@ enum NotchAudioLevelSupport {
     /// How long a player that was heard may stay silent before its tap stops
     /// listening. Longer than the gaps inside and between tracks.
     static let restAfter = 30.0
+    /// How often a player that streams silence is listened to for its sound.
+    static let dozeInterval = 1.0
 
     /// Follows a player that still says it is playing once its sound is gone,
     /// as when the music moved to a phone or a speaker of its own. Its tap
@@ -41,25 +43,29 @@ enum NotchAudioLevelSupport {
             case listen
             /// Leave the tap waiting for the player's next sound.
             case rest
-            /// The player holds its output open and sends plain silence, which
-            /// would wake a waiting tap at once: this play is written off.
-            case giveUp
+            /// The player holds its output open and sends plain silence, as
+            /// with its own volume at zero, which would wake a waiting tap at
+            /// once. The tap stays, and only its sound is looked for.
+            case doze
         }
 
         private var silentSince: TimeInterval?
+        private var dozing = false
 
         /// `isRunning` says whether the player's output is running. It is asked
-        /// only once the silence has lasted.
+        /// only once the silence has lasted, and then once per `restAfter`.
         mutating func step(hasSound: Bool, isRunning: () -> Bool, now: TimeInterval) -> Step {
             guard !hasSound else {
                 silentSince = nil
+                dozing = false
                 return .listen
             }
             let since = silentSince ?? now
             silentSince = since
-            guard now - since >= restAfter else { return .listen }
-            silentSince = nil
-            return isRunning() ? .giveUp : .rest
+            guard now - since >= restAfter else { return dozing ? .doze : .listen }
+            silentSince = now
+            dozing = isRunning()
+            return dozing ? .doze : .rest
         }
     }
 

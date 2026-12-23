@@ -233,6 +233,8 @@ private final class NotchAudioLevelReader {
     private var silenceWatch = NotchAudioLevelSupport.SilenceWatch()
     /// The tap waits for the player's next sound and nothing is analysed.
     private var resting = false
+    /// The player streams silence: one look a second, and nothing is analysed.
+    private var dozing = false
     /// Without word of the device starting again there would be no way back.
     private var canRest = false
     private var timer: DispatchSourceTimer?
@@ -585,11 +587,28 @@ private final class NotchAudioLevelReader {
     }
 
     private func startTimer() {
+        dozing = false
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 0.1, repeating: 1 / NotchAudioLevelSupport.updatesPerSecond, leeway: .milliseconds(5))
+        pace(timer)
         timer.setEventHandler { [weak self] in self?.analyse() }
         self.timer = timer
         timer.resume()
+    }
+
+    private func pace(_ timer: DispatchSourceTimer) {
+        if dozing {
+            let interval = NotchAudioLevelSupport.dozeInterval
+            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(100))
+        } else {
+            timer.schedule(deadline: .now() + 0.1, repeating: 1 / NotchAudioLevelSupport.updatesPerSecond,
+                           leeway: .milliseconds(5))
+        }
+    }
+
+    private func setDozing(_ dozes: Bool) {
+        guard dozing != dozes, let timer else { return }
+        dozing = dozes
+        pace(timer)
     }
 
     private func stopAnalysis() {
@@ -611,10 +630,10 @@ private final class NotchAudioLevelReader {
         switch silenceWatch.step(hasSound: ring.takeSound(gain: levelCompensation),
                                  isRunning: { AppVolumeMixer.isPlaying(tapped) },
                                  now: ProcessInfo.processInfo.systemUptime) {
-        case .listen: break
+        case .listen: setDozing(false)
         case .rest:
             if canRest { return rest() }
-        case .giveUp: return release(reporting: onSilence)
+        case .doze: return setDozing(true)
         }
         guard ring.latest(into: &samples) else { return }
         if levelCompensation > 1 {
