@@ -2084,6 +2084,13 @@ enum NotchSupport {
         routesShelf(in: defaults) && defaults.bool(forKey: DefaultsKey.notchDragReveal)
     }
 
+    /// Whether a report of a file drag changes what the island shows. One
+    /// comes with every move of the drag, and an end with every mouse button
+    /// released anywhere; laying the island out again for each made it shake.
+    static func dragHintChanges(shown: Bool, peeking: Bool, active: Bool) -> Bool {
+        active ? !shown || peeking : shown
+    }
+
     static func routesCaptureControls(in defaults: UserDefaults = .standard) -> Bool {
         isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchCaptureControls)
             && modules(in: defaults).contains(.captures)

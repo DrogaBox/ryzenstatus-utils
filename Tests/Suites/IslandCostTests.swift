@@ -17,6 +17,8 @@ enum IslandCostTests {
         fullMenuBar(suite)
         itemsBesideTheCamera(suite)
         fullMenuBarAtRest(suite)
+        fileDrag(suite)
+        dragOverlay(suite)
     }
 
     static func source(_ path: String) -> String {
@@ -292,5 +294,46 @@ enum IslandCostTests {
                      "the pointer is followed only while it is on the island or on the item it left to")
         suite.expect([".leftMouseUp", ".rightMouseUp", ".otherMouseUp"].allSatisfy(following.contains),
                      "the end of a drag brings the island back without waiting for a move")
+    }
+
+    // MARK: A file dragged over the island
+
+    private static func fileDrag(_ suite: TestSuite) {
+        var shown = false, peeking = true, layouts = 0
+        func report(_ active: Bool) {
+            guard NotchSupport.dragHintChanges(shown: shown, peeking: peeking, active: active) else { return }
+            shown = active
+            if active { peeking = false }
+            layouts += 1
+        }
+        for _ in 0..<200 { report(true) }
+        suite.expect(shown && !peeking && layouts == 1, "200 moves of a dragged file lay the island out once (\(layouts))")
+        for _ in 0..<3 { report(false) }
+        suite.expect(!shown && layouts == 2, "the end of the drag, once more (\(layouts))")
+        for _ in 0..<50 { report(false) }
+        suite.expect(layouts == 2, "a click anywhere else, never (\(layouts))")
+        let service = source("Services/Notch/NotchService.swift")
+        suite.expect(service.components(separatedBy: "if NotchSupport.dragHintChanges(").count == 3,
+                     "both reports of a drag ask first")
+    }
+
+    /// While something is dragged macOS lays an overlay of the drag's own app
+    /// over the whole display.
+    private static func dragOverlay(_ suite: TestSuite) {
+        func covered(layer: Int) -> Bool {
+            let window = NotchAppFullscreen.WindowInfo(number: 1, ownerPID: 400, layer: layer, alpha: 1, bounds: screen)
+            return NotchAppFullscreen.coveredDisplays(windows: [window], frontmostPID: 400, ownPID: 500, displays: [1: screen],
+                                                      menuBarHidden: false, confirmed: []).displays == [1]
+        }
+        func raises(layer: Int) -> Bool {
+            let window = NotchAppFullscreen.WindowInfo(number: 1, ownerPID: 400, layer: layer, alpha: 1, bounds: screen)
+            return SwitcherSupport.frontmostAppRaisesFullscreen(windows: [window], frontmostPID: 400, ownPID: 500,
+                                                                displays: [screen]) == true
+        }
+        let dragging = Int(CGWindowLevelForKey(.draggingWindow)), shielding = Int(CGShieldingWindowLevel())
+        suite.expect(!covered(layer: dragging) && covered(layer: 25) && covered(layer: shielding),
+                     "a drag's overlay is not full screen for the island; a game's window still is")
+        suite.expect(!raises(layer: dragging) && raises(layer: 25) && raises(layer: shielding),
+                     "nor does it take the window switcher's keys away")
     }
 }
