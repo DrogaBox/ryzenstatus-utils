@@ -260,11 +260,12 @@ final class JunkCleaner: ObservableObject {
     /// Exact match guard against ever removing a critical root, even if a
     /// scanner bug produced one. Items are already scoped by construction;
     /// this is the last line of defense.
-    private static func mayRemove(_ item: Item, installedApps: () -> Set<String>,
-                                  audioPluginIDs: Set<String>) -> Bool {
+    static func mayRemove(_ item: Item, installedApps: () -> Set<String>,
+                          audioPluginIDs: Set<String>,
+                          home: String = NSHomeDirectory(),
+                          xcodeRunning: () -> Bool = isXcodeRunning) -> Bool {
         let url = item.url
         let path = url.standardizedFileURL.path
-        let home = NSHomeDirectory()
         let critical: Set<String> = [
             "/", "/Applications", "/Library", "/System", "/Users", "/usr",
             "/bin", "/sbin", "/etc", "/var", "/private", "/opt",
@@ -277,6 +278,10 @@ final class JunkCleaner: ObservableObject {
               UninstallerSupport.fileIdentity(at: url) == expectedIdentity,
               !UninstallerSupport.isSymbolicLink(url),
               url.resolvingSymlinksInPath().standardizedFileURL.path == path else { return false }
+        // Xcode may have been opened since the scan. What the person checked
+        // with it open stays their decision.
+        if item.category == .developer, item.recommended,
+           path == home + CleanerPolicy.derivedDataPath, xcodeRunning() { return false }
         let parent = url.deletingLastPathComponent()
         let isLeftoverCache = item.category == .leftovers && parent.lastPathComponent == "Caches"
         if item.category == .caches || isLeftoverCache {
@@ -651,31 +656,24 @@ final class JunkCleaner: ObservableObject {
         return sorted(found)
     }
 
-    private static func scanDeveloperJunk() -> [Item] {
+    private static func isXcodeRunning() -> Bool {
+        NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.dt.Xcode" }
+    }
+
+    /// What starts checked and what waits for the person is `CleanerPolicy`'s
+    /// decision. A test gives a home folder of its own.
+    static func scanDeveloperJunk(home: String = NSHomeDirectory(),
+                                  xcodeRunning: Bool = isXcodeRunning()) -> [Item] {
         let fm = FileManager.default
         var found: [Item] = []
-        // Xcode and simulator caches regenerate on the next build, so they
-        // stay pre checked. The toolchain caches (uv, Go modules, Ruby gems,
-        // Cargo) are offered too but never pre checked: removing them forces
-        // a re-download that an offline machine cannot do, so the decision
-        // belongs to the user.
-        for path in CleanerPolicy.developerJunkPaths {
-            let url = URL(fileURLWithPath: NSHomeDirectory() + path)
+        for path in CleanerPolicy.developerJunkPaths + CleanerPolicy.developerJunkPathsUnchecked {
+            let url = URL(fileURLWithPath: home + path)
             guard fm.fileExists(atPath: url.path) else { continue }
             let size = directorySize(of: url, fm: fm)
             guard size > 0 else { continue }
             found.append(Item(url: url, category: .developer, size: size,
                               detail: url.lastPathComponent,
-                              recommended: CleanerPolicy.precheckDeveloper))
-        }
-        for path in CleanerPolicy.developerJunkPathsUnchecked {
-            let url = URL(fileURLWithPath: NSHomeDirectory() + path)
-            guard fm.fileExists(atPath: url.path) else { continue }
-            let size = directorySize(of: url, fm: fm)
-            guard size > 0 else { continue }
-            found.append(Item(url: url, category: .developer, size: size,
-                              detail: url.lastPathComponent,
-                              recommended: false))
+                              recommended: CleanerPolicy.precheckDeveloperPath(path, xcodeRunning: xcodeRunning)))
         }
         return sorted(found)
     }
