@@ -1940,6 +1940,20 @@ static void cardWindows() {
         "without -gpumpt: a 420 W RX 6800 XT table is refused");
 }
 
+// VersionInfo, which the app reads to know whether it knows this kext.
+static void builds() {
+  char name[32];
+  buildName("0.9.6", "REL-096-2026-12-22", name, sizeof(name));
+  check(strcmp(name, "REL-096-2026-12-22") == 0, "0.9.6: Lilu's own name");
+  buildName("0.10.0", "REL-01.-2026-12-23", name, sizeof(name));
+  check(strcmp(name, "REL-0100-2026-12-23") == 0, "0.10.0: all its digits");
+  buildName("0.10.0", "DBG-01.-2026-12-23", name, sizeof(name));
+  check(strcmp(name, "DBG-0100-2026-12-23") == 0, "a debug build says so");
+  char small[8];
+  buildName("0.10.0", "REL-01.-2026-12-23", small, sizeof(small));
+  check(strcmp(small, "REL-010") == 0, "cut, never past the end");
+}
+
 // 0.10.0: the record of what is held, and what goes back first.
 static void held() {
   Held h;
@@ -1977,6 +1991,7 @@ static void held() {
 
 int main() {
   card();
+  builds();
   held();
   cardWindows();
   profiles();

@@ -78,7 +78,9 @@ static uint8_t gReadLog[gpusens::kLogBytes];
 bool DrogaBoxGPUSensors::start(IOService* provider) {
   if (!IOService::start(provider)) return false;
   if (gReadLock == nullptr) gReadLock = IOLockAlloc();
-  setProperty("VersionInfo", kextVersion);
+  char name[32];
+  gpuctl::buildName(xStringify(MODULE_VERSION), kextVersion, name, sizeof(name));
+  setProperty("VersionInfo", name);
   publish();
   registerService();
   return ADDPR(startSuccess);

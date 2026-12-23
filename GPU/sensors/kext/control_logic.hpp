@@ -504,6 +504,23 @@ constexpr uint64_t kTeardownWaitMs = 2000;
 // gets at most this long before nothing more is sent.
 constexpr uint64_t kPowerOffWaitMs = 1000;
 
+// The build name published as VersionInfo: "REL-", the digits of the version,
+// "-" and the build date. `lilu` is Lilu's own (kextVersion), which takes one
+// digit of each part, so 0.10.0 would read "REL-01.-..."; for a version with
+// one digit in each part the two are the same.
+inline void buildName(const char* version, const char* lilu, char* out,
+                      size_t size) {
+  size_t n = 0;
+  auto add = [&](char c) {
+    if (n + 1 < size) out[n++] = c;
+  };
+  for (size_t i = 0; i < 4; i++) add(lilu[i]);
+  for (const char* p = version; *p != '\0'; p++)
+    if (*p != '.') add(*p);
+  for (const char* p = lilu + 7; *p != '\0'; p++) add(*p);
+  if (size != 0) out[n] = '\0';
+}
+
 // --------------------------------------------------------------- OD8 reads --
 //
 // OD8 phase A (design-od8.md v2): two read-only escapes. They read the

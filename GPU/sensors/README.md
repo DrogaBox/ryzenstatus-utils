@@ -316,9 +316,18 @@ again, and confirms it, after every such call. If the driver is too busy to take
 while a fan, clock or voltage change is held, nothing was sent: the program hears "busy" and
 keeps what it had.
 
-`status` says it can do this with flag 4096. In the channel, `set` with the start-up watts
-gives back only the limit when both are held, and `setOd8` with the stock state only the
-other part.
+`gpucontrol hold power <W> [raise] fan ... -- <command>` asks for both: a lower limit first, a
+raised one last, 2 s apart because the kext takes one change every 2 s, and the command
+starts after the second. If the second one is refused, the first goes back and the command
+does not start. With an older kext it says that it cannot hold both and asks for nothing.
+
+`status` says the kext can do this with flag 4096. In the channel, `set` with the start-up
+watts gives back only the limit when both are held, and `setOd8` with the stock state only
+the other part.
+
+RyzenStatus still holds one of the two at a time. It also only sends values to the kext
+versions it was checked against, so an app from before 0.10.0 says the GPU package is out of
+date and leaves GPU control off with this one; the readings go on.
 
 ## OD8, read only (0.6.0)
 
@@ -366,6 +375,7 @@ sensors/build/gpucontrol check fan 30:20,40:36,44:52,46:68,48:100          # sen
 sensors/build/gpucontrol hold fan 30:20,40:36,44:52,46:68,48:100 -- gpubench 60
 sensors/build/gpucontrol hold zerorpm off -- sleep 30
 sensors/build/gpucontrol hold gfxmax 2300 -- gpubench 60
+sensors/build/gpucontrol hold power 230 volt 1050 -- gpubench 60           # both (0.10.0)
 ```
 
 What a program may hold, through the power limit's channel and owner rules, and nothing
@@ -497,6 +507,7 @@ One second: the watchdog looks once a second and takes a change only while the c
 | Power limit and OD8 at once (0.7.1) | With 230 W held, an OD8 change was refused ("busy") and the 230 W stayed; with zero RPM off held, a power limit was refused. Curve + zero RPM off + GFX max 2300 in one call: all three read back, all three taken back |
 | OD8 across a sleep (0.7.1) | Zero RPM off, and then the curve, held while the Mac slept. The curve was still on the card right after the wake (fan 1950 RPM); 2 s later the kext had put stock back by itself (1329, then 1201 RPM), `gpucontrol hold` asked again and the curve came back; stock again at the end. The GPU log lines at sleep are the same as with nothing held |
 | A long load at stock (2026-11-19) | gpubench --sustain 300 at the 240 W start-up limit, stock fan, read only: 232.5 W, no compute errors; hotspot 85 C after 80 s, 88 C after 2 minutes, 90-91 C after 5 and still rising about 0.7 C a minute; edge 62 C at most; stock fan 96-100 %. 220 of the 300 s at 85 C or more, which is why the watchdog's limit went from 85 to 95 C in 0.7.2 |
+| Both together (0.10.0) | `holdtest`, 10503 checks on the CPU: the kext's own `kern_control.cpp`, address and undefined-behaviour checks on, against a model of the card, its driver and a sleep, with a clock of its own. Every order of asking and giving back; a dead program, a second program, a sleep, a driver start, a power off and a lost GPU after every single step; every call refused, busy, ignored, answered wrong or without data, once or for good; 550 random runs with fixed seeds. The 0.9.6 code fails 4309 of the 8458 checks there were before the power off ones. With one kind at a time, 3000 random steps give the same answers, texts, numbers and calls as 0.9.6. At rest the kext's thread does not wake once in 24 h, and holding both wakes it as often as holding one. `tooltest`, 19 checks of `gpucontrol hold` against a pretend kext. Not run on a card |
 | The 0.9.0 decisions | `controltest`, 371 checks on the CPU (was 336): the GFX minimum against the card's real 0x9f (500 to 2800, never above the stock or the lowered maximum, the range from the entry, not a constant), the call it builds (the pair with the minimum, memory and fan entries untouched), the shapes never sent (minimum above the maximum, the pair split, a minimum of 0), its read-back (up to 25 MHz lower, never higher), the 14- and 13-scalar wire forms and every other count, the watchdog without a curve (only 95 C and no readings count). `curve-cases.jsonl` grew by 20 GFX minimum cases, the first 100 unchanged. Four mutations of the new rules each failed the tests. Then the GFX voltage and the raises, also 0.9.0: 432 checks (the voltage against the card's real 881-1075 mV entry, stock+1, min-1 and a step that is not 25 mV refused, the stock value in every call, an exact read-back; the GFX maximum up to 2800 only with the overclock flag and 2801 refused; the 261 W ceiling from the +9 % entry, 262 and 270 W refused, a +20 % table cut at +15; the 15- and 3-scalar wire forms); `curve-cases.jsonl` grew to 149 lines, the first 120 unchanged; four more mutations each failed the tests. Not booted |
 | The 0.8.0 decisions | `controltest`, 336 checks on the CPU (was 277): the floor from the card's real 0x9f (225 W at 240 W, 248 W at 264 W, Linux's integer division), no floor and every change refused when OD8 is not read, odd or its power entry is not as expected; disarm taken from any caller, administrator or not, refused while a change, its way back or an unconfirmed state is there, and closed afterwards (arm still needs an administrator); a read-only card readable, never armable or changeable, its worker started; `set` and `setOd8` answering "off" / "not armed" before any value, absurd ones included; the GFX clock refused by the card's stock maximum, not the wire; the scan's decision for one read-only card and for a mixed machine; which reason `WriteOff` keeps; a request counted as being handled only while waiting or running. Each new check was broken on purpose once and failed. Not booted |
 | The floor's source on this Mac (0.8.0) | `PP_PhmSoftPowerPlayTable` in ioreg, read 2026-11-20: overdrive table revision 0x81, power limit cap set, `POWERPERCENTAGE` max 9 min 6, `SocketPowerLimitAc[0]` 240; the kext's 0x9f gives -6 to 9 and the start-up read 240 W. Linux's formula read in `sienna_cichlid_ppt.c` (master, and v6.6, which had no minimum) |
