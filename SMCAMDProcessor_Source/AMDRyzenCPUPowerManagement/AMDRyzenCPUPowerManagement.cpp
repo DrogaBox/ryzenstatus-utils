@@ -1056,9 +1056,12 @@ void AMDRyzenCPUPowerManagement::systemWillShutdown(IOOptionBits specifier) {
 
 // Why the chipset last reset the machine or cut its power: S5_RESET_STATUS,
 // one 32-bit register of the FCH's power management block, which sits at this
-// address on every processor from family 17h on. It is only read, and only
-// once at start. Writing it would clear it for whoever reads it next, so a bit
-// can be left from an earlier restart; all ones is a bus error, not an answer.
+// address on every processor from family 17h on. That FCH is part of the
+// processor, so it is the same with any chipset on the board (X470, X570...).
+// Linux reads it the same way (print_s5_reset_status_mmio, gated on Zen and no
+// hypervisor, no list of models). It is only read, and only once at start.
+// Writing it would clear it for whoever reads it next, so a bit can be left
+// from an earlier restart; all ones is a bus error, not an answer.
 // `features` is ECX of CPUID 1: under a hypervisor (bit 31) the address
 // belongs to somebody else.
 bool AMDRyzenCPUPowerManagement::readResetStatus(uint8_t family, uint32_t features, uint32_t &status) {
