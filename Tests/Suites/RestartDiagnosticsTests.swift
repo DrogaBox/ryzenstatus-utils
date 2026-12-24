@@ -11,6 +11,7 @@ enum RestartDiagnosticsTests {
         macOSRecords(suite)
         panicReports(suite)
         panicFolder(suite)
+        unreadableReports(suite)
         chipsetRegister(suite)
         causes(suite)
         staleBits(suite)
@@ -84,11 +85,38 @@ enum RestartDiagnosticsTests {
         for name in ["Kernel-new.panic", ".contents.panic", "Retired/Kernel-old.panic"] {
             manager.createFile(atPath: folder.appendingPathComponent(name).path, contents: Data("x".utf8))
         }
-        let names = SystemDiagnosticsReader.panicReports(in: folder.path).map(\.name).filter { $0 != "Retired" }
+        let names = (SystemDiagnosticsReader.panicReports(in: folder.path) ?? []).map(\.name).filter { $0 != "Retired" }
         suite.expect(Set(names) == ["Kernel-new.panic", "Kernel-old.panic"],
                      "reports are found in the folder and in Retired (\(names))")
-        suite.expect(SystemDiagnosticsReader.panicReports(in: folder.path + "/missing").isEmpty,
-                     "a folder that cannot be read gives no reports")
+        suite.expect(SystemDiagnosticsReader.panicReports(in: folder.path + "/missing")?.isEmpty == true,
+                     "without the folder there are no reports")
+        // As for a user who is not an administrator.
+        try? manager.setAttributes([.posixPermissions: 0], ofItemAtPath: folder.path)
+        suite.expect(SystemDiagnosticsReader.panicReports(in: folder.path) == nil,
+                     "a folder that cannot be read is not a folder without reports")
+        try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+    }
+
+    /// Without the reports a panic looks like any other abrupt end, so no
+    /// other cause is claimed.
+    private static func unreadableReports(_ suite: TestSuite) {
+        func unread(inOrder: Bool?, chipset: UInt32? = nil) -> RestartDiagnostics.Report {
+            RestartDiagnostics.evaluate(.init(endedInOrder: inOrder, panicReportsRead: false, chipset: chipset))
+        }
+        for chipset: UInt32? in [nil, 0, bits(1), bits(16), bits(1, 16), bits(19)] {
+            let report = unread(inOrder: false, chipset: chipset)
+            suite.expect(report.cause == .unknown && report.candidates.isEmpty && report.level == .check,
+                         "an abrupt end with unread reports stays unknown (\(String(describing: chipset)))")
+        }
+        suite.expect(unread(inOrder: true).cause == .normal && unread(inOrder: nil).cause == .unknown,
+                     "the records of macOS mean the same without the reports")
+        for language in AppLanguage.allCases {
+            let s = FeatureStrings.systemChecks(language)
+            suite.expect(s.restartNote(unread(inOrder: false, chipset: 0)) == s.restartNoReportsNote
+                             && s.restartNote(unread(inOrder: nil)) == s.restartNoRecordNote
+                             && s.restartNoReportsNote != s.restartAbruptNote,
+                         "\(language): the page says that the panic reports could not be read")
+        }
     }
 
     private static func chipsetRegister(_ suite: TestSuite) {

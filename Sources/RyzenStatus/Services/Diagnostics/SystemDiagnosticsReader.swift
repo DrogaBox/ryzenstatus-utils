@@ -245,9 +245,11 @@ enum SystemDiagnosticsReader {
     /// the call to the kext, which read its register when it started.
     static func restartReport() -> RestartDiagnostics.Report {
         let startedAt = SystemInfo.wallClockUptimeSeconds().map { Date().addingTimeInterval(-Double($0)) }
+        let reports = panicReports()
         return RestartDiagnostics.evaluate(RestartDiagnostics.Evidence(
             endedInOrder: endedInOrder(),
-            panicReport: startedAt.flatMap { RestartDiagnostics.panicReport(in: panicReports(), startedAt: $0) },
+            panicReport: startedAt.flatMap { RestartDiagnostics.panicReport(in: reports ?? [], startedAt: $0) },
+            panicReportsRead: reports != nil,
             chipset: ProcessorModel.shared.getResetStatus(),
             startedAt: startedAt))
     }
@@ -275,19 +277,20 @@ enum SystemDiagnosticsReader {
         return RestartDiagnostics.endedInOrder(newestFirst, startedAt: startedAt)
     }
 
-    /// Empty when the folder cannot be read, as with a user who is not an
+    /// Nil when the folder cannot be read, as with a user who is not an
     /// administrator. macOS moves the older reports to "Retired".
-    static func panicReports(in folder: String = "/Library/Logs/DiagnosticReports") -> [(name: String, modified: Date)] {
-        [folder, folder + "/Retired"].flatMap { folder -> [(name: String, modified: Date)] in
-            let files = (try? FileManager.default.contentsOfDirectory(
+    static func panicReports(in folder: String = "/Library/Logs/DiagnosticReports") -> [(name: String, modified: Date)]? {
+        func files(in folder: String) -> [(name: String, modified: Date)]? {
+            try? FileManager.default.contentsOfDirectory(
                 at: URL(fileURLWithPath: folder), includingPropertiesForKeys: [.contentModificationDateKey],
-                options: .skipsHiddenFiles)) ?? []
-            return files.compactMap { file in
-                guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey])
-                    .contentModificationDate else { return nil }
-                return (file.lastPathComponent, modified)
-            }
+                options: .skipsHiddenFiles).compactMap { file in
+                    guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey])
+                        .contentModificationDate else { return nil }
+                    return (file.lastPathComponent, modified)
+                }
         }
+        guard FileManager.default.fileExists(atPath: folder) else { return [] }
+        return files(in: folder).map { $0 + (files(in: folder + "/Retired") ?? []) }
     }
 
     // MARK: - IORegistry helpers

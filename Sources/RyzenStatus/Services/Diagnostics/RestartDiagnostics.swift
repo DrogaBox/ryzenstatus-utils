@@ -31,6 +31,8 @@ enum RestartDiagnostics {
         var endedInOrder: Bool?
         /// The name of the panic report written since this start.
         var panicReport: String?
+        /// False when this account may not read the panic reports.
+        var panicReportsRead = true
         /// The chipset's register, nil when nothing can read it.
         var chipset: UInt32?
         var startedAt: Date?
@@ -42,6 +44,7 @@ enum RestartDiagnostics {
         var candidates: [Cause] = []
         var endedInOrder: Bool?
         var panicReport: String?
+        var panicReportsRead = true
         var chipset: UInt32?
         var startedAt: Date?
 
@@ -61,12 +64,15 @@ enum RestartDiagnostics {
     static func evaluate(_ evidence: Evidence) -> Report {
         func report(_ cause: Cause, _ candidates: [Cause] = []) -> Report {
             Report(cause: cause, candidates: candidates, endedInOrder: evidence.endedInOrder,
-                   panicReport: evidence.panicReport, chipset: evidence.chipset, startedAt: evidence.startedAt)
+                   panicReport: evidence.panicReport, panicReportsRead: evidence.panicReportsRead,
+                   chipset: evidence.chipset, startedAt: evidence.startedAt)
         }
         // A panic can also come after the shutdown record, on the way out.
         if evidence.panicReport != nil { return report(.kernelPanic) }
         guard let endedInOrder = evidence.endedInOrder else { return report(.unknown) }
         if endedInOrder { return report(.normal) }
+        // It may have been a panic, and the register does not know of those.
+        guard evidence.panicReportsRead else { return report(.unknown) }
         guard let chipset = evidence.chipset else { return report(.unknown) }
         let recorded = recordedCauses(chipset)
         if recorded.count == 1 { return report(recorded[0]) }
