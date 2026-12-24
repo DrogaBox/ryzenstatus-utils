@@ -1106,6 +1106,10 @@ extension DefaultsKey {
     // Per-monitor connection paths whose display answered the audio controls
     // with no speakers behind them, remembered like the write-only paths.
     static let displayAudioSilentPaths = "displayAudioSilentPaths"
+    // Monitor connections whose mute control went on reading "muted" after an
+    // accepted unmute, while the volume was confirmed. Kept across launches so
+    // the real volume shows from the start; dropped if one ever reads unmuted.
+    static let displayAudioIgnoredMutePaths = "displayAudioIgnoredMutePaths"
     // The level last written to each monitor whose speakers take volume
     // writes but never answer a reading, by connection path: there is
     // nothing to read it back from.
