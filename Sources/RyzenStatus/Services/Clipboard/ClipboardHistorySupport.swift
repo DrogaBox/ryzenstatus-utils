@@ -155,6 +155,13 @@ enum ClipboardHistoryPasteTarget {
     static func acceptsSyntheticPaste(bundleID: String?) -> Bool {
         bundleID.map { !copyOnlyBundleIDs.contains($0) } ?? true
     }
+
+    /// Whether the keyboard goes back to the app in front as the history
+    /// leaves: only when the history had it and one of our windows took it
+    /// without the person having asked for that window.
+    static func returnsKeys(hadKeys: Bool, ownWindowKeepsKeys: Bool, ownWindowGotKeys: Bool) -> Bool {
+        hadKeys && ownWindowGotKeys && !ownWindowKeepsKeys
+    }
 }
 
 /// Decides whether a polled pasteboard change count is a new copy.
