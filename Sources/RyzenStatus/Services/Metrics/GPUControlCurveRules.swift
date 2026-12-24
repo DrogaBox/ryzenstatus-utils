@@ -42,7 +42,7 @@ enum GPUControlCurveRules {
     /// The GPUSensors release this app carries (`GPU/sensors/VERSION`): an
     /// older kext that runs is one the app's own update did not replace, since
     /// auto-update replaces the app but not the GPU package.
-    static let shippedRelease = "0100"
+    static let shippedRelease = "0101"
 
     /// Kext versions checked as a whole: `VersionInfo` is "REL-", the
     /// version's digits, then the build date, and the date comes from
@@ -65,11 +65,13 @@ enum GPUControlCurveRules {
     /// (`gpuprofile` 1 and 4); the answers and the channel are unchanged.
     /// GPUSensors 0.10.0 ("0100") can hold a power limit and an OD8 state
     /// together and says so with a status flag (`GPUControlFlags.both`); the
-    /// answers and the channel are unchanged.
+    /// answers and the channel are unchanged. GPUSensors 0.10.1 ("0101") only
+    /// changes the order in which the two go back; the answers and the channel
+    /// are unchanged.
     /// 0.9.1 ("091") and 0.9.2 ("092") are not in the set: the keeper called
     /// the driver's library from the kext's own thread and panicked this Mac
     /// (2026-11-27), and neither was ever published.
-    static let checkedReleases: Set<String> = ["080", "081", "090", "093", "094", "095", "096", "0100"]
+    static let checkedReleases: Set<String> = ["080", "081", "090", "093", "094", "095", "096", "0100", "0101"]
 
     /// The kext build is one this copy was checked against. Neither the
     /// editor nor a remembered fan state sends anything to another build.

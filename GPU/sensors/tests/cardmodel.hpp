@@ -11,12 +11,34 @@
 //    framebuffer read the limit again, nor on an object that is gone.
 //  Every rule broken is kept in `broken`; any call can be made to fail.
 //
+//  One rule is watched at every change of the card (0.10.1): an OD8 state never
+//  has more power than was held with it. The model knows what is held only from
+//  what the programs asked and were answered (askLimit, tookLimit), never from
+//  the kext. A call of the kext that breaks it is a rule broken; when the
+//  driver does it by itself, over a sleep, the time it lasts is kept in
+//  `above`.
+//
 #ifndef GPUSENSORS_CARDMODEL_HPP
 #define GPUSENSORS_CARDMODEL_HPP
+
+#include <set>
 
 #include "control_logic.hpp"
 #include "kern_pmlog.hpp"
 #include "simkernel.hpp"
+
+// A card that takes changes. Navi 21 cards differ in their start-up limit and
+// in how far it moves; Navi 23 has no kind here because its writing never opens
+// (deviceAllowed).
+struct CardModel {
+  const char* name;
+  uint32_t revision;
+  uint32_t tableW;       // the start-up limit
+  int32_t down, up;      // the OD8 power percent
+  uint32_t lowW, highW;  // what the tests ask for, below and above it
+};
+extern const CardModel kOwnersCard;  // the RX 6800 XT every fact is from
+extern const CardModel kOtherCard;   // an RX 6900 XT with made-up numbers
 
 struct Card {
   enum class Fault {
@@ -38,9 +60,17 @@ struct Card {
     bool od8StockBefore;
     Fault fault;
   };
+  // The card had an OD8 state and a limit above the one held with it.
+  struct Above {
+    uint64_t fromMs, toMs;
+    uint32_t watts, heldW;
+    std::string why;
+    uint64_t ms() const { return toMs - fromMs; }
+  };
 
-  uint32_t tableW{240};
-  uint32_t limitW{240};
+  const CardModel* model{&kOwnersCard};
+  uint32_t tableW{model->tableW};
+  uint32_t limitW{model->tableW};
   gpuctl::Od8InitialOut table{};
   int32_t cur[gpuctl::kOd8Count]{};
   uint32_t notAllowed{0xfffcc0f2};
@@ -52,6 +82,9 @@ struct Card {
   bool stopping{false};          // powering off, or the GPU went away
   uint64_t readyAtMs{0};         // calls are fine from here on
   bool od8LostInSleep{false};    // a card that forgets OD8 over a sleep
+  bool od8KeptInRestart{false};  // a driver whose new start leaves OD8 alone
+  bool announced{false};         // the system says that it will sleep,
+  uint64_t announcedMs{500};     // this long before the driver's own sleep
   bool uploadDropsLimit{false};  // the firmware goes back to its table's
                                  // limit when the OD table is written
   uint32_t hotC{60}, fanPct{50};
@@ -60,6 +93,9 @@ struct Card {
   std::function<Fault(const Call&)> fault;
   std::vector<Call> calls;
   std::vector<std::string> broken;
+  std::vector<Above> above;
+  uint32_t faults{0};      // calls that were made to fail
+  bool dropsLimit{false};  // an 0xa1 put the driver's own limit back
 
   static uint64_t ms() { return sim::now() / 1000000; }
   void breaks(const std::string& what) {
@@ -82,6 +118,27 @@ struct Card {
     for (uint32_t i = 0; i < gpuctl::kOd8Count; i++) cur[i] = table.e[i].def;
     for (uint32_t i = 10; i <= 13; i++) cur[i] = 0;
   }
+
+  // The highest limit a program may have here now: the one it was told it
+  // holds, the one it is asking for, or the one it asked for and gave up on
+  // when the call was on its way (until the kext's next one).
+  uint32_t heldW{0}, runningW{0};
+  std::multiset<uint32_t> asked;
+  uint32_t mayHaveW() const {
+    uint32_t w = heldW != 0 ? heldW : tableW;
+    if (!asked.empty() && *asked.rbegin() > w) w = *asked.rbegin();
+    return runningW > w ? runningW : w;
+  }
+  void askLimit(uint32_t w) { asked.insert(w); }
+  void tookLimit(gpuctl::Reply r, uint32_t w) {
+    if (r == gpuctl::Reply::Ok) heldW = w;
+    if (r == gpuctl::Reply::Cancelled || r == gpuctl::Reply::Timeout)
+      runningW = w;
+    asked.erase(asked.find(w));
+    look("the kext's answer");
+  }
+  // After every change of the card.
+  void look(const char* why);
 
   void init();
   uint32_t cwdde(void* self, const void* in, uint32_t inSize, void* out,

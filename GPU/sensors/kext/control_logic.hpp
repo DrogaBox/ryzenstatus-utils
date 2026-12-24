@@ -501,8 +501,13 @@ constexpr uint64_t kSleepWaitMs = 3000;
 // that.
 constexpr uint64_t kTeardownWaitMs = 2000;
 // Power off and restart (0.10.0): while something is still held, the way back
-// gets at most this long before nothing more is sent.
+// gets at most this long before nothing more is sent. The same before a sleep
+// while an OD8 state is held under a lower limit (0.10.1).
 constexpr uint64_t kPowerOffWaitMs = 1000;
+// Such a sleep takes the hold when it is announced, some time before the
+// driver's own. From then on programs hear "sleeping", so nobody asks for it
+// again in between: until the driver sleeps, or this long if it never does.
+constexpr uint64_t kSleepNearMs = 30000;
 
 // The build name published as VersionInfo: "REL-", the digits of the version,
 // "-" and the build date. `lilu` is Lilu's own (kextVersion), which takes one
@@ -1510,7 +1515,7 @@ class Owner {
     if (client == 0) return Ask::BadClient;
     if (off_ || readOnly_) return Ask::Off;
     if (!armed_) return Ask::NotArmed;
-    if (sleeping_) return Ask::Sleeping;
+    if (sleeping_ || sleepIsNear(nowMs)) return Ask::Sleeping;
     if (reverting_) return Ask::Busy;
     if (owner_ != 0 && owner_ != client) return Ask::Busy;
     // The owner itself: same rules as alive() (expired() takes a late one).
@@ -1562,16 +1567,23 @@ class Owner {
     wroteOnce_ = true;
   }
   // Way back `id` did not take: off until restart. The limit may stay lower
-  // than at start-up (the safe side); nothing more is sent. Ignored unless it
-  // is the current one.
+  // than at start-up (the safe side, and the rule while OD8 is not at stock:
+  // nextBack); after the off-back nothing more is sent. Ignored unless it is
+  // the current one.
   void revertFailed(uint64_t id) {
     if (!reverting_ || id != revertId_) return;
     turnOff();
   }
+  // A sleep was announced and the hold was taken for it (0.10.1): changes are
+  // refused as if it had begun, until willSleep() or kSleepNearMs. The way back
+  // goes on meanwhile.
+  void sleepNears(uint64_t nowMs) { nearUntilMs_ = nowMs + kSleepNearMs; }
+  bool sleepIsNear(uint64_t nowMs) const { return nowMs < nearUntilMs_; }
   // Before sleep: forget the owner, drop a pending way back (it runs after
   // wake instead), send nothing to the GPU.
   void willSleep() {
     sleeping_ = true;
+    nearUntilMs_ = 0;
     owner_ = 0;
     reverting_ = false;
   }
@@ -1614,6 +1626,7 @@ class Owner {
   uint64_t lastAliveMs_{0};
   uint64_t lastWriteMs_{0};
   uint64_t revertId_{0};
+  uint64_t nearUntilMs_{0};
   bool wroteOnce_{false};
   bool armed_{false};
   bool dirty_{false};
@@ -1632,7 +1645,11 @@ class Owner {
 // with an undervolt got "busy" for a power limit. Now the program that owns
 // the control may hold both, and everything that ends a hold (release, close,
 // 30 s of silence, a sleep, the watchdog, a call that fails) takes back all of
-// the record, never one part of it.
+// the record. One thing goes before that (0.10.1): while an OD8 state may be
+// on the card, the kext never puts the limit above the one held with it. An
+// undervolt is stable up to the power it was tried with, so a lower limit is
+// taken off only once OD8 was read back at stock. If the card never takes the
+// stock state, the lower limit stays, and NotBack names both.
 //
 // A part is marked before its call goes out and struck only when the way back
 // of that part was confirmed, so the record may say more than the card has but
@@ -1644,40 +1661,72 @@ class Owner {
 //  - The OD8 state stays on the card: the fan still follows the held curve
 //    right after the wake, although every 0xa1 asks not to be replayed and the
 //    driver's replay list stays empty.
-// So after a wake the card has one part and not the other, and neither is as
-// it was asked for. Both go back, the limit too (that confirms it), and the
-// program asks again for what it wants.
+// So a sleep with an OD8 state under a lower limit would end with that state
+// at full power until the kext may talk to the driver again, 2 s after the
+// framebuffer's read at best. Both therefore go back before such a sleep
+// (0.10.1). Any other hold goes back after the wake, the limit too (that
+// confirms it), and the program asks again for what it wants.
 struct Held {
-  uint32_t watts{0};         // the confirmed limit, 0 = the start-up one
-  bool limitUnknown{false};  // a limit went out and was not confirmed
-  bool od8{false};           // OD8 may not be at stock
-  uint64_t od8Bits{0};       // kOd8Held* of the confirmed state
-  Od8Want want{};            // the confirmed state
+  uint32_t watts{0};    // the confirmed limit, 0 = the start-up one
+  uint32_t unsureW{0};  // 0 = that is the card's limit. Else (a limit went out
+                        // and was not confirmed, or something may have put
+                        // another one) the card may have up to this
+  bool od8{false};      // OD8 may not be at stock
+  uint64_t od8Bits{0};  // kOd8Held* of the confirmed state
+  Od8Want want{};       // the confirmed state
 
-  bool power() const { return watts != 0 || limitUnknown; }
+  bool power() const { return watts != 0 || unsureW != 0; }
   bool any() const { return power() || od8; }
   bool both() const { return power() && od8; }
+  // A confirmed limit below the start-up one.
+  bool lower(uint32_t bootW) const { return watts != 0 && watts < bootW; }
+  // An OD8 state that is held, or may be, under a limit below the start-up
+  // one: what must not go through a sleep. A limit still on its way counts.
+  bool od8UnderLower(uint32_t bootW) const {
+    return od8 && (lower(bootW) || (watts == 0 && unsureW != 0));
+  }
+  // The card may have up to `w` from now on.
+  void limitUnsure(uint32_t w) {
+    if (w > unsureW) unsureW = w;
+  }
+  // Something may have put the start-up limit in the place of a lower one: a
+  // sleep, a driver that starts again, an 0xa1. Any other is not worse off.
+  void lowerLost(uint32_t bootW) {
+    if (lower(bootW)) limitUnsure(bootW);
+  }
   void powerBack() {
     watts = 0;
-    limitUnknown = false;
+    unsureW = 0;
   }
   void od8Back() {
     od8 = false;
     od8Bits = 0;
   }
 };
-enum Part : uint32_t { kPartNone = 0, kPartPower = 1, kPartOd8 = 2 };
-// The part that goes back next, without the ones in `skip`. The card never
-// passes through more power than it has at either end of the way:
-//  - a limit above the start-up one, or one that is not known, goes back
-//    first, so an overclock or an undervolt is not left alone with it;
-//  - a limit below it goes back last, so an undervolt that was held under a
-//    lower limit never gets the full power it may not have been tried with.
+enum Part : uint32_t {
+  kPartNone = 0,
+  kPartPower = 1,  // the start-up limit
+  kPartOd8 = 2,    // the stock OD8 state
+  kPartLower = 4,  // 0.10.1: the held lower limit once more. Not a way back:
+                   // it makes the one of OD8 safe
+};
+// What the way back sends next, without the steps in `skip`. The card never
+// passes through more power than was held with the settings it still has:
+//  - while an OD8 state may be there the limit only ever comes down: a raised
+//    one goes back to the start-up one first, so an overclock or an undervolt
+//    is not left alone with it, and a lower one that may be lost is sent again;
+//  - then OD8;
+//  - a limit below the start-up one goes back last, and only once OD8 is at
+//    stock. If OD8 cannot go back it stays (the safe side).
 inline Part nextBack(const Held& h, uint32_t bootW, uint32_t skip) {
-  bool power = h.power() && (skip & kPartPower) == 0;
-  bool od8 = h.od8 && (skip & kPartOd8) == 0;
-  if (power && (!od8 || h.limitUnknown || h.watts > bootW)) return kPartPower;
-  return od8 ? kPartOd8 : kPartNone;
+  auto may = [skip](Part p) { return (skip & p) == 0; };
+  if (!h.od8) return h.power() && may(kPartPower) ? kPartPower : kPartNone;
+  if (h.lower(bootW)) {
+    if (h.unsureW > h.watts && may(kPartLower)) return kPartLower;
+  } else if ((h.watts > bootW || h.unsureW > bootW) && may(kPartPower)) {
+    return kPartPower;
+  }
+  return may(kPartOd8) ? kPartOd8 : kPartNone;
 }
 
 // ----------------------------------------------------------------- channel --
