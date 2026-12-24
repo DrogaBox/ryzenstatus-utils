@@ -184,9 +184,10 @@ enum IslandPanelTests {
                      "alerts stop with the island's presentation, as on the lock screen")
     }
 
-    /// Which notices `readings` (watts, the limit read with them) bring, one
-    /// second apart and all taken by the island, with the mark at 120 W.
-    private static func powerNotices(_ readings: [(Double, Double?)], mark: Double = 120)
+    /// Which notices `readings` (socket watts, the limit read with them) bring,
+    /// one second apart and all taken by the island, with the mark at 120 W. The
+    /// table's own PPT value is `offset` from the socket's, or missing.
+    private static func powerNotices(_ readings: [(Double, Double?)], mark: Double = 120, offset: Double? = nil)
         -> [NotchHardwareAlertSupport.PowerLevel] {
         let rules = NotchHardwareAlertSupport.self
         var track = rules.PowerTrack()
@@ -195,8 +196,9 @@ enum IslandPanelTests {
         var said: [NotchHardwareAlertSupport.PowerLevel] = []
         for (watts, read) in readings {
             at = at.addingTimeInterval(1)
-            limit = rules.knownLimit(read: read, last: limit)
-            track = rules.track(track, power: watts, marks: (mark, mark - 10), limit: limit, now: at)
+            let reading = rules.limitReading(value: offset.map { watts + $0 }, limit: read, socket: watts, lastLimit: limit)
+            limit = reading?.limit
+            track = rules.track(track, power: watts, marks: (mark, mark - 10), reading: reading, now: at)
             if let level = track.due {
                 said.append(level)
                 track.spoke(level)
@@ -218,8 +220,14 @@ enum IslandPanelTests {
                      "readings at the limit count only in a row")
         suite.expect(powerNotices(hold(140, of: nil, 600)) == [.high], "with the limit unknown it is only high power")
         suite.expect(powerNotices(hold(110, of: nil, 600)).isEmpty, "below the mark with the limit unknown says nothing")
-        suite.expect(powerNotices(hold(88, of: 88, 600)) == [.atLimit], "a limit under the mark still speaks, once")
-        suite.expect(powerNotices(hold(80, of: 88, 600)).isEmpty, "below both the limit and the mark says nothing")
+        suite.expect(powerNotices(hold(88, of: 88, 600)).isEmpty, "at a limit under the mark it says nothing")
+        suite.expect(powerNotices(hold(142, of: 142, 600), mark: 150).isEmpty, "a mark above the limit keeps it quiet")
+        suite.expect(powerNotices(hold(88, of: 88, 600), mark: 80) == [.atLimit], "a mark below the limit speaks at the limit")
+        suite.expect(powerNotices(hold(134, of: 142, 600), offset: 6) == [.atLimit],
+                     "the table's PPT value says it is at the limit, not the socket power")
+        suite.expect(powerNotices(hold(140, of: 142, 600), offset: -6) == [.high],
+                     "a socket power near the limit is not the limit while the PPT value is below it")
+        suite.expect(powerNotices(hold(117, of: 120, 600), offset: 3).isEmpty, "the mark is on the socket power")
         suite.expect(powerNotices(hold(125, of: 142, 60) + hold(141, of: 142, 60) + hold(125, of: 142, 60)
                                   + hold(141, of: 142, 60)) == [.high, .atLimit],
                      "reaching the limit speaks once more, and going back does not")
@@ -236,11 +244,15 @@ enum IslandPanelTests {
                      "a pause in a long build is the same stretch")
         suite.expect(powerNotices(hold(125, of: 142, 60) + hold(60, of: 142, quiet + 1) + hold(125, of: 142, 60))
                      == [.high, .high], "after a long calm a new stretch speaks again")
-        suite.expect(rules.knownLimit(read: 0, last: nil) == nil && rules.knownLimit(read: .nan, last: 142) == 142,
+        suite.expect(rules.limitReading(value: 90, limit: 0, socket: 100, lastLimit: nil) == nil
+                     && rules.limitReading(value: 90, limit: .nan, socket: 100, lastLimit: 142) == .init(watts: 100, limit: 142),
                      "a limit of zero or no number is not a limit")
+        suite.expect(rules.limitReading(value: 141, limit: 142, socket: 135, lastLimit: 88) == .init(watts: 141, limit: 142)
+                     && rules.limitReading(value: 0, limit: 142, socket: 135, lastLimit: nil) == .init(watts: 135, limit: 142),
+                     "value and limit come from one reading, and the socket power fills in for a missing value")
         let english = FeatureStrings.notchIslandExtras(.enUS)
-        suite.expect(english.powerDetail(.atLimit, watts: 139.6, limit: 142) == "140 of 142 W"
-                     && english.powerDetail(.high, watts: 125.2, limit: 142) == "125 W",
+        suite.expect(english.powerDetail(.atLimit, watts: 134, reading: .init(watts: 139.6, limit: 142)) == "140 of 142 W"
+                     && english.powerDetail(.high, watts: 125.2, reading: .init(watts: 130, limit: 142)) == "125 W",
                      "the limit notice shows both numbers, the other one the power")
     }
 
@@ -634,7 +646,7 @@ enum IslandPanelTests {
             let extras = FeatureStrings.notchIslandExtras(language)
             suite.expect(![extras.thermalAlert, extras.powerLimitAlert, extras.powerHighAlert, extras.fanAlert]
                 .contains(where: \.isEmpty), "hardware alert titles are filled in \(code)")
-            let atLimit = extras.powerDetail(.atLimit, watts: 140, limit: 142)
+            let atLimit = extras.powerDetail(.atLimit, watts: 140, reading: .init(watts: 140, limit: 142))
             suite.expect(atLimit.contains("140") && atLimit.contains("142") && atLimit.hasSuffix("W"),
                          "the limit notice shows both numbers in \(code)")
 

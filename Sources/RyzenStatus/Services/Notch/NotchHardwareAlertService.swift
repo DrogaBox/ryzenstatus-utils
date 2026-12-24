@@ -85,18 +85,27 @@ enum NotchHardwareAlertSupport {
     enum PowerLevel: Equatable {
         /// At the person's own mark, below the PPT limit or with it unknown.
         case high
-        /// At the processor's PPT limit, wherever the mark is.
+        /// At the person's own mark and at the processor's PPT limit too.
         case atLimit
     }
 
-    /// From this share of the PPT limit up, the power is at the limit; the
-    /// notice is over only below `limitReleaseShare`.
+    /// From this share of the PPT limit up, the power is at the limit.
     static let limitShare: Double = 0.97
-    static let limitReleaseShare: Double = 0.9
 
-    /// The PPT limit just read, or the last one known when the table has none.
-    static func knownLimit(read: Double?, last: Double?) -> Double? {
-        read.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? last
+    /// A power and the PPT limit it is compared with.
+    struct LimitReading: Equatable {
+        let watts: Double
+        let limit: Double
+        var isAtLimit: Bool { watts >= limit * limitShare }
+    }
+
+    /// The table's own PPT value against its limit, both from one reading.
+    /// Without the value the socket power takes its place, and without a limit
+    /// in the table the last one known does. Nil while no limit was ever read.
+    static func limitReading(value: Double?, limit: Double?, socket: Double, lastLimit: Double?) -> LimitReading? {
+        func valid(_ watts: Double?) -> Double? { watts.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } }
+        if let limit = valid(limit) { return LimitReading(watts: valid(value) ?? socket, limit: limit) }
+        return lastLimit.map { LimitReading(watts: socket, limit: $0) }
     }
 
     struct PowerTrack: Equatable {
@@ -115,20 +124,14 @@ enum NotchHardwareAlertSupport {
         mutating func spoke(_ level: PowerLevel) { stretch = Stretch(spoken: level) }
     }
 
+    /// The mark decides when to speak, on the socket power; the limit only
+    /// decides what to call it, so below the mark nothing is ever said.
     static func track(_ track: PowerTrack, power: Double, marks: (trigger: Double, release: Double),
-                      limit: Double?, now: Date) -> PowerTrack {
+                      reading: LimitReading?, now: Date) -> PowerTrack {
         var next = track
         next.markStreak = nextStreak(track.markStreak, value: power, trigger: marks.trigger, release: marks.release)
-        if let limit {
-            next.limitStreak = nextStreak(track.limitStreak, value: power,
-                                          trigger: limit * limitShare, release: limit * limitShare)
-        } else {
-            next.limitStreak = 0
-        }
-        // With a limit under the mark, the mark's release alone would call
-        // full power calm.
-        let release = min(marks.release, limit.map { $0 * limitReleaseShare } ?? marks.release)
-        next.stretch = track.stretch.after(calm: power < release, now: now)
+        next.limitStreak = power >= marks.trigger && reading?.isAtLimit == true ? track.limitStreak + 1 : 0
+        next.stretch = track.stretch.after(calm: power < marks.release, now: now)
         return next
     }
 
@@ -235,16 +238,21 @@ final class NotchHardwareAlertService {
         if let watts = snapshot.cpuPower {
             // The read that brought this power decoded the table too: nothing
             // is asked of the kext here.
-            let read = ProcessorModel.shared.pmTableBox.decoded?.summary.pptLimitW.map { Double($0) }
-            lastPowerLimit = NotchHardwareAlertSupport.knownLimit(read: read, last: lastPowerLimit)
+            let box = ProcessorModel.shared.pmTableBox
+            let summary = box.decoded?.summary
+            let fresh = box.ageMs().map { AMDSmuPMTable.isFresh(ageMs: $0) } ?? false
+            let reading = NotchHardwareAlertSupport.limitReading(value: fresh ? summary?.pptValueW.map { Double($0) } : nil,
+                                                                 limit: summary?.pptLimitW.map { Double($0) },
+                                                                 socket: watts, lastLimit: lastPowerLimit)
+            lastPowerLimit = reading?.limit
             power = NotchHardwareAlertSupport.track(power, power: watts,
                                                     marks: NotchHardwareAlertSupport.powerMarks(.standard),
-                                                    limit: lastPowerLimit, now: now)
+                                                    reading: reading, now: now)
             if let level = power.due,
                NotchHardwareAlertSupport.cooledDown(lastPowerAlert, now: now, cooldown: cooldown),
                NotchService.shared.show(NotchNotice(event: .hardwareAlert,
                                                     title: level == .atLimit ? text.powerLimitAlert : text.powerHighAlert,
-                                                    detail: text.powerDetail(level, watts: watts, limit: lastPowerLimit),
+                                                    detail: text.powerDetail(level, watts: watts, reading: reading),
                                                     symbol: "bolt.fill", mascot: .surprised)) {
                 lastPowerAlert = now
                 power.spoke(level)

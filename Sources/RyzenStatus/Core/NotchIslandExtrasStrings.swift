@@ -31,9 +31,10 @@ struct NotchIslandExtrasStrings {
     let fanAlert: String
 
     /// Both numbers at the limit, the power alone otherwise.
-    func powerDetail(_ level: NotchHardwareAlertSupport.PowerLevel, watts: Double, limit: Double?) -> String {
-        guard level == .atLimit, let limit else { return String(format: "%.0f W", watts) }
-        return String(format: powerOfLimit, Int(watts.rounded()), Int(limit.rounded()))
+    func powerDetail(_ level: NotchHardwareAlertSupport.PowerLevel, watts: Double,
+                     reading: NotchHardwareAlertSupport.LimitReading?) -> String {
+        guard level == .atLimit, let reading else { return String(format: "%.0f W", watts) }
+        return String(format: powerOfLimit, Int(reading.watts.rounded()), Int(reading.limit.rounded()))
     }
 }
 
