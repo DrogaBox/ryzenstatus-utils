@@ -68,14 +68,15 @@ struct ShelfView: View {
         shelf.dropTargeted
     }
 
-    /// Tosh's face, large and faint in the corner: unmistakably ours, never
-    /// loud enough to fight the tiles.
+    /// Tosh's face, large and faint above the buttons: unmistakably ours,
+    /// never loud enough to fight the tiles. An empty shelf has him in color.
     private var brandWatermarkLayer: some View {
-        BrandMark(height: 96, tint: colorScheme == .light ? Color.black : Color.white)
+        BrandMark(height: 76, tint: colorScheme == .light ? Color.black : Color.white)
             .opacity(colorScheme == .light ? 0.05 : 0.08)
             .rotationEffect(.degrees(-8))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            .offset(x: 34, y: 26)
+            .padding(.trailing, 16)
+            .padding(.bottom, 62)
             .allowsHitTesting(false)
     }
 

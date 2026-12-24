@@ -114,10 +114,9 @@ enum ResponsibleProcess {
     }
 
     private static func currentAppIcon(pointSize: CGFloat) -> NSImage? {
-        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
-           let image = ImageThumbnailer.thumbnail(for: url, pointSize: pointSize) {
-            return image
-        }
-        return nil
+        // The workspace's, not the file's own picture: the system adds the thin
+        // edge that keeps a dark icon visible on a dark panel.
+        ImageThumbnailer.thumbnail(for: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath),
+                                   pointSize: pointSize)
     }
 }

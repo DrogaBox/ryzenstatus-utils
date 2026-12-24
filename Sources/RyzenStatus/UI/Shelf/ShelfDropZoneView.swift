@@ -87,7 +87,9 @@ private struct ShelfPill: View {
                 .foregroundStyle(.green)
                 .transition(.scale.combined(with: .opacity))
         } else {
+            // Taller than the rest of the row, which keeps its own height.
             BrandMark(height: 14, tint: colorScheme == .light ? Color(white: 0.16) : .white)
+                .frame(height: 1)
                 .opacity(0.85)
         }
     }
@@ -112,6 +114,7 @@ private struct ShelfTopCenterBadge: View {
                     .foregroundStyle(.green)
             } else {
                 BrandMark(height: 16, tint: foreground)
+                    .frame(height: 1)
             }
             Text(l10n.s.shelfTitle)
                 .font(.system(.callout, weight: .medium))
