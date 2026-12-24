@@ -1768,6 +1768,7 @@ private struct ScreenshotEditorSharedLinkView: View {
                 HStack(spacing: 4) {
                     Text(strings.expiresLabel)
                     Text(record.expiresAt, style: .relative)
+                        .environment(\.locale, L10n.shared.language.formattingLocale())
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

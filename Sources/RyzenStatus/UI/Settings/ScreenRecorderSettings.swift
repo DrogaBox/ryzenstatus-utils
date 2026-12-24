@@ -385,6 +385,7 @@ private struct RecorderSharedLinksView: View {
                 HStack(spacing: 4) {
                     Text(strings.expiresLabel)
                     Text(record.expiresAt, style: .relative)
+                        .environment(\.locale, l10n.language.formattingLocale())
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
