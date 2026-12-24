@@ -18,10 +18,11 @@ Some things hold for all of it:
   Settings › GPU control says it is RyzenStatus's own tool instead of "Another program has the control".
   The kext puts the card back to stock on its own when RyzenStatus quits or crashes, when it stops
   answering for 30 seconds, after every sleep, and on restart. Nothing is stored on the card.
-- Settings › GPU control holds either the power limit or the OverDrive settings (fan, clocks,
-  voltage), not both. Since GPUSensors 0.10.0 the kext can hold both for one program, and
-  `gpucontrol hold power 230 volt 1050 -- <command>` in Terminal does; before that the second
-  one always answered "busy".
+- With GPUSensors 0.10.0 or newer, Settings › GPU control holds a power limit and the OverDrive
+  settings (fan, clocks, voltage) at the same time, and so does
+  `gpucontrol hold power 230 volt 1050 -- <command>` in Terminal. Since 0.10.1 an undervolt never
+  gets more power than the limit held with it, not even for a moment on the way back or over a
+  sleep. An older kext holds one of the two: choosing the other gives the first one back.
 - Whatever raises a clock or the power limit, and the fan curve, are held under a watchdog
   that reads the hotspot temperature every second. At 95 °C, or when the readings stop for
   10 seconds, it puts stock back and closes changes until restart. While any setting is held,
