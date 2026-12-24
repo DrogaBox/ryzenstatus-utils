@@ -21,6 +21,8 @@ struct KeepAwakeSystem {
     /// sleep is switched off right now; nil when `pmset` does not answer.
     var closedLidStatus: () -> (configured: Bool, sleepDisabled: Bool?) = { Sudoers.status() }
     var setSleepDisabled: (Bool, @escaping (Bool) -> Void) -> Void = { Sudoers.pmsetDisableSleep($0, completion: $1) }
+    /// Gives the Mac its sleep back before returning, for quitting.
+    var restoreSleepNow: () -> Bool = { Sudoers.pmsetDisableSleep(false) }
     var lidClosed: () -> Bool? = { BrightnessService.lidClosed() }
     var lidSleepIsAllowed: () -> Bool = { KeepAwakeSystem.liveLidSleepIsAllowed() }
     /// Asks the Mac to sleep. nil when there is nobody to ask.
@@ -213,10 +215,11 @@ final class KeepAwakeManager: ObservableObject {
                 self.passwordlessClamshell = status.configured
                 // macOS, or another program, can turn sleep back on while a
                 // session runs. Say so instead of claiming the lid is covered,
-                // and cover it again if that is still what the person wants.
+                // and cover it again if that is still what the person wants and
+                // needs no password: only opening a page must never ask for one.
                 if self.clamshellActive, status.sleepDisabled == false {
                     self.clamshellActive = false
-                    if self.isActive, self.clamshellPreferred, !self.sessionPausedForScreenLock {
+                    if status.configured, self.isActive, self.clamshellPreferred, !self.sessionPausedForScreenLock {
                         self.enableClamshell()
                     }
                 }
@@ -688,7 +691,7 @@ final class KeepAwakeManager: ObservableObject {
         let sessionEndsWithRules = automaticSessionActive
             || (followsPowerRule && !effectiveMatches.contains(.power))
         if paused {
-            waitingForPower = false
+            setWaitingForPower(false)
             return
         }
         if resuming || powerDisconnectEvaluation != nil, batteryProtectionPercent(for: battery) != nil {
@@ -706,7 +709,7 @@ final class KeepAwakeManager: ObservableObject {
         switch action {
         case .none:
             // Another Any match can keep the session alive without the delay.
-            waitingForPower = powerDisconnectEvaluation != nil && !satisfied
+            setWaitingForPower(powerDisconnectEvaluation != nil && !satisfied)
             if resuming {
                 startBatteryWatch(battery: battery)
                 guard isActive, applyAssertions(automationMatched: satisfied) else { return }
@@ -738,7 +741,7 @@ final class KeepAwakeManager: ObservableObject {
             onPower: matches.contains(.power),
             delaySeconds: powerDisconnectDelay
         )
-        activeAutomationConditions = matches
+        if activeAutomationConditions != matches { activeAutomationConditions = matches }
         if powerDisconnectEvaluation?.deadline != deadline {
             powerDisconnectEvaluation?.task.cancel()
             powerDisconnectEvaluation = deadline.map { deadline in
@@ -754,8 +757,14 @@ final class KeepAwakeManager: ObservableObject {
         return deadline == nil ? matches : matches.union([.power])
     }
 
+    /// Only a change is worth a redraw: the rules are read again after every
+    /// settings write, and a published value announces itself even when equal.
+    private func setWaitingForPower(_ waiting: Bool) {
+        if waitingForPower != waiting { waitingForPower = waiting }
+    }
+
     private func clearPowerDisconnectGrace() {
-        waitingForPower = false
+        setWaitingForPower(false)
         powerDisconnectGrace = KeepAwakePowerDisconnectGrace()
         powerDisconnectEvaluation?.task.cancel()
         powerDisconnectEvaluation = nil
@@ -1041,7 +1050,7 @@ final class KeepAwakeManager: ObservableObject {
         if synchronous {
             // This drains earlier native writes, including a pending enable.
             // Complete here: no main-queue callback survives process teardown.
-            let ok = Sudoers.pmsetDisableSleep(false)
+            let ok = system.restoreSleepNow()
             finishClamshellRestore(ok: ok, usedPasswordless: true,
                                   generation: generation, synchronous: true)
         } else {

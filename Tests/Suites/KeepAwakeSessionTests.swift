@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 RyzenStatus
 
+import Combine
 import Foundation
 import IOKit
 
@@ -13,6 +14,7 @@ enum KeepAwakeSessionTests {
         var pmsetAnswers = true
         var sleepDisabled = false
         var sleepWrites: [Bool] = []
+        var restoresOnQuit = 0
         var lidClosed = false
         /// How many times the lid check still describes the session that ended.
         var staleLidChecks = 0
@@ -42,6 +44,11 @@ enum KeepAwakeSessionTests {
                 self.sleepWrites.append(on)
                 self.sleepDisabled = on
                 done(true)
+            }
+            system.restoreSleepNow = {
+                self.restoresOnQuit += 1
+                self.sleepDisabled = false
+                return true
             }
             system.lidClosed = { self.lidClosed }
             system.lidSleepIsAllowed = {
@@ -207,6 +214,53 @@ enum KeepAwakeSessionTests {
             manager.refreshPasswordlessStatus()
             settle(0.15)
             suite.expect(laptop.sleepWrites.isEmpty && manager.clamshellActive, "no answer changes nothing")
+        }
+
+        prefer(lid: true)
+        laptop = Laptop()
+        session(laptop) { manager in
+            wait { manager.clamshellActive }
+            laptop.sleepWrites = []
+            laptop.sleepDisabled = false
+            laptop.configured = false
+            manager.refreshPasswordlessStatus()
+            wait { !manager.clamshellActive }
+            settle(0.1)
+            suite.expect(laptop.sleepWrites.isEmpty && !manager.clamshellActive && manager.isActive,
+                         "a lid that would need a password is reported as not covered, without asking")
+        }
+
+        prefer(lid: true)
+        laptop = Laptop()
+        session(laptop) { manager in
+            wait { manager.clamshellActive }
+            manager.deactivate(reason: .quit)
+            suite.expect(laptop.restoresOnQuit == 1 && !laptop.sleepDisabled
+                            && !defaults.bool(forKey: DefaultsKey.sleepDisabledFlag),
+                         "quitting gives the Mac its sleep back before it returns")
+        }
+
+        // Every settings write reads the rules again; the panel redraws only when something changed.
+        func announcements(_ manager: KeepAwakeManager) -> Int {
+            var count = 0
+            let watch = manager.objectWillChange.sink { _ in count += 1 }
+            defer { watch.cancel() }
+            for _ in 0..<3 { manager.syncWithPreferences() }
+            return count
+        }
+        prefer()
+        laptop = Laptop()
+        session(laptop, minutes: nil) { manager in
+            suite.expect(!manager.isActive && announcements(manager) == 0, "at rest nothing is announced")
+        }
+        prefer(power: true, delay: 60)
+        laptop = Laptop()
+        session(laptop) { manager in
+            manager.syncWithPreferences()
+            suite.expect(manager.isActive && announcements(manager) == 0, "a session that goes on announces nothing")
+            laptop.battery = Laptop.onBattery
+            manager.syncWithPreferences()
+            suite.expect(manager.waitingForPower && announcements(manager) == 0, "nor does one that waits for power")
         }
 
         // A lid that was closed when the session ended.
