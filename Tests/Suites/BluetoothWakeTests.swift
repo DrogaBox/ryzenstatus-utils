@@ -59,8 +59,23 @@ enum BluetoothWakeTests {
         deaf.restore.start(ifOwed: true)
         deaf.finish()
         suite.expect(deaf.asked == 1, "a controller that does not obey is asked once, never in a loop")
-        suite.expect(deaf.looks == BluetoothWakeRestore.looks && deaf.settled == 1 && deaf.isQuiet && !deaf.restore.isRunning,
+        suite.expect(deaf.looks == 2 + BluetoothWakeRestore.looksAfterAsking && deaf.settled == 1 && deaf.isQuiet && !deaf.restore.isRunning,
                      "and the looks end too")
+
+        // A USB controller that is away for the first 15 seconds of the wake.
+        let usb = Radio(false)
+        usb.states = Array(repeating: nil, count: 16) + [false]
+        usb.restore.start(ifOwed: true)
+        usb.finish()
+        suite.expect(usb.asked == 1 && usb.settled == 1 && usb.isQuiet,
+                     "a USB controller that comes back 15 seconds after the wake is still asked, once")
+
+        let missing = Radio(nil)
+        missing.restore.start(ifOwed: true)
+        missing.finish()
+        suite.expect(missing.asked == 0 && missing.settled == 1 && missing.isQuiet
+                         && missing.looks == BluetoothWakeRestore.patience,
+                     "with no controller at all the looks end without asking")
 
         let alone = Radio(nil, true)
         alone.restore.start(ifOwed: true)

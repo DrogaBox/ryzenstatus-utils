@@ -35,8 +35,10 @@ enum BluetoothSleepSupport {
 /// Bluetooth back on after a wake (or a launch that finds it still owed,
 /// because the Mac was shut down while asleep). The switch says nothing about
 /// whether it worked, and right after a wake the controller may not be there to
-/// hear it, so the app only looks for a few seconds, and asks one single time:
-/// when a controller answers that it is off. It never switches anything off.
+/// hear it, so the app only looks once a second, and asks one single time: when
+/// a controller answers that it is off. It never switches anything off. A USB
+/// controller can be gone for some 15 seconds after a wake, so while nothing
+/// answers the looks go on for longer, and then they end all the same.
 /// Bluetooth that comes back by itself, or that the person turned on, settles it.
 final class BluetoothWakeRestore {
     /// What the controller says: on, off, or nil while there is none to ask.
@@ -47,8 +49,10 @@ final class BluetoothWakeRestore {
     private var generation = 0
     private(set) var isRunning = false
 
-    /// Looks in all, a second apart.
-    static let looks = 8
+    /// Looks in all, a second apart, when no controller ever answers.
+    static let patience = 30
+    /// Looks after asking, to see whether it came back.
+    static let looksAfterAsking = 6
 
     init(isOn: @escaping () -> Bool?, turnOn: @escaping () -> Void,
          settled: @escaping () -> Void, schedule: @escaping (@escaping () -> Void) -> Void) {
@@ -61,7 +65,7 @@ final class BluetoothWakeRestore {
     func start(ifOwed owed: Bool) {
         guard owed, !isRunning else { return }
         isRunning = true
-        look(1, asked: false)
+        look(left: Self.patience - 1, isFirst: true, asked: false)
     }
 
     /// The Mac sleeps again: what is owed stays owed for the next wake.
@@ -70,21 +74,23 @@ final class BluetoothWakeRestore {
         isRunning = false
     }
 
-    private func look(_ number: Int, asked: Bool) {
+    /// `left` is how many more looks may follow this one.
+    private func look(left: Int, isFirst: Bool, asked: Bool) {
         let state = isOn()
-        guard state != true, number < Self.looks else {
+        // Never at the first look: the controller is still waking up.
+        let asks = !asked && !isFirst && state == false
+        guard state != true, asks || left > 0 else {
             // Settled also when it did not work, so that Bluetooth the person
             // turns off later stays off.
             cancel()
             settled()
             return
         }
-        // Never at the first look: the controller is still waking up.
-        let asks = !asked && number > 1 && state == false
         if asks { turnOn() }
+        let next = asks ? Self.looksAfterAsking - 1 : left - 1
         schedule { [weak self, generation] in
             guard let self, self.generation == generation else { return }
-            self.look(number + 1, asked: asked || asks)
+            self.look(left: next, isFirst: false, asked: asked || asks)
         }
     }
 }
