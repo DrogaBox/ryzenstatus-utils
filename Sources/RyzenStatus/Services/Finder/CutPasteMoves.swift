@@ -81,6 +81,9 @@ final class FileMovesUnderWay: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
     private var stopping = false
+    /// Apart from `lock`: looking for a free name asks the disk, and a quit
+    /// must not wait on the main thread for one that does not answer.
+    private let namesLock = NSLock()
     private var takenPaths: Set<String> = []
 
     var isStopping: Bool { lock.withLock { stopping } }
@@ -108,7 +111,7 @@ final class FileMovesUnderWay: @unchecked Sendable {
     /// matching how Finder de-duplicates. The name is this move's until
     /// `release`.
     func reserveDestination(for name: String, in dir: URL, fm: FileManager = .default) -> URL {
-        lock.withLock {
+        namesLock.withLock {
             func isFree(_ url: URL) -> Bool {
                 // A link that leads nowhere has the name all the same.
                 !takenPaths.contains(url.path.lowercased())
@@ -127,5 +130,5 @@ final class FileMovesUnderWay: @unchecked Sendable {
         }
     }
 
-    func release(_ url: URL) { lock.withLock { _ = takenPaths.remove(url.path.lowercased()) } }
+    func release(_ url: URL) { namesLock.withLock { _ = takenPaths.remove(url.path.lowercased()) } }
 }

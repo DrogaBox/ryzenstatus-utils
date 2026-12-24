@@ -581,7 +581,6 @@ final class FinderCutPaste: ObservableObject {
         let underWay = Self.underWay
         underWay.begin()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            defer { underWay.end() }
             let fm = FileManager.default
             let plan = Self.progressPlan(urls: urls, dir: dir)
             var tally = MoveTally()
@@ -617,7 +616,11 @@ final class FinderCutPaste: ObservableObject {
                     refused.append(src)
                 }
             }
-            if !refused.isEmpty, !underWay.isStopping {
+            // From here on it is Finder that moves, and it goes on without us:
+            // a quit does not wait for its password dialog.
+            let asksFinder = !refused.isEmpty && !underWay.isStopping
+            underWay.end()
+            if asksFinder {
                 let canceled = FinderBridge.move(refused, into: dir).canceled
                 let result = CutPastePrivilegeSupport.reconcile(
                     refused, into: dir, canceled: canceled, fm: fm)
@@ -739,7 +742,7 @@ final class FinderCutPaste: ObservableObject {
         defer { names.release(dest) }
         willCopy(dest)
         do {
-            try fm.moveItem(at: src, to: dest)
+            try CutPasteTransfer.move(src, to: dest, fm: fm)
             return .moved
         } catch {
             return CutPastePrivilegeSupport.needsPrivileges(error) ? .needsPrivileges : .failed

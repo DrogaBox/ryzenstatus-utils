@@ -17,7 +17,9 @@ enum CutPasteMovesTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         sameName(suite, folder)
         nothingReplaced(suite, folder)
+        toAnotherDisk(suite, folder)
         quitting(suite)
+        quittingWithDeadDisk(suite, folder)
     }
 
     private static func items(_ names: String...) -> [FinderCutPaste.MarkedItem] {
@@ -148,5 +150,150 @@ enum CutPasteMovesTests {
         let end = Date(timeIntervalSinceNow: 3)
         while replies == 0, Date() < end { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
         suite.expect(replies == 1 && !moves.beginTermination(), "and goes once it has")
+    }
+
+    /// A quit asks on the main thread, and a disk that does not answer can
+    /// hold the search for a free name for as long as it likes.
+    private static func quittingWithDeadDisk(_ suite: TestSuite, _ folder: URL) {
+        final class DeadDisk: FileManager {
+            let asked = DispatchSemaphore(value: 0), answer = DispatchSemaphore(value: 0)
+            override func attributesOfItem(atPath path: String) throws -> [FileAttributeKey: Any] {
+                asked.signal()
+                answer.wait()
+                throw CocoaError(.fileReadNoSuchFile)
+            }
+        }
+        let disk = DeadDisk(), moves = FileMovesUnderWay(), quit = DispatchSemaphore(value: 0)
+        moves.begin()
+        DispatchQueue.global().async { _ = moves.reserveDestination(for: "a", in: folder, fm: disk) }
+        _ = disk.asked.wait(timeout: .now() + 5)
+        DispatchQueue.global().async {
+            _ = moves.beginTermination()
+            quit.signal()
+        }
+        suite.expect(quit.wait(timeout: .now() + 2) == .success, "a quit does not wait for a disk that does not answer")
+        disk.answer.signal()
+        moves.end()
+    }
+
+    /// Somebody else's folder: it cannot be deleted, or only in part.
+    private final class Keeper: FileManager {
+        private let losesPart: Bool
+
+        init(losesPart: Bool) { self.losesPart = losesPart }
+
+        override func removeItem(at url: URL) throws {
+            guard url.deletingLastPathComponent().lastPathComponent == "home" else { return try super.removeItem(at: url) }
+            if losesPart { try super.removeItem(at: url.appendingPathComponent("inside/b.txt")) }
+            throw CocoaError(.fileWriteNoPermission)
+        }
+    }
+
+    /// The original goes only after its copy is whole. `acrossDisks` takes the
+    /// road between two disks inside one folder.
+    private static func toAnotherDisk(_ suite: TestSuite, _ folder: URL) {
+        let fm = FileManager.default
+        let away = folder.appendingPathComponent("away", isDirectory: true)
+        try? fm.createDirectory(at: away, withIntermediateDirectories: true)
+        var round = 0
+        /// Moves a fresh folder of two files, one of them deeper.
+        func attempt(with fm: FileManager = .default, refusal: (Error) -> Void = { _ in },
+                     before: (URL) -> Void = { _ in },
+                     _ copy: ((URL, URL) throws -> Void)? = nil) -> (moved: Bool, source: URL, destination: URL) {
+            round += 1
+            let source = folder.appendingPathComponent("home/\(round)", isDirectory: true)
+            write("one", source.appendingPathComponent("a.txt"))
+            write("three", source.appendingPathComponent("inside/b.txt"))
+            before(source)
+            let destination = away.appendingPathComponent("\(round)", isDirectory: true)
+            do {
+                try CutPasteTransfer.move(source, to: destination, fm: fm, acrossDisks: true, copy: copy)
+                return (true, source, destination)
+            } catch {
+                refusal(error)
+                return (false, source, destination)
+            }
+        }
+        func text(_ url: URL, _ name: String) -> String? {
+            try? String(contentsOf: url.appendingPathComponent(name), encoding: .utf8)
+        }
+        func whole(_ url: URL) -> Bool { text(url, "a.txt") == "one" && text(url, "inside/b.txt") == "three" }
+
+        let good = attempt()
+        suite.expect(good.moved && whole(good.destination) && !fm.fileExists(atPath: good.source.path),
+                     "a folder arrives whole at another disk and leaves its place")
+
+        for (name, damage) in [("missing", { (url: URL) in try fm.removeItem(at: url) }),
+                               ("cut short", { (url: URL) in try Data("th".utf8).write(to: url) })] {
+            let short = attempt { source, destination in
+                try fm.copyItem(at: source, to: destination)
+                try damage(destination.appendingPathComponent("inside/b.txt"))
+            }
+            suite.expect(!short.moved && whole(short.source) && !fm.fileExists(atPath: short.destination.path),
+                         "with a file \(name) at the other side, the original stays and the bad copy goes")
+        }
+
+        let saved = attempt { source, destination in
+            try fm.copyItem(at: source, to: destination)
+            write("new", source.appendingPathComponent("inside/new.txt"))
+        }
+        suite.expect(!saved.moved && whole(saved.source) && text(saved.source, "inside/new.txt") == "new"
+                     && !fm.fileExists(atPath: saved.destination.path),
+                     "something saved into the folder on its way is not deleted with it")
+
+        let noted = attempt { source, destination in
+            try fm.copyItem(at: source, to: destination)
+            write("x", source.appendingPathComponent(".DS_Store"))
+        }
+        suite.expect(noted.moved, "Finder's own notes do not stop a move")
+
+        // A USB stick keeps attributes in files of their own, which a Mac disk
+        // does not. Any other file with such a name is somebody's file.
+        for (name, start, isMoved) in [("inside/._b.txt", "\u{0}\u{5}\u{16}\u{7}", true),
+                                       ("inside/._gone", "\u{0}\u{5}\u{16}\u{7}", true), ("inside/._b.txt", "mine", false)] {
+            let stick = attempt(before: { write(start + " tags", $0.appendingPathComponent(name)) }) { source, destination in
+                try fm.copyItem(at: source, to: destination)
+                try? fm.removeItem(at: destination.appendingPathComponent(name))
+            }
+            suite.expect(stick.moved == isMoved && whole(isMoved ? stick.destination : stick.source),
+                         "attributes kept apart on a USB stick do not stop a move, and a real file does (\(name))")
+        }
+
+        let full = attempt { source, destination in
+            write("one", destination.appendingPathComponent("a.txt"))
+            chflags(destination.appendingPathComponent("a.txt").path, UInt32(UF_IMMUTABLE))
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+        suite.expect(!full.moved && whole(full.source) && !fm.fileExists(atPath: full.destination.path),
+                     "a full disk keeps the original and no half copy, not even a locked one")
+
+        let taken = attempt { _, destination in
+            write("theirs", destination.appendingPathComponent("a.txt"))
+            throw CocoaError(.fileWriteFileExists)
+        }
+        suite.expect(!taken.moved && whole(taken.source) && text(taken.destination, "a.txt") == "theirs",
+                     "a name taken by somebody else at the last moment is left alone")
+
+        for losesPart in [false, true] {
+            let keeper = Keeper(losesPart: losesPart)
+            var refusal: Error?
+            let kept = attempt(with: keeper, refusal: { refusal = $0 })
+            let asksPassword = refusal.map(CutPastePrivilegeSupport.needsPrivileges) == true
+            suite.expect(!kept.moved && asksPassword == !losesPart
+                         && (losesPart ? whole(kept.destination)
+                             : whole(kept.source) && !fm.fileExists(atPath: kept.destination.path)),
+                         losesPart ? "an original that goes only in part leaves the whole copy where it is"
+                             : "an original that may not go keeps its place, and the name stays free to try with a password")
+        }
+
+        let paste = (try? String(contentsOfFile: "Sources/RyzenStatus/Services/Finder/FinderCutPaste.swift", encoding: .utf8)) ?? ""
+        suite.expect(paste.contains("CutPasteTransfer.move(") && !paste.contains("fm.moveItem("),
+                     "a paste in Finder takes this road")
+
+        let pulled = attempt { source, destination in
+            try fm.copyItem(at: source, to: destination)
+            try fm.removeItem(at: source)
+        }
+        suite.expect(!pulled.moved && whole(pulled.destination), "if the original disappears, what arrived is kept")
     }
 }
