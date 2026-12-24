@@ -210,6 +210,21 @@ final class CleaningModeManager: ObservableObject {
         resumeSuspendedFeatures()
     }
 
+    /// What `activate` stands down and `resumeSuspendedFeatures` brings back.
+    static let suspendedFeatures: Set<AppFeature> = [
+        .keyboardDebounce, .mouseClickDebounce, .middleClick, .mouseNavigation,
+    ]
+
+    /// The features a change of permission may start now. The ones stood down
+    /// wait for the lock to end; an active tap of theirs could eat the unlock.
+    static func featuresToSync(_ features: [AppFeature], whileCleaning: Bool) -> [AppFeature] {
+        whileCleaning ? features.filter { !suspendedFeatures.contains($0) } : features
+    }
+
+    static func featuresToSync(_ features: [AppFeature]) -> [AppFeature] {
+        featuresToSync(features, whileCleaning: AppFeature.cleaningMode.isAvailable && shared.isActive)
+    }
+
     private func resumeSuspendedFeatures() {
         // Each owner reads its current availability, preference and permission,
         // so a feature changed while Cleaning Mode was active stays changed.

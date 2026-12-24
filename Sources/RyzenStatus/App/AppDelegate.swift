@@ -246,7 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { _ in
-                FeatureRuntime.shared.sync([
+                FeatureRuntime.shared.sync(CleaningModeManager.featuresToSync([
                     .scrollInverter, .scrollZoom, .scrollSpeed, .smoothScroll, .mouseNavigation, .switcher,
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
                     .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
@@ -256,7 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                     // The island reads the menu bar through Accessibility to
                     // fit beside it on a Mac without a notch.
                     .notch,
-                ])
+                ]))
             }
             .store(in: &cancellables)
 

@@ -14882,6 +14882,7 @@ struct MetricsTests {
                 ("StageManagerStripTests", StageManagerStripTests.run),
                 ("QuickLookSnapTests", QuickLookSnapTests.run),
                 ("DimmedTintTests", DimmedTintTests.run),
+                ("CleaningPermissionTests", CleaningPermissionTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
