@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/logo-dark.png">
-    <img src="docs/assets/readme/logo.png" width="220" alt="RyzenStatus logo">
-  </picture>
+  <img src="docs/assets/readme/header.png" width="100%" alt="RyzenStatus: your Ryzen hackintosh, in the menu bar. Tosh, the DrogaBox capybara, drinks mate in a hammock hung from the menu bar">
 </p>
 
 <h1 align="center">RyzenStatus</h1>
