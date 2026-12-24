@@ -145,6 +145,7 @@ extension DefaultsKey {
     // while asleep still gets it back on the next launch.
     static let bluetoothSleepRestorePending = "bluetoothSleepRestorePending"
     static let brightnessControlEnabled = "brightnessControlEnabled" // sliders for every display
+    static let monitorControlEnabled = "monitorControlEnabled" // brightness and contrast in the monitor itself, through a Radeon
     static let brightnessKeysEnabled = "brightnessKeysEnabled" // brightness keys act on the display under the pointer
     static let brightnessOSDEnabled = "brightnessOSDEnabled" // brightness adjustment overlay
     static let musicBlockEnabled = "musicBlockEnabled"

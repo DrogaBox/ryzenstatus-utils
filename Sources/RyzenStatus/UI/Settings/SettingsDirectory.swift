@@ -9,6 +9,8 @@ struct SettingsSearchState: Equatable {
         let battery, notchedDisplay, plainDisplay, keyboardLight, bluetoothSleep, brightnessOSD: Bool
         /// GPUSensors.kext with its write path: the GPU control page exists.
         var gpuControl = false
+        /// A Radeon that can reach its monitors' own controls.
+        var monitorControl = false
     }
 
     let hardware: Hardware
@@ -57,7 +59,8 @@ extension SettingsSearchState {
             bluetoothSleep: BluetoothSleepService.isSupported,
             brightnessOSD: AppFeature.brightness.isAvailable && UserDefaults.standard.bool(forKey: DefaultsKey.brightnessControlEnabled)
                 && BrightnessService.shared.brightnessOSDSupported,
-            gpuControl: GPUControlVisibility.isVisible))
+            gpuControl: GPUControlVisibility.isVisible,
+            monitorControl: BrightnessService.offersMonitorControl))
     }
 }
 
@@ -418,6 +421,8 @@ enum SettingsDirectory {
                                         .init([brightness.keyStep, brightness.keyStepHalf, brightness.keyStepQuarter,
                                                brightness.keysToggle, brightness.displayBrightnessShortcuts, brightness.volumeToggle],
                                               feature: .brightness, when: state.on(DefaultsKey.brightnessControlEnabled)),
+                                        .init([MonitorControlStrings.localized(language).toggle, "DDC/CI"], feature: .brightness,
+                                              when: state.hardware.monitorControl && state.on(DefaultsKey.brightnessControlEnabled)),
                                         .init([brightness.volumeKeysToggle], feature: .brightness,
                                               when: state.on(DefaultsKey.brightnessControlEnabled) && state.on(DefaultsKey.displayVolumeEnabled)),
                                         .init([brightness.speakersStep, brightness.speakersMinimum, brightness.speakersMaximum],

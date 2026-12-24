@@ -17,6 +17,7 @@ struct EnergySettings: View {
     @ObservedObject private var brightness = BrightnessService.shared
     @ObservedObject private var visibility = SettingsWindowVisibility.shared
     @AppStorage(DefaultsKey.brightnessControlEnabled) private var brightnessEnabled = false
+    @AppStorage(DefaultsKey.monitorControlEnabled) private var monitorControlEnabled = false
     @AppStorage(DefaultsKey.brightnessKeysEnabled) private var brightnessKeysEnabled = false
     @AppStorage(DefaultsKey.brightnessOSDEnabled) private var brightnessOSDEnabled = false
     @AppStorage(DefaultsKey.displayVolumeEnabled) private var displayVolume = false
@@ -323,6 +324,10 @@ struct EnergySettings: View {
                     ForEach(brightness.displays) { display in
                         VStack(alignment: .leading, spacing: 6) {
                             displayRow(display)
+                            if display.isActive, let contrast = display.contrast {
+                                MonitorContrastRow(display: display, contrast: contrast)
+                                    .padding(.leading, 38)
+                            }
                             if display.isActive, let audio = display.audio {
                                 MonitorSpeakerVolumeRow(displayName: display.label, audio: audio,
                                                         strings: strings, compact: false)
@@ -339,6 +344,16 @@ struct EnergySettings: View {
                 }
                 DisclosureGroup(isExpanded: $brightnessOptionsExpanded) {
                     VStack(alignment: .leading, spacing: 13) {
+                        if BrightnessService.offersMonitorControl {
+                            let control = MonitorControlStrings.localized(l10n.language)
+                            SettingsRow(symbol: "display", title: control.toggle, caption: control.caption) {
+                                Toggle(control.toggle, isOn: $monitorControlEnabled)
+                                    .labelsHidden()
+                                    .onChange(of: monitorControlEnabled) { _, _ in
+                                        BrightnessService.shared.monitorControlChanged()
+                                    }
+                            }
+                        }
                         SettingsRow(symbol: "cursorarrow.rays", title: strings.keysToggle,
                                     caption: strings.keysCaption) {
                             Toggle(strings.keysToggle, isOn: $brightnessKeysEnabled)

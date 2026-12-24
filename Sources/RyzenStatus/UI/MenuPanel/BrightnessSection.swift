@@ -233,6 +233,34 @@ struct MonitorSpeakerVolumeRow: View {
     }
 }
 
+/// A monitor's own contrast, under its brightness in Settings.
+struct MonitorContrastRow: View {
+    @ObservedObject private var l10n = L10n.shared
+    let display: BrightnessDisplay
+    let contrast: Double
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "circle.righthalf.filled")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 16)
+                .help(title)
+            Slider(value: Binding(get: { contrast },
+                                  set: { BrightnessService.shared.setContrast($0, for: display.id) }),
+                   in: 0...1)
+                .accessibilityLabel("\(display.label) \(title)")
+            Text("\(Int((contrast * 100).rounded()))%")
+                .font(.body.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .frame(minWidth: 52, alignment: .trailing)
+        }
+    }
+
+    private var title: String { MonitorControlStrings.localized(l10n.language).contrast }
+}
+
 private struct ExtraBrightnessPanelToggle: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = ExtraBrightnessService.shared

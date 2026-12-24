@@ -244,6 +244,8 @@ enum SettingsBackupSupport {
             DefaultsKey.brightnessDDCReadChecksumRechecked,
             DefaultsKey.brightnessDDCHDMIConverterRechecked,
             DefaultsKey.brightnessForcedSoftwarePaths,
+            // Chosen after trying it with this Mac's own card and monitors.
+            DefaultsKey.monitorControlEnabled,
             DefaultsKey.brightnessExtendedDimmingPaths,
             // A fit measured against one Mac's camera housing would misfit another's.
             DefaultsKey.notchCameraFitWidth,
