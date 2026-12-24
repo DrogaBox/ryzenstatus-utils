@@ -72,8 +72,7 @@ final class SoftwareOutputEngine: SoftwareOutputPath {
             kAudioAggregateDeviceTapAutoStartKey: true,
         ]
         // A list that changed since the tap was described is put right here.
-        let latest = claims.follow(self) { [weak self] in self?.leaveOut([own] + $0, onFailure: onInvalidated) }
-        if latest != left { leaveOut([own] + latest, onFailure: onInvalidated) }
+        claims.follow(self, since: left) { [weak self] in self?.leaveOut([own] + $0, onFailure: onInvalidated) }
         guard AudioHardwareCreateAggregateDevice(composition as CFDictionary, &aggregate) == noErr, aggregate != 0,
               let sampleRate = TapGainEngine.nominalSampleRate(of: aggregate),
               let outputFormats = TapGainEngine.outputFormats(of: aggregate) else {

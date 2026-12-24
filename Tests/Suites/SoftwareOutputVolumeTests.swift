@@ -11,6 +11,8 @@ enum SoftwareOutputVolumeTests {
         level(suite)
         ramp(suite)
         claims(suite)
+        claimsInOrder(suite)
+        claimsOnceHeard(suite)
         rest(suite)
         lowering(suite)
         permission(suite)
@@ -103,8 +105,8 @@ enum SoftwareOutputVolumeTests {
         claims.claim([7, 3])
         suite.expect(claims.current == [3, 7], "an app its own engine plays is left out")
         var told: [[AudioObjectID]] = []
-        suite.expect(claims.follow(follower) { told.append($0); order.append("told") } == [3, 7],
-                     "an output learns who to leave out when it starts")
+        claims.follow(follower, since: [3, 7]) { told.append($0); order.append("told") }
+        suite.expect(told.isEmpty, "an output that started with the right list is told nothing")
         claims.claim([3])
         suite.expect(told.isEmpty, "an app two engines play changes nothing for the output")
         claims.setProcessors([90])
@@ -127,6 +129,44 @@ enum SoftwareOutputVolumeTests {
                         && SoftwareOutputLevels.box(for: "test.a") !== SoftwareOutputLevels.box(for: "test.b")
                         && SoftwareOutputLevels.box(for: "test.b").value == 1,
                      "each output keeps one level box, at full until something is lowered")
+    }
+
+    /// An app handed back while an output starts must not be left out again.
+    private static func claimsInOrder(_ suite: TestSuite) {
+        let claims = SoftwareOutputClaims()
+        let follower = NSObject()
+        claims.claim([1, 2])
+        var told: [[AudioObjectID]] = []
+        let done = DispatchSemaphore(value: 0)
+        claims.follow(follower, since: [1]) { list in
+            if told.isEmpty {
+                // The change comes in the middle of telling the first list.
+                DispatchQueue.global().async { claims.setProcessors([90]); done.signal() }
+                usleep(50_000)
+            }
+            told.append(list)
+        }
+        suite.expect(done.wait(timeout: .now() + 5) == .success && told == [[1, 2], [1, 2, 90]],
+                     "an output with an old list is told the new one, and the newest always comes last")
+    }
+
+    private static func claimsOnceHeard(_ suite: TestSuite) {
+        let claims = SoftwareOutputClaims()
+        let follower = NSObject()
+        var looks = 0
+        claims.claim([1], once: { looks += 1; return false })
+        suite.expect(looks == 0 && claims.current == [1], "with no output lowered nothing is waited for")
+
+        var toldAt: Int?
+        claims.follow(follower, since: [1]) { _ in toldAt = looks }
+        claims.claim([2], once: { looks += 1; return looks == 3 })
+        suite.expect(toldAt == 3 && claims.current == [1, 2],
+                     "an app that is playing is left out only once its own engine is heard")
+        let started = ProcessInfo.processInfo.systemUptime
+        claims.claim([3], once: { false })
+        let waited = ProcessInfo.processInfo.systemUptime - started
+        suite.expect(claims.current == [1, 2, 3] && waited >= SoftwareOutputClaims.firstBlockLimit && waited < 10,
+                     "an engine that never plays is not waited for without end")
     }
 
     // MARK: - The controller

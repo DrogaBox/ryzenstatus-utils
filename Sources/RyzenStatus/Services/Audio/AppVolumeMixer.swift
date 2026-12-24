@@ -4166,7 +4166,9 @@ final class TapGainEngine: GainEngine {
             stop()
             return nil
         }
-        SoftwareOutputClaims.shared.claim(objects)
+        // A silent app has nothing to be heard at full level, and its engine
+        // only starts with its next sound.
+        SoftwareOutputClaims.shared.claim(objects, once: { [io] in !io.isWaiting || !AppVolumeMixer.isPlaying(objects) })
         claimsObjects = true
     }
 
@@ -4467,7 +4469,9 @@ private final class AirPlayGainEngine: GainEngine {
             return nil
         }
         self.registration = registration
-        SoftwareOutputClaims.shared.claim(objects)
+        // A silent app has nothing to be heard at full level, and its engine
+        // only starts with its next sound.
+        SoftwareOutputClaims.shared.claim(objects, once: { [io] in !io.isWaiting || !AppVolumeMixer.isPlaying(objects) })
         claimsObjects = true
     }
 

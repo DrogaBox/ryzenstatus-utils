@@ -139,8 +139,18 @@ final class SoftwareOutputClaims {
     private var followers: [ObjectIdentifier: ([AudioObjectID]) -> Void] = [:]
     private let queue = DispatchQueue(label: "com.ryzenstatus.utils.mixer.claims", qos: .userInitiated)
 
-    /// Any thread but the main one.
-    func claim(_ objects: [AudioObjectID]) {
+    /// How long a new engine is waited for before it gets its app anyway.
+    static let firstBlockLimit = 0.5
+
+    /// Any thread but the main one. `isHeard` tells whether the app's own
+    /// engine has played its first block. Until then its tap mutes nothing,
+    /// and an app left out by then would be heard at full level. With no
+    /// output to tell nothing is waited for.
+    func claim(_ objects: [AudioObjectID], once isHeard: () -> Bool = { true }) {
+        let limit = ProcessInfo.processInfo.systemUptime + Self.firstBlockLimit
+        while lock.withLock({ !followers.isEmpty }), !isHeard(), ProcessInfo.processInfo.systemUptime < limit {
+            usleep(5_000)
+        }
         change { objects.forEach { counts[$0, default: 0] += 1 } }
     }
 
@@ -180,13 +190,16 @@ final class SoftwareOutputClaims {
     /// The processes to leave out now.
     var current: [AudioObjectID] { lock.withLock { left } }
 
-    /// The same, and `update` hears every later change.
-    func follow(_ follower: AnyObject, _ update: @escaping ([AudioObjectID]) -> Void) -> [AudioObjectID] {
+    /// `update` hears every change from now on, and first the list of now when
+    /// it is no longer the `known` one. That goes in turn too: told outside, it
+    /// could undo a newer one and leave an app out that nobody plays any more.
+    func follow(_ follower: AnyObject, since known: [AudioObjectID], _ update: @escaping ([AudioObjectID]) -> Void) {
         delivery.withLock {
-            lock.withLock {
+            let now = lock.withLock {
                 followers[ObjectIdentifier(follower)] = update
                 return left
             }
+            if now != known { update(now) }
         }
     }
 
