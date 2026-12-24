@@ -43,7 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var metricAnchorSwitchSerial = 0
     private var popoverCloseCompletions: [() -> Void] = []
     private var isTerminating = false
-    /// A quit is waiting for a recording to be closed, or for the Command Bar
+    /// A quit is waiting for a recording to be closed, for a file on its way
+    /// to another disk to arrive, or for the Command Bar
     /// to hand back the keyboard layout it borrowed. Every way out of the app
     /// goes through it: the menu, a restart, the updater, the uninstaller and
     /// a new copy that asks for this one's place.
@@ -311,11 +312,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // finish.
         let recordingPending = ScreenRecorderService.isLoaded
             && ScreenRecorderService.shared.beginTermination()
-        if recordingPending { SingleInstance.noteQuitting(saving: true) }
+        // A file that ⌘V is taking to another disk is copied first and only
+        // then leaves the old one. Cut short, it would leave a piece of itself
+        // where the person expects to find it.
+        let movePending = FinderCutPaste.underWay.beginTermination()
+        if recordingPending || movePending { SingleInstance.noteQuitting(saving: true) }
         // The borrowed layout is the neutral owner's, not the bar's: quitting
         // must not build a feature that is not installed just to give a
         // keyboard layout back.
-        guard recordingPending || InputSourceBorrow.restoreTo != nil else { return .terminateNow }
+        guard recordingPending || movePending || InputSourceBorrow.restoreTo != nil else { return .terminateNow }
         quitIsWaiting = true
         // Terminate-later runs a modal loop, which may be nested inside a
         // main-queue callback. Both steps are delivered on the main run loop
@@ -325,15 +330,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 MainActor.assumeIsolated {
                     InputSourceBorrow.restoreAll()
                     self?.quitIsWaiting = false
-                    if recordingPending { SingleInstance.noteQuitting() }
+                    if recordingPending || movePending { SingleInstance.noteQuitting() }
                     sender.reply(toApplicationShouldTerminate: true)
                 }
             }
         }
+        // Both go on at the same time, so the files only have what is left of
+        // the same limit: a new copy of the app does not wait for two.
+        let limit = ProcessInfo.processInfo.systemUptime + FinderCutPaste.quitWait
+        let replyAfterMoves: () -> Void = {
+            RecorderSupport.whenDone(FinderCutPaste.underWay.group,
+                                     limit: max(0, limit - ProcessInfo.processInfo.systemUptime), restoreAndReply)
+        }
         if recordingPending {
-            ScreenRecorderService.shared.finishBeforeTermination(restoreAndReply)
+            ScreenRecorderService.shared.finishBeforeTermination(replyAfterMoves)
         } else {
-            restoreAndReply()
+            replyAfterMoves()
         }
         return .terminateLater
     }

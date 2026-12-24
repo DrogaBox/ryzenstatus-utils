@@ -67,7 +67,13 @@ final class AppUninstaller: ObservableObject {
         }
     }
 
-    @Published private(set) var phase: Phase = .empty
+    @Published private(set) var phase: Phase = .empty {
+        didSet {
+            guard case .done = phase, oldValue != phase,
+                  targetTrashMove == nil, let identity = targetSelection?.identity else { return }
+            ownTrashMove = UninstallerSupport.OwnTrashMove(identity: identity)
+        }
+    }
     @Published private(set) var target: Target?
     @Published private(set) var homebrewPackage: HomebrewPackage?
     @Published private(set) var homebrewCheckFailed = false
@@ -111,14 +117,26 @@ final class AppUninstaller: ObservableObject {
             && status.isActive
     }
 
+    /// Survives `reset()`, which can run before Finder's notice arrives.
+    private var ownTrashMove: UninstallerSupport.OwnTrashMove?
+
     /// An unsolicited offer must not replace a checklist the person is using.
+    /// A finished result is not in use: a new move replaces it, including a
+    /// second move of the same app after Put Back.
     func canOfferTrashCleanup(of move: UninstallerSupport.TrashMove) -> Bool {
         switch phase {
         case .empty, .done:
-            return targetSelection?.identity != move.selection.identity && Self.trashMoveIsCurrent(move)
+            return ownTrashMove?.explains(move.selection.identity) != true && Self.trashMoveIsCurrent(move)
         case .scanning, .results, .removing:
             return false
         }
+    }
+
+    /// Clears a finished result once its page is left, so the next visit
+    /// starts by asking for an app and not with the end of the last one.
+    func dismissFinishedResult() {
+        guard case .done = phase else { return }
+        reset()
     }
 
     private static func trashMoveIsCurrent(_ move: UninstallerSupport.TrashMove) -> Bool {

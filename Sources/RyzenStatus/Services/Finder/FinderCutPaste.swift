@@ -49,17 +49,22 @@ final class FinderCutPaste: ObservableObject {
         let fraction: Double?
     }
 
-    /// Files currently held for a move; drives the feedback HUD.
-    @Published private(set) var marked: [MarkedItem] = [] {
-        didSet {
-            let hasCut = !marked.isEmpty
-            tapLifecycleLock.withLock { tapHasCut = hasCut }
-        }
-    }
+    /// Files cut and waiting for their ⌘V.
+    @Published private(set) var marked: [MarkedItem] = [] { didSet { noteCuts() } }
+    /// What earlier pastes are still moving.
+    @Published private(set) var moves = CutPasteMoves() { didSet { noteCuts() } }
     /// Set briefly after a paste so the HUD can confirm the move.
     @Published private(set) var lastResult: MoveResult?
-    /// Set only while a cross-volume move is running; nil for instant moves.
-    @Published private(set) var moveProgress: MoveProgress?
+    /// The files the feedback HUD shows: a new cut before those on their way.
+    var shownItems: [MarkedItem] { marked.isEmpty ? moves.items : marked }
+    /// Nil for instant moves, and while a new cut has the HUD.
+    var moveProgress: MoveProgress? { marked.isEmpty ? moves.progress : nil }
+
+    /// Files on their way, which a quit waits for.
+    static let underWay = FileMovesUnderWay()
+    /// How long. A bigger file is left where it was, with the part already
+    /// copied at the other side.
+    static let quitWait = ScreenRecorderService.videoQuitWait
 
     /// Pasteboard change count captured when the cut was made. A ⌘V only turns
     /// into a move while this still matches — if anything else wrote to the
@@ -77,8 +82,8 @@ final class FinderCutPaste: ObservableObject {
     private var pendingTapRestart = false
     private var panel: NSPanel?
     private var resultDismiss: DispatchWorkItem?
-    private var operationGeneration = 0
-    private var moveInProgress = false
+    /// The last ⌘X, so that a slow answer about an earlier one is dropped.
+    private var cutGeneration = 0
     private var cutPasteEnabled = false {
         didSet { tapLifecycleLock.withLock { tapCutsFiles = cutPasteEnabled } }
     }
@@ -135,6 +140,7 @@ final class FinderCutPaste: ObservableObject {
             installAppObserver()
         } else {
             removeAppObserver()
+            moves.giveUpPending()
             clearMarks()
         }
         refreshPanel()
@@ -146,6 +152,7 @@ final class FinderCutPaste: ObservableObject {
     func suspend() {
         removeTap()
         removeAppObserver()
+        moves.giveUpPending()
         clearMarks()
     }
 
@@ -170,6 +177,12 @@ final class FinderCutPaste: ObservableObject {
     private func handleApplicationActivation() {
         guard cutPasteEnabled else { return }
         refreshPanel()
+    }
+
+    /// A copy or a paste is this service's business while files wait or move.
+    private func noteCuts() {
+        let hasCut = !marked.isEmpty || !moves.isEmpty
+        tapLifecycleLock.withLock { tapHasCut = hasCut }
     }
 
     // MARK: - Event tap
@@ -333,10 +346,13 @@ final class FinderCutPaste: ObservableObject {
         let step = FinderCutPasteKeySupport.step(
             command, cutsFiles: cutPasteEnabled, hasCut: !marked.isEmpty,
             clipboardIsTheCut: count == markedChangeCount,
+            clipboardIsMoving: moves.owns(clipboard: count),
             pastesImages: pasteImageAsFileEnabled && !imagePasteInProgress)
         switch step {
         case .leave:
             break
+        case .ignore:
+            _ = confirm(consume: true)
         case .cut:
             // Finder has no native cut for files, so swallowing ⌘X is safe.
             if confirm(consume: true) { cutAsync(clipboard: count) }
@@ -407,8 +423,8 @@ final class FinderCutPaste: ObservableObject {
                 }
                 let directory = URL(fileURLWithPath: path, isDirectory: true)
                 let name = FinderPasteImageSupport.fileName(for: Date())
-                let destination = Self.uniqueDestination(for: name, in: directory,
-                                                         fm: FileManager.default)
+                let destination = Self.underWay.reserveDestination(for: name, in: directory)
+                defer { Self.underWay.release(destination) }
                 do {
                     try png.write(to: destination, options: .atomic)
                     DispatchQueue.main.async { self?.finishImagePaste() }
@@ -501,14 +517,14 @@ final class FinderCutPaste: ObservableObject {
 
     /// `clipboard` is the pasteboard's change count when ⌘X was pressed.
     private func cutAsync(clipboard: Int) {
-        operationGeneration += 1
-        let generation = operationGeneration
+        cutGeneration += 1
+        let generation = cutGeneration
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let urls = FinderBridge.selectionURLs()
             DispatchQueue.main.async {
                 // Finder can take its time to answer. Something copied
                 // meanwhile is newer than this cut and stays.
-                guard let self, generation == self.operationGeneration,
+                guard let self, generation == self.cutGeneration,
                       NSPasteboard.general.changeCount == clipboard else { return }
                 self.applyCut(urls)
             }
@@ -517,8 +533,6 @@ final class FinderCutPaste: ObservableObject {
 
     private func applyCut(_ urls: [URL]) {
         guard !urls.isEmpty else { clearMarks(); return }
-        moveInProgress = false
-        moveProgress = nil
         marked = urls.map { MarkedItem(url: $0, icon: NSWorkspace.shared.icon(forFile: $0.path)) }
         // Also place the files on the pasteboard so a normal ⌘V elsewhere still
         // works as a copy, and so the move guard has a change count to anchor to.
@@ -533,42 +547,49 @@ final class FinderCutPaste: ObservableObject {
     // MARK: - Paste (move)
 
     private func pasteAsync() {
-        guard !moveInProgress else { return }
-        moveInProgress = true
-        operationGeneration += 1
-        let generation = operationGeneration
-        let urls = marked.map(\.url)
+        cutGeneration += 1
         let clipboard = markedChangeCount
+        let id = moves.add(marked, clipboard: clipboard)
+        marked = []
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let destination = FinderBridge.insertionLocationPath()
             DispatchQueue.main.async {
                 // Finder can take its time to say where. A cut that was given
                 // up or replaced by another copy meanwhile no longer moves.
-                guard let self, generation == self.operationGeneration else { return }
+                guard let self else { return }
+                guard let urls = self.moves.start(id, clipboard: NSPasteboard.general.changeCount) else {
+                    self.refreshPanel()
+                    return
+                }
                 guard let destination else {
-                    self.finishPaste(generation: generation, moved: 0, failed: urls.count, stillCut: [])
+                    self.finishPaste(id, .init(failed: urls.count))
                     return
                 }
-                guard NSPasteboard.general.changeCount == clipboard else {
-                    self.finishPaste(generation: generation, moved: 0, failed: 0, stillCut: [])
-                    return
-                }
-                self.move(urls, into: URL(fileURLWithPath: destination, isDirectory: true),
-                          generation: generation)
+                self.move(urls, into: URL(fileURLWithPath: destination, isDirectory: true), id: id)
             }
         }
     }
 
-    private func move(_ urls: [URL], into dir: URL, generation: Int) {
+    struct MoveTally: Equatable {
+        var moved = 0
+        var failed = 0
+        /// Files the person kept back at Finder's password dialog.
+        var stillCut: [URL] = []
+    }
+
+    private func move(_ urls: [URL], into dir: URL, id: Int) {
+        let underWay = Self.underWay
+        underWay.begin()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let fm = FileManager.default
             let plan = Self.progressPlan(urls: urls, dir: dir)
-            var moved = 0, failed = 0
+            var tally = MoveTally()
             var refused: [URL] = []
             var finishedBytes: Int64 = 0
             for (index, src) in urls.enumerated() {
+                if underWay.isStopping { break }
                 if plan.showsProgress {
-                    self?.publishProgress(generation: generation,
+                    self?.publishProgress(id: id,
                                           completed: index, total: urls.count,
                                           name: src.lastPathComponent,
                                           fraction: CutPasteProgressSupport.fraction(
@@ -577,10 +598,10 @@ final class FinderCutPaste: ObservableObject {
                                               totalBytes: plan.totalBytes))
                 }
                 var poller: DispatchSourceTimer?
-                let outcome = Self.move(src, into: dir, fm: fm) { dest in
+                let outcome = Self.move(src, into: dir, names: underWay, fm: fm) { dest in
                     guard plan.showsProgress, plan.totalBytes > 0 else { return }
                     poller = self?.makeBytePoller(destination: dest,
-                                                  generation: generation,
+                                                  id: id,
                                                   completed: index, total: urls.count,
                                                   name: src.lastPathComponent,
                                                   finishedBytes: finishedBytes,
@@ -589,25 +610,25 @@ final class FinderCutPaste: ObservableObject {
                 poller?.cancel()
                 finishedBytes += plan.sizes[index] ?? 0
                 switch outcome {
-                case .moved: moved += 1
-                case .failed: failed += 1
+                case .moved: tally.moved += 1
+                case .failed: tally.failed += 1
                 case .needsPrivileges:
                     refused.append(src)
                 }
             }
-            var stillCut: [URL] = []
-            if !refused.isEmpty {
+            // From here on it is Finder that moves, and it goes on without us:
+            // a quit does not wait for its password dialog.
+            let asksFinder = !refused.isEmpty && !underWay.isStopping
+            underWay.end()
+            if asksFinder {
                 let canceled = FinderBridge.move(refused, into: dir).canceled
                 let result = CutPastePrivilegeSupport.reconcile(
                     refused, into: dir, canceled: canceled, fm: fm)
-                moved += result.moved
-                failed += result.failed
-                stillCut = result.stillCut
+                tally.moved += result.moved
+                tally.failed += result.failed
+                tally.stillCut = result.stillCut
             }
-            DispatchQueue.main.async {
-                self?.finishPaste(generation: generation, moved: moved, failed: failed,
-                                  stillCut: stillCut)
-            }
+            DispatchQueue.main.async { self?.finishPaste(id, tally) }
         }
     }
 
@@ -648,7 +669,7 @@ final class FinderCutPaste: ObservableObject {
     /// the bar advances within a single large file. Reading the size is one
     /// stat call and can never disturb the move itself.
     private func makeBytePoller(destination: URL,
-                                generation: Int,
+                                id: Int,
                                 completed: Int, total: Int,
                                 name: String,
                                 finishedBytes: Int64,
@@ -659,7 +680,7 @@ final class FinderCutPaste: ObservableObject {
         timer.setEventHandler { [weak self] in
             let attributes = try? FileManager.default.attributesOfItem(atPath: destination.path)
             let current = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
-            self?.publishProgress(generation: generation,
+            self?.publishProgress(id: id,
                                   completed: completed, total: total,
                                   name: name,
                                   fraction: CutPasteProgressSupport.fraction(
@@ -671,39 +692,37 @@ final class FinderCutPaste: ObservableObject {
         return timer
     }
 
-    private func publishProgress(generation: Int,
+    private func publishProgress(id: Int,
                                  completed: Int, total: Int,
                                  name: String,
                                  fraction: Double?) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, generation == self.operationGeneration, self.moveInProgress else { return }
-            self.moveProgress = MoveProgress(completed: completed, total: total,
-                                             currentName: name, fraction: fraction)
+            guard let self,
+                  self.moves.report(MoveProgress(completed: completed, total: total,
+                                                 currentName: name, fraction: fraction), for: id)
+            else { return }
             self.refreshPanel()
         }
     }
 
-    private func finishPaste(generation: Int, moved: Int, failed: Int, stillCut: [URL]) {
-        guard generation == operationGeneration else { return }
-        // Invalidate the generation so a progress publish still in flight from
-        // a just-cancelled poller can't revive the moving state after this.
-        operationGeneration += 1
-        moveInProgress = false
-        moveProgress = nil
-        marked = stillCut.isEmpty ? [] : marked.filter { stillCut.contains($0.url) }
-        if marked.isEmpty {
-            markedChangeCount = 0
+    private func finishPaste(_ id: Int, _ tally: MoveTally) {
+        guard let move = moves.end(id) else { return }
+        // Files kept back are cut again, unless another cut or copy came since.
+        if !tally.stillCut.isEmpty, marked.isEmpty,
+           NSPasteboard.general.changeCount == move.clipboard {
+            marked = move.items.filter { tally.stillCut.contains($0.url) }
+            markedChangeCount = move.clipboard
         }
-        guard moved > 0 || failed > 0 else {
+        guard tally.moved > 0 || tally.failed > 0 else {
             refreshPanel()
             return
         }
-        lastResult = MoveResult(moved: moved, failed: failed)
+        lastResult = CutPasteMoves.result(lastResult, moved: tally.moved, failed: tally.failed)
         refreshPanel()
         scheduleResultDismiss()
     }
 
-    private enum MoveOutcome {
+    enum MoveOutcome {
         case moved
         case failed
         case needsPrivileges
@@ -712,37 +731,22 @@ final class FinderCutPaste: ObservableObject {
     /// `willCopy` fires with the final destination just before the actual
     /// move, and only when one happens (not for no-op moves into the same
     /// folder), so the caller can watch the destination grow.
-    private static func move(_ src: URL, into dir: URL, fm: FileManager,
-                             willCopy: (URL) -> Void = { _ in }) -> MoveOutcome {
+    static func move(_ src: URL, into dir: URL, names: FileMovesUnderWay, fm: FileManager = .default,
+                     willCopy: (URL) -> Void = { _ in }) -> MoveOutcome {
         // A no-op move (already in the destination) counts as success.
         if src.deletingLastPathComponent().standardizedFileURL.path == dir.standardizedFileURL.path {
             return .moved
         }
         guard fm.fileExists(atPath: src.path) else { return .failed }
-        let dest = uniqueDestination(for: src.lastPathComponent, in: dir, fm: fm)
+        let dest = names.reserveDestination(for: src.lastPathComponent, in: dir, fm: fm)
+        defer { names.release(dest) }
         willCopy(dest)
         do {
-            try fm.moveItem(at: src, to: dest)
+            try CutPasteTransfer.move(src, to: dest, fm: fm)
             return .moved
         } catch {
             return CutPastePrivilegeSupport.needsPrivileges(error) ? .needsPrivileges : .failed
         }
-    }
-
-    /// Appends " 2", " 3"… before the extension when a name already exists,
-    /// matching how Finder de-duplicates.
-    private static func uniqueDestination(for name: String, in dir: URL, fm: FileManager) -> URL {
-        var candidate = dir.appendingPathComponent(name)
-        guard fm.fileExists(atPath: candidate.path) else { return candidate }
-        let base = (name as NSString).deletingPathExtension
-        let ext = (name as NSString).pathExtension
-        var n = 2
-        repeat {
-            let next = ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)"
-            candidate = dir.appendingPathComponent(next)
-            n += 1
-        } while fm.fileExists(atPath: candidate.path)
-        return candidate
     }
 
     // MARK: - Marks / panel
@@ -753,19 +757,22 @@ final class FinderCutPaste: ObservableObject {
     }
 
     func cancelPendingCut() {
-        guard !marked.isEmpty || lastResult != nil else { return }
+        guard !marked.isEmpty || !moves.isEmpty || lastResult != nil else { return }
         resetCutState(clearOwnedPasteboard: true)
     }
 
     private func resetCutState(clearOwnedPasteboard: Bool) {
         resultDismiss?.cancel()
         resultDismiss = nil
-        let shouldClearPasteboard = clearOwnedPasteboard
-            && !marked.isEmpty
-            && NSPasteboard.general.changeCount == markedChangeCount
-        operationGeneration += 1
-        moveInProgress = false
-        moveProgress = nil
+        var shouldClearPasteboard = false
+        if clearOwnedPasteboard {
+            let count = NSPasteboard.general.changeCount
+            shouldClearPasteboard = marked.isEmpty
+                ? moves.all.contains { !$0.isUnderWay && $0.clipboard == count }
+                : count == markedChangeCount
+            if marked.isEmpty { moves.giveUpPending() }
+        }
+        cutGeneration += 1
         marked = []
         markedChangeCount = 0
         lastResult = nil
@@ -790,7 +797,7 @@ final class FinderCutPaste: ObservableObject {
             panel?.orderOut(nil)
             return
         }
-        if marked.isEmpty, lastResult == nil, moveProgress == nil {
+        if shownItems.isEmpty, lastResult == nil, moveProgress == nil {
             panel?.orderOut(nil)
         } else if !isFinderFrontmost && lastResult == nil && moveProgress == nil {
             panel?.orderOut(nil)

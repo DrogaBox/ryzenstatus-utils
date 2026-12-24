@@ -3709,7 +3709,6 @@ struct MetricsTests {
             .appendingPathComponent("ryzenstatus-media-visibility-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: mediaVisibilityDir,
                                                  withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: mediaVisibilityDir) }
         let visibleMediaOutput = mediaVisibilityDir.appendingPathComponent("Visible.gif")
         FileManager.default.createFile(atPath: visibleMediaOutput.path,
                                        contents: Data([0x47, 0x49, 0x46, 0x38]),
@@ -3749,6 +3748,8 @@ struct MetricsTests {
         }
         expect((UInt32(intentionallyHiddenMediaOutputStat.st_flags) & UInt32(UF_HIDDEN)) != 0,
                "Media output visibility respects dot-prefixed manual filenames")
+        // Not in a defer: this function ends in an exit, which runs none.
+        try? FileManager.default.removeItem(at: mediaVisibilityDir)
         expect(MediaSupport.recognitionLanguages(for: "pt-BR") == ["pt-BR", "en-US"],
                "Media OCR language defaults include the app language and English")
         expect(MediaSupport.recognitionLanguages(for: "tr") == ["tr-TR", "en-US"],
@@ -7001,7 +7002,7 @@ struct MetricsTests {
         expect(bundleLocalizations.contains("tr"), "Info.plist declares Turkish as a bundle localization")
         expect(bundleLocalizations.contains("ko"), "Info.plist declares Korean as a bundle localization")
         let baseAudioPrompt = infoPlist?["NSAudioCaptureUsageDescription"] as? String ?? ""
-        expect(baseAudioPrompt.contains("RyzenStatus taps individual app audio"),
+        expect(baseAudioPrompt.contains("RyzenStatus uses each app's audio"),
                "base audio permission prompt is an English fallback")
         let baseMicPrompt = infoPlist?["NSMicrophoneUsageDescription"] as? String ?? ""
         expect(baseMicPrompt.contains("microphone"),
@@ -7009,14 +7010,14 @@ struct MetricsTests {
         let turkishInfoPlistStrings = (try? String(contentsOfFile: "Resources/tr.lproj/InfoPlist.strings",
                                                    encoding: .utf8)) ?? ""
         expect(turkishInfoPlistStrings.contains("NSAudioCaptureUsageDescription")
-               && turkishInfoPlistStrings.contains("Hiçbir şey kaydedilmez"),
+               && turkishInfoPlistStrings.contains("ses mikseri"),
                "Turkish InfoPlist.strings localizes the audio permission prompt")
         expect(turkishInfoPlistStrings.contains("NSMicrophoneUsageDescription"),
                "Turkish InfoPlist.strings localizes the microphone permission prompt")
         let koreanInfoPlistStrings = (try? String(contentsOfFile: "Resources/ko.lproj/InfoPlist.strings",
                                                    encoding: .utf8)) ?? ""
         expect(koreanInfoPlistStrings.contains("NSAudioCaptureUsageDescription")
-               && koreanInfoPlistStrings.contains("어떤 오디오도 녹음되거나"),
+               && koreanInfoPlistStrings.contains("각 앱의 오디오를 사용해"),
                "Korean InfoPlist.strings localizes the audio permission prompt")
         expect(koreanInfoPlistStrings.contains("NSMicrophoneUsageDescription"),
                "Korean InfoPlist.strings localizes the microphone permission prompt")
@@ -14918,6 +14919,18 @@ struct MetricsTests {
                 ("IslandAwayTests", IslandAwayTests.run),
                 ("MonitorSpeakerTests", MonitorSpeakerTests.run),
                 ("BluetoothWakeTests", BluetoothWakeTests.run),
+                ("CutPasteMovesTests", CutPasteMovesTests.run),
+                ("ClipboardDrawingTests", ClipboardDrawingTests.run),
+                ("UninstallerTrashOfferTests", UninstallerTrashOfferTests.run),
+                ("PasteTargetTests", PasteTargetTests.run),
+                ("MediaConversionTests", MediaConversionTests.run),
+                ("AgentReadingsTests", AgentReadingsTests.run),
+                ("ScratchpadUndoTests", ScratchpadUndoTests.run),
+                ("AppUpdatePackagesTests", AppUpdatePackagesTests.run),
+                ("ShelfImageDropTests", ShelfImageDropTests.run),
+                ("PermissionPromptTests", PermissionPromptTests.run),
+                ("NetworkAppsReadingTests", NetworkAppsReadingTests.run),
+                ("CaptureAgeTests", CaptureAgeTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks

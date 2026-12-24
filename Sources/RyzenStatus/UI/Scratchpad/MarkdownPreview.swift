@@ -9,13 +9,18 @@ import SwiftUI
 /// not receive clicks reliably.
 /// Shared with the island's page, which shows the same formatted reading.
 struct MarkdownPreview: NSViewRepresentable {
-    let blocks: [ScratchpadMarkdownBlock]
+    let source: String
     var baseSize: CGFloat = PlainTextEditor.defaultFontSize
     /// How a task's checkbox tells VoiceOver it is done or not.
     let taskStates: (done: String, notDone: String)
     /// The line that heads the tasks already done, which stay out of the way
     /// until it is opened.
     var completedLabel = "Completed"
+    /// The note as it stands now and the editor behind the preview, which can
+    /// both be ahead of what is drawn.
+    var document: () -> (text: String, editor: NSTextView?)
+    /// Whether the note this preview was made for is still the one on show.
+    let isCurrent: () -> Bool
     /// Called with the text offset of the box whose checkbox is clicked; the
     /// owner edits the text, and the preview follows from it.
     var onToggleTask: ((Int) -> Void)?
@@ -36,31 +41,44 @@ struct MarkdownPreview: NSViewRepresentable {
         textView.textContainer?.widthTracksTextView = true
         textView.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
         scroll.documentView = textView
-        textView.onToggleTask = onToggleTask
+        connect(textView, to: context.coordinator)
         textView.onToggleCompleted = { [weak coordinator = context.coordinator] in coordinator?.toggleCompleted() }
         context.coordinator.textView = textView
         textView.delegate = context.coordinator
         textView.drawsBackground = false
         textView.isEditable = false
+        textView.allowsUndo = true
         textView.isSelectable = true
         textView.isRichText = true
         textView.textContainerInset = NSSize(width: 7, height: 2)
         textView.linkTextAttributes = [.foregroundColor: NSColor.controlAccentColor]
-        context.coordinator.show(blocks, base: baseSize, taskStates: taskStates, label: completedLabel, in: textView)
+        context.coordinator.show(source, base: baseSize, taskStates: taskStates, label: completedLabel, in: textView)
         return scroll
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
-        guard let textView = nsView.documentView as? NSTextView else { return }
-        context.coordinator.onToggleTask = onToggleTask
-        (textView as? TaskPreviewTextView)?.onToggleTask = onToggleTask
-        context.coordinator.show(blocks, base: baseSize, taskStates: taskStates, label: completedLabel, in: textView)
+        guard let textView = nsView.documentView as? TaskPreviewTextView else { return }
+        connect(textView, to: context.coordinator)
+        context.coordinator.show(source, base: baseSize, taskStates: taskStates, label: completedLabel, in: textView)
     }
 
-    func makeCoordinator() -> Coordinator {
-        let coordinator = Coordinator()
-        coordinator.onToggleTask = onToggleTask
-        return coordinator
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    private func connect(_ view: TaskPreviewTextView, to coordinator: Coordinator) {
+        coordinator.documentUndo = { [document] in document().editor?.undoManager }
+        view.onToggleTask = { [weak view, source, document, isCurrent, onToggleTask] box in
+            // Two notes can hold the same text. A click still on its way
+            // belongs only to the note whose preview is open.
+            guard let view, view.window != nil, isCurrent() else { return }
+            view.focusForUndo()
+            // Another note or an undo can reach the editor before the preview
+            // draws again, so a box counts only in the text it was drawn from.
+            let (text, editor) = document()
+            guard (source as NSString).isEqual(to: text),
+                  (source as NSString).isEqual(to: editor?.string ?? text) else { return }
+            onToggleTask?(box)
+        }
+        coordinator.onToggleTask = view.onToggleTask
     }
 
     /// Where a list item's text starts, which is where the items nested under
@@ -278,6 +296,7 @@ struct MarkdownPreview: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var onToggleTask: ((Int) -> Void)?
+        var documentUndo: (() -> UndoManager?)?
         weak var textView: NSTextView?
         /// Opened only by a click, so the reading always starts with them closed.
         private var completedOpen = false
@@ -285,16 +304,25 @@ struct MarkdownPreview: NSViewRepresentable {
         /// checkbox attachments, and two attachments never compare equal, so
         /// the drawn text cannot tell an unchanged reading from a new one;
         /// replacing it on every view update would drop its selection.
-        private var shown: (blocks: [ScratchpadMarkdownBlock], base: CGFloat, done: String, notDone: String,
-                            label: String, completedOpen: Bool)?
+        private var shown: (source: String, blocks: [ScratchpadMarkdownBlock], base: CGFloat, done: String,
+                            notDone: String, label: String, completedOpen: Bool)?
 
-        func show(_ blocks: [ScratchpadMarkdownBlock], base: CGFloat,
+        func undoManager(for view: NSTextView) -> UndoManager? { documentUndo?() }
+
+        func show(_ source: String, base: CGFloat,
                   taskStates: (done: String, notDone: String), label: String = "Completed",
-                  in textView: NSTextView) {
-            if let shown, shown.blocks == blocks, shown.base == base, shown.done == taskStates.done,
-               shown.notDone == taskStates.notDone, shown.label == label,
-               shown.completedOpen == completedOpen { return }
-            shown = (blocks, base, taskStates.done, taskStates.notDone, label, completedOpen)
+                  in textView: NSTextView,
+                  parse: (String) -> [ScratchpadMarkdownBlock] = ScratchpadSupport.markdownPreview) {
+            // SwiftUI updates a preview again right after making it. A box is
+            // placed by UTF-16 offset, so the same letters written another way
+            // are read again.
+            let previous = shown
+            let blocks = previous.flatMap { (source as NSString).isEqual(to: $0.source) ? $0.blocks : nil }
+                ?? parse(source)
+            shown = (source, blocks, base, taskStates.done, taskStates.notDone, label, completedOpen)
+            if let previous, previous.blocks == blocks, previous.base == base, previous.done == taskStates.done,
+               previous.notDone == taskStates.notDone, previous.label == label,
+               previous.completedOpen == completedOpen { return }
             textView.textStorage?.setAttributedString(MarkdownPreview.rendered(
                 blocks, base: base, taskStates: taskStates, label: label, completedOpen: completedOpen))
         }
@@ -302,7 +330,7 @@ struct MarkdownPreview: NSViewRepresentable {
         func toggleCompleted() {
             completedOpen.toggle()
             if let shown, let textView {
-                show(shown.blocks, base: shown.base, taskStates: (shown.done, shown.notDone),
+                show(shown.source, base: shown.base, taskStates: (shown.done, shown.notDone),
                      label: shown.label, in: textView)
             }
         }
@@ -356,6 +384,19 @@ final class TaskBoxAttachment: NSTextAttachment {
 final class TaskPreviewTextView: NSTextView {
     var onToggleTask: ((Int) -> Void)?
     var onToggleCompleted: (() -> Void)?
+
+    // The hidden editor gives up the keyboard when the preview opens. Undo
+    // and Redo stay with the note, without taking it from another field.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        focusForUndo()
+    }
+
+    func focusForUndo() {
+        guard let window, window.isKeyWindow, window.firstResponder === window else { return }
+        window.makeFirstResponder(self)
+    }
+
     private var pointerArea: NSTrackingArea?
     /// Kept while their boxes stay, so the one VoiceOver is on lives on.
     private var boxElements: [Int: BoxElement] = [:]

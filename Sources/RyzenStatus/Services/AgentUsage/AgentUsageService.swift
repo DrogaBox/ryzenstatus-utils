@@ -242,11 +242,14 @@ final class AgentUsageService: ObservableObject {
 
     /// Limits an agent read from the account on request, newer than its
     /// logs until it writes again: after a banked reset, right away.
-    func noteLimits(_ reading: AgentLimits) {
+    func noteLimits(_ reading: AgentLimits, codexPlan: String? = nil) {
         guard running else { return }
         queue.async { [self] in
             guard readerSession >= 0, enabled.contains(reading.provider) else { return }
             store.updateLimits(reading)
+            if reading.provider == .codex, let codexPlan {
+                store.updateCodexPlan(codexPlan, observedAt: reading.observedAt)
+            }
             checkLimits()
             schedulePublish()
         }
@@ -819,7 +822,7 @@ final class AgentUsageService: ObservableObject {
         for (id, entry) in warned {
             guard let reading = store.limits[entry.provider],
                   let window = reading.windows.first(where: { $0.id == id }), window.usedPercent < threshold,
-                  AgentLimitSupport.renewed(entry.window, to: window, observedAt: reading.observedAt) else { continue }
+                  AgentLimitSupport.bankedReset(entry.window, to: window, observedAt: reading.observedAt) else { continue }
             warned[id] = nil
             report(.limitReset(provider: entry.provider, window: window))
         }
@@ -830,6 +833,16 @@ final class AgentUsageService: ObservableObject {
     private func reportRenewals(now: Date) {
         for (id, entry) in warned {
             guard let resets = entry.window.resetsAt, resets <= now else { continue }
+            // A reading taken after the renewal time has the last word. When it
+            // shows the window still running and as spent as before, the time in
+            // the warning came from another source, and the window is followed
+            // from the one on show.
+            if let reading = store.limits[entry.provider], reading.observedAt >= resets,
+               let current = reading.windows.first(where: { $0.id == id }),
+               !AgentLimitSupport.renewalIsReal(entry.window, current: current, now: now) {
+                if current.resetsAt.map({ $0 > now }) == true { warned[id] = (entry.provider, current) }
+                continue
+            }
             warned[id] = nil
             report(.limitReset(provider: entry.provider, window: entry.window))
         }

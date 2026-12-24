@@ -247,7 +247,7 @@ final class ClipboardHistoryService: ObservableObject {
                       let data = ClipboardImageStore.imageData(named: name) else { return nil }
                 // TIFF alongside PNG: some paste targets only take TIFF.
                 let tiff = NSBitmapImageRep(data: data)?.tiffRepresentation
-                return .image(png: data, tiff: tiff)
+                return .image(png: data, tiff: tiff, svg: ClipboardImageStore.vectorData(besides: name))
             case .files:
                 let urls = entry.filePaths
                     .map { URL(fileURLWithPath: $0) }
@@ -797,7 +797,7 @@ final class ClipboardHistoryService: ObservableObject {
     private enum CapturedContent {
         case transient
         case files([String])
-        case image((data: Data, width: Int, height: Int), containsSensitiveText: Bool = false)
+        case image(ClipboardImageCopy, containsSensitiveText: Bool = false)
         case text(String, original: String? = nil)
     }
 
@@ -930,8 +930,7 @@ final class ClipboardHistoryService: ObservableObject {
         case .text(let text, _):
             return entries.first(where: { $0.kind == .text && $0.text == text })
         case .image(let image, _):
-            let hash = Self.sha256Hex(image.data)
-            return entries.first(where: { $0.kind == .image && $0.imageHash == hash })
+            return storedEntry(for: image)
         case .files(let paths):
             return entries.first(where: { $0.kind == .files && $0.filePaths == paths })
         }
@@ -957,7 +956,7 @@ final class ClipboardHistoryService: ObservableObject {
         if includeImagesFiles, let paths = copiedFilePaths(from: pasteboard) {
             if ClipboardHistoryCapturePolicy.isCopiedScreenshot(
                 paths, in: ScreenshotSupport.copiedFilesDirectory()) {
-                guard let image = copiedPNGImage(from: pasteboard) else { return nil }
+                guard let image = ClipboardImageCopy(from: pasteboard) else { return nil }
                 return .image(image)
             }
             return .files(paths)
@@ -966,7 +965,7 @@ final class ClipboardHistoryService: ObservableObject {
         if let cells, cells.count <= ClipboardHistoryEditing.maxCharacters {
             return .text(cells)
         }
-        if includeImagesFiles, let image = copiedPNGImage(from: pasteboard) {
+        if includeImagesFiles, let image = ClipboardImageCopy(from: pasteboard) {
             // Oversized cells may still have a usable preview. Apply the user's
             // current sensitive-text preference when the read is delivered.
             let sensitive = cells.map {
@@ -985,8 +984,6 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private static let maxCopiedFiles = 100
-    private static let maxImageBytes = 16 * 1024 * 1024
-    private static let maxRawImageBytes = 64 * 1024 * 1024
 
     private static func copiedFilePaths(from pasteboard: NSPasteboard) -> [String]? {
         guard let urls = pasteboard.readObjects(forClasses: [NSURL.self],
@@ -997,30 +994,17 @@ final class ClipboardHistoryService: ObservableObject {
         return urls.map { $0.standardizedFileURL.path }
     }
 
-    private static func copiedPNGImage(from pasteboard: NSPasteboard)
-        -> (data: Data, width: Int, height: Int)? {
-        let png = pasteboard.data(forType: .png)
-        guard let source = png ?? pasteboard.data(forType: .tiff),
-              source.count <= (png == nil ? maxRawImageBytes : maxImageBytes),
-              let rep = NSBitmapImageRep(data: source),
-              rep.pixelsWide > 0, rep.pixelsHigh > 0
-        else { return nil }
-        let data: Data
-        if let png {
-            data = png
-        } else if let converted = rep.representation(using: .png, properties: [:]) {
-            data = converted
-        } else {
-            return nil
-        }
-        guard data.count <= maxImageBytes else { return nil }
-        return (data, rep.pixelsWide, rep.pixelsHigh)
+    private func storedEntry(for image: ClipboardImageCopy) -> ClipboardHistoryEntry? {
+        let hashes = image.identities.map(Self.sha256Hex)
+        return entries.first { entry in entry.kind == .image && entry.imageHash.map(hashes.contains) == true }
     }
 
-    private func promoteImage(_ image: (data: Data, width: Int, height: Int), source: String?,
+    private func promoteImage(_ image: ClipboardImageCopy, source: String?,
                               keepsSource: Bool) {
-        let hash = Self.sha256Hex(image.data)
-        if let existing = entries.first(where: { $0.kind == .image && $0.imageHash == hash }) {
+        if let existing = storedEntry(for: image) {
+            if let svg = image.svg, let name = existing.imageFile {
+                ClipboardImageStore.storeVector(svg, besides: name)
+            }
             entries.removeAll { $0.id == existing.id }
             insertPromoted(ClipboardHistoryEntry(id: existing.id,
                                                  text: "",
@@ -1028,17 +1012,17 @@ final class ClipboardHistoryService: ObservableObject {
                                                  pinnedAt: existing.pinnedAt,
                                                  kind: .image,
                                                  imageFile: existing.imageFile,
-                                                 imageHash: hash,
+                                                 imageHash: existing.imageHash,
                                                  imageWidth: existing.imageWidth,
                                                  imageHeight: existing.imageHeight,
                                                  note: existing.note),
                            source: keepsSource ? existing.sourceBundleID : source)
         } else {
-            guard let name = ClipboardImageStore.store(image.data) else { return }
+            guard let name = ClipboardImageStore.store(image.data, svg: image.svg) else { return }
             insertPromoted(ClipboardHistoryEntry(text: "",
                                                  kind: .image,
                                                  imageFile: name,
-                                                 imageHash: hash,
+                                                 imageHash: image.identities.first.map(Self.sha256Hex),
                                                  imageWidth: image.width,
                                                  imageHeight: image.height), source: source)
         }
@@ -1461,6 +1445,7 @@ final class ClipboardHistoryService: ObservableObject {
         shelfDepartureWork = []
         panel.stopSliding()
         rememberPasteTarget()
+        rememberKeyHolder()
         refreshQuickLayout()
         quickQuery = ""
         clearQuickBatchSelection()
@@ -1528,7 +1513,7 @@ final class ClipboardHistoryService: ObservableObject {
         }, completionHandler: { [weak self, weak panel] in
             guard let self, let panel, self.shelfSlideGeneration == generation else { return }
             if !comingIn {
-                panel.orderOut(nil)
+                self.orderOutReturningKeys(panel)
                 self.shelfDidLeave()
             }
             (panel as? ClipboardShelfPanel)?.allowsFrameBelowScreen = false
@@ -1550,7 +1535,7 @@ final class ClipboardHistoryService: ObservableObject {
             if !shelfIsSlidingOut { slideShelf(panel, in: false) }
         } else {
             shelfSlideGeneration += 1
-            panel?.orderOut(nil)
+            if let panel { orderOutReturningKeys(panel) }
             shelfDidLeave()
         }
         clearQuickBatchSelection()
@@ -1613,6 +1598,29 @@ final class ClipboardHistoryService: ObservableObject {
         guard quickWindowPresentationID == presentation, panel?.isVisible != true, !anotherWindowHasKeys, !app.isTerminated
         else { return false }
         return NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
+    }
+
+    /// Whether another RyzenStatus window may keep the keyboard once the history
+    /// leaves: it had it when the history opened, or was just clicked.
+    private var ownWindowKeepsKeys = false
+
+    /// Read before the history takes the keyboard. A history reopened while it
+    /// slides away still has it, and keeps the answer from its first opening.
+    private func rememberKeyHolder() {
+        guard panel?.isKeyWindow != true else { return }
+        ownWindowKeepsKeys = anotherWindowHasKeys
+    }
+
+    /// As the history leaves, AppKit passes the keyboard to any RyzenStatus
+    /// window still on screen that takes it, such as a pinned Scratchpad,
+    /// rather than to the app being used. Unless that window is meant to have
+    /// it, give it back, or the paste finds the wrong window holding the keys.
+    private func orderOutReturningKeys(_ panel: NSPanel) {
+        let hadKeys = panel.isKeyWindow
+        panel.orderOut(nil)
+        guard ClipboardHistoryPasteTarget.returnsKeys(hadKeys: hadKeys, ownWindowKeepsKeys: ownWindowKeepsKeys,
+                                                      ownWindowGotKeys: anotherWindowHasKeys) else { return }
+        NSApp.deactivate()
     }
 
     // A nonactivating panel can take the keyboard while the target remains
@@ -1903,6 +1911,7 @@ final class ClipboardHistoryService: ObservableObject {
             // The note dialog is app-modal: clicks in it are no click outside.
             if !Self.window(event.window, belongsTo: panel), !Self.mouseIsInside(panel),
                NSApp.modalWindow == nil {
+                self.ownWindowKeepsKeys = true
                 self.hideHistoryWindow()
             }
             return event
@@ -2069,19 +2078,40 @@ enum ClipboardImageStore {
             .appendingPathComponent("ClipboardImages", isDirectory: true)
     }
 
-    static func store(_ data: Data) -> String? {
+    static func store(_ data: Data, svg: Data? = nil, in directory: URL? = directory) -> String? {
         guard let directory,
               PrivateFileStore.createDirectory(at: directory) else { return nil }
         let name = UUID().uuidString + ".png"
         guard PrivateFileStore.write(data, to: directory.appendingPathComponent(name)) else {
             return nil
         }
+        if let svg { storeVector(svg, besides: name, in: directory) }
         return name
     }
 
     static func imageData(named name: String) -> Data? {
         guard let directory else { return nil }
         return try? Data(contentsOf: directory.appendingPathComponent(name))
+    }
+
+    /// A drawing copied as SVG waits beside its picture, under the same name.
+    /// The entry only names the picture, which is what every list shows.
+    static func vectorName(besides name: String) -> String {
+        (name as NSString).deletingPathExtension + ".svg"
+    }
+
+    static func storeVector(_ svg: Data, besides name: String, in directory: URL? = directory) {
+        guard let directory else { return }
+        let url = directory.appendingPathComponent(vectorName(besides: name))
+        // The same drawing copied again is already there.
+        if (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize == svg.count,
+           (try? Data(contentsOf: url)) == svg { return }
+        _ = PrivateFileStore.write(svg, to: url)
+    }
+
+    static func vectorData(besides name: String, in directory: URL? = directory) -> Data? {
+        guard let directory else { return nil }
+        return try? Data(contentsOf: directory.appendingPathComponent(vectorName(besides: name)))
     }
 
     /// Downsampled preview for list rows, cached; loading full PNGs per row
@@ -2206,7 +2236,7 @@ enum ClipboardImageStore {
         return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
-    static func cleanup(keeping names: Set<String>, filePaths: Set<String>) {
+    static func cleanup(keeping names: Set<String>, filePaths: Set<String>, in directory: URL? = directory) {
         for path in fileIconPaths where !filePaths.contains(path) {
             fileIcons.removeObject(forKey: path as NSString)
         }
@@ -2215,7 +2245,8 @@ enum ClipboardImageStore {
               let files = try? FileManager.default.contentsOfDirectory(at: directory,
                                                                        includingPropertiesForKeys: nil)
         else { return }
-        for file in files where !names.contains(file.lastPathComponent) {
+        let kept = names.union(names.map(vectorName(besides:)))
+        for file in files where !kept.contains(file.lastPathComponent) {
             try? FileManager.default.removeItem(at: file)
             thumbnails.removeValue(for: key(for: .stored(name: file.lastPathComponent)))
         }
