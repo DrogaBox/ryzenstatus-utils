@@ -14896,6 +14896,7 @@ struct MetricsTests {
                 ("SavedListTests", SavedListTests.run),
                 ("ClipboardHistoryPanelTests", ClipboardHistoryPanelTests.run),
                 ("KeepAwakeSessionTests", KeepAwakeSessionTests.run),
+                ("VolumeKeyOwnerTests", VolumeKeyOwnerTests.run),
                 ("BluetoothWakeTests", BluetoothWakeTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
