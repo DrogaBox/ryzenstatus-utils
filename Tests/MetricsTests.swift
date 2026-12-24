@@ -14903,6 +14903,7 @@ struct MetricsTests {
                 ("AgentReadingsTests", AgentReadingsTests.run),
                 ("ScratchpadUndoTests", ScratchpadUndoTests.run),
                 ("AppUpdatePackagesTests", AppUpdatePackagesTests.run),
+                ("ShelfImageDropTests", ShelfImageDropTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks
