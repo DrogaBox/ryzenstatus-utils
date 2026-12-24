@@ -256,7 +256,7 @@ struct ClipboardSettings: View {
                 }
             }
             .onChange(of: copySoundName) { _, name in
-                NSSound(named: name)?.play()
+                NSSound(named: name)?.playAtOutputLevel()
             }
             .disabled(!enabled || !copySound)
         }

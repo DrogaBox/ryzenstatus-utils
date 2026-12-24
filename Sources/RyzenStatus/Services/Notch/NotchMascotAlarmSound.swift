@@ -249,10 +249,11 @@ final class NotchMascotAlarmPlayer {
         sample?.stop(); sample = nil
         guard let player = NotchMascotAlarmSounds.player(for: id) else { NSSound.beep(); return }
         player.numberOfLoops = -1
-        player.volume = 0.18
+        let level = SoftwareOutputLevels.ownSounds
+        player.volume = 0.18 * level
         player.prepareToPlay()
         player.play()
-        player.setVolume(1, fadeDuration: Self.ramp)
+        player.setVolume(level, fadeDuration: Self.ramp)
         ringing = player
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.ringing != nil else { return }
@@ -272,7 +273,7 @@ final class NotchMascotAlarmPlayer {
     func preview(_ id: String) {
         sample?.stop()
         guard let player = NotchMascotAlarmSounds.player(for: id) else { return }
-        player.volume = 0.6
+        player.volume = 0.6 * SoftwareOutputLevels.ownSounds
         player.play()
         sample = player
         // A long song is a sample for a few seconds only.
@@ -295,7 +296,7 @@ final class NotchMascotAlarmPlayer {
         guard enabled, volume > 0,
               let player = NotchMascotAlarmSounds.player(for: "tone:" + NotchMascotAlarmTone.siren.rawValue) else { return }
         player.numberOfLoops = 1
-        player.volume = Float(min(1, volume * 1.6))
+        player.volume = Float(min(1, volume * 1.6)) * SoftwareOutputLevels.ownSounds
         player.play()
         sample?.stop()
         sample = player

@@ -891,7 +891,7 @@ final class ClipboardHistoryService: ObservableObject {
             guard !source.excluded, let content else { return }
             if UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryCopySound),
                let sound = UserDefaults.standard.string(forKey: DefaultsKey.clipboardHistoryCopySoundName) {
-                NSSound(named: sound)?.play()
+                NSSound(named: sound)?.playAtOutputLevel()
             }
             // A copy out of the history's own panel, such as text selected in
             // the preview, is of an entry already there, and its app stays.

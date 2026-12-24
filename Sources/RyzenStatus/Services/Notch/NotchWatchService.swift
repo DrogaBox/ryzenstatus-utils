@@ -409,7 +409,7 @@ final class NotchWatchService: ObservableObject {
             tone = NSSound(contentsOfFile: TextSnippetSupport.soundFileURL(for: name).path, byReference: false)
             toneName = tone == nil ? nil : name
         }
-        if let tone { tone.stop(); tone.play() } else { NSSound.beep() }
+        if let tone { tone.stop(); tone.playAtOutputLevel() } else { NSSound.beep() }
     }
 
     // MARK: Helpers

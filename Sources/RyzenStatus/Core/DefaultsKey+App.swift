@@ -105,6 +105,9 @@ extension DefaultsKey {
     static let mixerShowLevelMeters = "mixerShowLevelMeters" // a level meter under each playing app and the output
     static let mixerLowerVolumeOnHeadphonesDisconnect = "mixerLowerVolumeOnHeadphonesDisconnect"
     static let mixerHeadphonesDisconnectVolumePercent = "mixerHeadphonesDisconnectVolumePercent"
+    static let softwareOutputVolumeEnabled = "softwareOutputVolumeEnabled" // give HDMI and DisplayPort outputs a volume
+    static let softwareOutputLevels = "softwareOutputLevels" // [audio device UID: 0...1] the outputs below full level
+    static let softwareOutputsMuted = "softwareOutputsMuted" // [audio device UID] the muted ones among them
     static let mixerHeadphonesDisconnectSilenceAllowed = "mixerHeadphonesDisconnectSilenceAllowed" // one-time: volumes below 10% were rewritten before silence became a choice
     static let soundOutputSwitcherEnabled = "soundOutputSwitcherEnabled"
     static let soundOutputSwitcherShortcut = "soundOutputSwitcherShortcut"

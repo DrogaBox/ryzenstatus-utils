@@ -44,7 +44,8 @@ final class PreciseVolumeRollerService: ObservableObject {
     func syncWithPreferences() {
         let wanted = (AppFeature.mixer.isAvailable
             && (UserDefaults.standard.bool(forKey: DefaultsKey.preciseVolumeRollerEnabled)
-                || (NotchSupport.routes(.volume) && NotchService.shared.acceptsSystemFeedback)))
+                || (NotchSupport.routes(.volume) && NotchService.shared.acceptsSystemFeedback)
+                || AppVolumeMixer.shared.softwareOutput != nil))
             || (AppFeature.brightness.isAvailable && BrightnessService.shared.wantsMonitorVolumeKeys)
         let wasDraining = drainingNativeKeys
         drainingNativeKeys = !wanted && nativeOutputKeysHeld.values.contains { $0 != .unchanged }
@@ -418,10 +419,13 @@ final class PreciseVolumeRollerService: ObservableObject {
         guard let key = PreciseVolumeMediaKey(rawValue: code), key != .play else { return false }
         let mixer = AppVolumeMixer.shared
         let lifetime = mixer.currentOutputControlLifetime
+        // macOS has no volume to move on such an output, and nothing to show
+        // for it: these keys are ours with the island or without it.
+        let software = mixer.softwareOutput != nil && !mixer.outputIsMonitorSpeakers
         let action = notchKeyGate.handle(
             keyCode: code, state: state, isRepeat: nsEvent.data1 & 1 != 0, outputLifetime: lifetime,
-            enabled: NotchSupport.routes(.volume) && NotchService.shared.acceptsSystemFeedback,
-            acceptsNewPress: NotchService.shared.showsSystemFeedback,
+            enabled: software || (NotchSupport.routes(.volume) && NotchService.shared.acceptsSystemFeedback),
+            acceptsNewPress: software || NotchService.shared.showsSystemFeedback,
             hasVolume: mixer.systemOutputVolume != nil && !mixer.outputIsMonitorSpeakers,
             hasMute: mixer.systemOutputMuted != nil && !mixer.outputIsMonitorSpeakers,
             option: event.flags.contains(.maskAlternate), shift: event.flags.contains(.maskShift),
@@ -486,7 +490,7 @@ final class PreciseVolumeRollerService: ObservableObject {
                         self?.feedback = nil
                     }
                     completion(result)
-                    if result == .applied { NotchService.shared.showCurrentVolume() }
+                    if result == .applied { Self.showAppliedVolume() }
                 }
             } else if mixer.systemOutputVolume != nil {
                 let direction = key == .volumeUp ? 1 : -1
@@ -494,11 +498,20 @@ final class PreciseVolumeRollerService: ObservableObject {
                     NotchSupport.volumeLevel(current: $0, direction: direction, fine: fine)
                 }, completion: { result in
                     completion(result)
-                    if result == .applied { NotchService.shared.showCurrentVolume() }
+                    if result == .applied { Self.showAppliedVolume() }
                 })
             } else { completion(.fallback) }
         }
         return true
+    }
+
+    /// The island shows the new level. Where it does not, macOS would show its
+    /// own overlay, except for an output it has no volume for: that one gets
+    /// the overlay a monitor's speakers get.
+    private static func showAppliedVolume() {
+        guard !NotchService.shared.showCurrentVolume(), let output = AppVolumeMixer.shared.softwareOutput else { return }
+        BrightnessOSD.show(displayID: CGMainDisplayID(), level: output.volume,
+                           kind: output.muted ? .mutedVolume : .volume)
     }
 
     /// The click macOS plays after a volume change, under its "Play feedback
@@ -517,7 +530,7 @@ final class PreciseVolumeRollerService: ObservableObject {
         sound.stop()
         sound.playbackDeviceIdentifier = deviceUID
         guard sound.playbackDeviceIdentifier == deviceUID else { return }
-        sound.play()
+        sound.playAtOutputLevel()
     }
 
     private func playFeedbackIfReady() {
