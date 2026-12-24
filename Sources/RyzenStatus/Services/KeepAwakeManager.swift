@@ -7,6 +7,66 @@ import IOKit.ps
 import IOKit.pwr_mgt
 import os
 
+/// What a session asks of the Mac. The tests answer for it, so they neither
+/// hold this Mac awake nor put it to sleep.
+struct KeepAwakeSystem {
+    var battery: () -> BatteryInfo? = { SystemInfo.batterySnapshot() }
+    /// Whether an external display is connected; nil when macOS does not say.
+    var externalDisplay: () -> Bool? = { KeepAwakeSystem.liveExternalDisplay() }
+    var createAssertion: (_ type: String, _ name: String, _ id: inout IOPMAssertionID) -> IOReturn = { type, name, id in
+        IOPMAssertionCreateWithName(type as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), name as CFString, &id)
+    }
+    var releaseAssertion: (IOPMAssertionID) -> Void = { IOPMAssertionRelease($0) }
+    /// Whether closed-lid mode works without a password, and whether the Mac's
+    /// sleep is switched off right now; nil when `pmset` does not answer.
+    var closedLidStatus: () -> (configured: Bool, sleepDisabled: Bool?) = { Sudoers.status() }
+    var setSleepDisabled: (Bool, @escaping (Bool) -> Void) -> Void = { Sudoers.pmsetDisableSleep($0, completion: $1) }
+    var lidClosed: () -> Bool? = { BrightnessService.lidClosed() }
+    var lidSleepIsAllowed: () -> Bool = { KeepAwakeSystem.liveLidSleepIsAllowed() }
+    /// Asks the Mac to sleep. nil when there is nobody to ask.
+    var requestSleep: () -> IOReturn? = {
+        let rootDomain = IOPMFindPowerManagement(kIOMainPortDefault)
+        guard rootDomain != 0 else { return nil }
+        defer { IOServiceClose(rootDomain) }
+        return IOPMSleepSystem(rootDomain)
+    }
+
+    private static func liveExternalDisplay() -> Bool? {
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(0, nil, &count) == .success else { return nil }
+        guard count > 0 else { return false }
+
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetOnlineDisplayList(count, &displays, &count) == .success else { return nil }
+        let builtInFlags = displays.prefix(Int(count)).map { CGDisplayIsBuiltin($0) != 0 }
+        return KeepAwakeAutomationSupport.hasExternalDisplay(builtInFlags: builtInFlags)
+    }
+
+    private static func liveLidSleepIsAllowed() -> Bool {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault,
+                                                  IOServiceMatching("IOPMrootDomain"))
+        guard service != 0 else { return false }
+        defer { IOObjectRelease(service) }
+        let allowsSleep = IORegistryEntryCreateCFProperty(
+            service, kAppleClamshellCausesSleepKey as CFString,
+            kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool
+        guard allowsSleep == true else { return false }
+
+        // The kernel does not republish its lid policy for every assertion
+        // change. Read live protections as well, especially display hot-plug.
+        var snapshot: Unmanaged<CFDictionary>?
+        let result = IOPMCopyAssertionsByProcess(&snapshot)
+        let values = snapshot?.takeRetainedValue()
+        guard result == kIOReturnSuccess,
+              let assertions = values as? [AnyHashable: [[String: Any]]]
+        else { return false }
+        return KeepAwakeAutomationSupport.lidSleepIsAllowed(
+            systemAllowsSleep: allowsSleep, externalDisplayConnected: liveExternalDisplay(),
+            connectedToPower: SystemInfo.batterySnapshot().map { !$0.isOnBattery },
+            assertions: assertions.values.flatMap { $0 })
+    }
+}
+
 /// Core of the energy feature: manages "keep awake" sessions through IOKit power
 /// assertions, the closed-lid mode (pmset disablesleep, administrator password)
 /// and the battery protection watchdog.
@@ -88,9 +148,13 @@ final class KeepAwakeManager: ObservableObject {
     private var powerDisconnectGrace = KeepAwakePowerDisconnectGrace()
     private var powerDisconnectEvaluation: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var lastExternalDisplayConnected: Bool?
+    private var lastExternalPowerConnected = false
     private var screenLocked = false
     private var sessionPausedForScreenLock = false
     private var automationSuppressedUntilConditionsClear = false
+    /// Whether power was connected at some point during the current session.
+    /// Only then can losing it end an open-ended session that is not automatic.
+    private var sessionSawPower = false
     private var recoveryCompleted = false
     private var launchActivationPending = true
     private var isTerminating = false
@@ -114,7 +178,10 @@ final class KeepAwakeManager: ObservableObject {
     /// A reply to a settings change already waiting for the next run loop turn.
     private var preferenceSyncScheduled = false
 
-    private init() {
+    private let system: KeepAwakeSystem
+
+    init(system: KeepAwakeSystem = KeepAwakeSystem()) {
+        self.system = system
         clamshellPreferred = UserDefaults.standard.bool(forKey: DefaultsKey.clamshellPreferred)
         dimScreenOnLidClose = UserDefaults.standard.bool(forKey: DefaultsKey.dimScreenOnLidClose)
         refreshPasswordlessStatus()
@@ -139,11 +206,20 @@ final class KeepAwakeManager: ObservableObject {
         guard !isTerminating, !clamshellRestorePending else { return }
         let generation = clamshellOperationGeneration
         DispatchQueue.global(qos: .utility).async {
-            let configured = Sudoers.isConfigured()
+            let status = self.system.closedLidStatus()
             DispatchQueue.main.async {
                 guard !self.isTerminating, !self.clamshellRestorePending,
                       self.clamshellOperationGeneration == generation else { return }
-                self.passwordlessClamshell = configured
+                self.passwordlessClamshell = status.configured
+                // macOS, or another program, can turn sleep back on while a
+                // session runs. Say so instead of claiming the lid is covered,
+                // and cover it again if that is still what the person wants.
+                if self.clamshellActive, status.sleepDisabled == false {
+                    self.clamshellActive = false
+                    if self.isActive, self.clamshellPreferred, !self.sessionPausedForScreenLock {
+                        self.enableClamshell()
+                    }
+                }
             }
         }
     }
@@ -270,7 +346,7 @@ final class KeepAwakeManager: ObservableObject {
     }
 
     private func activate(end: Date?, trigger: SessionTrigger, minutes: Int? = nil,
-                          assertionFailureReason: EndReason = .manual) {
+                          assertionFailureReason: EndReason = .manual, battery: BatteryInfo? = nil) {
         guard !isTerminating, AppFeature.keepAwake.isAvailable else { return }
         clearPowerDisconnectGrace()
         lidSleepGeneration &+= 1
@@ -280,12 +356,20 @@ final class KeepAwakeManager: ObservableObject {
         syncScreenLockMonitoring()
         sessionPausedForScreenLock = screenLocked
             && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
-        guard sessionPausedForScreenLock || applyAssertions(orEndWith: assertionFailureReason) else { return }
+        guard sessionPausedForScreenLock || applyAssertions(orEndWith: assertionFailureReason,
+                                                            automationMatched: trigger == .automation ? true : nil)
+        else { return }
         sessionTrigger = trigger
         sessionMinutes = minutes
+        let tracksPower = end == nil && trigger != .automation && currentEnabledAutomationConditions().contains(.power)
+        let initialBattery = trigger == .automation ? battery : batterySnapshot(powerEnabled: tracksPower)
         if trigger != .automation {
-            activeAutomationConditions.removeAll()
+            // The first evaluation may already be on battery. Record the
+            // connection now so that unplugging still gets the configured delay.
+            lastExternalPowerConnected = tracksPower && initialBattery?.isOnExternalPower == true
+            activeAutomationConditions = lastExternalPowerConnected ? [.power] : []
         }
+        sessionSawPower = activeAutomationConditions.contains(.power)
         isActive = true
         if let end {
             endDate = end
@@ -298,7 +382,7 @@ final class KeepAwakeManager: ObservableObject {
         } else {
             UserDefaults.standard.removeObject(forKey: DefaultsKey.keepAwakeSessionEnd)
         }
-        if !sessionPausedForScreenLock { startBatteryWatch() }
+        if !sessionPausedForScreenLock { startBatteryWatch(battery: initialBattery) }
         guard isActive else { return }
         syncMouseJiggleTimer()
         if clamshellPreferred, !sessionPausedForScreenLock {
@@ -456,36 +540,15 @@ final class KeepAwakeManager: ObservableObject {
     }
 
     private func syncSessionWithScreenLock() {
-        guard isActive else {
-            sessionPausedForScreenLock = false
-            return
-        }
-        let shouldPause = screenLocked
-            && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
-        guard shouldPause != sessionPausedForScreenLock else { return }
-
-        if shouldPause {
-            sessionPausedForScreenLock = true
-            releaseAssertions()
-            if clamshellNeedsRestore { disableClamshell(synchronous: false) }
-            stopBatteryWatch()
-            stopMouseJiggleTimer()
-            return
-        }
-
-        sessionPausedForScreenLock = false
-        if let endDate, endDate <= Date() {
-            if !continueAutomaticallyAfterTimerIfNeeded() { deactivate(reason: .timer) }
-            return
-        }
-        if sessionTrigger == .automation, !automationConditionsHold(includingPowerDelay: true) {
-            deactivate(reason: .manual)
-            return
-        }
-        startBatteryWatch()
-        guard isActive, applyAssertions() else { return }
-        syncMouseJiggleTimer()
-        if clamshellPreferred { applyClamshellPreference() }
+        // Pause immediately. The next evaluation decides whether to resume
+        // before reacquiring assertions or enabling closed-lid mode.
+        guard isActive, !sessionPausedForScreenLock, screenLocked,
+              UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) else { return }
+        sessionPausedForScreenLock = true
+        releaseAssertions()
+        if clamshellNeedsRestore { disableClamshell(synchronous: false) }
+        stopBatteryWatch()
+        stopMouseJiggleTimer()
     }
 
     private func setScreenMonitoringEnabled(_ enabled: Bool) {
@@ -573,8 +636,20 @@ final class KeepAwakeManager: ObservableObject {
 
     private func evaluateAutomation() {
         guard recoveryCompleted, !isTerminating else { return }
+        let paused = screenLocked && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
+        let resuming = sessionPausedForScreenLock && !paused
+        if resuming {
+            sessionPausedForScreenLock = false
+            if let endDate, endDate <= Date() {
+                // The handoff already checks the rules and battery together.
+                if !continueAutomaticallyAfterTimerIfNeeded() { deactivate(reason: .timer) }
+                return
+            }
+        }
         let enabled = currentEnabledAutomationConditions()
-        let matches = currentMatchingAutomationConditions(enabled: enabled)
+        let powerEnabled = enabled.contains(.power)
+        let battery = powerEnabled || resuming ? batterySnapshot(powerEnabled: powerEnabled) : nil
+        let matches = currentMatchingAutomationConditions(enabled: enabled, battery: battery)
         let requireAll = automationRequiresAllConditions()
         let satisfied = KeepAwakeAutomationSupport.conditionsSatisfied(
             matching: matches, enabled: enabled, requireAll: requireAll)
@@ -591,14 +666,32 @@ final class KeepAwakeManager: ObservableObject {
 
         let available = AppFeature.keepAwake.isAvailable
         let automaticSessionActive = isActive && sessionTrigger == .automation
-        let effectiveMatches = available && automaticSessionActive
+        if !powerEnabled, sessionSawPower {
+            sessionSawPower = false
+            if powerDisconnectEvaluation != nil { clearPowerDisconnectGrace() }
+            activeAutomationConditions.remove(.power)
+        } else if isActive, matches.contains(.power) {
+            sessionSawPower = true
+        }
+        // An open-ended session that is not automatic (a manual one, or the
+        // one restored on relaunch) follows the Power rule too, grace included.
+        let followsPowerRule = KeepAwakeAutomationSupport.powerRuleFollowsSession(
+            sessionActive: isActive,
+            automatic: automaticSessionActive,
+            openEnded: endDate == nil,
+            sawPower: sessionSawPower,
+            powerRuleEnabled: powerEnabled)
+        let effectiveMatches = available && (automaticSessionActive || followsPowerRule)
             ? activeAutomationMatches(matches, enabled: enabled) : matches
-        if screenLocked,
-           UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) {
+        // Such a session ends only when the power itself is gone, so another
+        // enabled condition that is missing (All mode) cannot end it on AC.
+        let sessionEndsWithRules = automaticSessionActive
+            || (followsPowerRule && !effectiveMatches.contains(.power))
+        if paused {
             waitingForPower = false
             return
         }
-        if powerDisconnectEvaluation != nil, batteryProtectionPercent() != nil {
+        if resuming || powerDisconnectEvaluation != nil, batteryProtectionPercent(for: battery) != nil {
             deactivate(reason: .battery)
             return
         }
@@ -608,17 +701,23 @@ final class KeepAwakeManager: ObservableObject {
             enabledConditions: enabled,
             requireAll: requireAll,
             sessionActive: isActive,
-            automaticSessionActive: automaticSessionActive
+            automaticSessionActive: sessionEndsWithRules
         )
         switch action {
         case .none:
-            // An active automatic session survives unsatisfied real rules only
-            // when the power delay supplies the missing match.
-            if automaticSessionActive { waitingForPower = !satisfied }
+            // Another Any match can keep the session alive without the delay.
+            waitingForPower = powerDisconnectEvaluation != nil && !satisfied
+            if resuming {
+                startBatteryWatch(battery: battery)
+                guard isActive, applyAssertions(automationMatched: satisfied) else { return }
+                syncMouseJiggleTimer()
+                if clamshellPreferred { applyClamshellPreference() }
+            }
         case .activate:
-            guard automaticSessionAllowedByBatteryProtection() else { return }
+            let initialBattery = powerEnabled ? battery : batterySnapshot()
+            guard batteryProtectionPercent(for: initialBattery) == nil else { return }
             activeAutomationConditions = matches
-            activate(end: nil, trigger: .automation)
+            activate(end: nil, trigger: .automation, battery: initialBattery)
         case .deactivate:
             deactivate(reason: .manual)
         }
@@ -679,24 +778,34 @@ final class KeepAwakeManager: ObservableObject {
     /// mode. Every caller that used to read "any condition matches" has to ask
     /// this instead: under All, a session that stops being wanted still has a
     /// non-empty matching set.
-    private func automationConditionsHold(includingPowerDelay: Bool = false) -> Bool {
+    private func automationConditionsHold() -> Bool {
         let enabled = currentEnabledAutomationConditions()
-        let matches = currentMatchingAutomationConditions(enabled: enabled)
+        let battery = enabled.contains(.power) ? batterySnapshot(powerEnabled: true) : nil
+        let matches = currentMatchingAutomationConditions(enabled: enabled, battery: battery)
         return KeepAwakeAutomationSupport.conditionsSatisfied(
-            matching: includingPowerDelay ? activeAutomationMatches(matches, enabled: enabled) : matches,
+            matching: matches,
             enabled: enabled,
             requireAll: automationRequiresAllConditions())
     }
 
-    private func currentMatchingAutomationConditions(enabled: Set<KeepAwakeAutomationCondition>)
+    private func currentMatchingAutomationConditions(enabled: Set<KeepAwakeAutomationCondition>,
+                                                     battery: BatteryInfo?)
         -> Set<KeepAwakeAutomationCondition> {
         let powerEnabled = enabled.contains(.power)
-        let connectedToPower = powerEnabled && SystemInfo.batterySnapshot()?.isOnExternalPower == true
+        // A missing source or state is not an unplug or a reconnect. Keep the
+        // last confirmed state only for a running session or a suppressed rule.
+        if !powerEnabled || battery?.isOnBattery == true {
+            lastExternalPowerConnected = false
+        } else if battery?.isOnExternalPower == true {
+            lastExternalPowerConnected = true
+        } else if !automationSuppressedUntilConditionsClear && (!isActive || endDate != nil) {
+            lastExternalPowerConnected = false
+        }
 
         let externalDisplayEnabled = enabled.contains(.externalDisplay)
         let externalDisplayConnected: Bool
         if externalDisplayEnabled {
-            if let current = Self.hasExternalDisplay() {
+            if let current = system.externalDisplay() {
                 lastExternalDisplayConnected = current
             }
             externalDisplayConnected = lastExternalDisplayConnected ?? false
@@ -720,50 +829,30 @@ final class KeepAwakeManager: ObservableObject {
             externalDisplayEnabled: externalDisplayEnabled,
             externalDisplayConnected: externalDisplayConnected,
             powerEnabled: powerEnabled,
-            connectedToPower: connectedToPower,
+            connectedToPower: lastExternalPowerConnected,
             runningAppsEnabled: runningAppsEnabled,
             selectedAppsRunning: selectedAppsRunning
         )
     }
 
-    private static func hasExternalDisplay() -> Bool? {
-        var count: UInt32 = 0
-        guard CGGetOnlineDisplayList(0, nil, &count) == .success else { return nil }
-        guard count > 0 else { return false }
-
-        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        guard CGGetOnlineDisplayList(count, &displays, &count) == .success else { return nil }
-        let builtInFlags = displays.prefix(Int(count)).map { CGDisplayIsBuiltin($0) != 0 }
-        return KeepAwakeAutomationSupport.hasExternalDisplay(builtInFlags: builtInFlags)
-    }
-
-    private func automaticSessionAllowedByBatteryProtection() -> Bool {
-        let limit = Defaults.sanitizedBatteryLimit(
-            UserDefaults.standard.integer(forKey: DefaultsKey.batteryLimit)
-        )
-        guard limit > 0,
-              let battery = SystemInfo.batterySnapshot(),
-              battery.isOnBattery else { return true }
-        return battery.percent > limit
-    }
-
     private func continueAutomaticallyAfterTimerIfNeeded() -> Bool {
         guard sessionTrigger == .manual || sessionTrigger == .launch,
               AppFeature.keepAwake.isAvailable,
-              !automationSuppressedUntilConditionsClear,
-              automaticSessionAllowedByBatteryProtection() else { return false }
+              !automationSuppressedUntilConditionsClear else { return false }
         // The same full match the automation itself would need to start a
         // session: under All, a timed session must not be handed over on one
         // condition the automation would never have acted on.
         let enabled = currentEnabledAutomationConditions()
-        let matches = currentMatchingAutomationConditions(enabled: enabled)
+        let battery = batterySnapshot(powerEnabled: enabled.contains(.power))
+        guard batteryProtectionPercent(for: battery) == nil else { return false }
+        let matches = currentMatchingAutomationConditions(enabled: enabled, battery: battery)
         guard KeepAwakeAutomationSupport.conditionsSatisfied(
                 matching: matches,
                 enabled: enabled,
                 requireAll: automationRequiresAllConditions()) else { return false }
         activeAutomationConditions = matches
         // The timer has expired even if the automatic session cannot take over.
-        activate(end: nil, trigger: .automation, assertionFailureReason: .timer)
+        activate(end: nil, trigger: .automation, assertionFailureReason: .timer, battery: battery)
         return true
     }
 
@@ -781,13 +870,10 @@ final class KeepAwakeManager: ObservableObject {
 
     // MARK: - IOKit assertions
 
-    private func applyAssertions(orEndWith reason: EndReason = .manual) -> Bool {
+    private func applyAssertions(orEndWith reason: EndReason = .manual, automationMatched: Bool? = nil) -> Bool {
         if !hasSystemAssertion {
             var id = IOPMAssertionID(0)
-            let ok = IOPMAssertionCreateWithName("PreventUserIdleSystemSleep" as CFString,
-                                                 IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                                 "RyzenStatus: keep the Mac awake" as CFString,
-                                                 &id)
+            let ok = system.createAssertion("PreventUserIdleSystemSleep", "RyzenStatus: keep the Mac awake", &id)
             if ok == kIOReturnSuccess {
                 systemAssertion = id
                 hasSystemAssertion = true
@@ -799,14 +885,11 @@ final class KeepAwakeManager: ObservableObject {
             forKey: DefaultsKey.keepAwakeAllowDisplaySleep
         )
         if allowDisplaySleep, hasDisplayAssertion {
-            IOPMAssertionRelease(displayAssertion)
+            system.releaseAssertion(displayAssertion)
             hasDisplayAssertion = false
         } else if hasSystemAssertion, !allowDisplaySleep, !hasDisplayAssertion {
             var id = IOPMAssertionID(0)
-            let ok = IOPMAssertionCreateWithName("PreventUserIdleDisplaySleep" as CFString,
-                                                 IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                                 "RyzenStatus: keep the display on" as CFString,
-                                                 &id)
+            let ok = system.createAssertion("PreventUserIdleDisplaySleep", "RyzenStatus: keep the display on", &id)
             if ok == kIOReturnSuccess {
                 displayAssertion = id
                 hasDisplayAssertion = true
@@ -816,7 +899,8 @@ final class KeepAwakeManager: ObservableObject {
         }
         guard hasSystemAssertion, allowDisplaySleep || hasDisplayAssertion else {
             // Ending the session writes preferences and schedules another automation evaluation.
-            automationSuppressedUntilConditionsClear = automationConditionsHold()
+            // A second power reading here could undo suppression and retry immediately.
+            automationSuppressedUntilConditionsClear = automationMatched ?? automationConditionsHold()
             deactivate(reason: reason)
             return false
         }
@@ -825,11 +909,11 @@ final class KeepAwakeManager: ObservableObject {
 
     private func releaseAssertions() {
         if hasSystemAssertion {
-            IOPMAssertionRelease(systemAssertion)
+            system.releaseAssertion(systemAssertion)
             hasSystemAssertion = false
         }
         if hasDisplayAssertion {
-            IOPMAssertionRelease(displayAssertion)
+            system.releaseAssertion(displayAssertion)
             hasDisplayAssertion = false
         }
     }
@@ -864,7 +948,7 @@ final class KeepAwakeManager: ObservableObject {
         clamshellSetupFailed = false
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let configured = Sudoers.isConfigured()
+            let configured = self.system.closedLidStatus().configured
             DispatchQueue.main.async {
                 guard !self.isTerminating, self.clamshellSetupID == requestID else { return }
                 if configured {
@@ -915,7 +999,7 @@ final class KeepAwakeManager: ObservableObject {
         // Persist before submitting the write: quitting or crashing before
         // its reply must not leave an unrecorded system-wide sleep override.
         UserDefaults.standard.set(true, forKey: DefaultsKey.sleepDisabledFlag)
-        Sudoers.pmsetDisableSleep(true) { ok in
+        system.setSleepDisabled(true) { ok in
             DispatchQueue.main.async {
                 guard !self.isTerminating, self.clamshellOperationGeneration == generation else { return }
                 self.clamshellEnablePending = false
@@ -961,7 +1045,7 @@ final class KeepAwakeManager: ObservableObject {
             finishClamshellRestore(ok: ok, usedPasswordless: true,
                                   generation: generation, synchronous: true)
         } else {
-            Sudoers.pmsetDisableSleep(false) { ok in
+            system.setSleepDisabled(false) { ok in
                 DispatchQueue.main.async {
                     guard !self.isTerminating, self.clamshellOperationGeneration == generation else { return }
                     if ok {
@@ -1008,18 +1092,23 @@ final class KeepAwakeManager: ObservableObject {
     /// out. Request the sleep that closing the lid would have caused.
     /// `pmset` returns before powerd has handed the cleared flag to the
     /// kernel, which refuses sleep until it has, so a refusal is retried.
+    /// What the lid check reads arrives late in the same way: right after an
+    /// unplug, the lid policy, the power source or the display list can still
+    /// describe the session that just ended. A closed lid that may not sleep
+    /// yet is looked at again too, except on quit, which does not wait for it.
     private func sleepIfLidAlreadyClosed(attemptsLeft: Int = 10, synchronous: Bool = false,
                                           generation: Int? = nil) {
         let generation = generation ?? lidSleepGeneration
         guard generation == lidSleepGeneration else { return }
         lidSleepAttemptsRemaining = 0
         guard !isActive || sessionPausedForScreenLock, !clamshellActive else { return }
-        guard BrightnessService.lidClosed() == true, Self.lidSleepIsAllowed() else { return }
-        let rootDomain = IOPMFindPowerManagement(kIOMainPortDefault)
-        guard rootDomain != 0 else { return }
-        let result = IOPMSleepSystem(rootDomain)
-        IOServiceClose(rootDomain)
-        guard result != kIOReturnSuccess, attemptsLeft > 1 else { return }
+        guard system.lidClosed() == true else { return }
+        if system.lidSleepIsAllowed() {
+            guard let result = system.requestSleep(), result != kIOReturnSuccess else { return }
+        } else if synchronous {
+            return
+        }
+        guard attemptsLeft > 1 else { return }
         if synchronous {
             // The existing bounded retry must finish before quit returns.
             // Re-read the lid and external protections after every refusal.
@@ -1033,30 +1122,6 @@ final class KeepAwakeManager: ObservableObject {
                 self.sleepIfLidAlreadyClosed(attemptsLeft: attemptsLeft - 1, generation: generation)
             }
         }
-    }
-
-    private static func lidSleepIsAllowed() -> Bool {
-        let service = IOServiceGetMatchingService(kIOMainPortDefault,
-                                                  IOServiceMatching("IOPMrootDomain"))
-        guard service != 0 else { return false }
-        defer { IOObjectRelease(service) }
-        let allowsSleep = IORegistryEntryCreateCFProperty(
-            service, kAppleClamshellCausesSleepKey as CFString,
-            kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool
-        guard allowsSleep == true else { return false }
-
-        // The kernel does not republish its lid policy for every assertion
-        // change. Read live protections as well, especially display hot-plug.
-        var snapshot: Unmanaged<CFDictionary>?
-        let result = IOPMCopyAssertionsByProcess(&snapshot)
-        let values = snapshot?.takeRetainedValue()
-        guard result == kIOReturnSuccess,
-              let assertions = values as? [AnyHashable: [[String: Any]]]
-        else { return false }
-        return KeepAwakeAutomationSupport.lidSleepIsAllowed(
-            systemAllowsSleep: allowsSleep, externalDisplayConnected: hasExternalDisplay(),
-            connectedToPower: SystemInfo.batterySnapshot().map { !$0.isOnBattery },
-            assertions: assertions.values.flatMap { $0 })
     }
 
     /// If the app died unexpectedly while sleep was disabled, restores normal
@@ -1235,15 +1300,25 @@ final class KeepAwakeManager: ObservableObject {
 
     // MARK: - Battery protection
 
-    private func startBatteryWatch() {
+    private var batteryLimit: Int {
+        Defaults.sanitizedBatteryLimit(UserDefaults.standard.integer(forKey: DefaultsKey.batteryLimit))
+    }
+
+    private func batterySnapshot(powerEnabled: Bool = false) -> BatteryInfo? {
+        guard powerEnabled || batteryLimit > 0 else { return nil }
+        return system.battery()
+    }
+
+    private func startBatteryWatch(battery: BatteryInfo?) {
         stopBatteryWatch()
         let t = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
-            self?.checkBattery()
+            guard let self else { return }
+            self.checkBattery(battery: self.batterySnapshot())
         }
         t.tolerance = 5
         RunLoop.main.add(t, forMode: .common)
         batteryTimer = t
-        checkBattery()
+        checkBattery(battery: battery)
     }
 
     private func stopBatteryWatch() {
@@ -1251,17 +1326,21 @@ final class KeepAwakeManager: ObservableObject {
         batteryTimer = nil
     }
 
-    private func checkBattery() {
-        guard isActive, batteryProtectionPercent() != nil else { return }
+    private func checkBattery(battery: BatteryInfo?) {
+        guard isActive, batteryProtectionPercent(for: battery) != nil else { return }
         deactivate(reason: .battery)
     }
 
     /// The battery level while battery protection would end any session at
     /// once (on battery, at or below the limit); nil when a session can run.
     func batteryProtectionPercent() -> Int? {
-        let limit = Defaults.sanitizedBatteryLimit(UserDefaults.standard.integer(forKey: DefaultsKey.batteryLimit))
+        batteryProtectionPercent(for: batterySnapshot())
+    }
+
+    private func batteryProtectionPercent(for battery: BatteryInfo?) -> Int? {
+        let limit = batteryLimit
         guard limit > 0,
-              let battery = SystemInfo.batterySnapshot(),
+              let battery,
               battery.isOnBattery,
               battery.percent <= limit else { return nil }
         return battery.percent
