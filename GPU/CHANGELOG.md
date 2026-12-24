@@ -2,6 +2,14 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## GPU sensors 0.10.1
+
+An undervolt held together with a lower power limit no longer gets more power than that limit. The two behave differently over a sleep: the driver wakes up with its own limit and the undervolt still on the card, and nothing may be sent to it for the first seconds. So with 0.10.0 the undervolt could run at full power for about 5 s after a wake, longer if a call failed. Now both go back to stock before the Mac sleeps, in the moment macOS announces the sleep, and the program asks for them again after the wake as it always did. Every other hold works over a sleep as before.
+
+If the card refuses to take the undervolt back, the lower limit now stays with it. 0.10.0 put the full limit back all the same and then turned changes off, which was the wrong way round. A restart clears both, and `NotBack` names both. After a sleep, or if the driver starts its power management again, the kext sends that lower limit first, as soon as the card may be talked to.
+
+The rule behind it is one order in every path: the lower limit goes on before the undervolt and comes off only once the card was read back at stock. The card model used by the tests now watches that at every change, on two cards with different limits. It was not run on a card. An app that does not know 0.10.1 says the GPU package is out of date and leaves GPU control off; the readings go on.
+
 ## GPU sensors 0.10.0
 
 One program can now hold a power limit and a fan, clock or voltage change at the same time. Until 0.9.6 the second of the two got "busy", so anyone who keeps an undervolt all day could not move the power limit. The kext keeps one record of what is held, and whatever ends it (the program quits or dies, 30 s of silence, a sleep, the watchdog, a call that fails or reads back wrong) takes back all of it, a raised limit first and a lowered one last. `gpucontrol hold power 230 volt 1050 -- <command>` asks for both. The ranges are the same as before.

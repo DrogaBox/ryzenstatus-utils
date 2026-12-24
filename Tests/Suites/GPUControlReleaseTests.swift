@@ -17,16 +17,16 @@ enum GPUControlReleaseTests {
     private static func build(_ release: String) -> String { "REL-\(release)-2026-11-27" }
 
     private static func releases(_ suite: TestSuite) {
-        suite.expect(GPUControlCurveRules.checkedReleases == ["080", "081", "090", "093", "094", "095", "096", "0100"],
-                     "the checked releases are 080, 081, 090, 093, 094, 095, 096 and 0100")
+        suite.expect(GPUControlCurveRules.checkedReleases == ["080", "081", "090", "093", "094", "095", "096", "0100", "0101"],
+                     "the checked releases are 080, 081, 090, 093, 094, 095, 096, 0100 and 0101")
         suite.expect(!GPUControlCurveRules.checkedReleases.contains("091"),
                      "0.9.1 is not a checked release")
         suite.expect(!GPUControlCurveRules.checkedReleases.contains("092"),
                      "0.9.2 is not a checked release")
-        suite.expect(GPUControlCurveRules.shippedRelease == "0100",
-                     "the app says it ships GPUSensors 0.10.0")
+        suite.expect(GPUControlCurveRules.shippedRelease == "0101",
+                     "the app says it ships GPUSensors 0.10.1")
 
-        for release in ["090", "093", "094", "095", "096", "0100"] {
+        for release in ["090", "093", "094", "095", "096", "0100", "0101"] {
             suite.expect(GPUControlCurveRules.isChecked(build(release)),
                          "GPUSensors \(release) is a checked release")
             suite.expect(!GPUControlCurveRules.isOutdated(build(release)),
@@ -35,7 +35,7 @@ enum GPUControlReleaseTests {
     }
 
     private static func refused(_ suite: TestSuite) {
-        for release in ["091", "092", "097", "01.", "010", "0101", "01000"] {
+        for release in ["091", "092", "097", "01.", "010", "0102", "01000"] {
             suite.expect(!GPUControlCurveRules.isChecked(build(release)),
                          "GPUSensors \(release) is refused")
             suite.expect(GPUControlCurveRules.isOutdated(build(release)),
@@ -85,6 +85,8 @@ enum GPUControlReleaseTests {
         suite.expect(!input.kextOutdated, "the page says nothing about 0.9.6")
         input.kextVersion = build("0100")
         suite.expect(!input.kextOutdated, "the page says nothing about 0.10.0")
+        input.kextVersion = build("0101")
+        suite.expect(!input.kextOutdated, "the page says nothing about 0.10.1")
         input.kextVersion = build("090")
         suite.expect(!input.kextOutdated, "the page says nothing about 0.9.0")
         input.kextVersion = nil

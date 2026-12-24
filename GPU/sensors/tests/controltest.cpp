@@ -238,6 +238,24 @@ static void sleeping() {
     check(o.didWake() == 0,
           "nothing is sent after wake when nothing was changed");
   }
+  {  // 0.10.1: a sleep that was announced and took the hold
+    Owner o = changedAt(1000);
+    o.sleepNears(10000);
+    uint64_t id = o.release(7);
+    check(id != 0 && o.isReverting() && !o.isSleeping(),
+          "the way back runs before an announced sleep");
+    check(o.wouldChange(7, 10001) == Ask::Sleeping, "no change meanwhile");
+    o.reverted(id, 10010);
+    check(!o.isChanged() &&
+              o.change(7, 10000 + kSleepNearMs - 1) == Ask::Sleeping,
+          "nor once it is over");
+    Owner never = o;
+    check(never.change(7, 10000 + kSleepNearMs) == Ask::Ok,
+          "a sleep that never comes: after 30 s changes work again");
+    o.willSleep();
+    check(o.didWake() == 0 && o.change(7, 13000) == Ask::Ok,
+          "after the wake nothing goes back and changes work at once");
+  }
   {
     Owner o = changedAt(1000);
     check(o.didWake() == 0 && o.owner() == 7 && !o.isReverting(),
@@ -1947,6 +1965,8 @@ static void builds() {
   check(strcmp(name, "REL-096-2026-12-22") == 0, "0.9.6: Lilu's own name");
   buildName("0.10.0", "REL-01.-2026-12-23", name, sizeof(name));
   check(strcmp(name, "REL-0100-2026-12-23") == 0, "0.10.0: all its digits");
+  buildName("0.10.1", "REL-01.-2026-12-24", name, sizeof(name));
+  check(strcmp(name, "REL-0101-2026-12-24") == 0, "0.10.1: the same");
   buildName("0.10.0", "DBG-01.-2026-12-23", name, sizeof(name));
   check(strcmp(name, "DBG-0100-2026-12-23") == 0, "a debug build says so");
   char small[8];
@@ -1964,8 +1984,9 @@ static void held() {
         "a limit alone goes back");
   h.od8 = true;
   check(h.both() && nextBack(h, 240, 0) == kPartOd8 &&
-            nextBack(h, 240, kPartOd8) == kPartPower,
+            nextBack(h, 240, kPartOd8) == kPartNone,
         "a lower limit goes up only after OD8 is at stock");
+  check(h.od8UnderLower(240), "which must not go through a sleep");
   h.od8Back();
   check(!h.od8 && h.od8Bits == 0 && nextBack(h, 240, 0) == kPartPower,
         "OD8 struck: the limit is what is left");
@@ -1975,24 +1996,96 @@ static void held() {
             nextBack(h, 240, kPartPower) == kPartOd8,
         "a raised limit comes down first");
   h.watts = 230;
-  h.limitUnknown = true;
-  check(nextBack(h, 240, 0) == kPartPower,
-        "a limit nobody knows goes back first");
+  h.lowerLost(240);
+  check(h.unsureW == 240 && nextBack(h, 240, 0) == kPartLower &&
+            nextBack(h, 240, kPartLower) == kPartOd8,
+        "a lower limit that may be lost is sent again before OD8 goes back");
   h.powerBack();
   check(!h.power() && h.watts == 0 && nextBack(h, 240, 0) == kPartOd8 &&
             nextBack(h, 240, kPartOd8) == kPartNone,
         "the limit struck: OD8 is what is left");
+  h.limitUnsure(240);
+  check(nextBack(h, 240, 0) == kPartOd8,
+        "a lower limit that was asked and not confirmed: OD8 first");
+  h.limitUnsure(260);
+  h.limitUnsure(240);
+  check(h.unsureW == 260 && nextBack(h, 240, 0) == kPartPower,
+        "a raised one that was not confirmed comes down first");
   h = Held{};
-  h.limitUnknown = true;
+  h.unsureW = 240;
   check(h.power() && h.any(), "an unknown limit counts as held");
   check(kFlagBoth == 4096 && kChannelVersion == 2,
         "both together: a new flag, the same channel version");
+}
+
+// 0.10.1: the way back of every record, on cards with any start-up limit the
+// kext believes, with each call taken, refused, or refused after it reached the
+// card. `most` is the highest limit the card may have. Never more than was held
+// while an OD8 state may be there; and when nothing fails, all is at stock.
+static void neverAbove() {
+  uint64_t ways = 0, left = 0, above = 0, endless = 0;
+  for (uint32_t boot = kAnyMinBootW; boot <= kAnyMaxBootW; boot++) {
+    const uint32_t down = boot * 9 / 10, up = boot * 11 / 10;
+    const uint32_t limits[] = {0, down, up}, unsures[] = {0, boot, up};
+    for (uint32_t watts : limits)
+      for (uint32_t unsure : unsures)
+        for (int od8 = 0; od8 < 2; od8++)
+          for (uint32_t answers = 0; answers < 3 * 3 * 3 * 3 * 3; answers++) {
+            Held h;
+            h.watts = watts;
+            h.unsureW = unsure;
+            h.od8 = od8 != 0;
+            uint32_t most = watts != 0 ? watts : boot;
+            const uint32_t held = most;
+            if (unsure > most) most = unsure;
+            uint32_t skip = 0, rest = answers, steps = 0;
+            for (;; steps++) {
+              Part p = nextBack(h, boot, skip);
+              if (p == kPartNone || steps > 8) break;
+              const uint32_t answer = rest % 3;
+              rest /= 3;
+              if (p == kPartOd8) {
+                if (answer == 0) h.od8Back();
+                if (answer == 2) {  // the call may cost a lower limit
+                  h.lowerLost(boot);
+                  if (h.unsureW > most) most = h.unsureW;
+                }
+              } else {
+                uint32_t w = p == kPartLower ? h.watts : boot;
+                if (h.od8 && w > held) above++;
+                if (h.od8 && w > most) above++;
+                if (answer == 0) {
+                  most = w;
+                  if (p == kPartPower) h.powerBack();
+                  if (p == kPartLower) h.unsureW = 0;
+                }
+              }
+              if (answer != 0) {
+                skip |= p;
+                if (p == kPartOd8) skip &= ~uint32_t(kPartLower);
+              }
+            }
+            ways++;
+            if (steps > 8) endless++;
+            // A lower limit the record is sure of is the one the card has.
+            if (h.od8 && h.lower(boot) && h.unsureW == 0 && most > held)
+              above++;
+            if (answers == 0 && (h.any() || most != boot)) left++;
+          }
+  }
+  char text[96];
+  snprintf(text, sizeof(text), "%llu ways back, 80 to 360 W: never above",
+           ways);
+  check(above == 0 && ways > 1000000, text);
+  check(endless == 0, "each ends within 8 calls");
+  check(left == 0, "all is at stock when nothing fails");
 }
 
 int main() {
   card();
   builds();
   held();
+  neverAbove();
   cardWindows();
   profiles();
   power();

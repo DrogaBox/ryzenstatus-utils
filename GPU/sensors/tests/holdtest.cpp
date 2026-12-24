@@ -72,10 +72,26 @@ struct Client {
   uint64_t id{GPUControl::openClient()};
   uint32_t closed{0};
   Reply set(uint32_t w) {
-    return say("set", w, GPUControl::set(id, w, 0, &closed));
+    bool mine = asks(w);
+    return took(w, mine, say("set", w, GPUControl::set(id, w, 0, &closed)));
   }
   Reply raise(uint32_t w) {
-    return say("raise", w, GPUControl::set(id, w, kSetWantRaise, &closed));
+    bool mine = asks(w);
+    return took(
+        w, mine,
+        say("raise", w, GPUControl::set(id, w, kSetWantRaise, &closed)));
+  }
+  // The card's own watch learns what may be held from the programs alone. A
+  // limit counts from the moment its owner asks for it; the start-up one from
+  // anybody else only means that it wants nothing.
+  bool asks(uint32_t w) {
+    bool mine = w != card.tableW || status().flag(kFlagMine);
+    if (mine) card.askLimit(w);
+    return mine;
+  }
+  Reply took(uint32_t w, bool mine, Reply r) {
+    if (mine) card.tookLimit(r, w);
+    return r;
   }
   Reply od8(const Od8Want& w) {
     uint64_t in[kOd8WireCount] = {kChannelVersion};
@@ -151,8 +167,32 @@ void backAtStock(const std::string& when) {
             notBack() == 0,
         when + ": the kext does not say stock");
 }
+// The time the driver itself may leave an OD8 state above its limit: when the
+// OD8 call drops the limit, until the kext's next two calls; when it starts its
+// power management again without a word, until it may be called again.
+constexpr uint64_t kUploadMs = 10;
+constexpr uint64_t kDriverStartMs = 400 + kWakeReadyMarginMs;
+// The same after a wake, for what could not go back before the sleep.
+constexpr uint64_t kWakeMs = 500 + kWakeReadyMarginMs;
+uint64_t longestAbove() {
+  uint64_t most = 0;
+  for (auto& a : card.above) most = std::max(most, a.ms());
+  return most;
+}
 void noRuleBroken() {
   for (auto& b : card.broken) check(false, b);
+  for (auto& a : card.above) {
+    std::string what = std::to_string(a.watts) + " W, held with " +
+                       std::to_string(a.heldW) + " W: " + a.why;
+    check(a.toMs != ~0ULL, "at the end: " + what);
+    // With a call that fails the driver's own limit can be there for a while.
+    if (card.faults != 0) continue;
+    // Nothing failed: never more power than was held, not even for a moment.
+    uint64_t may = card.od8KeptInRestart ? kDriverStartMs
+                   : card.dropsLimit     ? kUploadMs
+                                         : 0;
+    check(a.ms() <= may, "for " + std::to_string(a.ms()) + " ms " + what);
+  }
 }
 
 // The Mac has started: the kext, the driver, the framebuffer's first read, the
@@ -172,7 +212,7 @@ void start() {
   card.calls.clear();
 }
 // Both kinds held by `c`, the undervolt first.
-void holdBoth(Client& c, uint32_t watts = 230) {
+void holdBoth(Client& c, uint32_t watts = card.model->lowW) {
   check(c.od8(undervolt()) == Reply::Ok, "the undervolt is taken");
   wait(kGap);
   Reply r = watts > card.tableW ? c.raise(watts) : c.set(watts);
@@ -444,10 +484,10 @@ struct Rules {
   void say(char word) {
     switch (word) {
       case 'P':
-        watts = 230;
+        watts = card.model->lowW;
         break;
       case 'R':
-        watts = 260;
+        watts = card.model->highW;
         break;
       case 'U':
         volt = 1000;
@@ -474,7 +514,7 @@ struct Rules {
   // The card and the status are as the rules say.
   bool hold(const Client& c) const {
     Status st = c.status();
-    return card.limitW == (watts != 0 ? watts : 240) &&
+    return card.limitW == (watts != 0 ? watts : card.tableW) &&
            card.cur[kOd8GfxVolt] == (volt != 0 ? volt : 1075) &&
            st.heldW() == card.limitW && (st.od8() != 0) == (volt != 0);
   }
@@ -482,15 +522,15 @@ struct Rules {
 Reply sayTo(Client& c, char word) {
   switch (word) {
     case 'P':
-      return c.set(230);
+      return c.set(card.model->lowW);
     case 'R':
-      return c.raise(260);
+      return c.raise(card.model->highW);
     case 'U':
       return c.od8(undervolt());
     case 'V':
       return c.od8(onlyVolt());
     case 'p':
-      return c.set(240);
+      return c.set(card.tableW);
     case 'u':
       return c.od8(Od8Want{});
     default:
@@ -542,6 +582,26 @@ void orders() {
       });
 }
 
+std::string faultName(Fault f) {
+  switch (f) {
+    case Fault::Busy:
+      return "busy";
+    case Fault::NoData:
+      return "no data";
+    case Fault::Refused:
+      return "refused";
+    case Fault::Ignored:
+      return "ignored";
+    case Fault::Wrong:
+      return "another value";
+    case Fault::Hang:
+      return "6 s long";
+    default:
+      return "none";
+  }
+}
+constexpr uint32_t kAlways = ~0U;
+
 // What goes back first: never the wrong pair on the card on the way.
 void order() {
   add("order: a lowered limit goes up only once OD8 is at stock", [] {
@@ -568,29 +628,315 @@ void order() {
               !isLimit(w[1]) && w[1].stock && w[1].limitBefore == 240,
           "240 W, then OD8 stock");
   });
-  for (uint32_t watts : {230u, 260u})
-    for (bool lost : {false, true})
-      add("sleep with both held (" + std::to_string(watts) + " W, OD8 " +
-              (lost ? "lost" : "kept") + " by the card): both go back once",
+  // A raised limit: the sleep takes it, so the OD8 state wakes up with less
+  // power than it had. Both go back after the wake, as always.
+  for (bool lost : {false, true})
+    for (bool announced : {false, true})
+      add(std::string("sleep with both held, a raised limit (OD8 ") +
+              (lost ? "lost" : "kept") + " by the card" +
+              (announced ? ", announced" : "") + "): both go back once",
           [=] {
             start();
             card.od8LostInSleep = lost;
+            card.announced = announced;
             Client c;
-            holdBoth(c, watts);
+            holdBoth(c, 260);
             size_t from = card.calls.size();
             card.sleepAndWake(3600000);
             check(writes(from).empty(), "nothing is sent before the margin");
             wait(4000);
             backAtStock("after the wake");
             auto w = writes(from);
-            check(w.size() == 2 && isLimit(w[0]) != isLimit(w[1]),
-                  "one call for each");
+            check(w.size() == 2 && isLimit(w[0]) && !isLimit(w[1]),
+                  "one call for each, the limit first");
             check(!c.status().flag(kFlagOwned) && c.alive() == Reply::NotOwner,
                   "the program has to ask again");
             wait(kGap);
-            holdBoth(c, watts);
-            check(holdsBoth(c, watts), "and gets both again");
+            holdBoth(c, 260);
+            check(holdsBoth(c, 260), "and gets both again");
           });
+}
+
+// 0.10.1: an OD8 state never has more power than was held with it. The card's
+// model watches that at every change, in every check of this file; the ones
+// here go through what used to break it.
+Fault od8Fails(const Card::Call& c) {
+  return c.escape == kEscapeOd8Set ? Fault::Refused : Fault::None;
+}
+std::string watts(uint32_t w) { return std::to_string(w) + " W"; }
+void neverAbove() {
+  for (const CardModel* model : {&kOwnersCard, &kOtherCard}) {
+    std::string on = std::string(", ") + model->name + " with " +
+                     watts(model->tableW) + ", " + watts(model->lowW) + " held";
+    auto begin = [=] {
+      card.model = model;
+      start();
+    };
+    for (bool announced : {false, true})
+      for (bool lost : {false, true})
+        add(std::string("a sleep ") +
+                (announced ? "that was announced" : "without a word") +
+                ": both are back before it" + on +
+                (lost ? ", OD8 lost by the card" : ""),
+            [=] {
+              begin();
+              card.od8LostInSleep = lost;
+              card.announced = announced;
+              Client c;
+              holdBoth(c);
+              for (int again = 0; again < 3; again++) {
+                size_t from = card.calls.size();
+                uint64_t before = ms();
+                card.sleepAndWake(3600000);
+                auto w = writes(from);
+                check(!w.empty() && !isLimit(w[0]) && w[0].stock &&
+                          w[0].atMs - before < 100,
+                      "OD8 went back before the sleep");
+                // Without a word there may be no time left for the limit.
+                if (announced) check(w.size() == 2, "and the limit too");
+                wait(4000);
+                backAtStock("after the wake");
+                w = writes(from);
+                check(
+                    w.size() == 2 && isLimit(w[1]) && w[1].watts == card.tableW,
+                    "one call for each, the limit last");
+                check(c.alive() == Reply::NotOwner,
+                      "the program has to ask again");
+                wait(kGap);
+                holdBoth(c);
+                check(holdsBoth(c, model->lowW), "and gets both again");
+              }
+              check(card.above.empty(), "never above the held limit");
+            });
+    // The card does not take the stock state in time: then the wake finds the
+    // OD8 state with the driver's own limit, and the lower one goes out first,
+    // as soon as anything may be sent.
+    for (bool announced : {false, true})
+      for (uint32_t times : {1u, 2u, 4u, kAlways})
+        add("OD8 does not go back before a sleep" +
+                std::string(announced ? " that was announced, " : ", ") +
+                (times == kAlways ? "never"
+                                  : std::to_string(times) + " times") +
+                on,
+            [=] {
+              begin();
+              card.announced = announced;
+              Client c;
+              holdBoth(c);
+              auto left = std::make_shared<uint32_t>(times);
+              card.fault = [left](const Card::Call& k) {
+                if (*left == 0 || od8Fails(k) == Fault::None)
+                  return Fault::None;
+                if (*left != kAlways) --*left;
+                return Fault::Refused;
+              };
+              card.sleepAndWake(60000);
+              size_t from = card.calls.size();
+              bool there = !card.od8Stock();
+              wait(60000);
+              if (there) {
+                auto w = writes(from);
+                check(!w.empty() && isLimit(w[0]) && w[0].watts == model->lowW,
+                      "after the wake the lower limit goes first");
+                check(longestAbove() <= kWakeMs,
+                      "as soon as it may: " + std::to_string(longestAbove()) +
+                          " ms");
+              }
+              if (times == kAlways) {
+                check(card.limitW == model->lowW, "the lower limit stays");
+                check(notBack() == (kPartPower | kPartOd8),
+                      "and the kext says that both are left");
+              } else {
+                backAtStock("at the end");
+              }
+            });
+    // The card never takes the stock state: the lower limit stays under it for
+    // good, also after the next sleep, until the card takes it after all.
+    add("OD8 never goes back: the lower limit stays" + on, [=] {
+      begin();
+      Client c;
+      holdBoth(c);
+      card.fault = od8Fails;
+      c.close();
+      wait(60000);
+      auto stays = [&](const std::string& when) {
+        Status s = c.status();
+        check(card.limitW == model->lowW && s.heldW() == model->lowW,
+              when + ": the lower limit is still there");
+        check(s.flag(kFlagOff) && s.off() == WriteOff::RevertFailed &&
+                  s.flag(kFlagChanged) && notBack() == (kPartPower | kPartOd8),
+              when + ": writing is off, and both are what is left");
+        size_t calls = card.calls.size();
+        wait(600000);
+        check(card.calls.size() == calls, when + ": nothing more is sent");
+      };
+      stays("the way back failed");
+      check(card.above.empty(), "never above the held limit");
+      for (int i = 0; i < 3; i++) {
+        size_t from = card.calls.size();
+        card.announced = i == 1;
+        card.sleepAndWake(60000);
+        wait(10000);
+        auto w = writes(from);
+        check(!w.empty() && isLimit(w[0]) && w[0].watts == model->lowW,
+              "after a wake the lower limit goes first");
+        check(longestAbove() <= kWakeMs, "as soon as it may");
+        stays("after a sleep");
+      }
+      card.fault = nullptr;
+      card.sleepAndWake(60000);
+      wait(10000);
+      backAtStock("once the card takes it");
+      check(c.status().flag(kFlagOff), "writing stays off");
+    });
+    add("power off while OD8 does not go back: the lower limit stays" + on,
+        [=] {
+          begin();
+          Client c;
+          holdBoth(c);
+          card.fault = od8Fails;
+          sim::systemMessage(kIOMessageSystemWillPowerOff);
+          check(card.limitW == model->lowW, "the lower limit is still there");
+          card.stopping = true;
+          wait(20000);
+        });
+    // The other ways to lose the limit under an OD8 state.
+    for (bool same : {true, false})
+      add(std::string("the driver starts again, OD8 stays, ") +
+              (same ? "the same" : "a new") + " object" + on,
+          [=] {
+            begin();
+            card.od8KeptInRestart = true;
+            Client c;
+            holdBoth(c);
+            size_t from = card.calls.size();
+            card.restartDriver(same);
+            wait(10000);
+            auto w = writes(from);
+            check(w.size() == 3 && isLimit(w[0]) && w[0].watts == model->lowW &&
+                      !isLimit(w[1]) && w[1].stock && isLimit(w[2]) &&
+                      w[2].watts == card.tableW && w[2].od8StockBefore,
+                  "the lower limit, OD8 stock, the start-up limit");
+            backAtStock("at the end");
+          });
+    for (Fault f : {Fault::Refused, Fault::Ignored, Fault::Wrong, Fault::Busy})
+      add("the OD8 call drops the limit and does not take: " + faultName(f) +
+              on,
+          [=] {
+            begin();
+            card.uploadDropsLimit = true;
+            Client c;
+            holdBoth(c);
+            card.fault = [f](const Card::Call& k) {
+              return k.escape == kEscapeOd8Set ? f : Fault::None;
+            };
+            c.release();
+            wait(60000);
+            check(card.limitW == model->lowW && !card.od8Stock(),
+                  "the lower limit is there again");
+            check(longestAbove() <= kUploadMs,
+                  "right after each call: " + std::to_string(longestAbove()) +
+                      " ms");
+          });
+    // Asked for by the program: allowed, and the way back then knows it.
+    add("the program itself asks for the start-up limit under an OD8 state" +
+            on,
+        [=] {
+          begin();
+          Client c;
+          holdBoth(c);
+          check(c.set(card.tableW) == Reply::Ok, "taken");
+          size_t from = card.calls.size();
+          card.sleepAndWake(60000);
+          wait(5000);
+          auto w = writes(from);
+          check(w.size() == 1 && w[0].stock && w[0].atMs > ms() - 6000,
+                "one kind alone goes back after the wake, as always");
+          backAtStock("at the end");
+        });
+  }
+  add("a sleep is announced: what programs hear until it comes", [] {
+    start();
+    Client c, other;
+    holdBoth(c);
+    sim::systemMessage(kIOMessageSystemWillSleep);
+    sim::sleepMs(10);
+    backAtStock("once it was announced");
+    check(c.alive() == Reply::NotOwner, "the hold is gone");
+    Status s = c.status();
+    check(s.flag(kFlagSleeping) && !s.flag(kFlagOff) && s.flag(kFlagArmed),
+          "the Mac is going to sleep, that is why");
+    wait(kGap);
+    check(c.set(230) == Reply::Sleeping &&
+              c.od8(undervolt()) == Reply::Sleeping &&
+              other.set(230) == Reply::Sleeping,
+          "nothing is taken until then");
+    check(c.release() == Reply::Ok, "giving back is always fine");
+    card.sleepAndWake(60000);
+    wait(6000);
+    check(!c.status().flag(kFlagSleeping), "after the wake");
+    holdBoth(c);
+    check(holdsBoth(c, 230), "both are taken again");
+  });
+  add("a sleep is announced and never comes: taken again after 30 s", [] {
+    start();
+    Client c;
+    holdBoth(c);
+    sim::systemMessage(kIOMessageSystemWillSleep);
+    wait(kSleepNearMs - 1000);
+    check(c.status().flag(kFlagSleeping), "not yet");
+    wait(1100);
+    check(!c.status().flag(kFlagSleeping), "now");
+    holdBoth(c);
+    check(holdsBoth(c, 230), "both are taken again");
+  });
+  for (const char* words : {"", "P", "R", "U", "UR"})
+    add(std::string("a sleep is announced: no time and no call, held: ") +
+            (*words != 0 ? words : "nothing"),
+        [=] {
+          start();
+          Client c;
+          Rules rules;
+          for (const char* w = words; *w != 0; w++) {
+            sayTo(c, *w);
+            rules.say(*w);
+            wait(kGap);
+          }
+          size_t calls = card.calls.size();
+          uint64_t before = ms();
+          sim::systemMessage(kIOMessageSystemWillSleep);
+          check(ms() == before && card.calls.size() == calls, "nothing");
+          sim::sleepMs(1000);
+          check(card.calls.size() == calls && rules.hold(c), "still held");
+        });
+  // A card that does not answer holds the sleep up for as long as the header
+  // says, and no longer.
+  for (bool announced : {false, true})
+    add(std::string("a sleep with a card that hangs waits so long at most") +
+            (announced ? ", announced" : ""),
+        [=] {
+          start();
+          Client c;
+          holdBoth(c);
+          card.fault = [](const Card::Call&) { return Fault::Hang; };
+          uint64_t before = ms();
+          if (announced) {
+            sim::systemMessage(kIOMessageSystemWillSleep);
+            check(ms() - before <= kPowerOffWaitMs + 20, "announced: 1 s");
+            before = ms();
+          }
+          uint64_t slept = 0;
+          auto* t = sim::spawn("sleep", [&] {
+            reinterpret_cast<uint64_t (*)(void*)>(
+                sim::entryPoint(kSleepSymbol))(card.object);
+            slept = ms() - before;
+          });
+          sim::join(t);
+          check(slept <= kPowerOffWaitMs + kSleepWaitMs + 50,
+                "at the driver's sleep: 4 s, took " + std::to_string(slept));
+          card.stopping = true;
+          card.broken.clear();  // the hung call ends inside the sleep
+        });
 }
 
 // An event right after every single step of the kext, while a program takes
@@ -606,6 +952,28 @@ const std::vector<Event>& events() {
       {"the program dies", [](Client& c) { c.close(); }, Then::Open},
       {"the program gives up", [](Client& c) { c.release(); }, Then::Open},
       {"a sleep", [](Client&) { card.sleepAndWake(60000); }, Then::Open},
+      {"a sleep that was announced",
+       [](Client&) {
+         card.announced = true;
+         card.sleepAndWake(60000);
+       },
+       Then::Open},
+      {"a sleep announced just before",
+       [](Client&) {
+         card.announced = true;
+         card.announcedMs = 1;
+         card.sleepAndWake(60000);
+       },
+       Then::Open},
+      {"a sleep is announced and never comes",
+       [](Client&) { sim::systemMessage(kIOMessageSystemWillSleep); },
+       Then::Open},
+      {"the driver starts again and OD8 stays",
+       [](Client&) {
+         card.od8KeptInRestart = true;
+         card.restartDriver(true);
+       },
+       Then::Open},
       {"two sleeps in a row",
        [](Client&) {
          card.sleepAndWake(1000);
@@ -680,26 +1048,7 @@ void anyMoment(const std::string& name, const std::string& words) {
           });
 }
 
-std::string faultName(Fault f) {
-  switch (f) {
-    case Fault::Busy:
-      return "busy";
-    case Fault::NoData:
-      return "no data";
-    case Fault::Refused:
-      return "refused";
-    case Fault::Ignored:
-      return "ignored";
-    case Fault::Wrong:
-      return "another value";
-    case Fault::Hang:
-      return "6 s long";
-    default:
-      return "none";
-  }
-}
 // The next `times` calls of `escape` fail.
-constexpr uint32_t kAlways = ~0U;
 std::function<Fault(const Card::Call&)> failing(uint32_t escape, Fault f,
                                                 uint32_t times) {
   auto left = std::make_shared<uint32_t>(times);
@@ -840,11 +1189,14 @@ void faults() {
         c.close();
         wait(60000);
         Status s = c.status();
-        check(card.limitW == 240 && s.heldW() == 240,
-              "the start-up limit is back all the same");
+        // A raised limit comes down all the same; a lower one stays (0.10.1).
+        bool lower = watts < 240;
+        check(card.limitW == (lower ? watts : 240) && s.heldW() == card.limitW,
+              "the limit is the start-up one, or the lower one");
         check(s.flag(kFlagOff) && s.off() == WriteOff::RevertFailed &&
-                  s.flag(kFlagChanged) && notBack() == kPartOd8,
-              "writing is off, for that reason, and OD8 is what is left");
+                  s.flag(kFlagChanged) &&
+                  notBack() == (lower ? kPartPower | kPartOd8 : +kPartOd8),
+              "writing is off, for that reason, and says what is left");
         size_t calls = card.calls.size();
         wait(600000);
         check(card.calls.size() == calls, "nothing more is sent");
@@ -1108,8 +1460,9 @@ void twoPrograms() {
 // Anything, in any order, with fixed seeds: three programs, sleeps, calls that
 // fail now and then. Whenever it is quiet, the kext and the card agree.
 void randomised() {
-  for (uint64_t seed = 1; seed <= 400; seed++)
+  for (uint64_t seed = 1; seed <= 800; seed++)
     add("random run, seed " + std::to_string(seed), [=] {
+      if (seed > 400) card.model = &kOtherCard;
       start();
       sim::shuffle(seed);
       uint64_t x = seed * 0x9e3779b97f4a7c15ULL;
@@ -1121,6 +1474,7 @@ void randomised() {
       };
       card.uploadDropsLimit = dice(2) != 0;
       card.od8LostInSleep = dice(2) != 0;
+      card.announced = seed % 3 == 0;
       uint64_t bad = seed % 4 == 0 ? 0 : 25 * (seed % 4);
       // Never more than 3 in 4 s: a way back has at least 4 tries.
       std::vector<uint64_t> last(3, 0);
@@ -1253,13 +1607,19 @@ void olderPrograms() {
   check(!c->status().flag(kFlagOff), "writing is still open");
 }
 void compatible() {
-  add("one kind at a time: the same answers, texts and calls as 0.9.6", [] {
-    olderPrograms();
-    char text[80];
-    snprintf(text, sizeof(text), "the sum is 0x%llx, 0.9.6 gives 0x%llx", gSum,
-             kSum096);
-    check(gSum == kSum096, text);
-  });
+  for (bool announced : {false, true})
+    add(std::string("one kind at a time: the same answers, texts and calls as "
+                    "0.9.6") +
+            (announced ? ", its sleeps announced" : ""),
+        [=] {
+          card.announced = announced;
+          card.announcedMs = 0;
+          olderPrograms();
+          char text[80];
+          snprintf(text, sizeof(text), "the sum is 0x%llx, 0.9.6 gives 0x%llx",
+                   gSum, kSum096);
+          check(gSum == kSum096, text);
+        });
 }
 
 // What it costs: the worker sleeps until it is signalled when nothing is
@@ -1355,6 +1715,7 @@ int main(int argc, char** argv) {
   both();
   orders();
   order();
+  neverAbove();
   for (const char* words : {"P", "R", "UV"}) anyMoment("one kind", words);
   for (const char* words : {"UPV", "URV"}) anyMoment("both", words);
   alone();
