@@ -138,13 +138,15 @@ enum IslandPanelTests {
         suite.expect(rules.nextStreak(2, value: 85, trigger: thermal.trigger, release: thermal.release) == 2,
                      "85 °C does not count toward a 90 °C limit")
         let power = rules.powerMarks(marksDefaults)
-        suite.expect(power.trigger == 150 && power.release == 140, "the island's PPT mark is the Monitor CPU power limit")
+        suite.expect(power.trigger == 150 && power.release == 140, "the island's high-power mark is the Monitor CPU power limit")
         marksDefaults.set(0, forKey: DefaultsKey.monitorAlertCPUTemperatureThreshold)
         suite.expect(rules.thermalMarks(marksDefaults).trigger == 90, "an unset temperature limit falls back to 90 °C")
         let now = Date(timeIntervalSinceReferenceDate: 1000)
         suite.expect(rules.cooledDown(nil, now: now, cooldown: 35), "the first alert is always allowed")
         suite.expect(!rules.cooledDown(now.addingTimeInterval(-10), now: now, cooldown: 35), "a recent alert holds the next")
         suite.expect(rules.cooledDown(now.addingTimeInterval(-35), now: now, cooldown: 35), "the cooldown ends")
+        powerAlerts(suite)
+        heatAlerts(suite)
         // Feeds `readings` (rpm, driven) one second apart and says whether the fan stalls at the end.
         func stallsAfter(_ readings: [(UInt64, Bool)]) -> Bool {
             var track = rules.FanTrack()
@@ -180,6 +182,91 @@ enum IslandPanelTests {
         suite.expect(section(of: notch, from: "private func tearDownPresentation()", to: "\n    }\n")
             .contains("NotchHardwareAlertService.shared.stop()"),
                      "alerts stop with the island's presentation, as on the lock screen")
+    }
+
+    /// Which notices `readings` (watts, the limit read with them) bring, one
+    /// second apart and all taken by the island, with the mark at 120 W.
+    private static func powerNotices(_ readings: [(Double, Double?)], mark: Double = 120)
+        -> [NotchHardwareAlertSupport.PowerLevel] {
+        let rules = NotchHardwareAlertSupport.self
+        var track = rules.PowerTrack()
+        var limit: Double?
+        var at = Date(timeIntervalSinceReferenceDate: 1000)
+        var said: [NotchHardwareAlertSupport.PowerLevel] = []
+        for (watts, read) in readings {
+            at = at.addingTimeInterval(1)
+            limit = rules.knownLimit(read: read, last: limit)
+            track = rules.track(track, power: watts, marks: (mark, mark - 10), limit: limit, now: at)
+            if let level = track.due {
+                said.append(level)
+                track.spoke(level)
+            }
+        }
+        return said
+    }
+
+    private static func powerAlerts(_ suite: TestSuite) {
+        let rules = NotchHardwareAlertSupport.self
+        func hold(_ watts: Double, of limit: Double?, _ count: Int) -> [(Double, Double?)] {
+            Array(repeating: (watts, limit), count: count)
+        }
+        let quiet = Int(rules.quietAfter)
+        suite.expect(powerNotices(hold(125, of: 142, 600)) == [.high], "125 W of 142 W is high power, once, never the limit")
+        suite.expect(powerNotices(hold(140, of: 142, 600)) == [.atLimit], "140 W of 142 W is at the limit, once")
+        suite.expect(powerNotices(hold(140, of: 142, 2) + hold(100, of: 142, 5)).isEmpty, "two readings are not enough")
+        suite.expect(powerNotices([(140, 142), (140, 142), (130, 142), (140, 142), (140, 142)]) == [.high],
+                     "readings at the limit count only in a row")
+        suite.expect(powerNotices(hold(140, of: nil, 600)) == [.high], "with the limit unknown it is only high power")
+        suite.expect(powerNotices(hold(110, of: nil, 600)).isEmpty, "below the mark with the limit unknown says nothing")
+        suite.expect(powerNotices(hold(88, of: 88, 600)) == [.atLimit], "a limit under the mark still speaks, once")
+        suite.expect(powerNotices(hold(80, of: 88, 600)).isEmpty, "below both the limit and the mark says nothing")
+        suite.expect(powerNotices(hold(125, of: 142, 60) + hold(141, of: 142, 60) + hold(125, of: 142, 60)
+                                  + hold(141, of: 142, 60)) == [.high, .atLimit],
+                     "reaching the limit speaks once more, and going back does not")
+        suite.expect(powerNotices([(125, 142), (125, 142)] + hold(141, of: 142, 60)) == [.atLimit],
+                     "a quick rise to the limit speaks once")
+        suite.expect(powerNotices(hold(125, of: 200, 60) + hold(125, of: 128, 60)) == [.high, .atLimit],
+                     "a limit lowered while running counts at once")
+        suite.expect(powerNotices(hold(141, of: 142, 2) + hold(141, of: 200, 60)) == [.high],
+                     "a limit raised while running is no longer reached")
+        suite.expect(powerNotices([(50, 142)] + hold(140, of: nil, 60)) == [.atLimit], "the last limit read is kept")
+        suite.expect(powerNotices((0..<900).map { ($0 % 20 < 10 ? 123 : 105, 142) }) == [.high],
+                     "power hovering around the mark speaks once")
+        suite.expect(powerNotices(hold(125, of: 142, 60) + hold(60, of: 142, quiet - 10) + hold(125, of: 142, 60)) == [.high],
+                     "a pause in a long build is the same stretch")
+        suite.expect(powerNotices(hold(125, of: 142, 60) + hold(60, of: 142, quiet + 1) + hold(125, of: 142, 60))
+                     == [.high, .high], "after a long calm a new stretch speaks again")
+        suite.expect(rules.knownLimit(read: 0, last: nil) == nil && rules.knownLimit(read: .nan, last: 142) == 142,
+                     "a limit of zero or no number is not a limit")
+        let english = FeatureStrings.notchIslandExtras(.enUS)
+        suite.expect(english.powerDetail(.atLimit, watts: 139.6, limit: 142) == "140 of 142 W"
+                     && english.powerDetail(.high, watts: 125.2, limit: 142) == "125 W",
+                     "the limit notice shows both numbers, the other one the power")
+    }
+
+    private static func heatAlerts(_ suite: TestSuite) {
+        let rules = NotchHardwareAlertSupport.self
+        func notices(_ readings: [Double]) -> [Double] {
+            var track = rules.HeatTrack()
+            var at = Date(timeIntervalSinceReferenceDate: 1000)
+            var said: [Double] = []
+            for temperature in readings {
+                at = at.addingTimeInterval(1)
+                track = rules.track(track, temperature: temperature, marks: (90, 83), now: at)
+                if track.due {
+                    said.append(temperature)
+                    track.spoke(temperature)
+                }
+            }
+            return said
+        }
+        func hold(_ temperature: Double, _ count: Int) -> [Double] { Array(repeating: temperature, count: count) }
+        let quiet = Int(rules.quietAfter)
+        suite.expect(notices(hold(91, 600)) == [91], "a hot CPU speaks once")
+        suite.expect(notices(hold(91, 60) + hold(96, 60)) == [91, 96], "a hotter CPU speaks again")
+        suite.expect(notices(hold(91, 60) + [97, 97, 91, 97, 97] + hold(91, 60)) == [91], "a short spike does not")
+        suite.expect(notices(hold(91, 60) + hold(70, quiet - 10) + hold(91, 60)) == [91], "a short pause is the same stretch")
+        suite.expect(notices(hold(91, 60) + hold(70, quiet + 1) + hold(91, 60)) == [91, 91], "after a long calm it speaks again")
     }
 
     private static func coreGridDrivesTheModel(_ suite: TestSuite) {
@@ -545,8 +632,11 @@ enum IslandPanelTests {
                          "process inspector formats keep their arguments in \(code)")
 
             let extras = FeatureStrings.notchIslandExtras(language)
-            suite.expect(![extras.thermalAlert, extras.powerAlert, extras.fanAlert].contains(where: \.isEmpty),
-                         "hardware alert titles are filled in \(code)")
+            suite.expect(![extras.thermalAlert, extras.powerLimitAlert, extras.powerHighAlert, extras.fanAlert]
+                .contains(where: \.isEmpty), "hardware alert titles are filled in \(code)")
+            let atLimit = extras.powerDetail(.atLimit, watts: 140, limit: 142)
+            suite.expect(atLimit.contains("140") && atLimit.contains("142") && atLimit.hasSuffix("W"),
+                         "the limit notice shows both numbers in \(code)")
 
             let strings = Strings.localized(language)
             suite.expect(![strings.cpuPowerMetricTitle, strings.gpuPowerMetricTitle, strings.cpuTempPowerMetricTitle,

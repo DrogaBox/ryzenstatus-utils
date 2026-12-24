@@ -13,7 +13,7 @@ enum NotchHardwareAlertSupport {
         return value < release ? 0 : streak
     }
 
-    /// The island's hot-CPU and PPT marks are the ones set in Monitor > Alerts (the CPU
+    /// The island's hot-CPU and high-power marks are the ones set in Monitor > Alerts (the CPU
     /// temperature and CPU power limits), so one number means "too hot" everywhere in the
     /// app, whether or not the Monitor notification itself is on. The alert clears 7 °C or
     /// 10 W below its mark.
@@ -31,6 +31,105 @@ enum NotchHardwareAlertSupport {
 
     static func cooledDown(_ last: Date?, now: Date, cooldown: TimeInterval) -> Bool {
         last.map { now.timeIntervalSince($0) >= cooldown } ?? true
+    }
+
+    /// A stretch of high readings speaks once. It is over only after this long
+    /// below the release mark: a long build drops for a minute or two while it
+    /// links or runs on one core, and that is still the same build. A new
+    /// job later in the day speaks again.
+    static let quietAfter: TimeInterval = 180
+
+    /// What was already said in the current stretch: a temperature, or a
+    /// `PowerLevel`. Nil once it is over.
+    struct Stretch<Level: Equatable>: Equatable {
+        var spoken: Level?
+        var calmSince: Date?
+
+        /// The stretch after one reading, over once calm has lasted `quietAfter`.
+        func after(calm: Bool, now: Date) -> Stretch {
+            guard calm, spoken != nil else { return Stretch(spoken: spoken, calmSince: nil) }
+            let since = calmSince ?? now
+            return now.timeIntervalSince(since) >= quietAfter ? Stretch() : Stretch(spoken: spoken, calmSince: since)
+        }
+    }
+
+    /// A CPU this much hotter than the last notice speaks again in the same stretch.
+    static let hotterStep: Double = 5
+
+    struct HeatTrack: Equatable {
+        var streak = 0
+        var stretch = Stretch<Double>()
+        /// Three hot readings in a row that were not told yet.
+        var due: Bool { streak >= 3 }
+
+        /// After a notice the count starts over, toward a hotter mark.
+        mutating func spoke(_ temperature: Double) {
+            streak = 0
+            stretch = Stretch(spoken: temperature)
+        }
+    }
+
+    static func track(_ track: HeatTrack, temperature: Double, marks: (trigger: Double, release: Double),
+                      now: Date) -> HeatTrack {
+        var next = track
+        next.stretch = track.stretch.after(calm: temperature < marks.release, now: now)
+        if let spoken = next.stretch.spoken {
+            let hotter = max(marks.trigger, spoken + hotterStep)
+            next.streak = nextStreak(track.streak, value: temperature, trigger: hotter, release: hotter)
+        } else {
+            next.streak = nextStreak(track.streak, value: temperature, trigger: marks.trigger, release: marks.release)
+        }
+        return next
+    }
+
+    enum PowerLevel: Equatable {
+        /// At the person's own mark, below the PPT limit or with it unknown.
+        case high
+        /// At the processor's PPT limit, wherever the mark is.
+        case atLimit
+    }
+
+    /// From this share of the PPT limit up, the power is at the limit; the
+    /// notice is over only below `limitReleaseShare`.
+    static let limitShare: Double = 0.97
+    static let limitReleaseShare: Double = 0.9
+
+    /// The PPT limit just read, or the last one known when the table has none.
+    static func knownLimit(read: Double?, last: Double?) -> Double? {
+        read.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? last
+    }
+
+    struct PowerTrack: Equatable {
+        var markStreak = 0
+        var limitStreak = 0
+        var stretch = Stretch<PowerLevel>()
+
+        /// What to say now, if anything. "High" waits while readings at the
+        /// limit are being counted, so a quick rise speaks once, and the limit
+        /// speaks once more after "high", never the other way round.
+        var due: PowerLevel? {
+            if limitStreak >= 3 { return stretch.spoken == .atLimit ? nil : .atLimit }
+            return markStreak >= 3 && limitStreak == 0 && stretch.spoken == nil ? .high : nil
+        }
+
+        mutating func spoke(_ level: PowerLevel) { stretch = Stretch(spoken: level) }
+    }
+
+    static func track(_ track: PowerTrack, power: Double, marks: (trigger: Double, release: Double),
+                      limit: Double?, now: Date) -> PowerTrack {
+        var next = track
+        next.markStreak = nextStreak(track.markStreak, value: power, trigger: marks.trigger, release: marks.release)
+        if let limit {
+            next.limitStreak = nextStreak(track.limitStreak, value: power,
+                                          trigger: limit * limitShare, release: limit * limitShare)
+        } else {
+            next.limitStreak = 0
+        }
+        // With a limit under the mark, the mark's release alone would call
+        // full power calm.
+        let release = min(marks.release, limit.map { $0 * limitReleaseShare } ?? marks.release)
+        next.stretch = track.stretch.after(calm: power < release, now: now)
+        return next
     }
 
     /// What the stall rule remembers about one fan header.
@@ -77,12 +176,14 @@ final class NotchHardwareAlertService {
     static let shared = NotchHardwareAlertService()
 
     private var subscription: AnyCancellable?
-    private var thermalStreak = 0
-    private var powerStreak = 0
+    private var heat = NotchHardwareAlertSupport.HeatTrack()
+    private var power = NotchHardwareAlertSupport.PowerTrack()
+    private var lastPowerLimit: Double?
     private var lastThermalAlert: Date?
     private var lastPowerAlert: Date?
     private var lastFanAlert: Date?
     private var fanTracks: [Int: NotchHardwareAlertSupport.FanTrack] = [:]
+    /// The least time between two notices of the same kind.
     private let cooldown: TimeInterval = 35
 
     private init() {}
@@ -99,8 +200,12 @@ final class NotchHardwareAlertService {
     func stop() {
         subscription?.cancel()
         subscription = nil
-        thermalStreak = 0
-        powerStreak = 0
+        // What was said stays said: unlocking the screen does not repeat it.
+        heat.streak = 0
+        heat.stretch.calmSince = nil
+        power.markStreak = 0
+        power.limitStreak = 0
+        power.stretch.calmSince = nil
         fanTracks = [:]
     }
 
@@ -113,30 +218,36 @@ final class NotchHardwareAlertService {
 
         if let temp = snapshot.cpuTemperature {
             let marks = NotchHardwareAlertSupport.thermalMarks(.standard)
-            thermalStreak = NotchHardwareAlertSupport.nextStreak(thermalStreak, value: temp,
-                                                                 trigger: marks.trigger, release: marks.release)
+            heat = NotchHardwareAlertSupport.track(heat, temperature: temp, marks: marks, now: now)
             let unit = TemperatureUnit(rawValue: UserDefaults.standard.string(forKey: DefaultsKey.temperatureUnit) ?? "")
                 ?? .celsius
-            if thermalStreak >= 3,
+            if heat.due,
                NotchHardwareAlertSupport.cooledDown(lastThermalAlert, now: now, cooldown: cooldown),
                NotchService.shared.show(NotchNotice(event: .hardwareAlert, title: text.thermalAlert,
                                                     detail: MetricFormat.temperature(temp, unit: unit),
                                                     symbol: "flame.fill", mascot: .surprised)) {
                 lastThermalAlert = now
+                heat.spoke(temp)
                 NotchSoundCueService.shared.play(.error)
             }
         }
 
-        if let power = snapshot.cpuPower {
-            let marks = NotchHardwareAlertSupport.powerMarks(.standard)
-            powerStreak = NotchHardwareAlertSupport.nextStreak(powerStreak, value: power,
-                                                               trigger: marks.trigger, release: marks.release)
-            if powerStreak >= 3,
+        if let watts = snapshot.cpuPower {
+            // The read that brought this power decoded the table too: nothing
+            // is asked of the kext here.
+            let read = ProcessorModel.shared.pmTableBox.decoded?.summary.pptLimitW.map { Double($0) }
+            lastPowerLimit = NotchHardwareAlertSupport.knownLimit(read: read, last: lastPowerLimit)
+            power = NotchHardwareAlertSupport.track(power, power: watts,
+                                                    marks: NotchHardwareAlertSupport.powerMarks(.standard),
+                                                    limit: lastPowerLimit, now: now)
+            if let level = power.due,
                NotchHardwareAlertSupport.cooledDown(lastPowerAlert, now: now, cooldown: cooldown),
-               NotchService.shared.show(NotchNotice(event: .hardwareAlert, title: text.powerAlert,
-                                                    detail: String(format: "%.0f W", power),
+               NotchService.shared.show(NotchNotice(event: .hardwareAlert,
+                                                    title: level == .atLimit ? text.powerLimitAlert : text.powerHighAlert,
+                                                    detail: text.powerDetail(level, watts: watts, limit: lastPowerLimit),
                                                     symbol: "bolt.fill", mascot: .surprised)) {
                 lastPowerAlert = now
+                power.spoke(level)
                 NotchSoundCueService.shared.play(.context)
             }
         }
