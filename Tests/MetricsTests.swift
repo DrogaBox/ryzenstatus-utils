@@ -14870,6 +14870,7 @@ struct MetricsTests {
                 ("FeatureListScrollTests", FeatureListScrollTests.run),
                 ("PointerExceptionTests", PointerExceptionTests.run),
                 ("GreenButtonTests", GreenButtonTests.run),
+                ("FullScreenOverlayTests", FullScreenOverlayTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),

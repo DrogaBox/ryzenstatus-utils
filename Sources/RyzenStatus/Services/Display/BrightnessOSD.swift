@@ -123,10 +123,7 @@ enum BrightnessOSD {
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.sharingType = .none
-        panel.collectionBehavior = [
-            .canJoinAllSpaces, .fullScreenAuxiliary, .canJoinAllApplications,
-            .transient, .ignoresCycle,
-        ]
+        panel.collectionBehavior = .messageOnEveryDesktop
         self.panel = panel
         return panel
     }

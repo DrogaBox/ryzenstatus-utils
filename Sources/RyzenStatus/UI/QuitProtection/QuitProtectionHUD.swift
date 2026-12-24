@@ -35,12 +35,12 @@ final class QuitProtectionHUD {
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = true
-            panel.level = .statusBar
+            panel.level = .screenSaver
+            panel.animationBehavior = .none
             panel.isReleasedWhenClosed = false
             panel.hidesOnDeactivate = false
             panel.becomesKeyOnlyIfNeeded = true
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary,
-                                        .stationary, .ignoresCycle]
+            panel.collectionBehavior = .messageOnEveryDesktop
             self.panel = panel
         }
 

@@ -1466,6 +1466,15 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+        // A full-screen Space, Split View above all, keeps its tiles above a
+        // normal-level auxiliary window, so the editor opened there out of
+        // sight and out of reach. Float it above them instead.
+        let overFullScreenSpace = Self.showsFullScreenSpace(NSScreen.withMouse ?? NSScreen.main)
+        if overFullScreenSpace {
+            window.level = .floating
+            // Floating leaves layer 0; keep it in the switcher regardless.
+            window.identifier = WindowEnumerator.switchableFloatingIdentifier
+        }
 
         // Chrome must equal the view's designed margins exactly (rail 64 +
         // sides, action band above, style band below), so a fresh window
@@ -1478,14 +1487,35 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
 
         self.window = window
         installKeyMonitor()
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        if overFullScreenSpace {
+            // Put the window on this Space first, so activating has a window
+            // here to go to instead of travelling to a desktop Space.
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
         // Let the window appear before starting competing Vision workloads.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.window?.isVisible == true else { return }
             self.model.recognizeText()
             self.model.recognizeQRCodes()
         }
+    }
+
+    /// Brought to a desktop, the editor goes back among the other windows.
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard let window, window.identifier == WindowEnumerator.switchableFloatingIdentifier,
+              !Self.showsFullScreenSpace(window.screen) else { return }
+        window.level = .normal
+        window.identifier = nil
+    }
+
+    private static func showsFullScreenSpace(_ screen: NSScreen?) -> Bool {
+        guard let screen, let topology = SpaceWindowBridge.topology() else { return false }
+        return topology.isFullscreen(on: screen.displayID,
+                                     separateSpaces: NSScreen.screensHaveSeparateSpaces)
     }
 
     func close() {

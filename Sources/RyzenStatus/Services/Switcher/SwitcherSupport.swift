@@ -852,6 +852,12 @@ struct SwitcherShortcutHints: Equatable {
 }
 
 enum SwitcherSupport {
+    /// Windows live on the normal layer. The one exception is a window of this
+    /// app that floats only to stay visible over a full-screen Space.
+    static func listsLayer(_ layer: Int, isOwnFloatingWindow: @autoclosure () -> Bool) -> Bool {
+        layer == 0 || isOwnFloatingWindow()
+    }
+
     /// Nobody sees a thumbnail while the displays sleep, the screen is locked
     /// or another account is on screen, and capturing then only risks the
     /// stall described on the capture queue.
