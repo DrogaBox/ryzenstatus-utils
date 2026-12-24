@@ -25,8 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// stays open, so a plain dismissal can hand activation back to it.
     private var panelActivationSource: NSRunningApplication?
     private var panelActivationObservers: [NSObjectProtocol] = []
-    /// The panel is up and the app behind it kept the front.
-    private var panelLeftFrontAlone = false
+    private var panelFront = PanelFront()
     /// Why the panel is closing, decided by whoever asked for the close.
     private var popoverCloseReason: PanelCloseReason?
     private var popoverDismissMonitor: Any?
@@ -808,12 +807,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         if activate {
             beginPanelActivationTracking()
-            // Over a full-screen app, taking the front makes macOS travel to a
-            // desktop while the panel stays behind. The panel is already key,
-            // and a click inside it activates the app without leaving.
-            panelLeftFrontAlone = popover.isShown && !NSApp.isActive
-                && isOnFullScreenSpace(statusScreen(for: button))
-            if !panelLeftFrontAlone { NSApp.activate(ignoringOtherApps: true) }
+            if panelFront.panelOpened(isShown: popover.isShown, appIsActive: NSApp.isActive,
+                                      overFullScreen: isOnFullScreenSpace(statusScreen(for: button))) {
+                NSApp.activate(ignoringOtherApps: true)
+            }
         }
         // Only arm the dismiss monitor if the popover actually presented — otherwise
         // popoverDidClose never fires and the global monitor would leak indefinitely.
@@ -965,7 +962,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     @objc private func appBecameActive() {
-        panelLeftFrontAlone = false
+        panelFront.ended()
         // Coming back to the app is a good moment to surface a fresh release.
         // (Menu bar icon recovery happens on a deliberate reopen, not here: this
         // fires on every activation, so rebuilding here would cause churn/flicker.)
@@ -1483,9 +1480,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // With the front left alone there is no resigning to close the panel by.
         let leaves: Bool
         if case .appActivated(let app) = change {
-            leaves = PanelInteractionSupport.anotherAppTookTheFront(
-                leftFrontAlone: panelLeftFrontAlone, activated: app.processIdentifier,
-                own: ownPID, source: panelActivationSource?.processIdentifier)
+            leaves = panelFront.closesPanel(activated: app.processIdentifier, own: ownPID,
+                                            source: panelActivationSource?.processIdentifier)
         } else {
             leaves = false
         }
@@ -1501,7 +1497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let center = NSWorkspace.shared.notificationCenter
         panelActivationObservers.forEach { center.removeObserver($0) }
         panelActivationObservers.removeAll()
-        panelLeftFrontAlone = false
+        panelFront.ended()
         let source = panelActivationSource
         panelActivationSource = nil
         return source

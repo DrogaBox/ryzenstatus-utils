@@ -31,12 +31,31 @@ enum PanelInteractionSupport {
     static func closesWhenAppLeavesFront(blocked: Bool, viewStartsOtherApps: Bool) -> Bool {
         !blocked && !viewStartsOtherApps
     }
+}
 
-    /// Over a full-screen app the panel opens without taking the front, so
-    /// this app never hears that it lost it. The app behind coming forward
-    /// again is not a leave: it never went away.
-    static func anotherAppTookTheFront(leftFrontAlone: Bool, activated: Int32,
-                                       own: Int32, source: Int32?) -> Bool {
-        leftFrontAlone && activated != own && activated != source
+/// Who has the front while the panel is up. Over a full-screen app, taking it
+/// makes macOS travel to a desktop while the panel stays behind, so there the
+/// panel opens without it. The panel is already key, and a click inside it
+/// activates the app without leaving.
+struct PanelFront {
+    /// The panel is up and the app behind it kept the front.
+    private(set) var isLeftAlone = false
+
+    /// Answers whether the panel takes the front as it opens. The window
+    /// server is asked only for a panel that is up over another app.
+    mutating func panelOpened(isShown: Bool, appIsActive: Bool, overFullScreen: @autoclosure () -> Bool) -> Bool {
+        isLeftAlone = isShown && !appIsActive && overFullScreen()
+        return !isLeftAlone
+    }
+
+    /// The panel closed, or this app took the front after all, as a click in
+    /// the panel does.
+    mutating func ended() { isLeftAlone = false }
+
+    /// With the front left alone this app never hears that it lost it, so
+    /// another app coming forward closes the panel. The app behind coming
+    /// forward again is not a leave: it never went away.
+    func closesPanel(activated: Int32, own: Int32, source: Int32?) -> Bool {
+        isLeftAlone && activated != own && activated != source
     }
 }
