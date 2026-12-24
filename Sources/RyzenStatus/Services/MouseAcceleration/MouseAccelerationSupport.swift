@@ -132,13 +132,13 @@ enum MouseAccelerationSupport {
 final class MouseServiceObservation {
     private let port: IONotificationPortRef
     private var iterators: [io_iterator_t] = []
-    /// The services whose acceleration is set, not the devices behind them.
+    /// The services whose acceleration is set, not the devices behind them. The
+    /// kernel compares these two with every usage a service has: a receiver or a
+    /// keyboard that is also a mouse names another one as its primary usage.
     static var mice: CFMutableDictionary {
         let match = IOServiceMatching("IOHIDEventService") as NSMutableDictionary
-        match[kIOPropertyMatchKey] = [
-            "PrimaryUsagePage": kHIDPage_GenericDesktop,
-            "PrimaryUsage": kHIDUsage_GD_Mouse,
-        ]
+        match[kIOHIDDeviceUsagePageKey] = kHIDPage_GenericDesktop
+        match[kIOHIDDeviceUsageKey] = kHIDUsage_GD_Mouse
         return match
     }
     private let onChange: () -> Void
