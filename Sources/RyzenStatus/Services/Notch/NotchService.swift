@@ -1863,6 +1863,10 @@ final class NotchService: ObservableObject {
         hoverWork?.cancel(); hoverWork = nil
         if noticeExpanded { noticeWork?.cancel(); noticeWork = nil }
         let mascotFrom = mascotBridgeStart(opening: false)
+        // The keyboard goes first: AppKit lays the window out again as it stops
+        // being the key one, which cut a closing motion that had just begun.
+        panel?.acceptsKeyFocus = false
+        resignPanelKey()
         mutatePresentation(transitionContent: expanded || peeking || noticeExpanded ? .dismiss : .none) {
             if noticeExpanded { notice = nil; noticeExpanded = false }
             expanded = false
@@ -1877,8 +1881,6 @@ final class NotchService: ObservableObject {
             sectionRow = 0
         }
         if let mascotFrom { bridgeMascot(from: mascotFrom, opening: false) }
-        panel?.acceptsKeyFocus = false
-        resignPanelKey()
         if closesCommandBar { commandBarDidClose() }
         removeEventMonitors()
         syncVisibleConsumers()
