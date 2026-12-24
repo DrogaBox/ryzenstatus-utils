@@ -602,23 +602,23 @@ extension SystemChecksStrings {
         restartTitle: "Último reinicio",
         restartNormal: "Esta Mac se reinició o se apagó con normalidad.",
         restartPanic: "macOS se detuvo por un error grave (kernel panic).",
-        restartPowerButton: "Se mantuvo apretado el botón de encendido hasta que esta Mac se apagó.",
-        restartResetButton: "Se apretó el botón de reinicio (reset).",
+        restartPowerButton: "Se mantuvo pulsado el botón de encendido hasta que este Mac se apagó.",
+        restartResetButton: "Se pulsó el botón de reinicio (reset).",
         restartOverheating: "Esta Mac se recalentó y se apagó para protegerse.",
-        restartWatchdog: "El watchdog del hardware reinició esta Mac porque el sistema había dejado de responder.",
+        restartWatchdog: "El watchdog del hardware reinició este Mac porque el sistema había dejado de responder.",
         restartProcessorError: "El procesador se detuvo por un error del que no pudo recuperarse.",
-        restartPowerLoss: "Lo más probable es que esta Mac se haya quedado sin corriente.",
+        restartPowerLoss: "Lo más probable es que este Mac se haya quedado sin corriente.",
         restartUnknown: "No se sabe la causa.",
-        restartRecordedNote: "macOS no se apagó con normalidad, y esto es lo que registró la placa madre.",
-        restartPowerLossNote: "macOS no se apagó con normalidad, y la placa madre no registró otra causa.",
-        restartSeveralNote: "macOS no se apagó con normalidad. La placa madre guarda más de una causa y no dice cuál fue la última:",
+        restartRecordedNote: "macOS no se apagó con normalidad, y esto es lo que registró la placa base.",
+        restartPowerLossNote: "macOS no se apagó con normalidad, y la placa base no registró otra causa.",
+        restartSeveralNote: "macOS no se apagó con normalidad. La placa base guarda más de una causa y no dice cuál fue la última:",
         restartAbruptNote: "macOS no se apagó con normalidad, y nada dice por qué. Puede haber sido un corte de luz, el botón de encendido o de reset, o que se haya colgado.",
         restartNoReportsNote: "macOS no se apagó con normalidad. Esta cuenta no puede leer los informes de kernel panic, así que también puede haber sido un error grave (kernel panic).",
         restartNoRecordNote: "macOS no guardó registro de cómo terminó la última sesión.",
         restartStartedLabel: "Esta Mac arrancó",
         restartReportLabel: "Informe del panic",
-        restartRecordLabel: "Registro de la placa madre",
-        restartFooter: "De los registros que guarda macOS y, cuando el kext del procesador puede leerlo, del que guarda el chipset de la placa madre. Se lee solo mientras esta página está abierta."
+        restartRecordLabel: "Registro de la placa base",
+        restartFooter: "De los registros que guarda macOS y, cuando el kext del procesador puede leerlo, del que guarda el chipset de la placa base. Se lee solo mientras esta página está abierta."
     )
 
     static let de = SystemChecksStrings(
