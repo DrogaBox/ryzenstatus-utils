@@ -345,6 +345,20 @@ enum RecorderSupport {
         return trusted
     }
 
+    /// Whether the tap stopped delivering without saying so, seen from a stream
+    /// buffer at `time` on the same host clock. Silent buffers count as
+    /// delivered. A pipeline that was just made gets the same half second, and
+    /// a tap that waits for an app to play has nothing to be late with.
+    static func tapDeliveryStalled(at time: CMTime, pipelineStart: UInt64, lastSample: CMTime) -> Bool {
+        guard time.isNumeric else { return false }
+        var progress = lastSample
+        if pipelineStart != 0 {
+            let start = CMClockMakeHostTimeFromSystemUnits(pipelineStart)
+            if !progress.isNumeric || start > progress { progress = start }
+        }
+        return progress.isNumeric && time > progress + CMTime(value: 1, timescale: 2)
+    }
+
     /// How long an app's tap gets after its pipeline starts before the
     /// stream's sound counts against it.
     static let appTapSettling = CMTime(value: 1, timescale: 2)
