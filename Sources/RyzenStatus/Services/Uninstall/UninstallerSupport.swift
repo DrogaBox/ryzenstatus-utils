@@ -17,6 +17,24 @@ enum UninstallerSupport {
         let inode: UInt64
     }
 
+    /// An app the uninstaller itself moved to the Trash. Finder's notice of
+    /// that move can arrive after the removal has finished, and it is not the
+    /// person throwing the app away again.
+    struct OwnTrashMove {
+        static let window: TimeInterval = 10
+        let identity: FileIdentity
+        let until: Date
+
+        init(identity: FileIdentity, now: Date = Date()) {
+            self.identity = identity
+            until = now.addingTimeInterval(Self.window)
+        }
+
+        func explains(_ other: FileIdentity, now: Date = Date()) -> Bool {
+            identity == other && now < until
+        }
+    }
+
     /// An app the uninstaller has agreed to take: its verified bundle
     /// identifier, its standardized path, and the identities that later
     /// prove the bundle on disk is still the one that was selected.
