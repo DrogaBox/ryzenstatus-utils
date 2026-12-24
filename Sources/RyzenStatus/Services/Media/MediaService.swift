@@ -736,12 +736,9 @@ final class MediaService: ObservableObject {
             guard let destination = CGImageDestinationCreateWithURL(outputURL as CFURL, type as CFString, 1, nil) else {
                 throw MediaFailureBox(.unsupported)
             }
-            var outputProperties: [CFString: Any] = [
-                kCGImageDestinationLossyCompressionQuality: MediaSupport.sanitizedQuality(options.quality),
-            ]
-            if !options.stripMetadata {
-                outputProperties.merge(MediaSupport.sanitizedImageProperties(properties, image: image)) { current, _ in current }
-            }
+            let outputProperties = MediaSupport.outputImageProperties(from: properties, image: image,
+                                                                      quality: options.quality,
+                                                                      stripMetadata: options.stripMetadata)
             CGImageDestinationAddImage(destination, image, outputProperties as CFDictionary)
             guard CGImageDestinationFinalize(destination) else { throw MediaFailureBox(.unsupported) }
         }

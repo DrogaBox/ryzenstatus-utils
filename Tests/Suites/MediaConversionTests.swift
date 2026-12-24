@@ -24,7 +24,11 @@ enum MediaConversionTests {
                 let kept = keptMetadata(orientation: orientation, format: format)
                 suite.expect(kept.map { $0.size == $0.expected } == true,
                              "\(format) from orientation \(orientation) opens upright when its data is kept")
-                suite.expect(kept?.make == "Camera", "\(format) from orientation \(orientation) keeps the camera")
+                suite.expect(kept?.make == "Camera" && kept?.place == true,
+                             "\(format) from orientation \(orientation) keeps the camera and the place")
+                let stripped = keptMetadata(orientation: orientation, format: format, strip: true)
+                suite.expect(stripped.map { $0.size == $0.expected && $0.make == nil && !$0.place } == true,
+                             "\(format) from orientation \(orientation) keeps neither when they are to go, and stays upright")
             }
         }
         tooltips(suite)
@@ -54,7 +58,8 @@ enum MediaConversionTests {
 
     /// Writes a tagged photo, decodes it upright as the converter does and
     /// saves it with its data. Returns how the result reads back.
-    private static func keptMetadata(orientation: Int, format: String) -> (size: CGSize, expected: CGSize, make: String?)? {
+    private static func keptMetadata(orientation: Int, format: String, strip: Bool = false)
+        -> (size: CGSize, expected: CGSize, make: String?, place: Bool)? {
         func write(_ image: CGImage, _ type: String, _ properties: [CFString: Any]) -> CGImageSource? {
             let data = NSMutableData()
             guard let destination = CGImageDestinationCreateWithData(data, type as CFString, 1, nil) else { return nil }
@@ -69,14 +74,17 @@ enum MediaConversionTests {
               let photo = write(pixels, "public.jpeg", [
                   kCGImagePropertyOrientation: orientation,
                   kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFMake: "Camera"],
+                  kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 31.4, kCGImagePropertyGPSLatitudeRef: "S"],
               ]),
               let source = properties(photo), source[kCGImagePropertyOrientation] as? Int == orientation,
               let upright = MediaImageProcessing.decode(photo, maximumDimension: 60),
-              let output = write(upright, format, MediaSupport.sanitizedImageProperties(source, image: upright)),
+              let output = write(upright, format, MediaSupport.outputImageProperties(from: source, image: upright, quality: 0.8,
+                                                                                    stripMetadata: strip)),
               let saved = properties(output), (saved[kCGImagePropertyOrientation] as? Int ?? 1) == 1,
               let size = MediaSupport.imageDisplaySize(properties: saved) else { return nil }
         let tiff = saved[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
-        return (size, CGSize(width: upright.width, height: upright.height), tiff?[kCGImagePropertyTIFFMake] as? String)
+        return (size, CGSize(width: upright.width, height: upright.height), tiff?[kCGImagePropertyTIFFMake] as? String,
+                saved[kCGImagePropertyGPSDictionary] != nil)
     }
 
     // MARK: Shelf
