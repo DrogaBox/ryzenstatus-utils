@@ -14914,6 +14914,7 @@ struct MetricsTests {
                 ("CleanerDeveloperTests", CleanerDeveloperTests.run),
                 ("CleanerResultsTests", CleanerResultsTests.run),
                 ("CleanerScheduleTests", CleanerScheduleTests.run),
+                ("CleanerFolderTests", CleanerFolderTests.run),
                 ("ScratchDefaultsTests", ScratchDefaultsTests.run),
                 ("StringCatalogTests", StringCatalogTests.run),
                 ("DefaultsChangeObserverTests", DefaultsChangeObserverTests.run),

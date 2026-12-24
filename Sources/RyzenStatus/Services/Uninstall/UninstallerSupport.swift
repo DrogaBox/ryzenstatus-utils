@@ -338,10 +338,13 @@ enum UninstallerSupport {
 
     /// A removal path must still exist below the root that produced it and no
     /// component from the item through that root may have become a symlink.
+    /// The folders that belong to macOS itself are never a leftover.
     static func removalPathIsSafe(_ url: URL, within root: URL) -> Bool {
         var current = url.standardizedFileURL
         let root = root.standardizedFileURL
         guard current.path.hasPrefix(root.path + "/") else { return false }
+        // An app can be named like a folder that macOS keeps in Library.
+        if root.lastPathComponent == "Library", StandingFolders.contains(current, library: root) { return false }
         while current.path.count >= root.path.count {
             guard fileIdentity(at: current) != nil, !isSymbolicLink(current) else { return false }
             if current.path == root.path { return true }

@@ -133,6 +133,12 @@ enum CleanerPolicy {
         "electron", "cypress", "typescript", "puppeteer",
     ]
 
+    /// Whether the name alone says that a folder of caches or logs belongs to
+    /// some app or tool, and not to the system.
+    static func isAttributableCacheName(_ name: String) -> Bool {
+        CleanerSupport.looksLikeBundleID(name) || safePlainNameCaches.contains(name.lowercased())
+    }
+
     /// Apple's own caches are safe to remove but the system rebuilds them
     /// eagerly (slower first launches, re indexing), so they are listed for
     /// the willing and pre checked for nobody. Third party caches start
