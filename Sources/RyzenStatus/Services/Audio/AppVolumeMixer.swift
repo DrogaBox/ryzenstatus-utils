@@ -2987,6 +2987,7 @@ final class AppVolumeMixer: ObservableObject {
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject),
                                          &address, 0, nil, &size, &deviceIDs) == noErr else { return [] }
 
+        let makesVolume = UserDefaults.standard.bool(forKey: DefaultsKey.softwareOutputVolumeEnabled)
         var devices: [MixerOutputDevice] = []
         for deviceID in deviceIDs {
             let streams = outputStreams(deviceID)
@@ -3033,7 +3034,7 @@ final class AppVolumeMixer: ObservableObject {
                                              isAirPlay: transportType == kAudioDeviceTransportTypeAirPlay,
                                              canBeDefaultOutput: canBeDefaultOutput,
                                              canBeDefaultSystemOutput: canBeDefaultSystemOutput,
-                                             takesSoftwareVolume: streams.count == 1
+                                             takesSoftwareVolume: makesVolume && streams.count == 1
                                                  && BrightnessSupport.isDisplayAudioTransport(transportType)
                                                  && !hasSettableOutputVolume(for: deviceID)
                                                  && outputMuted(for: deviceID) == nil,
