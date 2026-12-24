@@ -82,6 +82,15 @@ enum AgentReadingsTests {
                      "a newer account plan replaces stale Plus state, and an older log cannot change it back")
         suite.expect(AgentPlans.codex(planType: "prolite") == AgentPlan(name: "Pro", monthlyPrice: nil),
                      "Codex's own name for Pro reads as Pro")
+        // https://developers.openai.com/api/docs/pricing, read on 2026-12-23.
+        if let shipped = AgentPriceSource.bundled() {
+            let sol = AgentPricing.price(for: "gpt-5.6-sol", in: shipped)
+            let astra = AgentPricing.price(for: "gpt-6.3-astra", in: shipped)
+            suite.expect(sol?.input == 5 && sol?.output == 30 && sol?.cacheRead == 0.5 && sol?.cacheWrite == 6.25,
+                         "GPT-5.6 Sol costs its list price since its promotion ended")
+            suite.expect(astra?.input == 8 && astra?.output == 40 && astra?.cacheRead == 0.4 && astra?.cacheWrite == 10,
+                         "GPT-6.3 Astra has a price")
+        }
     }
 
     private static func openCodeTwo(_ suite: TestSuite, now: Date) {
