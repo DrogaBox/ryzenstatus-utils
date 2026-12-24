@@ -30,6 +30,9 @@ enum BrandArtTests {
         oneInk(suite, "MenuBarIcon.png", width: 20, height: 16)
         oneInk(suite, "MenuBarIcon@2x.png", width: 40, height: 32)
         oneInk(suite, "BrandMark.png")
+        for name in ["BrandMark.png", "MenuBarIcon.png"] { readsSmall(suite, name) }
+        panelFace(suite, "tosh-color-24.png", width: 28, height: 24)
+        panelFace(suite, "tosh-color-24@2x.png", width: 57, height: 48)
         suite.expect(BlackHoleGlyph.pointSize == NSSize(width: 20, height: 16),
                      "the menu bar glyph is drawn at the size of its picture")
         for path in ["Resources/Brand/AppIcon.icns", "GPU/installer/assets/AppIcon.icns"] { icon(suite, path) }
@@ -76,6 +79,43 @@ enum BrandArtTests {
         }
         suite.expect(colored == 0, "\(name) is one ink: \(colored) pixels have a color of their own")
         suite.expect(solid > 0 && clear > 0, "\(name) is a drawing: \(solid) solid pixels, \(clear) clear")
+    }
+
+    /// The first mark was a line drawing: 16 points tall on a 1x screen it was a scribble. Drawn
+    /// at that size, two thirds of the head must be filled (it was 49%, and is 82% now). The
+    /// head is measured row by row, from the first dark pixel to the last.
+    private static func readsSmall(_ suite: TestSuite, _ name: String) {
+        let height = 16
+        guard let data = try? Data(contentsOf: brand.appendingPathComponent(name)),
+              let picture = NSBitmapImageRep(data: data)?.cgImage else {
+            suite.expect(false, "\(name) opens")
+            return
+        }
+        let width = Int((Double(height * picture.width) / Double(picture.height)).rounded())
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else {
+            suite.expect(false, "\(name) can be drawn")
+            return
+        }
+        context.interpolationQuality = .high
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let alpha = context.data?.assumingMemoryBound(to: UInt8.self) else { return }
+        var head = 0, filled = 0
+        for y in 0..<height {
+            let dark = (0..<width).filter { alpha[y * context.bytesPerRow + $0] >= 128 }
+            guard let first = dark.first, let last = dark.last else { continue }
+            head += last - first + 1
+            filled += dark.count
+        }
+        let share = head > 0 ? Double(filled) / Double(head) : 0
+        suite.expect(share > 0.66, "\(name) at 16 points is a filled head: \(Int(share * 100))% of it")
+    }
+
+    /// The panel shows these pixel for pixel, 24 points tall.
+    private static func panelFace(_ suite: TestSuite, _ name: String, width: Int, height: Int) {
+        let picture = (try? Data(contentsOf: brand.appendingPathComponent(name))).flatMap { NSBitmapImageRep(data: $0) }
+        suite.expect(picture?.pixelsWide == width && picture?.pixelsHigh == height, "\(name) is \(width)x\(height)")
     }
 
     /// macOS 26 puts a gray frame around the 16 and 32 pixel pictures of an .icns and none

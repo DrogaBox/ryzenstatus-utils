@@ -236,6 +236,34 @@ struct MascotFace: View {
     }
 }
 
+/// Tosh's face in color at the top of the panel, 24 points tall. There is a
+/// drawing for each kind of screen, made at that very size and shown pixel for
+/// pixel: this small, a picture scaled by the system loses the face.
+struct PanelFace: View {
+    @Environment(\.displayScale) private var displayScale
+
+    private static let standard = face("tosh-color-24", scale: 1)
+    private static let retina = face("tosh-color-24@2x", scale: 2)
+
+    private static func face(_ name: String, scale: CGFloat) -> NSImage? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
+              let data = try? Data(contentsOf: url),
+              let picture = NSBitmapImageRep(data: data) else { return nil }
+        picture.size = NSSize(width: CGFloat(picture.pixelsWide) / scale,
+                              height: CGFloat(picture.pixelsHigh) / scale)
+        let image = NSImage(size: picture.size)
+        image.addRepresentation(picture)
+        return image
+    }
+
+    var body: some View {
+        if let face = displayScale > 1 ? Self.retina : Self.standard {
+            Image(nsImage: face)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 /// The app's own icon as the system draws it, the app's face in the About tab
 /// and in What's New.
 struct BrandBadge: View {
