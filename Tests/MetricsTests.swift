@@ -14900,6 +14900,7 @@ struct MetricsTests {
                 ("UninstallerTrashOfferTests", UninstallerTrashOfferTests.run),
                 ("PasteTargetTests", PasteTargetTests.run),
                 ("MediaConversionTests", MediaConversionTests.run),
+                ("AgentReadingsTests", AgentReadingsTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks

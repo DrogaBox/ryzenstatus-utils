@@ -20,8 +20,18 @@ struct AgentCodexResetSummary: Equatable {
     /// The limits read in the same request, newer than any log.
     let limits: AgentLimits?
     let checkedAt: Date
+    /// The account's raw plan identifier from the same reading.
+    let plan: String?
 
     var nextExpiry: Date? { resets.lazy.compactMap(\.expiresAt).min() }
+
+    init(available: Int, resets: [AgentCodexReset], limits: AgentLimits?, checkedAt: Date, plan: String? = nil) {
+        self.available = available
+        self.resets = resets
+        self.limits = limits
+        self.checkedAt = checkedAt
+        self.plan = plan
+    }
 }
 
 /// Codex's own server, started for one short conversation at a time, answers
@@ -153,7 +163,23 @@ enum AgentCodexServer {
         let resets = listed.sorted { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }
         let count = max(resets.count, AgentLogParser.int(credits?["availableCount"]))
         return AgentCodexResetSummary(available: count, resets: resets, limits: limits(result, observed: now),
-                                      checkedAt: now)
+                                      checkedAt: now, plan: plan(result))
+    }
+
+    /// The main allowance's plan identifier. Older replies may leave it on
+    /// the single top-level allowance instead.
+    private static func plan(_ result: [String: Any]) -> String? {
+        let main = (result["rateLimitsByLimitId"] as? [String: Any])?["codex"] as? [String: Any]
+        if let plan = plan(in: main) { return plan }
+        guard let single = result["rateLimits"] as? [String: Any],
+              AgentLogParser.isMainBucket(["limit_id": single["limitId"] as? String ?? ""]) else { return nil }
+        return plan(in: single)
+    }
+
+    private static func plan(in snapshot: [String: Any]?) -> String? {
+        guard let raw = (snapshot?["planType"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        return raw
     }
 
     /// The main allowance's windows, as a log names them.
@@ -168,7 +194,18 @@ enum AgentCodexServer {
                                                         keys: ("usedPercent", "windowDurationMins", "resetsAt",
                                                                "individualLimit", "remainingPercent")),
               !windows.isEmpty else { return nil }
-        return AgentLimits(provider: .codex, windows: windows, observedAt: observed, source: .account)
+        return AgentLimits(provider: .codex, windows: windows.map { started($0, observed: observed) },
+                           observedAt: observed, source: .account)
+    }
+
+    /// A window starts with its first request. Until then the server places
+    /// its end a whole window after every reading, a countdown that would
+    /// start over at each check, so an unspent one has no renewal yet.
+    private static func started(_ window: AgentLimitWindow, observed: Date) -> AgentLimitWindow {
+        guard window.usedPercent == 0, let minutes = window.minutes, let resets = window.resetsAt,
+              resets.timeIntervalSince(observed) > TimeInterval(minutes) * 60 - 60 else { return window }
+        return AgentLimitWindow(id: window.id, kind: window.kind, minutes: minutes, scope: window.scope,
+                                usedPercent: 0, resetsAt: nil)
     }
 
     static func outcome(_ result: [String: Any]) -> Outcome? {
