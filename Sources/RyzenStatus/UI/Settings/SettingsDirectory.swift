@@ -11,6 +11,8 @@ struct SettingsSearchState: Equatable {
         var gpuControl = false
         /// A Radeon that can reach its monitors' own controls.
         var monitorControl = false
+        /// A Radeon that can be allowed to record in HEVC.
+        var radeonHEVC = false
     }
 
     let hardware: Hardware
@@ -60,7 +62,8 @@ extension SettingsSearchState {
             brightnessOSD: AppFeature.brightness.isAvailable && UserDefaults.standard.bool(forKey: DefaultsKey.brightnessControlEnabled)
                 && BrightnessService.shared.brightnessOSDSupported,
             gpuControl: GPUControlVisibility.isVisible,
-            monitorControl: BrightnessService.offersMonitorControl))
+            monitorControl: BrightnessService.offersMonitorControl,
+            radeonHEVC: RadeonVideoEncoding.isOffered))
     }
 }
 
@@ -689,7 +692,11 @@ enum SettingsDirectory {
                                        title: FeatureStrings.screenshot(language).screenCaptureTitle,
                                        icon: "camera.viewfinder",
                                        featureKeywords: SettingsSearchSupport
-                                        .screenCaptureFeatureKeywords(s, language: language)),
+                                        .screenCaptureFeatureKeywords(s, language: language),
+                                       terms: [
+                                        .init([RecorderHEVCStrings.localized(language).toggle, "HEVC", "H.265"],
+                                              feature: .screenRecorder, when: state.hardware.radeonHEVC),
+                                       ]),
                 SettingsDirectoryItem(page: .urlCleaner, title: s.urlCleanerName, icon: "link"),
                 SettingsDirectoryItem(page: .nowPlaying,
                                       title: FeatureStrings.nowPlaying(language).pageTitle,

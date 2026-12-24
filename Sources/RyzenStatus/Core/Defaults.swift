@@ -945,6 +945,7 @@ enum Defaults {
         DefaultsKey.recorderCountdown: 3,
         DefaultsKey.recorderQuality: "balanced",
         DefaultsKey.recorderFrameRate: 60,
+        DefaultsKey.recorderRadeonHEVC: false,
         DefaultsKey.recorderSystemAudio: true,
         DefaultsKey.recorderSaveFolder: "",
         DefaultsKey.recorderOpenEditor: true,

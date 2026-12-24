@@ -15,6 +15,7 @@ struct ScreenRecordingCaptureSettings: View {
     @AppStorage(DefaultsKey.recorderQuality) private var qualityRaw =
         RecorderSupport.Quality.balanced.rawValue
     @AppStorage(DefaultsKey.recorderFrameRate) private var frameRate = 60
+    @AppStorage(DefaultsKey.recorderRadeonHEVC) private var radeonHEVC = false
     @AppStorage(DefaultsKey.recorderSystemAudio) private var systemAudio = true
     @AppStorage(DefaultsKey.recorderMicrophone) private var microphone = false
     @AppStorage(DefaultsKey.recorderSaveFolder) private var saveFolder = ""
@@ -159,6 +160,15 @@ struct ScreenRecordingCaptureSettings: View {
                             Text(strings.qualityCaption)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                        }
+                        if RadeonVideoEncoding.isOffered {
+                            let hevc = RecorderHEVCStrings.localized(l10n.language)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Toggle(hevc.toggle, isOn: $radeonHEVC)
+                                Text(hevc.caption)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Picker(strings.frameRateLabel, selection: $frameRate) {
                             ForEach(RecorderSupport.frameRates, id: \.self) { rate in

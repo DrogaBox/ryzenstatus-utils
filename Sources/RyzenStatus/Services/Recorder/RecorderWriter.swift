@@ -140,7 +140,7 @@ final class RecorderWriter {
             guard let resolved = encoding.settings(canApply: {
                 writer.canApply(outputSettings: $0, forMediaType: .video)
             }, hevcEncodes: {
-                Self.hevcEncodes(width: width, height: height, softwareOnly: encoding.softwareOnly)
+                Self.hevcEncodes(width: width, height: height, within: $0, softwareOnly: encoding.softwareOnly)
             }, for: {
                 Self.videoSettings(width: width, height: height, frameRate: frameRate, codec: $0)
             }) else { return nil }
@@ -194,8 +194,8 @@ final class RecorderWriter {
     /// `canApply` accepts HEVC for sizes the machine's encoder then rejects on
     /// the first frame (-12902 on some Intel Macs for small frames), which
     /// fails the whole file. Encoding one blank frame is the only reliable test.
-    static func hevcEncodes(width: Int, height: Int, softwareOnly: Bool = false) -> Bool {
-        (softwareOnly ? softwareHEVC : hardwareHEVC).passes {
+    static func hevcEncodes(width: Int, height: Int, within seconds: Double?, softwareOnly: Bool = false) -> Bool {
+        (softwareOnly ? softwareHEVC : hardwareHEVC).passes(within: seconds) {
             HEVCSession(width: width, height: height, softwareOnly: softwareOnly)
         }
     }

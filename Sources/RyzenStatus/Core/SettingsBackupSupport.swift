@@ -230,6 +230,8 @@ enum SettingsBackupSupport {
             // Whether the audio system let a recording hear the Mac's sound is a
             // grant this Mac gave, not a setting.
             DefaultsKey.recorderSystemAudioTapVerified,
+            // What one graphics card is trusted with says nothing about another.
+            DefaultsKey.recorderRadeonHEVC,
             DefaultsKey.switcherNativeHotkeysSuppressed,
             DefaultsKey.systemShortcutsSuppressed,
             // DDC capability belongs to one physical monitor on one Mac port.

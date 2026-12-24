@@ -23,11 +23,15 @@ struct RecorderVideoEncoding {
     ///
     /// The encoder of Radeon cards refuses the key frame limit in seconds,
     /// which is how it is told apart, and takes it in frames
-    /// (`VideoKeyFrameLimit`). There the recorder picks HEVC by itself only
-    /// under `RadeonVideoEncoding`; anything else stays on H.264, and not even
-    /// the one frame of `hevcEncodes` is tried.
+    /// (`VideoKeyFrameLimit`). There the recorder picks HEVC only when it is
+    /// switched on and under `RadeonVideoEncoding`; anything else stays on
+    /// H.264, and not even the one frame of `hevcEncodes` is tried.
+    ///
+    /// `hevcEncodes` gets the seconds that frame may take. Nil is as long as it
+    /// needs, for the encoders that take the limit in seconds.
     func settings(canApply: ([String: Any]) -> Bool,
-                  hevcEncodes: () -> Bool,
+                  hevcEncodes: (_ seconds: Double?) -> Bool,
+                  radeonIsOn: () -> Bool = { RadeonVideoEncoding.isOn() },
                   radeonRecovery: () -> [String: Any]? = RadeonVideoEncoding.recovery,
                   for make: (AVVideoCodecType) -> [String: Any]) -> [String: Any]? {
         func wanted(_ codec: AVVideoCodecType) -> [String: Any] {
@@ -37,23 +41,21 @@ struct RecorderVideoEncoding {
         }
         if codec != .h264 {
             let hevc = wanted(.hevc)
-            let taken: [String: Any]?
             if canApply(hevc) {
-                taken = hevc
-            } else if codec == .hevc
-                        || RadeonVideoEncoding.covers(hevc) && RadeonVideoEncoding.recovers(radeonRecovery()) {
-                taken = VideoKeyFrameLimit.accepted(hevc, canApply: canApply)
-            } else {
-                taken = nil
+                if hevcEncodes(nil) { return hevc }
+            } else if codec == .hevc || radeonIsOn() && RadeonVideoEncoding.covers(hevc)
+                        && RadeonVideoEncoding.recovers(radeonRecovery()),
+                      let inFrames = VideoKeyFrameLimit.inFrames(hevc), canApply(inFrames),
+                      hevcEncodes(RadeonVideoEncoding.frameSeconds) {
+                return inFrames
             }
-            if let taken, hevcEncodes() { return taken }
         }
         return VideoKeyFrameLimit.accepted(wanted(.h264), canApply: canApply)
     }
 }
 
-/// When the recorder may use the HEVC encoder of a Radeon card without being
-/// asked to.
+/// When the recorder may use the HEVC encoder of a Radeon card. It is off
+/// until someone turns it on, and off means not a single question about it.
 ///
 /// An HEVC encode of tiny pictures has hung the encoder block of such a card:
 /// the driver restarted it over and over and the whole Mac went down with it.
@@ -61,6 +63,24 @@ struct RecorderVideoEncoding {
 /// if it stops, and the video must be of the kind the encoder has been run
 /// with. H.264 serves every other video.
 enum RadeonVideoEncoding {
+    /// How long the card may take for the one frame that is tried first.
+    static let frameSeconds = 10.0
+
+    static func isOn(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: DefaultsKey.recorderRadeonHEVC)
+    }
+
+    /// Whether this Mac has the switch: a Radeon next to a processor that
+    /// brings no encoder of its own. Where there is another encoder the
+    /// recorder picks HEVC by itself as it always did, and a switch that is
+    /// off would say the contrary.
+    static let isOffered = isOffered(radeon: FramebufferDDC.isOffered,
+                                     processor: ProcessorModel.sysctlString(key: "machdep.cpu.vendor"))
+
+    static func isOffered(radeon: Bool, processor: String) -> Bool {
+        radeon && processor == "AuthenticAMD"
+    }
+
     /// Sizes and rates between the smallest and the largest that the encoder
     /// has kept up with, all of them whole 64-pixel blocks wide.
     static func covers(_ settings: [String: Any]) -> Bool {
@@ -102,35 +122,38 @@ protocol BlankFrameEncoder {
 }
 
 /// One blank frame through an encoder, which is the only way to know that it
-/// works, with a limit on the wait: an encoder whose hardware stopped never
-/// answers, and the recording must start all the same.
+/// works. It can have a limit on the wait: an encoder whose hardware stopped
+/// never answers, and the recording must start all the same.
 final class BlankFrameTest: @unchecked Sendable {
     private let lock = NSLock()
-    private let seconds: Double
     private var stalled = false
 
-    init(seconds: Double = 10) { self.seconds = seconds }
-
-    /// False too, at once, after an encoder has once run out of time: it is
-    /// not asked again for as long as the app runs. The encoder that did not
-    /// answer is closed by whoever waits for it, if it ever comes back.
-    func passes(_ open: @escaping @Sendable () -> (any BlankFrameEncoder)?) -> Bool {
+    /// With a limit, false too, at once, after an encoder has once run out of
+    /// time: it is not asked again for as long as the app runs. The encoder
+    /// that did not answer is closed by whoever waits for it, if it ever comes
+    /// back.
+    func passes(within seconds: Double?, _ open: @escaping @Sendable () -> (any BlankFrameEncoder)?) -> Bool {
+        guard let seconds else { return Self.encodes(open) }
         guard !lock.withLock({ stalled }) else { return false }
-        let produced = Answer()
         let passed = Answer()
         let done = DispatchSemaphore(value: 0)
         Thread.detachNewThread {
-            defer { done.signal() }
-            guard let encoder = open() else { return }
-            defer { encoder.close() }
-            guard encoder.encode({ produced.value = $0 }), encoder.finish() else { return }
-            passed.value = produced.value
+            passed.value = Self.encodes(open)
+            done.signal()
         }
         guard done.wait(timeout: .now() + seconds) == .success else {
             lock.withLock { stalled = true }
             return false
         }
         return passed.value
+    }
+
+    private static func encodes(_ open: () -> (any BlankFrameEncoder)?) -> Bool {
+        guard let encoder = open() else { return false }
+        defer { encoder.close() }
+        let produced = Answer()
+        guard encoder.encode({ produced.value = $0 }), encoder.finish() else { return false }
+        return produced.value
     }
 
     private final class Answer: @unchecked Sendable {

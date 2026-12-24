@@ -398,6 +398,7 @@ extension DefaultsKey {
     static let recorderCountdown = "recorderCountdown"
     static let recorderQuality = "recorderQuality"
     static let recorderFrameRate = "recorderFrameRate"
+    static let recorderRadeonHEVC = "recorderRadeonHEVC" // off until switched on; only for the encoder of a Radeon
     static let recorderSystemAudio = "recorderSystemAudio"
     static let recorderSaveFolder = "recorderSaveFolder"
     static let recorderOpenEditor = "recorderOpenEditor"
