@@ -358,6 +358,12 @@ enum ScrollWheelSupport {
         event.setIntegerValueField(directionInvertedField, value: inverted ? 0 : 1)
     }
 
+    /// The same for the event a glide replays, from the distance it covers.
+    static func markGlide(_ template: CGEvent, vertical: Double, horizontal: Double,
+                          invertsVertical: Bool, invertsHorizontal: Bool) {
+        if abs(horizontal) > abs(vertical) ? invertsHorizontal : invertsVertical { toggleDirectionInverted(template) }
+    }
+
     /// The list is front to back in Quartz coordinates. Do not restrict layers:
     /// capture overlays sit above ordinary windows. An external window in front
     /// must stop the search instead of exposing one of our windows behind it.

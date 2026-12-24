@@ -41,8 +41,19 @@ enum WheelDirectionMarkTests {
                 }
             }
         }
-        suite.expect(SourceText.service("SmoothScrollService.swift")
-            .contains("invertHorizontal : invertVertical) < 0 {\n            ScrollWheelSupport.toggleDirectionInverted(template)"),
-                     "a smooth glide carries the same mark")
+        for natural in [false, true] {
+            for (vertical, horizontal, inverts, turns) in [
+                (40.0, 0.0, (true, false), true), (-40, 0, (false, true), false), (0, 40, (true, false), false),
+                (0, -40, (false, true), true), (40, 0, (false, false), false),
+            ] {
+                let template = notch(1, natural: natural)
+                ScrollWheelSupport.markGlide(template, vertical: vertical, horizontal: horizontal,
+                                             invertsVertical: inverts.0, invertsHorizontal: inverts.1)
+                suite.expect(NSEvent(cgEvent: template)?.isDirectionInvertedFromDevice == (natural != turns),
+                             "a smooth glide carries the same mark (natural \(natural), \(vertical)/\(horizontal), inverts \(inverts))")
+            }
+        }
+        suite.expect(SourceText.service("SmoothScrollService.swift").contains("ScrollWheelSupport.markGlide(template,"),
+                     "and smooth scrolling puts it on")
     }
 }

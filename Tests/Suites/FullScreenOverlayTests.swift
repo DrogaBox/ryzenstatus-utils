@@ -10,9 +10,10 @@ enum FullScreenOverlayTests {
         suite.expect(behavior.contains([.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary])
                      && !behavior.contains(.stationary),
                      "a message about the app in front follows it to any desktop")
-        let hud = SourceText.file("UI/QuitProtection/QuitProtectionHUD.swift")
-        suite.expect(hud.contains("panel.collectionBehavior = .messageOnEveryDesktop")
-                     && hud.contains("panel.level = .screenSaver"),
+        // Made and never put on screen.
+        let hud = QuitProtectionHUD.makePanel()
+        suite.expect(hud.collectionBehavior == behavior && hud.level == .screenSaver && !hud.isVisible
+                     && hud.styleMask.contains(.nonactivatingPanel) && !hud.hidesOnDeactivate,
                      "the quit confirmation shows where the brightness one does")
 
         suite.expect(SwitcherSupport.listsLayer(0, isOwnFloatingWindow: false)
@@ -22,12 +23,12 @@ enum FullScreenOverlayTests {
                      "and the capture editor when it floats over a full-screen app")
         let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
-        window.identifier = WindowEnumerator.switchableFloatingIdentifier
-        suite.expect(!WindowEnumerator.isSwitchableFloating(window), "never one that is not on screen")
-        let editor = SourceText.service("QuickTools/ScreenshotEditorController.swift")
-        suite.expect(editor.contains("if overFullScreenSpace {\n            window.level = .floating"),
-                     "the editor opens above a Split View")
-        suite.expect(editor.contains("window.level = .normal\n        window.identifier = nil"),
-                     "and stops floating once it is on a desktop")
+        ScreenshotEditorController.setFloating(true, window)
+        suite.expect(window.level == .floating && window.identifier == WindowEnumerator.switchableFloatingIdentifier,
+                     "the editor floats above a Split View and says so to the switcher")
+        suite.expect(!WindowEnumerator.isSwitchableFloating(window), "which never lists one that is not on screen")
+        ScreenshotEditorController.setFloating(false, window)
+        suite.expect(window.level == .normal && window.identifier == nil,
+                     "on a desktop it is a window like the others")
     }
 }

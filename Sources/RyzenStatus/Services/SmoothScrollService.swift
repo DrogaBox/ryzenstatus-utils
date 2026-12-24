@@ -428,9 +428,8 @@ final class SmoothScrollService: ObservableObject {
 
         // The replay copies this event's metadata, so a flipped glide has to
         // say so the way the inverter's own events do.
-        if (abs(horizontal) > abs(vertical) ? invertHorizontal : invertVertical) < 0 {
-            ScrollWheelSupport.toggleDirectionInverted(template)
-        }
+        ScrollWheelSupport.markGlide(template, vertical: vertical, horizontal: horizontal,
+                                     invertsVertical: invertVertical < 0, invertsHorizontal: invertHorizontal < 0)
         let speedScale = speedKey == nil ? 1.0 : Double(speed.multiplier)
         let taken = glide.add(.init(
             vertical: vertical * step * speedScale,

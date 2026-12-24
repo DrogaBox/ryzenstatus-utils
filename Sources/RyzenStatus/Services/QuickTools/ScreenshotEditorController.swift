@@ -1470,11 +1470,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         // normal-level auxiliary window, so the editor opened there out of
         // sight and out of reach. Float it above them instead.
         let overFullScreenSpace = Self.showsFullScreenSpace(NSScreen.withMouse ?? NSScreen.main)
-        if overFullScreenSpace {
-            window.level = .floating
-            // Floating leaves layer 0; keep it in the switcher regardless.
-            window.identifier = WindowEnumerator.switchableFloatingIdentifier
-        }
+        if overFullScreenSpace { Self.setFloating(true, window) }
 
         // Chrome must equal the view's designed margins exactly (rail 64 +
         // sides, action band above, style band below), so a fresh window
@@ -1508,8 +1504,13 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         guard let window, window.identifier == WindowEnumerator.switchableFloatingIdentifier,
               !Self.showsFullScreenSpace(window.screen) else { return }
-        window.level = .normal
-        window.identifier = nil
+        Self.setFloating(false, window)
+    }
+
+    static func setFloating(_ floats: Bool, _ window: NSWindow) {
+        window.level = floats ? .floating : .normal
+        // Floating leaves layer 0; keep it in the switcher regardless.
+        window.identifier = floats ? WindowEnumerator.switchableFloatingIdentifier : nil
     }
 
     private static func showsFullScreenSpace(_ screen: NSScreen?) -> Bool {

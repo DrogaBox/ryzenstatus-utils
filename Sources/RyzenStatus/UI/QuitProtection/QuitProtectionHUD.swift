@@ -27,21 +27,7 @@ final class QuitProtectionHUD {
     func show(title: String, detail: String, on screen: NSScreen? = nil,
               holdDeadline: Date? = nil) {
         if panel == nil {
-            let panel = OverlayPanel(contentRect: CGRect(origin: .zero, size: size),
-                                     styleMask: [.borderless, .nonactivatingPanel],
-                                     backing: .buffered,
-                                     defer: false)
-            panel.contentView = ContentView(frame: CGRect(origin: .zero, size: size))
-            panel.isOpaque = false
-            panel.backgroundColor = .clear
-            panel.hasShadow = true
-            panel.level = .screenSaver
-            panel.animationBehavior = .none
-            panel.isReleasedWhenClosed = false
-            panel.hidesOnDeactivate = false
-            panel.becomesKeyOnlyIfNeeded = true
-            panel.collectionBehavior = .messageOnEveryDesktop
-            self.panel = panel
+            panel = Self.makePanel(size: size)
         }
 
         guard let content = panel?.contentView as? ContentView else { return }
@@ -58,6 +44,25 @@ final class QuitProtectionHUD {
         // Event taps can arrive between normal AppKit drawing passes. Draw now
         // so a short confirmation never waits for another app event to appear.
         panel?.display()
+    }
+
+    /// Apart from `show`, so what it is can be looked at without showing it.
+    static func makePanel(size: CGSize = minimumSize) -> NSPanel {
+        let panel = OverlayPanel(contentRect: CGRect(origin: .zero, size: size),
+                                 styleMask: [.borderless, .nonactivatingPanel],
+                                 backing: .buffered,
+                                 defer: false)
+        panel.contentView = ContentView(frame: CGRect(origin: .zero, size: size))
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .screenSaver
+        panel.animationBehavior = .none
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.collectionBehavior = .messageOnEveryDesktop
+        return panel
     }
 
     func hide() {
