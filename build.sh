@@ -192,11 +192,6 @@ fi
     -install_name @rpath/NowPlayingCover.dylib \
     Sources/NowPlayingCover/NowPlayingCover.m -o build/NowPlayingCover.dylib
 
-echo "▸ Generating app icon…"
-swift Tools/MakeIcon.swift build/AppIcon.iconset
-iconutil -c icns build/AppIcon.iconset
-xattr -c -r build/AppIcon.iconset build/AppIcon.icns build/MenuBarIcon.png build/MenuBarIcon@2x.png build/BrandMark.png 2>/dev/null || true
-
 echo "▸ Assembling and signing bundle…"
 STAGE_ROOT="$(mktemp -d)"
 STAGE="$STAGE_ROOT/$APP_NAME.app"
@@ -227,8 +222,8 @@ if (( DEV )); then
     echo "  stamped dev build: $SHA"
 fi
 printf 'APPL????' > "$STAGE/Contents/PkgInfo"
-cp build/AppIcon.icns "$STAGE/Contents/Resources/AppIcon.icns"
-cp build/MenuBarIcon.png build/MenuBarIcon@2x.png build/BrandMark.png "$STAGE/Contents/Resources/"
+# The finished artwork: the app icon, the menu bar glyph (1x and 2x) and the mark.
+cp Resources/Brand/* "$STAGE/Contents/Resources/"
 if [[ -f Resources/Gifs/dockPreview.gif ]]; then
     mkdir -p "$STAGE/Contents/Resources/Gifs"
     cp Resources/Gifs/dockPreview.gif "$STAGE/Contents/Resources/Gifs/"

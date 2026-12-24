@@ -4,7 +4,7 @@
 import AppKit
 import Combine
 
-/// Owns the menu bar presence: the black hole glyph, the optional countdown
+/// Owns the menu bar presence: Tosh's face, the optional countdown
 /// title and the tooltip. Click handling is delegated back to the AppDelegate.
 // E1 stage 2: main-only by construction — every Combine pipeline in here uses
 // `.receive(on: DispatchQueue.main)` and every dispatch is `DispatchQueue.main`,
@@ -948,11 +948,15 @@ final class StatusItemController {
     }
 }
 
-/// The official mark, bundled as a template image so the idle state adapts to
-/// light and dark menu bars. Active states can use real colors for attention.
+/// Tosh's face in one ink, bundled as a template image so the idle state adapts
+/// to light and dark menu bars. Active states can use real colors for attention.
 enum BlackHoleGlyph {
     /// Logical size of the glyph in the menu bar, in points.
-    static let pointSize = NSSize(width: 20, height: 14)
+    static let pointSize = NSSize(width: 20, height: 16)
+
+    /// The system symbols keep this height: at the face's they would look
+    /// larger than the system's own icons beside them.
+    private static let symbolHeight: CGFloat = 14
 
     /// Both scale representations go into one NSImage — loading the 1x file
     /// alone would render blurry on Retina menu bars.
@@ -1020,7 +1024,7 @@ enum BlackHoleGlyph {
             .withSymbolConfiguration(.init(pointSize: 13, weight: .semibold)),
               symbol.size.width > 0,
               symbol.size.height > 0 else { return nil }
-        let available = NSSize(width: pointSize.width - 2, height: pointSize.height)
+        let available = NSSize(width: pointSize.width - 2, height: symbolHeight)
         let scale = min(available.width / symbol.size.width,
                         available.height / symbol.size.height)
         let drawSize = NSSize(width: symbol.size.width * scale,
