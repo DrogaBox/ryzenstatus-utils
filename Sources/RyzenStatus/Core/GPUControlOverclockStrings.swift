@@ -50,13 +50,16 @@ struct GPUControlOverclockStrings {
     let ocPowerLabel: String
     /// VoiceOver's hint on that pop-up.
     let ocPowerHint: String
+    /// A kext before 0.10.0, which holds a power limit or an OD8 state.
     let ocFooter: String
+    /// Kext 0.10.0, which holds both.
+    let ocFooterTogether: String
 
     var all: [String] {
         [voltSection, voltFieldLabel, voltStepperFormat, voltToggle, voltStockFormat, voltSliderHelpFormat,
          voltOutOfRangeFormat, voltRecommendedFormat, voltUseRecommended, voltApply, voltFooter,
          ocSection, ocToggle, ocWarning, ocGfxLabel, ocGfxFieldLabel, ocGfxStepperFormat, ocGfxSliderHelpFormat,
-         ocGfxTopFormat, ocPowerLabel, ocPowerHint, ocFooter]
+         ocGfxTopFormat, ocPowerLabel, ocPowerHint, ocFooter, ocFooterTogether]
     }
 }
 
@@ -104,7 +107,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "Card maximum (%d MHz)",
         ocPowerLabel: "Power limit above start-up",
         ocPowerHint: "Applies when chosen, up to the card’s own ceiling.",
-        ocFooter: "More clock usually needs more power to gain anything. The kext holds one thing at a time: a power limit and the clock, fan or voltage settings are never held together. Turning overclocking off puts back whatever it raised.")
+        ocFooter: "More clock usually needs more power to gain anything. The kext holds one thing at a time: a power limit and the clock, fan or voltage settings are never held together. Turning overclocking off puts back whatever it raised.",
+        ocFooterTogether: "More clock usually needs more power to gain anything. A power limit and the clock, fan or voltage settings can be held together. Turning overclocking off puts back whatever it raised.")
 
     static let es = GPUControlOverclockStrings(
         voltSection: "Voltaje de GFX",
@@ -128,7 +132,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "Máximo de la tarjeta (%d MHz)",
         ocPowerLabel: "Límite de potencia sobre el de arranque",
         ocPowerHint: "Se aplica al elegirlo, hasta el tope de la propia tarjeta.",
-        ocFooter: "Para ganar algo, más reloj suele necesitar más potencia. El kext mantiene una sola cosa a la vez: un límite de potencia y los ajustes de reloj, ventilador o voltaje nunca se mantienen juntos. Al apagar el overclock vuelve todo lo que había subido.")
+        ocFooter: "Para ganar algo, más reloj suele necesitar más potencia. El kext mantiene una sola cosa a la vez: un límite de potencia y los ajustes de reloj, ventilador o voltaje nunca se mantienen juntos. Al apagar el overclock vuelve todo lo que había subido.",
+        ocFooterTogether: "Para ganar algo, más reloj suele necesitar más potencia. Un límite de potencia y los ajustes de reloj, ventilador o voltaje se pueden mantener juntos. Al apagar el overclock vuelve todo lo que había subido.")
 
     static let ptBR = GPUControlOverclockStrings(
         voltSection: "Tensão da GFX",
@@ -152,7 +157,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "Máximo da placa (%d MHz)",
         ocPowerLabel: "Limite de energia acima da inicialização",
         ocPowerHint: "Aplica ao escolher, até o teto da própria placa.",
-        ocFooter: "Mais clock costuma precisar de mais energia para ganhar algo. O kext mantém uma coisa por vez: um limite de energia e ajustes de clock, ventoinha ou tensão nunca ficam juntos. Desligar o overclock devolve o que ele elevou.")
+        ocFooter: "Mais clock costuma precisar de mais energia para ganhar algo. O kext mantém uma coisa por vez: um limite de energia e ajustes de clock, ventoinha ou tensão nunca ficam juntos. Desligar o overclock devolve o que ele elevou.",
+        ocFooterTogether: "Mais clock costuma precisar de mais energia para ganhar algo. Um limite de energia e ajustes de clock, ventoinha ou tensão podem ser mantidos juntos. Desligar o overclock devolve o que ele elevou.")
 
     static let tr = GPUControlOverclockStrings(
         voltSection: "GFX gerilimi",
@@ -176,7 +182,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "Kart maksimumu (%d MHz)",
         ocPowerLabel: "Başlangıç değerinin üstünde güç sınırı",
         ocPowerHint: "Seçildiğinde uygulanır, kartın kendi tavanına kadar.",
-        ocFooter: "Daha yüksek saat hızı, bir kazanç sağlamak için genellikle daha fazla güç ister. Kext aynı anda tek bir şey tutar: güç sınırı ile saat hızı, fan veya gerilim ayarları asla birlikte tutulmaz. Hız aşırtmayı kapatmak, yükselttiği her şeyi geri alır.")
+        ocFooter: "Daha yüksek saat hızı, bir kazanç sağlamak için genellikle daha fazla güç ister. Kext aynı anda tek bir şey tutar: güç sınırı ile saat hızı, fan veya gerilim ayarları asla birlikte tutulmaz. Hız aşırtmayı kapatmak, yükselttiği her şeyi geri alır.",
+        ocFooterTogether: "Daha yüksek saat hızı, bir kazanç sağlamak için genellikle daha fazla güç ister. Güç sınırı ile saat hızı, fan veya gerilim ayarları birlikte tutulabilir. Hız aşırtmayı kapatmak, yükselttiği her şeyi geri alır.")
 
     static let ru = GPUControlOverclockStrings(
         voltSection: "Напряжение GFX",
@@ -200,7 +207,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "Максимум карты (%d МГц)",
         ocPowerLabel: "Лимит мощности выше значения загрузки",
         ocPowerHint: "Применяется при выборе, до потолка самой карты.",
-        ocFooter: "Чтобы что-то выиграть, большей частоте обычно нужна большая мощность. Kext удерживает только одно за раз: лимит мощности и настройки частоты, вентилятора или напряжения никогда не удерживаются вместе. Выключение разгона возвращает всё, что он поднял.")
+        ocFooter: "Чтобы что-то выиграть, большей частоте обычно нужна большая мощность. Kext удерживает только одно за раз: лимит мощности и настройки частоты, вентилятора или напряжения никогда не удерживаются вместе. Выключение разгона возвращает всё, что он поднял.",
+        ocFooterTogether: "Чтобы что-то выиграть, большей частоте обычно нужна большая мощность. Лимит мощности и настройки частоты, вентилятора или напряжения можно удерживать вместе. Выключение разгона возвращает всё, что он поднял.")
 
     static let sk = GPUControlOverclockStrings(
         voltSection: "Napätie GFX",
@@ -224,7 +232,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "Maximum karty (%d MHz)",
         ocPowerLabel: "Limit príkonu nad štartovacou hodnotou",
         ocPowerHint: "Použije sa po výbere, až po strop samotnej karty.",
-        ocFooter: "Vyšší takt zvyčajne potrebuje viac príkonu, aby niečo priniesol. Kext drží naraz len jednu vec: limit príkonu a nastavenia taktu, ventilátora alebo napätia sa nikdy nedržia spolu. Vypnutie pretaktovania vráti všetko, čo zvýšilo.")
+        ocFooter: "Vyšší takt zvyčajne potrebuje viac príkonu, aby niečo priniesol. Kext drží naraz len jednu vec: limit príkonu a nastavenia taktu, ventilátora alebo napätia sa nikdy nedržia spolu. Vypnutie pretaktovania vráti všetko, čo zvýšilo.",
+        ocFooterTogether: "Vyšší takt zvyčajne potrebuje viac príkonu, aby niečo priniesol. Limit príkonu a nastavenia taktu, ventilátora alebo napätia sa môžu držať spolu. Vypnutie pretaktovania vráti všetko, čo zvýšilo.")
 
     static let de = GPUControlOverclockStrings(
         voltSection: "GFX-Spannung",
@@ -248,7 +257,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "Kartenmaximum (%d MHz)",
         ocPowerLabel: "Leistungslimit über dem Startwert",
         ocPowerHint: "Gilt sofort nach der Auswahl, bis zur Obergrenze der Karte selbst.",
-        ocFooter: "Mehr Takt braucht meist mehr Leistung, damit er etwas bringt. Der Kext hält immer nur eines: Ein Leistungslimit und Takt-, Lüfter- oder Spannungseinstellungen werden nie gleichzeitig gehalten. Wird Übertakten ausgeschaltet, geht alles zurück, was es erhöht hat.")
+        ocFooter: "Mehr Takt braucht meist mehr Leistung, damit er etwas bringt. Der Kext hält immer nur eines: Ein Leistungslimit und Takt-, Lüfter- oder Spannungseinstellungen werden nie gleichzeitig gehalten. Wird Übertakten ausgeschaltet, geht alles zurück, was es erhöht hat.",
+        ocFooterTogether: "Mehr Takt braucht meist mehr Leistung, damit er etwas bringt. Ein Leistungslimit und Takt-, Lüfter- oder Spannungseinstellungen können gleichzeitig gehalten werden. Wird Übertakten ausgeschaltet, geht alles zurück, was es erhöht hat.")
 
     static let fr = GPUControlOverclockStrings(
         voltSection: "Tension GFX",
@@ -272,7 +282,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "Maximum de la carte (%d MHz)",
         ocPowerLabel: "Limite de puissance au-dessus du démarrage",
         ocPowerHint: "S’applique dès le choix, jusqu’au plafond de la carte elle-même.",
-        ocFooter: "Plus de fréquence demande en général plus de puissance pour gagner quelque chose. Le kext ne maintient qu’une chose à la fois : une limite de puissance et des réglages de fréquence, de ventilateur ou de tension ne sont jamais maintenus ensemble. Désactiver l’overclocking remet tout ce qu’il a relevé.")
+        ocFooter: "Plus de fréquence demande en général plus de puissance pour gagner quelque chose. Le kext ne maintient qu’une chose à la fois : une limite de puissance et des réglages de fréquence, de ventilateur ou de tension ne sont jamais maintenus ensemble. Désactiver l’overclocking remet tout ce qu’il a relevé.",
+        ocFooterTogether: "Plus de fréquence demande en général plus de puissance pour gagner quelque chose. Une limite de puissance et des réglages de fréquence, de ventilateur ou de tension peuvent être maintenus ensemble. Désactiver l’overclocking remet tout ce qu’il a relevé.")
 
     static let it = GPUControlOverclockStrings(
         voltSection: "Tensione GFX",
@@ -296,7 +307,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "Massimo della scheda (%d MHz)",
         ocPowerLabel: "Limite di potenza sopra quello all’avvio",
         ocPowerHint: "Si applica appena scelto, fino al tetto della scheda stessa.",
-        ocFooter: "Più clock di solito richiede più potenza per guadagnare qualcosa. Il kext mantiene una cosa alla volta: un limite di potenza e le impostazioni di clock, ventola o tensione non sono mai mantenuti insieme. Disattivare l’overclock rimette tutto ciò che aveva alzato.")
+        ocFooter: "Più clock di solito richiede più potenza per guadagnare qualcosa. Il kext mantiene una cosa alla volta: un limite di potenza e le impostazioni di clock, ventola o tensione non sono mai mantenuti insieme. Disattivare l’overclock rimette tutto ciò che aveva alzato.",
+        ocFooterTogether: "Più clock di solito richiede più potenza per guadagnare qualcosa. Un limite di potenza e le impostazioni di clock, ventola o tensione possono essere mantenuti insieme. Disattivare l’overclock rimette tutto ciò che aveva alzato.")
 
     static let ja = GPUControlOverclockStrings(
         voltSection: "GFX 電圧",
@@ -320,7 +332,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "カードの最大 (%d MHz)",
         ocPowerLabel: "起動時を超える電力制限",
         ocPowerHint: "選ぶとすぐに適用されます。カード自身の上限まで。",
-        ocFooter: "クロックを上げて効果を得るには、通常より多くの電力が必要です。kext は一度に1つだけ保持します。電力制限とクロック、ファン、電圧の設定を同時に保持することはありません。オーバークロックをオフにすると、引き上げたものはすべて戻ります。")
+        ocFooter: "クロックを上げて効果を得るには、通常より多くの電力が必要です。kext は一度に1つだけ保持します。電力制限とクロック、ファン、電圧の設定を同時に保持することはありません。オーバークロックをオフにすると、引き上げたものはすべて戻ります。",
+        ocFooterTogether: "クロックを上げて効果を得るには、通常より多くの電力が必要です。電力制限とクロック、ファン、電圧の設定は同時に保持できます。オーバークロックをオフにすると、引き上げたものはすべて戻ります。")
 
     static let ko = GPUControlOverclockStrings(
         voltSection: "GFX 전압",
@@ -344,7 +357,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "카드 최대 (%d MHz)",
         ocPowerLabel: "시동 값을 넘는 전력 한도",
         ocPowerHint: "고르면 바로 적용되며, 카드 자체 상한까지입니다.",
-        ocFooter: "클록을 높여 이득을 보려면 보통 더 많은 전력이 필요합니다. kext는 한 번에 하나만 유지합니다. 전력 한도와 클록, 팬 또는 전압 설정은 함께 유지되지 않습니다. 오버클럭을 끄면 높인 것은 모두 되돌아갑니다.")
+        ocFooter: "클록을 높여 이득을 보려면 보통 더 많은 전력이 필요합니다. kext는 한 번에 하나만 유지합니다. 전력 한도와 클록, 팬 또는 전압 설정은 함께 유지되지 않습니다. 오버클럭을 끄면 높인 것은 모두 되돌아갑니다.",
+        ocFooterTogether: "클록을 높여 이득을 보려면 보통 더 많은 전력이 필요합니다. 전력 한도와 클록, 팬 또는 전압 설정은 함께 유지할 수 있습니다. 오버클럭을 끄면 높인 것은 모두 되돌아갑니다.")
 
     static let zhHans = GPUControlOverclockStrings(
         voltSection: "GFX 电压",
@@ -368,7 +382,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "显卡最大值（%d MHz）",
         ocPowerLabel: "高于启动值的功率上限",
         ocPowerHint: "选择后立即应用，最高到显卡自身的上限。",
-        ocFooter: "提高时钟频率通常需要更多功率才能有所收获。kext 一次只维持一项：功率上限与时钟频率、风扇或电压设置绝不会同时维持。关闭超频会恢复它提高的所有设置。")
+        ocFooter: "提高时钟频率通常需要更多功率才能有所收获。kext 一次只维持一项：功率上限与时钟频率、风扇或电压设置绝不会同时维持。关闭超频会恢复它提高的所有设置。",
+        ocFooterTogether: "提高时钟频率通常需要更多功率才能有所收获。功率上限与时钟频率、风扇或电压设置可以同时维持。关闭超频会恢复它提高的所有设置。")
 
     static let zhTW = GPUControlOverclockStrings(
         voltSection: "GFX 電壓",
@@ -392,7 +407,8 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "顯示卡最大值（%d MHz）",
         ocPowerLabel: "高於啟動值的功率上限",
         ocPowerHint: "選擇後立即套用，最高到顯示卡本身的上限。",
-        ocFooter: "提高時脈通常需要更多功率才會有效果。kext 一次只維持一項：功率上限與時脈、風扇或電壓設定絕不會同時維持。關閉超頻會恢復它提高的所有設定。")
+        ocFooter: "提高時脈通常需要更多功率才會有效果。kext 一次只維持一項：功率上限與時脈、風扇或電壓設定絕不會同時維持。關閉超頻會恢復它提高的所有設定。",
+        ocFooterTogether: "提高時脈通常需要更多功率才會有效果。功率上限與時脈、風扇或電壓設定可以同時維持。關閉超頻會恢復它提高的所有設定。")
 
     static let uk = GPUControlOverclockStrings(
         voltSection: "Напруга GFX",
@@ -416,5 +432,6 @@ extension GPUControlOverclockStrings {
         ocGfxTopFormat: "Максимум карти (%d МГц)",
         ocPowerLabel: "Ліміт потужності вище значення завантаження",
         ocPowerHint: "Застосовується під час вибору, до стелі самої карти.",
-        ocFooter: "Щоб щось виграти, більшій частоті зазвичай потрібна більша потужність. Kext утримує лише одне за раз: ліміт потужності й налаштування частоти, вентилятора чи напруги ніколи не утримуються разом. Вимкнення розгону повертає все, що він підняв.")
+        ocFooter: "Щоб щось виграти, більшій частоті зазвичай потрібна більша потужність. Kext утримує лише одне за раз: ліміт потужності й налаштування частоти, вентилятора чи напруги ніколи не утримуються разом. Вимкнення розгону повертає все, що він підняв.",
+        ocFooterTogether: "Щоб щось виграти, більшій частоті зазвичай потрібна більша потужність. Ліміт потужності й налаштування частоти, вентилятора чи напруги можна утримувати разом. Вимкнення розгону повертає все, що він підняв.")
 }

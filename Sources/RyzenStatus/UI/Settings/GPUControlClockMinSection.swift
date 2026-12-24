@@ -34,10 +34,7 @@ struct GPUControlClockMinSection: View {
         _draft = State(initialValue: held ?? Self.limits(input)?.stock ?? 0)
     }
 
-    private static func heldMHz(_ input: GPUControlPageInput) -> Int? {
-        if case .heldByApp(.od8(let want))? = input.state { return want.gfxMinMHz }
-        return nil
-    }
+    private static func heldMHz(_ input: GPUControlPageInput) -> Int? { input.heldOD8.gfxMinMHz }
 
     private static func limits(_ input: GPUControlPageInput) -> GPUControlClockMinLogic.Limits? {
         GPUControlClockMinLogic.limits(writing: input.writing, od8Ready: input.facts?.od8Ready == true)
@@ -48,8 +45,7 @@ struct GPUControlClockMinSection: View {
 
     /// The GFX maximum in force: the lowered one the app holds, else stock.
     static func topMHz(_ input: GPUControlPageInput) -> Int? {
-        if case .heldByApp(.od8(let want))? = input.state, let mhz = want.gfxMaxMHz { return mhz }
-        return input.writing?.od8?.stockGfxMaxMHz
+        input.heldOD8.gfxMaxMHz ?? input.writing?.od8?.stockGfxMaxMHz
     }
 
     private var range: ClosedRange<Int>? {
@@ -77,7 +73,7 @@ struct GPUControlClockMinSection: View {
             } else if on, let range, let stock {
                 clockRow(range: range, stock: stock)
             }
-            if case .heldByApp(.power)? = input.state {
+            if input.limitGoesBackFirst {
                 Label(clock.notePowerHeld, systemImage: "info.circle")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

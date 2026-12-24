@@ -15,8 +15,9 @@ import Foundation
 /// `setOD8`), the overclock flag for a GFX maximum above stock, the raise
 /// form of `set` (3 scalars, a limit above the start-up one up to
 /// `PowerRange.CeilW`), two replies, one more OD8 refusal, one `WriteOff`
-/// reason, two held bits and two status flags. Nothing here talks to the
-/// kext.
+/// reason, two held bits and two status flags. 0.10.0 keeps it as well and
+/// adds one status flag, for a power limit and an OD8 state held together.
+/// Nothing here talks to the kext.
 enum GPUControlWire {
     /// The first scalar of every call. A kext that speaks another version
     /// answers `badVersion` and nothing else.
@@ -310,6 +311,10 @@ struct GPUControlFlags: OptionSet, Hashable, Sendable {
     /// `setOD8` takes the overclock flag and `set` its raise form (kext
     /// 0.9.0).
     static let raise = GPUControlFlags(rawValue: 2048)
+    /// One program may hold a power limit and an OD8 state together (kext
+    /// 0.10.0). Without it the other kind answers "busy" and has to be given
+    /// back first.
+    static let both = GPUControlFlags(rawValue: 4096)
 }
 
 /// What the confirmed OD8 state changes (`kOd8Held*`).
@@ -356,6 +361,8 @@ struct GPUControlChannelStatus: Equatable, Sendable {
 
     var reply: GPUControlReply? { GPUControlReply(rawValue: replyCode) }
     var writeOff: GPUControlWriteOff? { GPUControlWriteOff(rawValue: writeOffCode) }
+    /// This kext holds a power limit and an OD8 state together (0.10.0).
+    var takesBoth: Bool { flags.contains(.both) }
     /// A lower power limit is on the card.
     var holdsPower: Bool { bootW != 0 && heldW != bootW }
     /// An OD8 change is, or may be, on the card.

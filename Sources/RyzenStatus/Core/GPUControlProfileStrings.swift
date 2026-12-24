@@ -4,8 +4,8 @@
 import Foundation
 
 /// Settings > GPU control > Profiles: the saved GPU setups. A profile is a
-/// name for what the page holds (a power limit, or a fan curve with zero RPM,
-/// the GFX clocks and the voltage), and this section loads one with the
+/// name for what the page holds (a power limit, a fan curve with zero RPM, the
+/// GFX clocks and the voltage), and this section loads one with the
 /// checks the controls above make.
 struct GPUControlProfileStrings {
     let section: String
@@ -48,6 +48,9 @@ struct GPUControlProfileStrings {
     let blockedOD8: String
     let blockedFan: String
     let blockedOutOfRange: String
+    /// A power limit and other settings, and a GPU package from before both
+    /// could be held.
+    let blockedOneAtATime: String
 
     /// One part of a profile, in words: the sentence about what was left out.
     func field(_ field: GPUControlProfileField) -> String {
@@ -68,7 +71,7 @@ struct GPUControlProfileStrings {
          duplicateName, load, rename, delete, deleteTitle, deleteMessage, matches, loadedFormat,
          leftOutFormat, raiseNeedsOverclock, otherCard, nothingToSave, listSeparator, listLastSeparator,
          fieldPower, fieldFanCurve, fieldZeroRpm, fieldGfxMax, fieldGfxMin, fieldVolt, fieldRaise,
-         blockedWriting, blockedDriver, blockedOther, blockedOD8, blockedFan, blockedOutOfRange]
+         blockedWriting, blockedDriver, blockedOther, blockedOD8, blockedFan, blockedOutOfRange, blockedOneAtATime]
     }
 }
 
@@ -97,7 +100,7 @@ extension GPUControlProfileStrings {
     static let enUS = GPUControlProfileStrings(
         section: "Profiles",
         empty: "No profiles yet.",
-        footer: "A profile keeps a power limit, or a fan curve with zero RPM, the GFX clocks and the voltage. Loading one sends it the way the controls above do, so every limit is checked again; with Remember on, the card keeps it like any other change.",
+        footer: "A profile keeps what the card holds: a power limit, a fan curve with zero RPM, the GFX clocks and the voltage. Loading one sends it the way the controls above do, so every limit is checked again; with Remember on, the card keeps it like any other change.",
         saveCurrent: "Save current settings…",
         saveTitle: "Save the GPU Settings as a Profile",
         renameTitle: "Rename the Profile",
@@ -130,12 +133,13 @@ extension GPUControlProfileStrings {
         blockedOther: "Another program holds a change: close it before loading a profile.",
         blockedOD8: "The fan and clock table could not be read after the restart: restart the Mac to load this profile.",
         blockedFan: "This kext build was not checked with fan curves: update the kext, or save the profile without the fan part.",
-        blockedOutOfRange: "Nothing in this profile is inside this card’s limits now.")
+        blockedOutOfRange: "Nothing in this profile is inside this card’s limits now.",
+        blockedOneAtATime: "This profile has a power limit together with other settings, and the installed GPU package holds one at a time: update it to load this profile.")
 
     static let es = GPUControlProfileStrings(
         section: "Perfiles",
         empty: "Todavía no hay perfiles.",
-        footer: "Un perfil guarda un límite de potencia, o una curva de ventilador con cero RPM, los relojes de GFX y el voltaje. Al cargarlo se envía como los controles de arriba, así que cada límite se vuelve a comprobar; con Recordar activado, la tarjeta lo mantiene como cualquier otro cambio.",
+        footer: "Un perfil guarda lo que la tarjeta mantiene: un límite de potencia, una curva de ventilador con cero RPM, los relojes de GFX y el voltaje. Al cargarlo se envía como los controles de arriba, así que cada límite se vuelve a comprobar; con Recordar activado, la tarjeta lo mantiene como cualquier otro cambio.",
         saveCurrent: "Guardar los ajustes actuales…",
         saveTitle: "Guardar los ajustes de la GPU como perfil",
         renameTitle: "Cambiar el nombre del perfil",
@@ -168,12 +172,13 @@ extension GPUControlProfileStrings {
         blockedOther: "Otro programa mantiene un cambio: ciérralo antes de cargar un perfil.",
         blockedOD8: "No se pudo leer la tabla de ventilador y relojes tras el reinicio: reinicia el Mac para cargar este perfil.",
         blockedFan: "Esta versión del kext no se comprobó con curvas: actualiza el kext o guarda el perfil sin la parte del ventilador.",
-        blockedOutOfRange: "Nada de este perfil está dentro de los límites de esta tarjeta ahora.")
+        blockedOutOfRange: "Nada de este perfil está dentro de los límites de esta tarjeta ahora.",
+        blockedOneAtATime: "Este perfil tiene un límite de potencia junto con otros ajustes, y el paquete de GPU instalado mantiene una sola cosa a la vez: actualízalo para cargar este perfil.")
 
     static let ptBR = GPUControlProfileStrings(
         section: "Perfis",
         empty: "Ainda não há perfis.",
-        footer: "Um perfil guarda um limite de potência, ou uma curva de ventoinha com zero RPM, os clocks da GFX e a tensão. Ao carregá-lo ele é enviado como os controles acima, então cada limite é conferido de novo; com Lembrar ativado, a placa o mantém como qualquer outra mudança.",
+        footer: "Um perfil guarda o que a placa mantém: um limite de potência, uma curva de ventoinha com zero RPM, os clocks da GFX e a tensão. Ao carregá-lo ele é enviado como os controles acima, então cada limite é conferido de novo; com Lembrar ativado, a placa o mantém como qualquer outra mudança.",
         saveCurrent: "Salvar ajustes atuais…",
         saveTitle: "Salvar os ajustes da GPU como perfil",
         renameTitle: "Renomear o perfil",
@@ -206,12 +211,13 @@ extension GPUControlProfileStrings {
         blockedOther: "Outro programa mantém uma mudança: feche-a antes de carregar um perfil.",
         blockedOD8: "A tabela de ventoinha e clocks não pôde ser lida após o reinício: reinicie o Mac para carregar este perfil.",
         blockedFan: "Esta versão do kext não foi conferida com curvas: atualize o kext ou salve o perfil sem a parte da ventoinha.",
-        blockedOutOfRange: "Nada neste perfil está dentro dos limites desta placa agora.")
+        blockedOutOfRange: "Nada neste perfil está dentro dos limites desta placa agora.",
+        blockedOneAtATime: "Este perfil tem um limite de potência junto com outros ajustes, e o pacote de GPU instalado mantém uma coisa por vez: atualize-o para carregar este perfil.")
 
     static let tr = GPUControlProfileStrings(
         section: "Profiller",
         empty: "Henüz profil yok.",
-        footer: "Bir profil bir güç sınırını, ya da sıfır RPM'li fan eğrisini, GFX saat hızlarını ve gerilimi saklar. Yüklerken yukarıdaki denetimler gibi gönderilir, böylece her sınır yeniden denetlenir; Hatırla açıksa kart onu diğer değişiklikler gibi korur.",
+        footer: "Bir profil kartın tuttuklarını saklar: güç sınırı, sıfır RPM'li fan eğrisi, GFX saat hızları ve gerilim. Yüklerken yukarıdaki denetimler gibi gönderilir, böylece her sınır yeniden denetlenir; Hatırla açıksa kart onu diğer değişiklikler gibi korur.",
         saveCurrent: "Geçerli ayarları kaydet…",
         saveTitle: "GPU ayarlarını profil olarak kaydet",
         renameTitle: "Profilin adını değiştir",
@@ -244,12 +250,13 @@ extension GPUControlProfileStrings {
         blockedOther: "Başka bir program bir değişiklik tutuyor: profil yüklemeden önce onu kapatın.",
         blockedOD8: "Yeniden başlatmadan sonra fan ve saat tablosu okunamadı: bu profili yüklemek için Mac'i yeniden başlatın.",
         blockedFan: "Bu kext sürümü fan eğrileriyle denenmedi: kext'i güncelleyin ya da profili fan bölümü olmadan kaydedin.",
-        blockedOutOfRange: "Bu profildeki hiçbir değer artık bu kartın sınırları içinde değil.")
+        blockedOutOfRange: "Bu profildeki hiçbir değer artık bu kartın sınırları içinde değil.",
+        blockedOneAtATime: "Bu profilde diğer ayarlarla birlikte bir güç sınırı var, kurulu GPU paketi ise aynı anda tek bir şey tutar: bu profili yüklemek için paketi güncelleyin.")
 
     static let ru = GPUControlProfileStrings(
         section: "Профили",
         empty: "Профилей пока нет.",
-        footer: "Профиль хранит лимит мощности либо кривую вентилятора с нулевыми оборотами, частоты GFX и напряжение. При загрузке он отправляется так же, как элементы управления выше, поэтому каждый предел проверяется заново; если включено «Запоминать», карта удерживает его как любое другое изменение.",
+        footer: "Профиль хранит то, что удерживает карта: лимит мощности, кривую вентилятора с нулевыми оборотами, частоты GFX и напряжение. При загрузке он отправляется так же, как элементы управления выше, поэтому каждый предел проверяется заново; если включено «Запоминать», карта удерживает его как любое другое изменение.",
         saveCurrent: "Сохранить текущие настройки…",
         saveTitle: "Сохранить настройки GPU как профиль",
         renameTitle: "Переименовать профиль",
@@ -282,12 +289,13 @@ extension GPUControlProfileStrings {
         blockedOther: "Другая программа удерживает изменение: закройте его перед загрузкой профиля.",
         blockedOD8: "После перезагрузки не удалось прочитать таблицу вентилятора и частот: перезагрузите Mac, чтобы загрузить этот профиль.",
         blockedFan: "Эта сборка kext не проверялась с кривыми вентилятора: обновите kext или сохраните профиль без вентилятора.",
-        blockedOutOfRange: "Ничего из этого профиля сейчас не в пределах этой карты.")
+        blockedOutOfRange: "Ничего из этого профиля сейчас не в пределах этой карты.",
+        blockedOneAtATime: "В этом профиле лимит мощности вместе с другими настройками, а установленный пакет GPU удерживает только одно за раз: обновите его, чтобы загрузить этот профиль.")
 
     static let sk = GPUControlProfileStrings(
         section: "Profily",
         empty: "Zatiaľ žiadne profily.",
-        footer: "Profil uchováva limit výkonu alebo krivku ventilátora s nulovými otáčkami, takty GFX a napätie. Pri načítaní sa odošle ako ovládacie prvky vyššie, takže každý limit sa znova skontroluje; keď je zapnuté Pamätať, karta ho drží ako každú inú zmenu.",
+        footer: "Profil uchováva to, čo karta drží: limit výkonu, krivku ventilátora s nulovými otáčkami, takty GFX a napätie. Pri načítaní sa odošle ako ovládacie prvky vyššie, takže každý limit sa znova skontroluje; keď je zapnuté Pamätať, karta ho drží ako každú inú zmenu.",
         saveCurrent: "Uložiť aktuálne nastavenia…",
         saveTitle: "Uložiť nastavenia GPU ako profil",
         renameTitle: "Premenovať profil",
@@ -320,12 +328,13 @@ extension GPUControlProfileStrings {
         blockedOther: "Iný program drží zmenu: pred načítaním profilu ju zatvorte.",
         blockedOD8: "Po reštarte sa tabuľka ventilátora a taktov neprečítala: na načítanie profilu reštartujte Mac.",
         blockedFan: "Táto verzia kextu nebola overená s krivkami: aktualizujte kext alebo uložte profil bez ventilátora.",
-        blockedOutOfRange: "Nič z tohto profilu teraz nie je v limitoch tejto karty.")
+        blockedOutOfRange: "Nič z tohto profilu teraz nie je v limitoch tejto karty.",
+        blockedOneAtATime: "Tento profil má limit výkonu spolu s inými nastaveniami a nainštalovaný balík GPU drží naraz len jednu vec: na načítanie tohto profilu balík aktualizujte.")
 
     static let de = GPUControlProfileStrings(
         section: "Profile",
         empty: "Noch keine Profile.",
-        footer: "Ein Profil hält ein Leistungslimit oder eine Lüfterkurve mit null U/min, die GFX-Takte und die Spannung. Beim Laden geht es denselben Weg wie die Regler oben, also wird jede Grenze erneut geprüft; mit Merken an behält die Karte es wie jede andere Änderung.",
+        footer: "Ein Profil speichert, was die Karte hält: ein Leistungslimit, eine Lüfterkurve mit null U/min, die GFX-Takte und die Spannung. Beim Laden geht es denselben Weg wie die Regler oben, also wird jede Grenze erneut geprüft; mit Merken an behält die Karte es wie jede andere Änderung.",
         saveCurrent: "Aktuelle Einstellungen sichern…",
         saveTitle: "Die GPU-Einstellungen als Profil sichern",
         renameTitle: "Profil umbenennen",
@@ -358,12 +367,13 @@ extension GPUControlProfileStrings {
         blockedOther: "Ein anderes Programm hält eine Änderung: vor dem Laden schließen.",
         blockedOD8: "Lüfter- und Takt-Tabelle war nach dem Neustart nicht lesbar: zum Laden den Mac neu starten.",
         blockedFan: "Diese kext-Version wurde nicht mit Kurven geprüft: Kext aktualisieren oder das Profil ohne Lüfter sichern.",
-        blockedOutOfRange: "Nichts aus diesem Profil liegt gerade in den Grenzen dieser Karte.")
+        blockedOutOfRange: "Nichts aus diesem Profil liegt gerade in den Grenzen dieser Karte.",
+        blockedOneAtATime: "Dieses Profil enthält ein Leistungslimit zusammen mit anderen Einstellungen, und das installierte GPU-Paket hält immer nur eines: Aktualisiere es, um das Profil zu laden.")
 
     static let fr = GPUControlProfileStrings(
         section: "Profils",
         empty: "Aucun profil pour l’instant.",
-        footer: "Un profil garde une limite de puissance, ou une courbe de ventilateur avec zéro tr/min, les fréquences GFX et la tension. Au chargement, il part comme les réglages ci-dessus, donc chaque limite est revérifiée ; avec Mémoriser activé, la carte le garde comme tout autre changement.",
+        footer: "Un profil garde ce que la carte maintient : une limite de puissance, une courbe de ventilateur avec zéro tr/min, les fréquences GFX et la tension. Au chargement, il part comme les réglages ci-dessus, donc chaque limite est revérifiée ; avec Mémoriser activé, la carte le garde comme tout autre changement.",
         saveCurrent: "Enregistrer les réglages actuels…",
         saveTitle: "Enregistrer les réglages du GPU comme profil",
         renameTitle: "Renommer le profil",
@@ -396,12 +406,13 @@ extension GPUControlProfileStrings {
         blockedOther: "Un autre programme tient un changement : fermez-le avant de charger un profil.",
         blockedOD8: "La table ventilateur et fréquences n’a pas pu être lue après le redémarrage : redémarrez le Mac pour charger ce profil.",
         blockedFan: "Cette version du kext n’a pas été vérifiée avec des courbes : mettez le kext à jour ou enregistrez le profil sans le ventilateur.",
-        blockedOutOfRange: "Rien dans ce profil n’est dans les limites de cette carte maintenant.")
+        blockedOutOfRange: "Rien dans ce profil n’est dans les limites de cette carte maintenant.",
+        blockedOneAtATime: "Ce profil contient une limite de puissance avec d’autres réglages, et le paquet GPU installé ne maintient qu’une chose à la fois : mettez-le à jour pour charger ce profil.")
 
     static let it = GPUControlProfileStrings(
         section: "Profili",
         empty: "Ancora nessun profilo.",
-        footer: "Un profilo tiene un limite di potenza, oppure una curva della ventola con zero giri, i clock GFX e la tensione. Al caricamento viene inviato come i controlli qui sopra, quindi ogni limite è ricontrollato; con Ricorda attivo la scheda lo mantiene come ogni altra modifica.",
+        footer: "Un profilo tiene ciò che la scheda mantiene: un limite di potenza, una curva della ventola con zero giri, i clock GFX e la tensione. Al caricamento viene inviato come i controlli qui sopra, quindi ogni limite è ricontrollato; con Ricorda attivo la scheda lo mantiene come ogni altra modifica.",
         saveCurrent: "Salva le impostazioni attuali…",
         saveTitle: "Salva le impostazioni GPU come profilo",
         renameTitle: "Rinomina il profilo",
@@ -434,12 +445,13 @@ extension GPUControlProfileStrings {
         blockedOther: "Un altro programma tiene una modifica: chiudila prima di caricare un profilo.",
         blockedOD8: "Dopo il riavvio la tabella di ventola e clock non è leggibile: riavvia il Mac per caricare questo profilo.",
         blockedFan: "Questa versione del kext non è stata provata con le curve: aggiorna il kext o salva il profilo senza la ventola.",
-        blockedOutOfRange: "Niente in questo profilo rientra ora nei limiti di questa scheda.")
+        blockedOutOfRange: "Niente in questo profilo rientra ora nei limiti di questa scheda.",
+        blockedOneAtATime: "Questo profilo ha un limite di potenza insieme ad altre impostazioni, e il pacchetto GPU installato mantiene una cosa alla volta: aggiornalo per caricare questo profilo.")
 
     static let ja = GPUControlProfileStrings(
         section: "プロファイル",
         empty: "プロファイルはまだありません。",
-        footer: "プロファイルは、電力制限、またはゼロ回転を含むファンカーブ、GFX クロック、電圧を保存します。読み込むと上のコントロールと同じ経路で送られるため、すべての上限が再確認されます。「覚える」がオンなら、他の変更と同じようにカードが保持します。",
+        footer: "プロファイルは、カードが保持している内容（電力制限、ゼロ回転を含むファンカーブ、GFX クロック、電圧）を保存します。読み込むと上のコントロールと同じ経路で送られるため、すべての上限が再確認されます。「覚える」がオンなら、他の変更と同じようにカードが保持します。",
         saveCurrent: "現在の設定を保存…",
         saveTitle: "GPU の設定をプロファイルとして保存",
         renameTitle: "プロファイルの名前を変更",
@@ -472,12 +484,13 @@ extension GPUControlProfileStrings {
         blockedOther: "別のプログラムが変更を保持しています。閉じてから読み込んでください。",
         blockedOD8: "再起動後にファンとクロックの表を読めませんでした。このプロファイルを読み込むには Mac を再起動してください。",
         blockedFan: "この kext ではカーブを確認していません。kext を更新するか、ファンを含めずに保存してください。",
-        blockedOutOfRange: "このプロファイルのどの値も、現在このカードの上限内にありません。")
+        blockedOutOfRange: "このプロファイルのどの値も、現在このカードの上限内にありません。",
+        blockedOneAtATime: "このプロファイルには電力制限とほかの設定の両方がありますが、インストール済みの GPU パッケージは一度に1つしか保持できません。読み込むには GPU パッケージをアップデートしてください。")
 
     static let ko = GPUControlProfileStrings(
         section: "프로필",
         empty: "아직 프로필이 없습니다.",
-        footer: "프로필은 전력 제한, 또는 제로 RPM을 포함한 팬 곡선, GFX 클록, 전압을 저장합니다. 불러오면 위의 컨트롤과 같은 경로로 전송되므로 모든 한도를 다시 확인합니다. 기억이 켜져 있으면 다른 변경과 마찬가지로 카드가 유지합니다.",
+        footer: "프로필은 카드가 유지하는 내용(전력 제한, 제로 RPM을 포함한 팬 곡선, GFX 클록, 전압)을 저장합니다. 불러오면 위의 컨트롤과 같은 경로로 전송되므로 모든 한도를 다시 확인합니다. 기억이 켜져 있으면 다른 변경과 마찬가지로 카드가 유지합니다.",
         saveCurrent: "현재 설정 저장…",
         saveTitle: "GPU 설정을 프로필로 저장",
         renameTitle: "프로필 이름 변경",
@@ -510,12 +523,13 @@ extension GPUControlProfileStrings {
         blockedOther: "다른 프로그램이 변경을 유지하고 있습니다. 닫은 뒤 불러오세요.",
         blockedOD8: "재시동 후 팬과 클록 표를 읽지 못했습니다. 이 프로필을 불러오려면 Mac을 재시동하세요.",
         blockedFan: "이 kext에서는 곡선을 확인하지 않았습니다. kext를 업데이트하거나 팬 없이 저장하세요.",
-        blockedOutOfRange: "이 프로필의 어떤 값도 지금 이 카드의 한도 안에 없습니다.")
+        blockedOutOfRange: "이 프로필의 어떤 값도 지금 이 카드의 한도 안에 없습니다.",
+        blockedOneAtATime: "이 프로필에는 전력 제한과 다른 설정이 함께 있지만, 설치된 GPU 패키지는 한 번에 하나만 유지합니다. 이 프로필을 불러오려면 GPU 패키지를 업데이트하십시오.")
 
     static let zhHans = GPUControlProfileStrings(
         section: "配置文件",
         empty: "还没有配置文件。",
-        footer: "配置文件保存功率限制，或包含零转速的风扇曲线、GFX 时钟和电压。载入时按上方控件相同的路径发送，因此每个上限都会重新检查；开启“记住”后，显卡会像其他更改一样保持它。",
+        footer: "配置文件保存显卡当前维持的内容：功率限制、包含零转速的风扇曲线、GFX 时钟和电压。载入时按上方控件相同的路径发送，因此每个上限都会重新检查；开启“记住”后，显卡会像其他更改一样保持它。",
         saveCurrent: "存储当前设置…",
         saveTitle: "将 GPU 设置存为配置文件",
         renameTitle: "重命名配置文件",
@@ -548,12 +562,13 @@ extension GPUControlProfileStrings {
         blockedOther: "另一个程序正保持更改：请先关闭，再载入配置文件。",
         blockedOD8: "重新启动后无法读取风扇和时钟表：要载入此配置文件，请重新启动 Mac。",
         blockedFan: "此 kext 未用曲线验证过：请更新 kext，或去掉风扇部分再存储。",
-        blockedOutOfRange: "此配置文件中的任何值现在都不在这张显卡的范围内。")
+        blockedOutOfRange: "此配置文件中的任何值现在都不在这张显卡的范围内。",
+        blockedOneAtATime: "此配置文件同时包含功率限制和其他设置，而已安装的 GPU 软件包一次只维持一项：请更新它以载入此配置文件。")
 
     static let zhTW = GPUControlProfileStrings(
         section: "設定檔",
         empty: "還沒有設定檔。",
-        footer: "設定檔會保存功率限制，或包含零轉速的風扇曲線、GFX 時脈與電壓。載入時以上方控制項相同的路徑送出，因此每個上限都會重新檢查；開啟「記住」後，顯示卡會像其他變更一樣保持它。",
+        footer: "設定檔會保存顯示卡目前維持的內容：功率限制、包含零轉速的風扇曲線、GFX 時脈與電壓。載入時以上方控制項相同的路徑送出，因此每個上限都會重新檢查；開啟「記住」後，顯示卡會像其他變更一樣保持它。",
         saveCurrent: "儲存目前設定…",
         saveTitle: "將 GPU 設定存為設定檔",
         renameTitle: "重新命名設定檔",
@@ -586,12 +601,13 @@ extension GPUControlProfileStrings {
         blockedOther: "另一個程式正保持變更：請先關閉，再載入設定檔。",
         blockedOD8: "重新啟動後無法讀取風扇與時脈表：要載入此設定檔，請重新啟動 Mac。",
         blockedFan: "此 kext 未以曲線驗證過：請更新 kext，或去掉風扇部分再儲存。",
-        blockedOutOfRange: "此設定檔中的任何值現在都不在這張顯示卡的範圍內。")
+        blockedOutOfRange: "此設定檔中的任何值現在都不在這張顯示卡的範圍內。",
+        blockedOneAtATime: "此設定檔同時包含功率限制和其他設定，而已安裝的 GPU 套件一次只維持一項：請更新它以載入此設定檔。")
 
     static let uk = GPUControlProfileStrings(
         section: "Профілі",
         empty: "Профілів ще немає.",
-        footer: "Профіль зберігає ліміт потужності або криву вентилятора з нульовими обертами, частоти GFX і напругу. Під час завантаження він надсилається так само, як елементи керування вище, тож кожну межу перевірено заново; якщо ввімкнено «Пам’ятати», карта тримає його як будь-яку іншу зміну.",
+        footer: "Профіль зберігає те, що утримує карта: ліміт потужності, криву вентилятора з нульовими обертами, частоти GFX і напругу. Під час завантаження він надсилається так само, як елементи керування вище, тож кожну межу перевірено заново; якщо ввімкнено «Пам’ятати», карта тримає його як будь-яку іншу зміну.",
         saveCurrent: "Зберегти поточні налаштування…",
         saveTitle: "Зберегти налаштування GPU як профіль",
         renameTitle: "Перейменувати профіль",
@@ -624,5 +640,6 @@ extension GPUControlProfileStrings {
         blockedOther: "Інша програма тримає зміну: закрийте її перед завантаженням профілю.",
         blockedOD8: "Після перезавантаження не вдалося прочитати таблицю вентилятора й частот: перезавантажте Mac, щоб завантажити цей профіль.",
         blockedFan: "Цю збірку kext не перевірено з кривими: оновіть kext або збережіть профіль без вентилятора.",
-        blockedOutOfRange: "Нічого з цього профілю зараз не в межах цієї карти.")
+        blockedOutOfRange: "Нічого з цього профілю зараз не в межах цієї карти.",
+        blockedOneAtATime: "Цей профіль має ліміт потужності разом з іншими налаштуваннями, а встановлений пакет GPU утримує лише одне за раз: оновіть його, щоб завантажити цей профіль.")
 }

@@ -64,8 +64,8 @@ enum GPUControlCurveRules {
     /// GPUSensors 0.9.6 ("096") takes two more start-up profiles
     /// (`gpuprofile` 1 and 4); the answers and the channel are unchanged.
     /// GPUSensors 0.10.0 ("0100") can hold a power limit and an OD8 state
-    /// together and says so with a flag this app does not read; for a program
-    /// that holds one at a time, as this app does, nothing changes.
+    /// together and says so with a status flag (`GPUControlFlags.both`); the
+    /// answers and the channel are unchanged.
     /// 0.9.1 ("091") and 0.9.2 ("092") are not in the set: the keeper called
     /// the driver's library from the kext's own thread and panicked this Mac
     /// (2026-11-27), and neither was ever published.

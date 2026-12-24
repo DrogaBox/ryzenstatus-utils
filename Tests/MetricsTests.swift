@@ -14832,6 +14832,7 @@ struct MetricsTests {
                 ("GPUControlFanTests", GPUControlFanTests.run),
                 ("GPUControlClockTests", GPUControlClockTests.run),
                 ("GPUControlOverclockTests", GPUControlOverclockTests.run),
+                ("GPUControlBothTests", GPUControlBothTests.run),
                 ("GPUControlProfileTests", GPUControlProfileTests.run),
                 ("GPUControlA11yTests", GPUControlA11yTests.run),
                 ("GPUControlReleaseTests", GPUControlReleaseTests.run),
