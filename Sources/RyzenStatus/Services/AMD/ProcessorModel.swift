@@ -2008,6 +2008,20 @@ actor ProcessorModel {
         return .parse(state: stateCount > 0 ? state : nil, bytes: Array(bytes.prefix(min(size, bytes.count))))
     }
 
+    /// Why the chipset last reset the machine or cut its power (selector 109),
+    /// or nil when the kext is 3.48.0 or older, or could not read it.
+    nonisolated func getResetStatus() -> UInt32? {
+        let kextVersion = identityCache.kextVersion
+        guard !isTerminating, !kextVersion.isEmpty,
+              kextVersion.compare("3.48.0", options: .numeric) == .orderedDescending else { return nil }
+        var value: UInt64 = 0
+        var count: UInt32 = 1
+        var size = 0
+        guard safeIOConnectCallMethod(AMDKextSelector.resetStatusRead.id, nil, 0, nil, 0,
+                                      &value, &count, nil, &size) == KERN_SUCCESS, count == 1 else { return nil }
+        return UInt32(exactly: value)
+    }
+
     // MARK: - SMC Fan Control
 
     /// Returns the kext's own status, so callers can say why a write failed.

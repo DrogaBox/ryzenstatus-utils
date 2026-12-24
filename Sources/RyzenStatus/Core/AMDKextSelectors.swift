@@ -262,6 +262,12 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// reads the controller while it is called and stops 10 s after.
     case boardControllerRead = 108
 
+    // MARK: — Last restart (the kext after 3.48.0)
+
+    /// 1 × UInt64: the chipset's reset status register as the kext found it
+    /// when it started (`RestartDiagnostics`). Read only.
+    case resetStatusRead = 109
+
     // MARK: — Curve Optimizer
 
     /// Read current Curve Optimizer per-core offsets.

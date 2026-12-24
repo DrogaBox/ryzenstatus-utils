@@ -241,13 +241,14 @@ enum SystemDiagnosticsReader {
     // MARK: - Restart
 
     /// About 40 ms on a Mac with two months of start records: macOS goes
-    /// through all of them to hand out the newest. The rest takes 1 ms.
+    /// through all of them to hand out the newest. The rest takes 1 ms, with
+    /// the call to the kext, which read its register when it started.
     static func restartReport() -> RestartDiagnostics.Report {
         let startedAt = SystemInfo.wallClockUptimeSeconds().map { Date().addingTimeInterval(-Double($0)) }
         return RestartDiagnostics.evaluate(RestartDiagnostics.Evidence(
             endedInOrder: endedInOrder(),
             panicReport: startedAt.flatMap { RestartDiagnostics.panicReport(in: panicReports(), startedAt: $0) },
-            chipset: nil,
+            chipset: ProcessorModel.shared.getResetStatus(),
             startedAt: startedAt))
     }
 

@@ -15,6 +15,7 @@ enum RestartDiagnosticsTests {
         causes(suite)
         staleBits(suite)
         texts(suite)
+        kextSelector(suite)
         readsOnlyOnThePage(suite)
     }
 
@@ -155,6 +156,22 @@ enum RestartDiagnosticsTests {
         suite.expect(several.cause == .unknown && several.candidates == [.powerButton, .resetButton],
                      "two causes in the register: neither is claimed, both are shown")
         suite.expect(evaluate(inOrder: false, chipset: bits(1)).candidates.isEmpty, "one cause has no list")
+    }
+
+    private static func kextSelector(_ suite: TestSuite) {
+        let folder = "../../SMCAMDProcessor_Source/AMDRyzenCPUPowerManagement/"
+        let client = SourceText.file(folder + "AMDRyzenCPUPMUserClient.cpp")
+        let driver = SourceText.file(folder + "AMDRyzenCPUPowerManagement.cpp")
+        suite.expect(AMDKextSelector.resetStatusRead.rawValue == 109 && client.contains("case 109: {")
+                         && client.contains("arguments->scalarOutput[0] = provider->resetStatus;"),
+                     "selector 109 is the kext's, one scalar")
+        suite.expect(driver.components(separatedBy: " readResetStatus(").count == 2,
+                     "the kext reads the register once, when it starts")
+        let model = SourceText.file("Services/AMD/ProcessorModel.swift")
+        suite.expect(model.contains("""
+                                          kextVersion.compare("3.48.0", options: .numeric) == .orderedDescending else { return nil }
+                                """.trimmingCharacters(in: .whitespaces)),
+                     "a kext that does not have the selector is not asked")
     }
 
     // MARK: - The page
