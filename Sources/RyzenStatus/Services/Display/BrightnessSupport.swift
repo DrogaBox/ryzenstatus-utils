@@ -361,6 +361,19 @@ enum BrightnessSupport {
         case success, closedLid, failed
     }
 
+    /// Whether a display that did not come back on when a person asked stays
+    /// owed to them. One this app never switched off has no identity on record,
+    /// so a later try could reach another monitor that took its number.
+    static func owesRefusedPowerOn(enabled: Bool, result: DisplayConfigurationResult,
+                                   isManaged: Bool) -> Bool {
+        guard enabled else { return false }
+        switch result {
+        case .success: return false
+        case .closedLid: return true
+        case .failed: return isManaged
+        }
+    }
+
     /// An enable the closed lid denied waits here until the lid opens. Failed
     /// restore-all requests also wait for a later wake. A request a person
     /// tapped for, or one a restore-all owes, is kept when a headless recovery
