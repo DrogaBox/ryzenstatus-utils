@@ -1759,6 +1759,31 @@ enum Launcher {
     }
 }
 
+/// The standard About window (icon, name and version come from Info.plist), signed by Tosh, DrogaBox's mascot.
+enum AboutPanel {
+    static func show() {
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits()])
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Read when the window opens, and still; its white edge keeps the ink readable in dark mode.
+    static func credits() -> NSAttributedString {
+        let text = NSMutableAttributedString()
+        if let tosh = Bundle.main.image(forResource: "carpintosh") {
+            let picture = NSTextAttachment()
+            picture.image = tosh
+            text.append(NSAttributedString(attachment: picture))
+            text.append(NSAttributedString(string: "\nCarpintosh, Tosh for friends"))
+        }
+        let centered = NSMutableParagraphStyle()
+        centered.alignment = .center
+        text.addAttributes([.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                            .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: centered],
+                           range: NSRange(location: 0, length: text.length))
+        return text
+    }
+}
+
 struct RyzenStatusGPUApp: App {
     init() { NSApplication.shared.setActivationPolicy(.regular) }
     var body: some Scene {
@@ -1766,5 +1791,8 @@ struct RyzenStatusGPUApp: App {
             ContentView()
         }
         .windowResizability(.contentSize)
+        .commands {
+            CommandGroup(replacing: .appInfo) { Button("About RyzenStatus GPU") { AboutPanel.show() } }
+        }
     }
 }

@@ -40,5 +40,7 @@ fi
 
 cp Info.plist "$APP/Contents/Info.plist"
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Tosh, in the About window
+cp assets/carpintosh.png assets/carpintosh@2x.png "$APP/Contents/Resources/"
 codesign -f -s - "$APP"
 echo "built $APP"
