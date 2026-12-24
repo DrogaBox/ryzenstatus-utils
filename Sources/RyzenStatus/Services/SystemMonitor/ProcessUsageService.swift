@@ -185,8 +185,9 @@ final class ProcessUsageService {
         let now = ProcessInfo.processInfo.systemUptime
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        let hasCachedRows = networkCache?.rows.isEmpty == false
-        return networkMonitoringActive(now: now) && networkLoading && !hasCachedRows
+        return networkMonitoringActive(now: now) && NetworkProcessSamplingPolicy.isWarmingUp(
+            loading: networkLoading, cachedRows: networkCache?.rows.count ?? 0, cachedAt: networkCache?.updatedAt,
+            now: now, maxAge: staleCacheSeconds)
     }
 
     func canActivate(_ row: ProcessUsage) -> Bool {

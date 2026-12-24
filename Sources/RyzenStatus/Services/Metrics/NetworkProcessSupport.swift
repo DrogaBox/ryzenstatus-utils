@@ -130,6 +130,16 @@ enum NetworkProcessSamplingPolicy {
                               now: TimeInterval) -> Bool {
         expiresAt > now
     }
+
+    /// Whether the list still waits for a reading. Rows count only while they
+    /// are recent enough to be shown: past that the list is empty because the
+    /// readings fail, not because nobody is on the network.
+    static func isWarmingUp(loading: Bool, cachedRows: Int, cachedAt: TimeInterval?,
+                            now: TimeInterval, maxAge: TimeInterval) -> Bool {
+        guard loading else { return false }
+        guard cachedRows > 0, let cachedAt else { return true }
+        return now - cachedAt > maxAge
+    }
 }
 
 struct NetworkProcessDeltaTracker {

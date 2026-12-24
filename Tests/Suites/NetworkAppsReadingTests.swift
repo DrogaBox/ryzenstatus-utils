@@ -18,5 +18,15 @@ enum NetworkAppsReadingTests {
                      "the next good reading still counts from the last good one")
         suite.expect(tracker.activity(from: reading(5_000), now: 106) == [], "a measured idle network is told as idle")
         suite.expect(tracker.activity(from: reading(9_000), now: 130) == nil, "after a long gap it starts over")
+
+        // The list on screen: what it shows, or that it is still measuring.
+        func warming(_ loading: Bool, rows: Int, age: TimeInterval?) -> Bool {
+            NetworkProcessSamplingPolicy.isWarmingUp(loading: loading, cachedRows: rows, cachedAt: age.map { 1_000 - $0 },
+                                                     now: 1_000, maxAge: 60)
+        }
+        suite.expect(warming(true, rows: 0, age: nil) && !warming(true, rows: 3, age: 60),
+                     "recent apps stay on the list while a reading fails")
+        suite.expect(warming(true, rows: 3, age: 61), "once they are too old to show, the list is measuring, not idle")
+        suite.expect(!warming(false, rows: 0, age: 5) && !warming(false, rows: 3, age: 61), "a measured list is not measuring")
     }
 }
