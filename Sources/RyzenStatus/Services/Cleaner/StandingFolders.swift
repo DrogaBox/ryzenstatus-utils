@@ -90,9 +90,11 @@ enum StandingFolders {
 
     /// Makes the folder of the crash reports again for whoever lost it to an
     /// earlier cleaning, as macOS cannot. Private to the person, like the
-    /// original. Anything else found under that name is left alone.
-    static func restoreCrashReports(home: String) {
+    /// original. Anything else found under that name is left alone, and with
+    /// the folder in its place this is a single look at the disk.
+    static func restoreCrashReports(home: String = NSHomeDirectory()) {
         let reports = crashReports(home: home)
+        guard UninstallerSupport.isConfirmedAbsent(at: reports) else { return }
         for folder in [reports.deletingLastPathComponent(), reports]
         where UninstallerSupport.isConfirmedAbsent(at: folder) {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,

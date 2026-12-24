@@ -97,8 +97,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         DispatchQueue.global(qos: .utility).async {
             RecorderGIFWorkspace.sweep()
+            // Earlier versions of the cleaner took it away, and macOS cannot
+            // make it again.
+            StandingFolders.restoreCrashReports()
         }
-
 
         // Redo a launch at login registration the system lost. The stored
         // choice is the last thing the user expressed in the app; startup

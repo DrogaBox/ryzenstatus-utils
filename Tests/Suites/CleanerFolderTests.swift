@@ -195,6 +195,16 @@ enum CleanerFolderTests {
         StandingFolders.restoreCrashReports(home: linked.home.path)
         suite.expect(UninstallerSupport.isSymbolicLink(linked.url(reports)) && !linked.exists("Nowhere"),
                      "nor is a link of the person, even a broken one")
+
+        // Whoever lost it to an earlier version may never clean again.
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let launch = (try? String(contentsOf: root.appendingPathComponent("Sources/RyzenStatus/App/AppDelegate.swift"),
+                                  encoding: .utf8)) ?? ""
+        let background = launch.range(of: "DispatchQueue.global(qos: .utility).async {").map { launch[$0.upperBound...] } ?? ""
+        let block = background.range(of: "\n        }\n").map { background[..<$0.lowerBound] } ?? ""
+        suite.expect(block.contains("StandingFolders.restoreCrashReports()"),
+                     "every launch looks for it once, away from the main thread")
     }
 
     private static func otherFolders(_ suite: TestSuite) throws {
