@@ -5,7 +5,7 @@
 #
 #   install/install.sh plan [--with-encoder] [--with-sensors]    what it would do, and why;
 #                                                                changes nothing, no sudo
-#   sudo install/install.sh [--with-encoder] [--with-sensors] [--efi diskNsM]
+#   sudo install/install.sh [--with-encoder] [--with-sensors] [--efi diskNsM] [--allow-older]
 #   install/install.sh --help
 #
 #   --with-jpeg             the JPEG decoder: VCNJpeg.kext on the EFI and the JPEG plug-in with
@@ -15,6 +15,10 @@
 #                           same as VCNVT_LEGACY_DECODERS=1). Off by default: they have not
 #                           run through VideoToolbox on a GPU yet. Without it, the three
 #                           are taken off if an earlier run with it left them.
+#
+#   --allow-older           puts the parts of this package in also where newer ones are
+#                           installed. Without it a newer part stays as it is, and the rest
+#                           of the run goes on.
 #
 # What it decides:
 #   decoders   always (the AV1 and VP9 plug-ins); skipped when the ones installed are
@@ -60,7 +64,7 @@ source $SELF_DIR/common.zsh
 
 usage_error() {
   print -r -u2 -- "install.sh: $1"
-  print -r -u2 -- "usage: install.sh [plan] [--with-encoder] [--with-sensors] [--with-jpeg] [--with-legacy-decoders] [--efi diskNsM]"
+  print -r -u2 -- "usage: install.sh [plan] [--with-encoder] [--with-sensors] [--with-jpeg] [--with-legacy-decoders] [--efi diskNsM] [--allow-older]"
   exit 64
 }
 
@@ -78,6 +82,7 @@ while (( $# )); do
     --with-jpeg) WITH_JPEG=1; export VCNVT_JPEG_DECODER=1 ;;
     # decoders.sh and loader.sh read it (common.zsh, legacy_on)
     --with-legacy-decoders) export VCNVT_LEGACY_DECODERS=1 ;;
+    --allow-older) ALLOW_OLDER=1 ;;
     --efi)
       (( $# >= 2 )) && [[ $2 =~ '^disk[0-9]+s[0-9]+$' ]] || usage_error "--efi needs a partition, for example disk0s1"
       EFI_ID=$2
@@ -121,6 +126,24 @@ look() { # part
 block() { # part reason
   BLOCKS+=("$1: $2")
 }
+# True when a newer version of a part is on this Mac and --allow-older asks for this one.
+older_wanted() { # part
+  (( ALLOW_OLDER )) && [[ -n $(jfield $1 newer) || $(jfield $1 installed) == newer ]]
+}
+# The version of a kext on this Mac that is newer than this package's and needs nothing (its
+# config.plist entry is fine, or on a partition not mounted now), or nothing.
+newer_kept() { # part
+  (( ALLOW_OLDER )) && return 0
+  local v=$(jfield $1 newer) n i entry
+  [[ -n $v ]] || return 0
+  n=$(jfield $1 efis)
+  [[ $n == <-> ]] || n=0
+  for (( i = 0; i < n; i++ )); do
+    entry=$(jfield $1 efis.$i.entry)
+    [[ $(jfield $1 efis.$i.kext) == newer && $entry != (ok|yes) ]] && return 0
+  done
+  print -r -- $v
+}
 
 print -r -- "Looking at this Mac..."
 print -r -- "  macOS $(/usr/bin/sw_vers -productVersion) ($(/usr/bin/sw_vers -buildVersion))"
@@ -142,6 +165,8 @@ elif [[ $(jfield decoders pending) == install ]]; then
   # installed earlier in this boot: the running system keeps the old ones until the reboot,
   # so neither its checks nor what it runs say anything about these
   SKIPS+=("decoders: these plug-ins are in the boot snapshot already; they load at the next boot")
+elif [[ $(jfield decoders installed) == newer && $(jfield decoders pending) != remove ]] && (( ! ALLOW_OLDER )); then
+  SKIPS+=("decoders: the plug-ins installed are newer than this package's and stay")
 elif [[ $(jfield decoders canInstall) != true ]]; then
   dec_failed=$(failed_checks decoders)
   dec_lines=(${(f)dec_failed})
@@ -156,6 +181,8 @@ else
   STEPS+=(decoders)
 fi
 
+# LOADER_NEWER: a newer loader kext of this Mac, which stays.
+LOADER_NEWER=""
 # loader: only when nothing else lets the plug-ins in
 if plan_amfi_off; then
   SKIPS+=("loader kext: not needed, AMFI is switched off")
@@ -163,9 +190,12 @@ elif plan_amfipass_on; then
   SKIPS+=("loader kext: not needed, AMFIPass is running")
 elif ! look loader; then
   block loader "its check did not answer"
-elif [[ $(jfield loader result) == working* ]]; then
+elif LOADER_NEWER=$(newer_kept loader); [[ -n $LOADER_NEWER ]]; then
+  SKIPS+=("loader kext: the one on this Mac ($LOADER_NEWER) is newer than this package's and stays$([[ $(jfield loader pendingReboot) == true ]] && print "; it starts at the next boot")")
+elif [[ $(jfield loader result) == working* && -z $(jfield loader newer) ]]; then
+  # (a newer one that gets here is to be replaced, or its entry needs a repair)
   SKIPS+=("loader kext: already on the EFI, running, and it lets these plug-ins in")
-elif [[ $(jfield loader pendingReboot) == true ]]; then
+elif [[ $(jfield loader pendingReboot) == true ]] && ! older_wanted loader; then
   SKIPS+=("loader kext: the right one is on the EFI already; it starts at the next boot")
 elif [[ $(jfield loader canInstall) != true ]]; then
   block loader "it is needed here (no AMFIPass, AMFI on) but cannot be installed:"$'\n'"$(failed_checks loader)"
@@ -179,7 +209,9 @@ fi
 # (the loader is blocked, or not a step) they stay blocked with their own reason.
 DEC_AFTER_LOADER=0
 if (( WAIT_LOADER )); then
-  if (( ! ${STEPS[(Ie)loader]} )); then
+  if [[ -n $LOADER_NEWER ]]; then
+    SKIPS+=("decoders: left as they are, because the loader kext that stays lets in other plug-ins than these$(pick " (--allow-older installs both of this package)" "")")
+  elif (( ! ${STEPS[(Ie)loader]} )); then
     block decoders "this Mac is not ready for them:"$'\n'"$dec_failed"
   elif dec_current; then
     SKIPS+=("decoders: the plug-ins installed are already these; the loader kext lets them in after the reboot")
@@ -189,14 +221,16 @@ if (( WAIT_LOADER )); then
   fi
 fi
 
-# True when an optional part is installed, current and running.
+# True when an optional part is installed, current (or newer) and running.
 in_place() { # part
   case $1 in
     # what encoder.sh check calls "installed and working": the service is the package's and
     # runs, the kext that runs is the package's version and active, and no mounted EFI holds
     # another build of the kext or an old entry for it (the next boot would load that one)
-    encoder) [[ $(jfield encoder installed) == current && $(jfield encoder service) == running &&
-                $(jfield encoder kext) == "loaded $(jfield encoder version), active"* &&
+    encoder) older_wanted encoder && return 1
+             local v=$(newer_kept encoder)
+             [[ $(jfield encoder installed) == (current|newer) && $(jfield encoder service) == running &&
+                $(jfield encoder kext) == "loaded ${v:-$(jfield encoder version)}, active"* &&
                 ${JSON[encoder]} != *'"kext":"outdated"'* && ${JSON[encoder]} != *'"entry":"old"'* ]] ;;
     # working, and the version that runs is the one here (an older one gets updated)
     sensors) [[ $(jfield sensors result) == working* && $(jfield sensors running) == "loaded $(jfield sensors version),"* ]] ;;
@@ -236,7 +270,7 @@ jpeg_listed_on_target() {
   for (( i = 0; i < n; i++ )); do
     [[ $(jfield jpeg efis.$i.id) == $target ]] || continue
     [[ $(jfield jpeg efis.$i.mounted) == true && $(jfield jpeg efis.$i.entry) == ok &&
-       $(jfield jpeg efis.$i.kext) == current ]]
+       $(jfield jpeg efis.$i.kext) == (current|newer) ]]
     return
   done
   return 1
@@ -253,17 +287,26 @@ plan_tools() {
 }
 
 # the optional parts, only when asked for
+JPEG_KEPT=""   # a newer VCNJpeg whose entry the install step looks after
 for part flag in encoder $WITH_ENCODER sensors $WITH_SENSORS jpeg $WITH_JPEG; do
   (( flag )) || { SKIPS+=("$part: not asked for (--with-$part)"); continue; }
   if ! look $part; then
     block $part "its check did not answer"
+  elif [[ $part == jpeg && -n $(newer_kept jpeg) && $(jfield jpeg pendingReboot) != true && $(jfield jpeg canInstall) == true ]] && ! jpeg_listed_on_target; then
+    # as for this version: whether that config.plist lists it is not known yet
+    JPEG_KEPT=$(newer_kept jpeg)
+    STEPS+=(jpeg)
+  elif [[ $part != encoder && -n $(newer_kept $part) ]]; then
+    SKIPS+=("$part: the version on this Mac ($(newer_kept $part)) is newer than this package's and stays$([[ $(jfield $part pendingReboot) == true ]] && print "; it loads at the next boot")")
+  elif in_place $part && [[ $part == encoder && ( -n $(newer_kept encoder) || $(jfield encoder installed) == newer ) ]]; then
+    SKIPS+=("encoder: already installed and running; what is newer than this package's stays")
   elif in_place $part || [[ $part == sensors && $(jfield sensors toolsOnly) == true ]]; then
     SKIPS+=("$part: already installed and running, the same version")
     [[ $part == sensors ]] && plan_tools
-  elif [[ $part == sensors && $(jfield sensors pendingReboot) == true ]]; then
+  elif [[ $part == sensors && $(jfield sensors pendingReboot) == true ]] && ! older_wanted sensors; then
     # this version is on the EFI; the commands are copied after the reboot, when it runs
     SKIPS+=("sensors: this version is on the EFI already; it loads at the next boot")
-  elif [[ $part == jpeg && $(jfield jpeg pendingReboot) == true ]]; then
+  elif [[ $part == jpeg && $(jfield jpeg pendingReboot) == true ]] && ! older_wanted jpeg; then
     SKIPS+=("jpeg: this version is on the EFI already; it loads at the next boot")
   elif [[ $(jfield $part canInstall) != true ]]; then
     block $part "it cannot be installed on this Mac:"$'\n'"$(failed_checks $part)"
@@ -326,7 +369,11 @@ for part in $ORDER; do
     loader)   print -r -- "  put VCNVTLoader.kext on the EFI: no AMFIPass here and AMFI is on, so it lets the plug-ins in" ;;
     encoder)  print -r -- "  install the encoding fix: the service now, its kext on the EFI" ;;
     sensors)  print -r -- "  put GPUSensors.kext on the EFI (it copies gpucontrol and gpusensors to /Library/PrivilegedHelperTools too)" ;;
-    jpeg)     print -r -- "  put VCNJpeg.kext on the EFI: JPEG and Motion JPEG on the GPU (needs a reboot)" ;;
+    jpeg)     if [[ -n $JPEG_KEPT ]]; then
+                print -r -- "  check the entry of VCNJpeg.kext on the EFI: the version on this Mac ($JPEG_KEPT) is newer than this package's and stays"
+              else
+                print -r -- "  put VCNJpeg.kext on the EFI: JPEG and Motion JPEG on the GPU (needs a reboot)"
+              fi ;;
     tools)    print -r -- "  copy gpucontrol and gpusensors to /Library/PrivilegedHelperTools: the GPU sensors kext is already this one (no reboot needed)" ;;
   esac
 done
@@ -359,19 +406,22 @@ fi
 
 # ---- install ---------------------------------------------------------------------------------
 typeset -a DONE=()
+typeset -a OLDER=()
+(( ALLOW_OLDER )) && OLDER=(--allow-older)
 for part in $ORDER; do
   print
   print -r -- "== $(step_name $part)"
   case $part in
-    decoders) /bin/zsh -f "$SELF_DIR/decoders.sh" install ;;
+    decoders) /bin/zsh -f "$SELF_DIR/decoders.sh" install $OLDER ;;
     # When the decoders are the next step of this run, loader.sh leaves out its note on the
     # plug-ins installed now: they are replaced before the run ends.
+    # OLDER is --allow-older, or nothing
     loader)   GPU_INSTALL_DECODERS_NEXT=$(( ${ORDER[(Ie)decoders]} > ${ORDER[(Ie)loader]} ? 1 : 0 )) \
-                /bin/zsh -f "$SELF_DIR/loader.sh" install --efi "$EFI_ID" ;;
-    encoder)  /bin/zsh -f "$SELF_DIR/encoder.sh" install --efi "$EFI_ID" ;;
-    sensors)  /bin/zsh -f "$SELF_DIR/sensors.sh" install --efi "$EFI_ID" ;;
-    jpeg)     /bin/zsh -f "$SELF_DIR/jpeg.sh" install --efi "$EFI_ID" ;;
-    tools)    /bin/zsh -f "$SELF_DIR/sensors.sh" tools ;;
+                /bin/zsh -f "$SELF_DIR/loader.sh" install --efi "$EFI_ID" $OLDER ;;
+    encoder)  /bin/zsh -f "$SELF_DIR/encoder.sh" install --efi "$EFI_ID" $OLDER ;;
+    sensors)  /bin/zsh -f "$SELF_DIR/sensors.sh" install --efi "$EFI_ID" $OLDER ;;
+    jpeg)     /bin/zsh -f "$SELF_DIR/jpeg.sh" install --efi "$EFI_ID" $OLDER ;;
+    tools)    /bin/zsh -f "$SELF_DIR/sensors.sh" tools $OLDER ;;
   esac
   rc=$?
   if (( rc )); then

@@ -35,6 +35,27 @@ pick() { if (( IN_APP )); then print -rn -- "$2"; else print -rn -- "$1"; fi; }
 # What a missing or broken file of the package means in the app.
 APP_DAMAGED="this copy of RyzenStatus GPU is incomplete; open it again from a new download of the RyzenStatus DMG"
 
+# ---- which version is newer ------------------------------------------------------------------
+# An install never puts an older version of a part over a newer one: it keeps the newer one
+# and says so. --allow-older, in the Terminal only, puts the one of this package in anyway.
+ALLOW_OLDER=0
+autoload -Uz is-at-least
+# True when both are versions (numbers with dots between them) and the first is the higher
+# one, compared number by number: 1.10.0 is newer than 1.9.9.
+version_newer() { # version other-version
+  [[ $1 =~ '^[0-9]+(\.[0-9]+)*$' && $2 =~ '^[0-9]+(\.[0-9]+)*$' ]] || return 1
+  ! is-at-least "$1" "$2"
+}
+# The version of a kext or plug-in, or nothing. PlistBuddy writes "File Doesn't Exist, Will
+# Create" to standard output when the file is missing, so the file is checked first and the
+# answer must look like a version.
+kext_file_version() { # kext-dir
+  [[ -f $1/Contents/Info.plist ]] || return 1
+  local v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null)
+  [[ $v =~ '^[0-9]+(\.[0-9]+)*$' ]] || return 1
+  print -r -- $v
+}
+
 # ---- checks ----------------------------------------------------------------------------------
 # A string as the inside of a JSON string: backslash, quote and the control characters
 # that may appear in names and paths escaped; any other control character dropped.

@@ -42,6 +42,14 @@ out=$(zsh $SH install --app "$APP" 2>&1); rc=$?
 [[ $rc == 0 && $out == *"already loads it"* ]] && ok "second install changes nothing in the executable" || bad "second install: $out"
 n=$(otool -arch x86_64 -l "$APP/Contents/MacOS/Resolve" | grep -c "vcnresolve.dylib" || true)
 [[ $n == 1 ]] && ok "one load command" || bad "load commands: $n"
+# a newer library stays; --allow-older puts this one back
+print 'int vcn_other;' > $T/other.c
+xcrun clang -arch x86_64 -dynamiclib -current_version 99.10.0 -install_name "$LIB" $T/other.c -o $T/newer.dylib && cp $T/newer.dylib "$LIB"
+out=$(zsh $SH install --app "$APP" 2>&1); rc=$?
+[[ $rc == 0 && $out == *"Kept vcnresolve 99.10.0, which is newer"* ]] && cmp -s $T/newer.dylib "$LIB" && ok "a newer library stays" || bad "newer: $rc $out"
+[[ $(zsh $SH check --app "$APP") == *"newer than this package's"* ]] && ok "check says it is newer" || bad "check newer"
+out=$(zsh $SH install --allow-older --app "$APP" 2>&1); rc=$?
+[[ $rc == 0 ]] && ! cmp -s $T/newer.dylib "$LIB" && ok "--allow-older replaces it" || bad "--allow-older: $rc $out"
 out=$(zsh $SH uninstall --app "$APP" 2>&1); rc=$?
 [[ $rc == 0 && ! -e $LIB && ! -d $VCNRESOLVE_LIB_DIR ]] && ok "uninstall removes the library and its folder" || bad "uninstall: $rc $out"
 $R/build/loadcmd check "$APP/Contents/MacOS/Resolve" "$LIB" && bad "load command left" || ok "load command gone"

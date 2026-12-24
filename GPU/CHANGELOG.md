@@ -2,6 +2,10 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## Installer
+
+An install no longer puts an older part over a newer one. It used to replace whatever was not the same build, so a package with VCNEncodeFloor 1.5.5 would have taken 1.5.7 off the EFI, and the window offered that as an update. Now the kexts on the EFI, the encoding service, the decoder plug-ins and the Resolve library stay when their version is higher, the checks and the window call them newer than the package, and a kext that stays still gets its `config.plist` entry repaired. `--allow-older` in the Terminal goes back on purpose. The binaries in the package did not change.
+
 ## GPU sensors 0.10.1
 
 An undervolt held together with a lower power limit no longer gets more power than that limit. The two behave differently over a sleep: the driver wakes up with its own limit and the undervolt still on the card, and nothing may be sent to it for the first seconds. So with 0.10.0 the undervolt could run at full power for about 5 s after a wake, longer if a call failed. Now both go back to stock before the Mac sleeps, in the moment macOS announces the sleep, and the program asks for them again after the wake as it always did. Every other hold works over a sleep as before.

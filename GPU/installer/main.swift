@@ -13,7 +13,7 @@ struct CheckItem: Identifiable, Decodable {
 
 struct DecodersCheck: Decodable {
     let canInstall: Bool
-    let installed: String    // none | current | outdated (what the running system has)
+    let installed: String    // none | current | newer | outdated (what the running system has)
     /// From the install record of this boot: these plug-ins are in the next boot's snapshot
     /// ("install"), or ours are gone from it ("remove"), and the running system keeps what
     /// it started with until the reboot. none | install | remove.
@@ -39,6 +39,8 @@ struct EFIInfo: Decodable, Identifiable {
 struct LoaderCheck: Decodable {
     let canInstall: Bool
     let version: String
+    /// The version of a kext on this Mac that is newer than this package's, or empty.
+    let newer: String?
     let running: String
     let accepted: String
     let acceptedDetail: String
@@ -52,8 +54,10 @@ struct LoaderCheck: Decodable {
 struct EncoderCheck: Decodable {
     let canInstall: Bool
     let version: String
-    let installed: String    // none | current | outdated
+    let installed: String    // none | current | newer | outdated
     let service: String
+    /// The version of a kext on this Mac that is newer than this package's, or empty.
+    let newer: String?
     let kext: String
     /// The package's kext waits on an EFI (a mounted one, or from the install record of this
     /// boot one that is not mounted now) and another one, or none, runs.
@@ -65,6 +69,8 @@ struct EncoderCheck: Decodable {
 struct SensorsCheck: Decodable {
     let canInstall: Bool
     let version: String
+    /// The version of a kext on this Mac that is newer than this package's, or empty.
+    let newer: String?
     let running: String
     let result: String
     /// gpucontrol and gpusensors in /usr/local/bin: current | missing | outdated | blocked.
@@ -83,6 +89,76 @@ struct SensorsCheck: Decodable {
     let pending: String?
     let efis: [EFIInfo]
     let checks: [CheckItem]
+}
+
+// What the rows offer. A part of this Mac that is newer than this package's stays: its row says
+// so and offers nothing to install, because an install would only have an older one to put in.
+// (The scripts keep it too; going back is an option of theirs for the Terminal.)
+// GPU/tests/installer_state.sh checks these.
+
+extension Array where Element == EFIInfo {
+    /// A newer kext on a mounted EFI whose config.plist does not start it as it should: an
+    /// install repairs that entry and leaves the kext.
+    func newerNeedsEntry(fine: String, repairable: [String]? = nil) -> Bool {
+        contains { $0.kext == "newer" && $0.entry != fine && (repairable?.contains($0.entry) ?? true) }
+    }
+}
+
+extension DecodersCheck {
+    var keepsNewer: Bool { installed == "newer" && pending != "remove" }
+}
+
+extension LoaderCheck {
+    var needsEntry: Bool { efis.newerNeedsEntry(fine: "ok") }
+    var keepsNewer: Bool { newer?.isEmpty == false && !needsEntry }
+    /// The EFI copy is this build's and it runs, it starts at the next boot, or it is newer:
+    /// nothing to update.
+    var upToDate: Bool {
+        (efis.contains { $0.kext == "current" } && result.hasPrefix("working:")) || pendingReboot == true || keepsNewer
+    }
+    var onEfi: Bool { efis.contains { $0.kext != "none" && $0.kext != "unknown" } }
+    var installTitle: String { upToDate ? "Installed" : (needsEntry ? "Repair" : (onEfi ? "Update" : "Install")) }
+    var offersInstall: Bool { canInstall && !upToDate }
+}
+
+extension SensorsCheck {
+    var needsEntry: Bool { efis.newerNeedsEntry(fine: "ok") }
+    var keepsNewer: Bool { newer?.isEmpty == false && !needsEntry }
+    /// As the loader's.
+    var upToDate: Bool {
+        (efis.contains { $0.kext == "current" } && result.hasPrefix("working:")) || pendingReboot == true || keepsNewer
+    }
+    var onEfi: Bool { efis.contains { $0.kext != "none" && $0.kext != "unknown" } }
+    var installTitle: String {
+        if toolsOnly == true { return tools == "outdated" ? "Update tools" : "Install tools" }
+        return upToDate ? "Installed" : (needsEntry ? "Repair" : (onEfi ? "Update" : "Install"))
+    }
+    var offersInstall: Bool { toolsOnly == true || (canInstall && !upToDate) }
+}
+
+extension EncoderCheck {
+    /// An entry with other settings is not repaired: the install refuses it and says why.
+    var needsEntry: Bool { efis.newerNeedsEntry(fine: "yes", repairable: ["old", "no"]) }
+    var keepsNewer: Bool { installed == "newer" || newer?.isEmpty == false }
+    private var hasKext: Bool {
+        kext.hasPrefix("loaded") || pendingReboot == true
+            || efis.contains { ["current", "newer", "outdated"].contains($0.kext) }
+    }
+    /// The newer service runs and the kext needs nothing.
+    private var settled: Bool {
+        installed == "newer" && service == "running" && hasKext && !needsEntry
+            && !OptionalSuggestion(encoder: self, sensors: nil).encoder
+    }
+    var installTitle: String {
+        if needsEntry && installed != "outdated" { return "Repair" }
+        switch installed {
+        case "outdated": return "Update"
+        case "current":  return "Reinstall"
+        case "newer":    return settled ? "Installed" : (OptionalSuggestion(encoder: self, sensors: nil).encoder ? "Update" : "Reinstall")
+        default:         return "Install"
+        }
+    }
+    var offersInstall: Bool { canInstall && !settled }
 }
 
 enum ComponentID: String, CaseIterable, Identifiable {
@@ -136,6 +212,7 @@ struct PlanResult: Identifiable {
             else if step.hasPrefix("install the encoding fix") { out.append("Install the encoding fix") }
             else if step.hasPrefix("put GPUSensors.kext") { out.append("Install GPU sensors") }
             else if step.hasPrefix("put VCNJpeg.kext") { out.append("Install the JPEG decoder") }
+            else if step.hasPrefix("check the entry of VCNJpeg.kext") { out.append("Check the JPEG decoder's entry in config.plist (the newer version stays)") }
             else if step.hasPrefix("copy gpucontrol and gpusensors") { out.append("Update the GPU sensors' Terminal commands") }
             else if !step.hasPrefix("EFI partition") { out.append(step) }
         }
@@ -153,8 +230,11 @@ struct PlanResult: Identifiable {
             guard line.hasPrefix("skip "), let colon = line.firstIndex(of: ":") else { continue }
             let part = String(line[line.index(line.startIndex, offsetBy: 5)..<colon])
             let why = line[colon...]
-            guard let name = names[part], why.contains("already") || why.contains("next boot") else { continue }
-            out.append(why.contains("next boot") ? "\(name): installed, loads at the next restart" : "\(name): already up to date")
+            guard let name = names[part] else { continue }
+            if why.contains("next boot") { out.append("\(name): installed, loads at the next restart") }
+            else if why.contains("newer than this package") { out.append("\(name): newer than this package, kept") }
+            else if why.contains("already") { out.append("\(name): already up to date") }
+            else if why.contains("left as they are") { out.append("\(name): kept, the decoder loader on this Mac is newer") }
         }
         return out
     }
@@ -227,9 +307,9 @@ struct OptionalSuggestion: Equatable {
             // A mounted EFI holds another build of the kext, or an old entry for it: the
             // next boot loads that one (encoder.sh check offers the update, install.sh does it).
             let efiOlder = enc.efis.contains { $0.kext == "outdated" || $0.entry == "old" }
-            // The package's kext is on a mounted EFI with its entry: an older one runs only
+            // The package's kext, or a newer one, is on a mounted EFI with its entry: an older one runs only
             // until the next boot, so it is no reason to update.
-            let efiCurrent = enc.efis.contains { $0.kext == "current" && $0.entry == "yes" } || enc.pendingReboot == true
+            let efiCurrent = enc.efis.contains { ["current", "newer"].contains($0.kext) && $0.entry == "yes" } || enc.pendingReboot == true
             self.encoder = enc.installed == "outdated" || (kextOlder && !efiCurrent) || efiOlder
         } else {
             self.encoder = false
@@ -1058,7 +1138,7 @@ struct ContentView: View {
             let status: String = {
                 if pendingInstall { return "ok" }
                 if dec.repairable { return "warn" }
-                if installed == "current" { return "ok" }
+                if installed == "current" || dec.keepsNewer { return "ok" }
                 if dec.canInstall || waitsForLoader { return "update" }
                 return dec.overridable ? "warn" : "fail"
             }()
@@ -1068,6 +1148,7 @@ struct ContentView: View {
                 if dec.repairable { return "Apple's own video decoders need a repair" }
                 switch installed {
                 case "current":  return "Installed and up to date"
+                case "newer":    return "Installed — newer than this package"
                 case "outdated":
                     return waitsForLoader ? "Update ready — click Install what this Mac needs" : "Update ready"
                 default:
@@ -1080,6 +1161,7 @@ struct ContentView: View {
             let installTitle: String = {
                 if pendingInstall { return "Installed" }
                 if dec.repairable { return "Repair" }
+                if dec.keepsNewer { return "Installed" }
                 if dec.overridable && !dec.canInstall { return "Install anyway" }
                 switch installed {
                 case "current":  return "Installed"
@@ -1087,9 +1169,9 @@ struct ContentView: View {
                 default:         return "Install"
                 }
             }()
-            let installTint: Color = !pendingInstall && (dec.repairable || (dec.overridable && !dec.canInstall)) ? .orange : .accentColor
+            let installTint: Color = !pendingInstall && !(dec.keepsNewer && !dec.repairable) && (dec.repairable || (dec.overridable && !dec.canInstall)) ? .orange : .accentColor
             let installDisabled = busy || pendingInstall
-                || (!dec.repairable && (installed == "current" || (!dec.canInstall && !dec.overridable)))
+                || (!dec.repairable && (installed == "current" || dec.keepsNewer || (!dec.canInstall && !dec.overridable)))
 
             ComponentSection(
                 title: "GPU video decoders",
@@ -1119,12 +1201,9 @@ struct ContentView: View {
     @ViewBuilder var loaderSection: some View {
         if let ldr = engine.loader {
             let needed = ldr.checks.first(where: { $0.id == "loader-need" })?.detail.hasPrefix("yes:") ?? true
-            let onEfi = ldr.efis.contains(where: { $0.kext != "none" && $0.kext != "unknown" })
+            let onEfi = ldr.onEfi
             let loaded = ldr.running.hasPrefix("loaded")
-            // The EFI copy is this build's and it runs, or it starts at the next boot: nothing
-            // to update.
-            let upToDate = (ldr.efis.contains(where: { $0.kext == "current" }) && ldr.result.hasPrefix("working:"))
-                || ldr.pendingReboot == true
+            let upToDate = ldr.upToDate
             let status: String = {
                 if !needed { return "ok" }
                 if upToDate { return "ok" }
@@ -1133,7 +1212,9 @@ struct ContentView: View {
             let subtitle: String = {
                 if !needed { return "Not needed on this Mac" }
                 if ldr.pendingReboot == true { return "Installed — starts after the next restart" }
+                if ldr.keepsNewer { return "Installed — newer than this package" }
                 if upToDate { return "Installed and up to date" }
+                if ldr.needsEntry { return "Its entry in config.plist needs a repair" }
                 if onEfi || loaded { return "Update ready" }
                 return ldr.canInstall ? "Needed on this Mac — ready to install" : "Can't be installed on this Mac — open for details"
             }()
@@ -1143,9 +1224,9 @@ struct ContentView: View {
                 subtitle: subtitle,
                 badgeStatus: status,
                 isExpanded: binding(for: .loader),
-                installTitle: upToDate ? "Installed" : (onEfi ? "Update" : "Install"),
+                installTitle: ldr.installTitle,
                 installTint: .accentColor,
-                installDisabled: busy || !ldr.canInstall || upToDate,
+                installDisabled: busy || !ldr.offersInstall,
                 removeDisabled: busy || (!onEfi && !loaded && ldr.pendingReboot != true),
                 onInstall: { confirm = .installLoader },
                 onRemove: { confirm = .removeLoader }
@@ -1160,27 +1241,28 @@ struct ContentView: View {
             let onEfi = enc.efis.contains(where: { $0.kext != "none" && $0.kext != "unknown" })
             let installedAny = enc.installed != "none" || enc.service == "running" || enc.kext.hasPrefix("loaded") || onEfi || enc.pendingReboot == true
             let status: String = {
-                if enc.installed == "current" && enc.service == "running" { return "ok" }
+                if (enc.installed == "current" || enc.installed == "newer") && enc.service == "running" { return "ok" }
                 if enc.canInstall { return enc.checks.contains(where: { $0.status == "warn" }) ? "warn" : "ok" }
                 return "fail"
             }()
             let subtitle: String = {
                 if enc.installed == "none" && !installedAny { return "Optional — not installed" }
+                if enc.needsEntry && enc.installed != "outdated" { return "Optional — its entry in config.plist needs a repair" }
                 if engine.suggestion?.encoder == true || enc.installed == "outdated" { return "Optional — update ready" }
                 if enc.pendingReboot == true { return "Optional — installed, starts after the next restart" }
+                if enc.keepsNewer && enc.installed != "none" && enc.service == "running" { return "Optional — installed, newer than this package" }
                 if enc.installed == "current" && enc.service == "running" { return "Optional — installed and up to date" }
                 return "Optional — installed; open for details"
             }()
-            let installTitle = enc.installed == "outdated" ? "Update" : (enc.installed == "current" ? "Reinstall" : "Install")
 
             ComponentSection(
                 title: "Encoding fix",
                 subtitle: subtitle,
                 badgeStatus: status,
                 isExpanded: binding(for: .encoder),
-                installTitle: installTitle,
+                installTitle: enc.installTitle,
                 installTint: .accentColor,
-                installDisabled: busy || !enc.canInstall,
+                installDisabled: busy || !enc.offersInstall,
                 removeDisabled: busy || !installedAny,
                 onInstall: { confirm = .installEncoder },
                 onRemove: { confirm = .removeEncoder }
@@ -1192,25 +1274,17 @@ struct ContentView: View {
 
     @ViewBuilder var sensorsSection: some View {
         if let sns = engine.sensors {
-            let onEfi = sns.efis.contains(where: { $0.kext != "none" && $0.kext != "unknown" })
+            let onEfi = sns.onEfi
             let loaded = sns.running.hasPrefix("loaded")
             // Taken off the EFI in this boot session: the kext that still runs is not
             // installed any more, and the restart finishes the removal.
             let removed = sns.pending == "remove"
-            // The EFI copy is this build's and it runs, or it loads at the next boot: nothing
-            // to update.
-            let upToDate = (sns.efis.contains(where: { $0.kext == "current" }) && sns.result.hasPrefix("working:"))
-                || sns.pendingReboot == true
             // The kext needs nothing; gpucontrol and gpusensors in /usr/local/bin do.
             let toolsOnly = sns.toolsOnly == true
             // No kext to take off, but our gpucontrol or gpusensors is still there: Remove
             // takes just those.
             let kextThere = (onEfi || loaded || sns.pendingReboot == true) && !removed
             let toolsInstalled = sns.toolsInstalled == true
-            let installTitle: String = {
-                if toolsOnly { return sns.tools == "outdated" ? "Update tools" : "Install tools" }
-                return upToDate ? "Installed" : (onEfi ? "Update" : "Install")
-            }()
             let status: String = {
                 if sns.result.hasPrefix("working:") || sns.result.hasPrefix("installed") { return "ok" }
                 return sns.canInstall ? "warn" : "fail"
@@ -1222,15 +1296,17 @@ struct ContentView: View {
                     if removed { return "Removed — goes away after the next restart" }
                     if !kextThere && !toolsInstalled { return "Optional — not installed" }
                     if sns.pendingReboot == true { return "Optional — installed, starts after the next restart" }
+                    if sns.needsEntry { return "Optional — its entry in config.plist needs a repair" }
+                    if sns.keepsNewer { return "Optional — installed, newer than this package" }
                     if toolsOnly || engine.suggestion?.sensors == true { return "Optional — update ready" }
-                    if upToDate { return "Optional — installed and up to date" }
+                    if sns.upToDate { return "Optional — installed and up to date" }
                     return "Optional — installed; open for details"
                 }(),
                 badgeStatus: status,
                 isExpanded: binding(for: .sensors),
-                installTitle: installTitle,
+                installTitle: sns.installTitle,
                 installTint: .accentColor,
-                installDisabled: busy || (!toolsOnly && (!sns.canInstall || upToDate)),
+                installDisabled: busy || !sns.offersInstall,
                 removeDisabled: busy || (!kextThere && !toolsInstalled),
                 onInstall: { confirm = toolsOnly ? .installSensorsTools : .installSensors },
                 onRemove: { confirm = kextThere ? .removeSensors : .removeSensorsTools }
@@ -1296,18 +1372,20 @@ struct ContentView: View {
     /// not a problem.
     private func loaderFixes(_ c: CheckItem) -> Bool {
         c.status == "fail" && c.id == "loading" && (engine.loader?.canInstall ?? false)
+            // a newer loader stays: it puts nothing right, unless it starts at the next boot
+            && (engine.loader?.keepsNewer != true || engine.loader?.pendingReboot == true)
     }
 
-    /// The decoders' failed checks that the person has to deal with.
+    /// The decoders' failed checks that the person has to deal with. None when newer plug-ins
+    /// stay: the checks are about the ones in this package.
     private var decoderBlockers: [CheckItem] {
-        (engine.decoders?.checks ?? []).filter { $0.status == "fail" && !loaderFixes($0) }
+        engine.decoders?.keepsNewer == true ? [] : (engine.decoders?.checks ?? []).filter { $0.status == "fail" && !loaderFixes($0) }
     }
 
     private var loaderUpToDate: Bool {
         guard let ldr = engine.loader else { return true }
         let needed = ldr.checks.first(where: { $0.id == "loader-need" })?.detail.hasPrefix("yes:") ?? true
-        return !needed || ldr.pendingReboot == true
-            || (ldr.efis.contains(where: { $0.kext == "current" }) && ldr.result.hasPrefix("working:"))
+        return !needed || ldr.upToDate
     }
 
     /// One line for the whole Mac, in plain words, with the next step.
@@ -1318,7 +1396,7 @@ struct ContentView: View {
                 || (engine.loader.map { $0.running.hasPrefix("loaded") || $0.efis.contains { $0.kext != "none" && $0.kext != "unknown" } } ?? false)
             let optionalUpdate = engine.suggestion.map { $0.encoder || $0.sensors } ?? false
             let restartPending = dec.pending == "install" || engine.loader?.pendingReboot == true
-            let decodersDone = dec.installed == "current" || dec.pending == "install"
+            let decodersDone = dec.installed == "current" || dec.keepsNewer || dec.pending == "install"
             if !blockers.isEmpty {
                 let lines = blockers.map { c -> String in
                     if c.id == "jpeg" { return "• The JPEG decoder doesn't work with this macOS version. Untick JPEG to go on." }

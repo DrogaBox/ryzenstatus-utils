@@ -20,6 +20,7 @@ enum GPUInstallerDMGTests {
         suite.expect(!script.isEmpty, "Tools/make-dmg.sh is readable from the repository root")
         layout(suite, root, script)
         toolPaths(suite, root)
+        rows(suite, root)
         let parts = unpackParts(root)
         defer { if let parts { try? FileManager.default.removeItem(at: parts.deletingLastPathComponent()) } }
         suite.expect(parts != nil, "ReleaseAssets/GPU-Package.zip unpacks to one GPU/ folder")
@@ -27,6 +28,28 @@ enum GPUInstallerDMGTests {
             pinned(suite, root, script, parts)
             installerFinds(suite, root, script, parts)
         }
+    }
+
+    // MARK: What the installer's rows offer
+
+    /// A part of the Mac that is newer than the package's must never get an Install or Update
+    /// button: GPU/tests/installer_state.sh runs the window's own model on made-up answers.
+    private static func rows(_ suite: TestSuite, _ root: URL) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-f", root.appendingPathComponent("GPU/tests/installer_state.sh").path]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        guard (try? process.run()) != nil else {
+            suite.expect(false, "GPU/tests/installer_state.sh runs")
+            return
+        }
+        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        let bad = out.split(separator: "\n").filter { !$0.hasPrefix("  ok") }.joined(separator: "\n")
+        suite.expect(process.terminationStatus == 0 && out.contains("  ok"),
+                     "the GPU installer offers nothing older than what is installed\(process.terminationStatus == 0 ? "" : ":\n" + bad)")
     }
 
     // MARK: The commands the installers run as root

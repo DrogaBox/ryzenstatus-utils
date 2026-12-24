@@ -157,6 +157,8 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   service fixes off.
 - `sudo ./install.sh --llrc` or `--llrc=<apps>`: also low-latency H.264 for those apps (off by default; see the next
   section). `install.sh` keeps only the options of its last run, so give your other options again each time.
+- `sudo ./install.sh --allow-older`: put in this package's service and kext also when newer ones are installed.
+  Without it the newer ones stay as they are, the service with its own options.
 - Boot arguments for the kext: `-vcnflooroff` turns it off; `-vcnfloorall` also applies the floor to hardware
   *decoding* (not tested); `vcnfloor=N` replaces the floor value the kext requests (default 132297; 0 is ignored;
   only the default was measured); `-vcnhevc10` (off by default; with the service's `hevc10` fix it gives a correct 10-bit picture, measured on 26.7.3, see `hevc10` below) prepares
