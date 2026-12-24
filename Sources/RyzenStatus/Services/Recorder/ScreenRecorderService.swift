@@ -42,8 +42,6 @@ private final class RecorderSession: NSObject, RecorderCaptureEngineDelegate, @u
     private var audioDeviceWatch: RecorderAudioDeviceWatch?
     private let audioSelectionLock = NSLock()
     private var prefersTapAudio = false
-    /// The host time of the tap's last buffer, silent or not.
-    private var lastTapTime = CMTime.invalid
     private var writesTapAudio: Bool {
         get { audioSelectionLock.withLock { prefersTapAudio } }
         set { audioSelectionLock.withLock { prefersTapAudio = newValue } }
@@ -326,29 +324,14 @@ private final class RecorderSession: NSObject, RecorderCaptureEngineDelegate, @u
                     streamHeardSinceTap.raise()
                 }
             }
-            // A headset that changes its mode can leave the tap in place and
-            // silent for good. The stream takes over in the same recording, and
-            // one lock covers both, so a late tap buffer cannot follow it.
-            let usesStream = audioSelectionLock.withLock {
-                guard prefersTapAudio, !tapReaderLost.value else { return true }
-                guard RecorderSupport.tapDeliveryStalled(
-                    at: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
-                    pipelineStart: systemAudioTap?.pipelineStart ?? 0, lastSample: lastTapTime) else { return false }
-                tapReaderLost.raise()
-                return true
-            }
-            guard usesStream else { return }
+            if writesTapAudio, !tapReaderLost.value { return }
         }
         append(sampleBuffer, kind: kind)
     }
 
     private func appendTapSample(_ sampleBuffer: CMSampleBuffer) {
-        audioSelectionLock.withLock {
-            guard prefersTapAudio, !tapReaderLost.value else { return }
-            let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-            if time.isNumeric { lastTapTime = time }
-            append(sampleBuffer, kind: .systemAudio)
-        }
+        guard writesTapAudio, !tapReaderLost.value else { return }
+        append(sampleBuffer, kind: .systemAudio)
     }
 
     func captureEngine(_ engine: RecorderCaptureEngine, didStopWith failure: RecorderFailure) {
