@@ -14,7 +14,7 @@ import IOKit.i2c
 /// wait between them happens on this side, with no lock held.
 ///
 /// Work queue only. Only brightness and contrast exist here, to read and to
-/// set, and nothing is set unless `mayWrite` says so at that moment.
+/// set, and no message leaves unless `isOn` says so at that moment.
 final class FramebufferDDC {
     enum Control: UInt8, CaseIterable {
         case brightness = 0x10
@@ -37,12 +37,12 @@ final class FramebufferDDC {
 
     private let bus: any FramebufferBus
     private let traffic: FramebufferTraffic
-    private let mayWrite: () -> Bool
+    private let isOn: () -> Bool
 
-    init(bus: any FramebufferBus, traffic: FramebufferTraffic = .shared, mayWrite: @escaping () -> Bool) {
+    init(bus: any FramebufferBus, traffic: FramebufferTraffic = .shared, isOn: @escaping () -> Bool) {
         self.bus = bus
         self.traffic = traffic
-        self.mayWrite = mayWrite
+        self.isOn = isOn
     }
 
     /// The wait for each try's answer, in microseconds. The first is what the
@@ -63,10 +63,10 @@ final class FramebufferDDC {
     /// Sets one control, and answers whether the message went through.
     func write(_ control: Control, _ value: UInt16, while isCurrent: () -> Bool = { true }) -> Bool {
         for _ in 0..<Self.writeTries {
-            guard isCurrent(), mayWrite() else { return false }
+            guard isCurrent(), isOn() else { return false }
             let refusal = traffic.exchange {
                 // Both can have changed while this waited for its turn.
-                guard isCurrent(), mayWrite() else { return .gone }
+                guard isCurrent(), isOn() else { return .gone }
                 return withBus { Self.failure(traffic.transfer { bus.send(Self.setting(control, value)) }) }
             }
             guard let refusal else { return true }
@@ -77,7 +77,8 @@ final class FramebufferDDC {
 
     private func ask(_ control: Control, pause: UInt32) -> Answer {
         let answer = traffic.exchange {
-            withBus {
+            guard isOn() else { return .gone }
+            return withBus {
                 if let refusal = Self.failure(traffic.transfer { bus.send(Self.question(control)) }) { return refusal }
                 traffic.pause(pause)
                 var reply: [UInt8] = []

@@ -142,7 +142,7 @@ enum FramebufferDDCTests {
         let wire = Wire()
         let monitor = Monitor(1, on: wire)
         monitor.replies = [reply(0x10, current: 70, maximum: 100)]
-        let ddc = FramebufferDDC(bus: monitor, traffic: wire.traffic, mayWrite: { false })
+        let ddc = FramebufferDDC(bus: monitor, traffic: wire.traffic, isOn: { true })
         suite.expect(ddc.read(.brightness) == .value(current: 70, maximum: 100), "a monitor that answers is read at once")
         suite.expect(wire.events == [.open(1), .send(1, askBrightness), .pause(50_000), .receive(1, 11), .close(1)],
                      "question, pause and answer are three steps, with the wait outside both transfers")
@@ -153,7 +153,7 @@ enum FramebufferDDCTests {
         let wire = Wire()
         let monitor = Monitor(1, on: wire)
         monitor.replies = [null, null, reply(0x10, current: 5, maximum: 100)]
-        let ddc = FramebufferDDC(bus: monitor, traffic: wire.traffic, mayWrite: { false })
+        let ddc = FramebufferDDC(bus: monitor, traffic: wire.traffic, isOn: { true })
         suite.expect(ddc.read(.brightness) == .value(current: 5, maximum: 100), "a slow monitor gets three tries")
         let pauses = wire.events.compactMap { if case .pause(let time) = $0 { time } else { nil } }
         suite.expect(pauses == [50_000, 50_000, 100_000, 50_000, 200_000],
@@ -161,7 +161,7 @@ enum FramebufferDDCTests {
 
         let mute = Wire()
         let silent = Monitor(1, on: mute)
-        let asked = FramebufferDDC(bus: silent, traffic: mute.traffic, mayWrite: { true })
+        let asked = FramebufferDDC(bus: silent, traffic: mute.traffic, isOn: { true })
         suite.expect(asked.read(.brightness) == .silent && mute.sent == Array(repeating: askBrightness, count: 3),
                      "one that never answers is asked three times and no more")
         suite.expect(asked.read(.brightness, while: { false }) == .silent && mute.sent.count == 3,
@@ -170,7 +170,7 @@ enum FramebufferDDCTests {
         let no = Wire()
         let plain = Monitor(1, on: no)
         plain.replies = [reply(0x12, current: 0, maximum: 0, result: 1)]
-        suite.expect(FramebufferDDC(bus: plain, traffic: no.traffic, mayWrite: { true }).read(.contrast) == .unsupported
+        suite.expect(FramebufferDDC(bus: plain, traffic: no.traffic, isOn: { true }).read(.contrast) == .unsupported
                         && no.sent.count == 1, "a no is an answer, and is not asked again")
     }
 
@@ -178,7 +178,7 @@ enum FramebufferDDCTests {
         let wire = Wire()
         let monitor = Monitor(1, on: wire)
         var allowed = false
-        let ddc = FramebufferDDC(bus: monitor, traffic: wire.traffic, mayWrite: { allowed })
+        let ddc = FramebufferDDC(bus: monitor, traffic: wire.traffic, isOn: { allowed })
         suite.expect(!ddc.write(.brightness, 50) && !ddc.write(.contrast, 50) && wire.events.isEmpty,
                      "with the option off nothing is written, and no interface is even opened")
         allowed = true
@@ -196,6 +196,16 @@ enum FramebufferDDCTests {
         suite.expect(!ddc.write(.contrast, 10) && wire.sent.count == 5,
                      "switching the option off reaches a setting that is waiting for its turn")
         suite.expect(!monitor.misuse, "every message had the interface open")
+
+        // Switched off between two tries of a question nobody answers.
+        let late = Wire()
+        let silent = Monitor(1, on: late)
+        var on = true
+        let asking = FramebufferDDC(bus: silent, traffic: late.traffic, isOn: { on })
+        late.onPause = { on = false }
+        suite.expect(asking.read(.contrast) == .gone && late.sent.count == 1 && late.opens == 1,
+                     "switching the option off stops the questions too")
+        suite.expect(asking.read(.brightness) == .gone && late.opens == 1, "and with it off not one is asked")
     }
 
     private static func refusals(_ suite: TestSuite) {
@@ -212,7 +222,7 @@ enum FramebufferDDCTests {
                 case 1: monitor.sendResults = [result]
                 default: monitor.receiveResult = result
                 }
-                let ddc = FramebufferDDC(bus: monitor, traffic: wire.traffic, mayWrite: { true })
+                let ddc = FramebufferDDC(bus: monitor, traffic: wire.traffic, isOn: { true })
                 suite.expect(ddc.read(.brightness) == answer && wire.opens == 1 && !monitor.isOpen,
                              "\(answer) at step \(stage) is told apart from silence, and not insisted on")
                 guard stage < 2 else { continue }
@@ -234,8 +244,8 @@ enum FramebufferDDCTests {
         let first = Monitor(1, on: wire), second = Monitor(2, on: wire)
         first.replies = [reply(0x10, current: 1, maximum: 100)]
         second.replies = [reply(0x10, current: 2, maximum: 100)]
-        _ = FramebufferDDC(bus: first, traffic: wire.traffic, mayWrite: { true }).read(.brightness)
-        _ = FramebufferDDC(bus: second, traffic: wire.traffic, mayWrite: { true }).read(.brightness)
+        _ = FramebufferDDC(bus: first, traffic: wire.traffic, isOn: { true }).read(.brightness)
+        _ = FramebufferDDC(bus: second, traffic: wire.traffic, isOn: { true }).read(.brightness)
         suite.expect(wire.events[5] == .pause(50_000) && wire.events[6] == .open(2),
                      "another monitor waits its 50 ms too: it is the same card")
 
@@ -244,7 +254,7 @@ enum FramebufferDDCTests {
         let monitors = (1...2).map { Monitor($0, on: shared) }
         monitors.forEach { $0.replies = Array(repeating: null, count: 60) }
         DispatchQueue.concurrentPerform(iterations: 2) { index in
-            let ddc = FramebufferDDC(bus: monitors[index], traffic: shared.traffic, mayWrite: { true })
+            let ddc = FramebufferDDC(bus: monitors[index], traffic: shared.traffic, isOn: { true })
             for _ in 0..<20 { _ = ddc.read(.brightness) }
         }
         var open: Int?
@@ -265,7 +275,7 @@ enum FramebufferDDCTests {
         let stuck = Monitor(1, on: slow)
         stuck.transferTime = FramebufferTraffic.slowTransferMicroseconds
         stuck.replies = [reply(0x10, current: 1, maximum: 100)]
-        let ddc = FramebufferDDC(bus: stuck, traffic: slow.traffic, mayWrite: { true })
+        let ddc = FramebufferDDC(bus: stuck, traffic: slow.traffic, isOn: { true })
         suite.expect(ddc.read(.brightness) == .gone && slow.sent.count == 1 && !stuck.isOpen && slow.traffic.isStopped,
                      "a transfer that holds the screen up is the last one")
         let events = slow.events.count
@@ -276,7 +286,7 @@ enum FramebufferDDCTests {
         let fine = Monitor(1, on: quick)
         fine.transferTime = FramebufferTraffic.slowTransferMicroseconds - 1
         fine.replies = [reply(0x10, current: 1, maximum: 100)]
-        suite.expect(FramebufferDDC(bus: fine, traffic: quick.traffic, mayWrite: { true }).read(.brightness)
+        suite.expect(FramebufferDDC(bus: fine, traffic: quick.traffic, isOn: { true }).read(.brightness)
                         == .value(current: 1, maximum: 100) && !quick.traffic.isStopped, "a merely slow one is not")
     }
 

@@ -3951,7 +3951,7 @@ final class BrightnessService: ObservableObject {
     private static func framebufferServices() -> [ExternalService] {
         FramebufferDDC.monitors().map { monitor in
             ExternalService(identity: monitor.identity,
-                            service: FramebufferDDC(bus: monitor.bus, mayWrite: { controlsMonitors }),
+                            service: FramebufferDDC(bus: monitor.bus, isOn: { controlsMonitors }),
                             registryEntryID: monitor.registryEntryID, chipAddress: BrightnessSupport.chipAddress)
         }
     }
