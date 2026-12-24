@@ -1236,6 +1236,9 @@ final class BrightnessService: ObservableObject {
         return true
     }
 
+    /// Longer than a look at two monitors that do not answer takes.
+    private static let quitWait: TimeInterval = 4
+
     /// AppKit gives termination hooks only a brief synchronous window. Put
     /// every dimmed picture back first, queued behind any operation already in
     /// flight: leaving one behind is the difference between quitting the app
@@ -1243,8 +1246,15 @@ final class BrightnessService: ObservableObject {
     /// The reconfigurations then run here, on the main thread AppKit calls
     /// this from, which is where they have to run anyway (see
     /// `configureDisplay`).
+    ///
+    /// A driver that never comes back from a message to a monitor keeps that
+    /// queue for good, and everything the app still has to put back, the fans
+    /// among it, comes after this. So the wait has an end: the pictures go
+    /// back with the process anyway.
     func restoreDisplaysBeforeTermination() {
-        workQueue.sync { restoreAllGamma() }
+        if !BrightnessSupport.finish(on: workQueue, within: Self.quitWait, { self.restoreAllGamma() }) {
+            Self.log.error("the display queue did not answer; quitting without it")
+        }
         restoreManagedDisplays()
     }
 

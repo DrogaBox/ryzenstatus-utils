@@ -270,6 +270,14 @@ enum BrightnessSupport {
 
     static let ddcRetryDelays: [TimeInterval] = [2, 5, 15]
 
+    /// Runs `work` behind what the queue is doing and waits for it, but not
+    /// for ever. False when the queue did not get to the end of it in time.
+    static func finish(on queue: DispatchQueue, within limit: TimeInterval, _ work: @escaping () -> Void) -> Bool {
+        let item = DispatchWorkItem(block: work)
+        queue.async(execute: item)
+        return item.wait(timeout: .now() + limit) == .success
+    }
+
     /// How long to wait before reading a monitor again after a brightness
     /// read failed, or nil when its write-only answer stands. A monitor that
     /// answered earlier this session can still be renegotiating its link

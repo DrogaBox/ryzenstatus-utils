@@ -14,6 +14,7 @@ enum FramebufferDDCTests {
         order(suite)
         patience(suite)
         writing(suite)
+        quitting(suite)
         refusals(suite)
         traffic(suite)
         requests(suite)
@@ -206,6 +207,18 @@ enum FramebufferDDCTests {
         suite.expect(asking.read(.contrast) == .gone && late.sent.count == 1 && late.opens == 1,
                      "switching the option off stops the questions too")
         suite.expect(asking.read(.brightness) == .gone && late.opens == 1, "and with it off not one is asked")
+    }
+
+    /// A transfer that does not come back must not keep the app from quitting.
+    private static func quitting(_ suite: TestSuite) {
+        let queue = DispatchQueue(label: "test.monitor.queue")
+        let ran = DispatchSemaphore(value: 0)
+        suite.expect(BrightnessSupport.finish(on: queue, within: 5) { ran.signal() } && ran.wait(timeout: .now()) == .success,
+                     "the pictures are put back before the app goes")
+        let driver = DispatchSemaphore(value: 0)
+        queue.async { driver.wait() }
+        suite.expect(!BrightnessSupport.finish(on: queue, within: 0.05) {}, "a driver that never answers is not waited for")
+        driver.signal()
     }
 
     private static func refusals(_ suite: TestSuite) {
