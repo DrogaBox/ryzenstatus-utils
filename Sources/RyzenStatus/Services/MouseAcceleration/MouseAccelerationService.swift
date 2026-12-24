@@ -97,6 +97,7 @@ final class MouseAccelerationService {
             return
         }
 
+        let connected = Set(services.compactMap(MouseAccelerationRecovery.registryID(of:)))
         for service in services where MouseAccelerationRecovery.isMouse(service) {
             guard let id = MouseAccelerationRecovery.registryID(of: service),
                   let identity = MouseAccelerationRecovery.identity(of: service) else { continue }
@@ -105,10 +106,8 @@ final class MouseAccelerationService {
             if let existing = journal.entry(registryID: id, identity: identity) {
                 entry = existing
             } else {
-                let unresolvedIdentity = identity.canMatchAcrossRegistryIDs
-                    && journal.entries.contains { $0.identity.matches(identity) }
                 guard !journal.entries.contains(where: { $0.registryID == id }),
-                      !unresolvedIdentity,
+                      !journal.awaitsReturn(of: identity, connected: connected),
                       ensureRecoveryGuard(),
                       let captured = MouseAccelerationRecovery.captureEntry(
                           for: service,

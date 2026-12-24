@@ -61,6 +61,25 @@ struct MouseAccelerationRecoveryJournal: Codable, Equatable {
         }
     }
 
+    /// Whether a device that came back with a new registry id gets this value.
+    /// Two mice of one model without a serial number, or one mouse with two
+    /// services, cannot be told apart. When all of them had the same value it
+    /// does not matter which is which; when they did not, none is guessed.
+    func canRestore(_ entry: MouseAccelerationRecoveryEntry, toLookalikes count: Int) -> Bool {
+        guard count > 1 else { return count == 1 }
+        return entries.allSatisfy {
+            !$0.identity.matches(entry.identity) || ($0.key == entry.key && $0.original == entry.original)
+        }
+    }
+
+    /// Whether a value taken from such a device is still waiting for it to come
+    /// back. Until then this one's value may be ours and is not to be captured.
+    /// A twin that is connected answers for itself and holds nobody back.
+    func awaitsReturn(of identity: MouseAccelerationDeviceIdentity, connected: Set<UInt64>) -> Bool {
+        identity.canMatchAcrossRegistryIDs
+            && entries.contains { !connected.contains($0.registryID) && $0.identity.matches(identity) }
+    }
+
     mutating func upsert(_ entry: MouseAccelerationRecoveryEntry) {
         entries.removeAll { $0.registryID == entry.registryID }
         entries.append(entry)

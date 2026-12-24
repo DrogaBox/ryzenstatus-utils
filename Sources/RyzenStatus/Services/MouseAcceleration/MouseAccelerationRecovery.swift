@@ -29,12 +29,16 @@ enum MouseAccelerationRecovery {
         let reservedRegistryIDs = Set(journal.entries.map(\.registryID))
         let connectedDevices = preservingConnectedEntries ? servicesByID.compactMapValues(identity(of:)) : [:]
 
+        let pending = journal
         for entry in journal.entriesToRestore(preserving: connectedDevices) {
-            guard let service = service(for: entry,
-                                        in: services,
-                                        servicesByID: servicesByID,
-                                        reservedRegistryIDs: reservedRegistryIDs) else { continue }
-            if setAndVerify(entry.original, key: entry.key, on: service) {
+            let candidates = self.services(for: entry,
+                                           in: services,
+                                           servicesByID: servicesByID,
+                                           reservedRegistryIDs: reservedRegistryIDs)
+            guard pending.canRestore(entry, toLookalikes: candidates.count) else { continue }
+            // Every one of them is asked, also after one refuses.
+            let restored = candidates.map { setAndVerify(entry.original, key: entry.key, on: $0) }
+            if restored.allSatisfy({ $0 }) {
                 journal.remove(registryID: entry.registryID)
             }
         }
@@ -204,24 +208,25 @@ enum MouseAccelerationRecovery {
         return MouseAccelerationSupport.mouseAccelerationKey
     }
 
-    private static func service(for entry: MouseAccelerationRecoveryEntry,
-                                in services: [IOHIDServiceClient],
-                                servicesByID: [UInt64: IOHIDServiceClient],
-                                reservedRegistryIDs: Set<UInt64>) -> IOHIDServiceClient? {
+    /// The service an entry was read from, or the ones that may be it since
+    /// the device came back.
+    private static func services(for entry: MouseAccelerationRecoveryEntry,
+                                 in services: [IOHIDServiceClient],
+                                 servicesByID: [UInt64: IOHIDServiceClient],
+                                 reservedRegistryIDs: Set<UInt64>) -> [IOHIDServiceClient] {
         if let exact = servicesByID[entry.registryID],
            let liveIdentity = identity(of: exact),
            entry.identity.matches(liveIdentity) {
-            return exact
+            return [exact]
         }
-        guard entry.identity.canMatchAcrossRegistryIDs else { return nil }
-        let matches = services.filter { service in
+        guard entry.identity.canMatchAcrossRegistryIDs else { return [] }
+        return services.filter { service in
             guard isMouse(service),
                   let registryID = registryID(of: service),
                   !reservedRegistryIDs.contains(registryID),
                   let liveIdentity = identity(of: service) else { return false }
             return entry.identity.matches(liveIdentity)
         }
-        return matches.count == 1 ? matches[0] : nil
     }
 
     private static func storedValue(for key: String,
