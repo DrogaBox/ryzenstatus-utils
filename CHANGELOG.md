@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.97.0] — 2026-12-24 — kexts 3.48.0
+
+This version is only fixes, a lot of them small. The kexts are the same as in 1.96.0, so your EFI stays as it is.
+
+Moving files to another disk with cut and paste in Finder is safer. The original goes away only after the copy was compared with it, you can cut something else while the move is still running, and quitting doesn't break it. The clipboard history keeps an SVG drawing as a drawing. In the scratchpad, undo stays in its own note and a checkbox marks its own task.
+
+The panel opens over full-screen apps without taking you to a desktop, and opening RyzenStatus again shows it even with the island on. Steam and other apps like it can now be moved, resized and snapped, and so can Quick Look windows. The green button works in apps that draw their own title bar, and a window you just closed no longer comes back when focus follows the pointer. In the Dock previews you can use a window's menu without the preview closing on you.
+
+Your mouse acceleration setting comes back when you reconnect the mouse, also with two of the same model. Quick three-finger clicks count, and sliders follow the wheel when you have it inverted. Cmd-Q in Finder does nothing again, as on any Mac.
+
+If you hold a volume key while the sound moves to your headphones, their volume stays where it was. On outputs whose volume macOS handles you see one indicator instead of two. Mic Mute no longer warns about a headset that simply isn't connected. With Bluetooth off during sleep, Bluetooth also comes back on Macs that take a while to find their adapter.
+
+On a laptop, a Keep Awake session without an end stops when you unplug it, if you asked it to follow the power. The island closes without cutting its animation and leaves the screen before a restart. Lyrics stay with the song when Spotify's crossfade shortens it.
+
+GIFs last as long as the video they come from, and photos taken with the camera turned stay upright. Pictures dragged from Chrome land on the Shelf at once. App Updates no longer picks an update meant for another copy of an app, and the uninstaller offers an app again if you took it out of the Trash and threw it away a second time. The network list no longer says that nothing uses the network when it couldn't measure it.
+
+The question macOS asks for sound used to say that nothing is recorded or leaves your Mac. That isn't true if you record your screen with sound, use AirPlay or share a recording, so now it says what the app really does with it.
+
 ## [1.96.0] — 2026-12-24 — kexts 3.48.0
 
 The app now reads 1.96.0 and comes with new kexts, so the ones on your EFI need an update too: 3.48.0 for the AMD processor kexts, 0.4.0 for AMDCCDScheduler and 0.10.0 for GPUSensors. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
