@@ -14868,6 +14868,7 @@ struct MetricsTests {
                 ("ClosedWindowTests", ClosedWindowTests.run),
                 ("DisplayPowerTests", DisplayPowerTests.run),
                 ("FeatureListScrollTests", FeatureListScrollTests.run),
+                ("PointerExceptionTests", PointerExceptionTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
