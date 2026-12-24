@@ -14904,6 +14904,7 @@ struct MetricsTests {
                 ("ScratchpadUndoTests", ScratchpadUndoTests.run),
                 ("AppUpdatePackagesTests", AppUpdatePackagesTests.run),
                 ("ShelfImageDropTests", ShelfImageDropTests.run),
+        ("PermissionPromptTests", PermissionPromptTests.run),
         ("NetworkAppsReadingTests", NetworkAppsReadingTests.run),
         ("CleaningModeResumeTests", CleaningModeResumeTests.run),
             ]
