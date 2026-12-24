@@ -399,12 +399,13 @@ enum GPUInstallerDMGTests {
                      "sensors.sh check --json says where gpucontrol and gpusensors stand (tools, toolsOnly)")
         suite.expect(main.contains("let toolsOnly: Bool?")
                          && main.contains("onInstall: { confirm = toolsOnly ? .installSensorsTools : .installSensors }")
-                         && main.contains("installDisabled: busy || (!toolsOnly && (!sns.canInstall || upToDate))")
+                         && main.contains("installDisabled: busy || !sns.offersInstall")
+                         && main.contains("var offersInstall: Bool { toolsOnly == true || (canInstall && !upToDate) }")
                          && main.contains("args: [\"tools\"]"),
                      "the GPU sensors row offers Install tools / Update tools when only the commands need copying")
         suite.expect(main.contains("if let sns = sensors, sns.toolsOnly == true {"),
                      "the guided install ticks GPU sensors when only the commands need copying")
-        suite.expect(install.contains("tools)    /bin/zsh -f \"$SELF_DIR/sensors.sh\" tools ;;")
+        suite.expect(install.contains("tools)    /bin/zsh -f \"$SELF_DIR/sensors.sh\" tools $OLDER ;;")
                          && install.contains("for part in loader decoders encoder sensors jpeg tools; do"),
                      "install.sh copies just the commands, last, when the sensors kext is in place")
     }
