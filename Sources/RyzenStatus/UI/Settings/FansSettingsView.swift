@@ -223,6 +223,9 @@ struct FansSettingsView: View {
                 }
             }
 
+            // MARK: - AIO pump (the board's own controller, kext 3.48.0+)
+            BoardPumpSection()
+
             // MARK: - GPU fan and hardware guide
             // The card's fan comes from its own driver, not the kext, so it
             // shows even when the SMC side has no fans to offer.
@@ -278,8 +281,14 @@ struct FansSettingsView: View {
         // cannot wipe these needs) and the fast fan poll run only while the
         // page is on screen in a visible Settings window.
         .settingsPageActivity(.fans,
-                              activate: { controller.startPolling() },
-                              deactivate: { controller.stopPolling() })
+                              activate: {
+                                  controller.startPolling()
+                                  BoardControllerService.shared.setWatching(.fansPage, true)
+                              },
+                              deactivate: {
+                                  controller.stopPolling()
+                                  BoardControllerService.shared.setWatching(.fansPage, false)
+                              })
     }
     /// Hotspot, edge, VRAM and GFX VRM from GPUSensors.kext; empty without it.
     private var gpuSensorTemperatures: [(label: String, celsius: Double)] {

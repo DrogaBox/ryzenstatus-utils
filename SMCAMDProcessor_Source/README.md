@@ -1,6 +1,6 @@
 # AMDRyzenCPUPowerManagement & SMCAMDProcessor
 
-The two kernel extensions behind RyzenStatus's AMD features, for AMD Zen processors (Zen 1 through Zen 5) on macOS 13 Ventura through macOS 26 Tahoe. Current version: **3.48.0**.
+The two kernel extensions behind RyzenStatus's AMD features, for AMD Zen processors (Zen 1 through Zen 5) on macOS 13 Ventura through macOS 26 Tahoe. Current version: **3.49.0**.
 
 - **`AMDRyzenCPUPowerManagement.kext`** is the core driver: it reads the CPU's sensors, owns the idle loop, talks to the SMU, writes energy preference through CPPC, drives the Super I/O fan controllers and serves all of it to user space through an IOKit UserClient.
 - **`SMCAMDProcessor.kext`** is a VirtualSMC plugin that publishes those readings as SMC keys, so any app that reads the SMC (iStat Menus, TG Pro, HWMonitor) sees CPU temperature, power, clocks and fans.
@@ -26,6 +26,7 @@ A third, optional kext lives here too: **`AMDCCDScheduler.kext`** (0.4.0, in `AM
 - Package and per-core power (RAPL, MSR `0xC001029A` per core), per-core effective clocks and C0 share, package and per-CCD temperatures, SVI2 voltages where available, and the SMU PM table (socket power, peak temperature, fabric and memory clocks, per-core CC6 residency) on the table versions with a known layout.
 - Motherboard temperature from the Super I/O chip, for any app that reads SMC keys (`Tm0P`, and `Te0D` in RyzenStatus), and every temperature input of the chip by name through selector 107. Values that make no sense are left out (3.47.0).
 - AIO pump speed, CPU current, VRM, chipset and `T_Sensor` temperatures and the water header of the ROG Crosshair VII Hero, which only the board's embedded controller has, through selector 108. Read the way the BIOS reads them, under the ACPI global lock, and only while an app asks. No other board is touched (3.48.0). See [docs/SUPERIO.md](../docs/SUPERIO.md).
+- Why the machine last restarted, as the processor's own FCH noted it (`S5_RESET_STATUS`: reset button, power button held, software restart, overheating, watchdog, uncorrected error and a few more), through selector 109. It is read once when the driver starts, on family 17h and later and never in a virtual machine, and never written, so a bit can be left from an earlier restart (3.49.0).
 - Interrupt-context work never touches the FPU; a checker (`Tools/check-kext-fpu.py`) verifies the built binary.
 
 ### Fans

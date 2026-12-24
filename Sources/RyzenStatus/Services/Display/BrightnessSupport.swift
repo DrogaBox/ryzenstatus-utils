@@ -70,6 +70,7 @@ enum BrightnessSupport {
     /// Audio mute and, on some monitors, screen blanking.
     static let audioMuteCode: UInt8 = 0x8D
     private static let audioMuteSupported: UInt16 = 2
+    private static let zeroLatchMuteMaximum: UInt16 = 0xFF
     static let mccsVersionCode: UInt8 = 0xDF
     /// A zero high byte leaves the screen alone on both writes.
     static let audioMutedValue: UInt16 = 1
@@ -269,6 +270,14 @@ enum BrightnessSupport {
 
     static let ddcRetryDelays: [TimeInterval] = [2, 5, 15]
 
+    /// Runs `work` behind what the queue is doing and waits for it, but not
+    /// for ever. False when the queue did not get to the end of it in time.
+    static func finish(on queue: DispatchQueue, within limit: TimeInterval, _ work: @escaping () -> Void) -> Bool {
+        let item = DispatchWorkItem(block: work)
+        queue.async(execute: item)
+        return item.wait(timeout: .now() + limit) == .success
+    }
+
     /// How long to wait before reading a monitor again after a brightness
     /// read failed, or nil when its write-only answer stands. A monitor that
     /// answered earlier this session can still be renegotiating its link
@@ -359,6 +368,19 @@ enum BrightnessSupport {
 
     enum DisplayConfigurationResult: Equatable {
         case success, closedLid, failed
+    }
+
+    /// Whether a display that did not come back on when a person asked stays
+    /// owed to them. One this app never switched off has no identity on record,
+    /// so a later try could reach another monitor that took its number.
+    static func owesRefusedPowerOn(enabled: Bool, result: DisplayConfigurationResult,
+                                   isManaged: Bool) -> Bool {
+        guard enabled else { return false }
+        switch result {
+        case .success: return false
+        case .closedLid: return true
+        case .failed: return isManaged
+        }
     }
 
     /// An enable the closed lid denied waits here until the lid opens. Failed
@@ -905,11 +927,13 @@ enum BrightnessSupport {
     }
 
     /// Whether a monitor whose mute is not the MCCS control still takes the
-    /// unmute when it leaves zero. A Samsung S34C65xT reads 0 unmuted and 1
-    /// muted, and stays silent after reaching zero until it is told to unmute.
-    /// Accept this quirk only for a scalar reply advertising audio mute support.
+    /// unmute when it leaves zero. A Samsung S34C65xT reads 0 with a maximum of
+    /// 255, and stays silent after reaching zero until it is told to unmute.
+    /// Accept this quirk only for a reply advertising audio mute support, or
+    /// that one-byte maximum.
     static func unmutesLeavingZero(muteReply current: UInt16, maximum: UInt16, mccsVersion: UInt16? = nil) -> Bool {
-        !usesScalarMute(mccsVersion: mccsVersion) && current == 0 && maximum == audioMuteSupported
+        !usesScalarMute(mccsVersion: mccsVersion) && current == 0
+            && (maximum == audioMuteSupported || maximum == zeroLatchMuteMaximum)
     }
 
     static func muteDeviceValue(_ muted: Bool) -> UInt16 {
@@ -1038,6 +1062,7 @@ enum BrightnessSupport {
         _ change: SpeakerChange, hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, hasEndpointID: Bool,
         keySettings: MonitorVolumeKeySettings, unmuteCeiling: (UInt16) -> UInt16, canVerifyUnmute: () -> Bool,
         needsUnmute: inout Bool, confirmedZeroUnmute: inout Bool,
+        onIgnoredNativeMute: (() -> Void)? = nil,
         read: (UInt8) -> VCPReading?, write: (UInt8, UInt16) -> UInt16?
     ) -> (level: SpeakerLevel, muted: Bool?, accepted: Bool)? {
         guard let initial = SpeakerLevel(read(audioVolumeCode)) else { return nil }
@@ -1159,7 +1184,14 @@ enum BrightnessSupport {
             // Some firmware restores its own stored level on unmute. A level
             // change must still be present after that last command.
             let final = SpeakerLevel(read(audioVolumeCode))
-            guard readMute(afterUnmute: true) == false, let final, !requestsLevel || final == confirmed,
+            let afterMute = readMute(afterUnmute: true)
+            if afterMute == true, muted == true, requestsLevel, let onIgnoredNativeMute, let final,
+               final == confirmed,
+               final.fitsUnmuteCeiling(unmuteCeiling(final.maximum)) {
+                onIgnoredNativeMute()
+                return (final, nil, true)
+            }
+            guard afterMute == false, let final, !requestsLevel || final == confirmed,
                   final.fitsUnmuteCeiling(unmuteCeiling(final.maximum)) else {
                 if muted == true || initial.raw == 0 { recoverAfterUnmute() }
                 return nil

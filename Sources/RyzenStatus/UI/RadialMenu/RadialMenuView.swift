@@ -243,7 +243,7 @@ struct RadialMenuView: View {
         } else {
             // Black on the light theme, white on the dark one: the owner
             // wants the mark clearly readable at the center.
-            BrandMark(width: 34, tint: Color.primary)
+            BrandMark(height: 28, tint: Color.primary)
         }
     }
 }

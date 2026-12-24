@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// Strings for the USB port map, audio and sleep sections of the Hardware
+/// Strings for the USB port map, audio, sleep and restart sections of the Hardware
 /// Validation page. Same contract as the other FeatureStrings structs:
 /// memberwise init with labeled arguments in declaration order, one static
 /// per language, all in this file. Key and product names (usb-port-number,
@@ -105,6 +105,31 @@ struct SystemChecksStrings {
     let reasonNetwork: String
     let reasonPCIe: String
     let reasonTimer: String
+
+    // Restart
+    let restartTitle: String
+    let restartNormal: String
+    let restartPanic: String
+    let restartPowerButton: String
+    let restartResetButton: String
+    let restartOverheating: String
+    let restartWatchdog: String
+    let restartProcessorError: String
+    let restartPowerLoss: String
+    let restartUnknown: String
+    /// Under a cause that comes from the chipset's register.
+    let restartRecordedNote: String
+    let restartPowerLossNote: String
+    /// The causes follow, one in each line.
+    let restartSeveralNote: String
+    let restartAbruptNote: String
+    /// The end was abrupt and this account may not read the panic reports.
+    let restartNoReportsNote: String
+    let restartNoRecordNote: String
+    let restartStartedLabel: String
+    let restartReportLabel: String
+    let restartRecordLabel: String
+    let restartFooter: String
 }
 
 extension FeatureStrings {
@@ -205,7 +230,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "power button",
         reasonNetwork: "network",
         reasonPCIe: "PCIe device",
-        reasonTimer: "sleep timer"
+        reasonTimer: "sleep timer",
+        restartTitle: "Last Restart",
+        restartNormal: "This Mac was restarted or shut down normally.",
+        restartPanic: "macOS stopped because of a serious error (kernel panic).",
+        restartPowerButton: "The power button was held down until this Mac turned off.",
+        restartResetButton: "The reset button was pressed.",
+        restartOverheating: "This Mac overheated and turned off to protect itself.",
+        restartWatchdog: "The hardware watchdog restarted this Mac because the system had stopped responding.",
+        restartProcessorError: "The processor stopped on an error it could not recover from.",
+        restartPowerLoss: "This Mac probably lost power.",
+        restartUnknown: "The cause is not known.",
+        restartRecordedNote: "macOS did not shut down normally, and this is what the motherboard recorded.",
+        restartPowerLossNote: "macOS did not shut down normally, and the motherboard recorded no other cause.",
+        restartSeveralNote: "macOS did not shut down normally. The motherboard keeps more than one cause and does not say which is the last one:",
+        restartAbruptNote: "macOS did not shut down normally, and nothing says why. It can be a power cut, the power or reset button, or a freeze.",
+        restartNoReportsNote: "macOS did not shut down normally. This account can’t read the panic reports, so a serious error (kernel panic) is possible too.",
+        restartNoRecordNote: "macOS kept no record of how the last session ended.",
+        restartStartedLabel: "This Mac started",
+        restartReportLabel: "Panic report",
+        restartRecordLabel: "Motherboard record",
+        restartFooter: "From the records that macOS keeps and, when the processor kext can read it, the one in the motherboard’s chipset. Read only while this page is open."
     )
 
     static let ptBR = SystemChecksStrings(
@@ -277,7 +322,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "botão de ligar",
         reasonNetwork: "rede",
         reasonPCIe: "dispositivo PCIe",
-        reasonTimer: "temporizador de repouso"
+        reasonTimer: "temporizador de repouso",
+        restartTitle: "Último Reinício",
+        restartNormal: "Este Mac foi reiniciado ou desligado normalmente.",
+        restartPanic: "O macOS parou por causa de um erro grave (kernel panic).",
+        restartPowerButton: "O botão de energia foi mantido pressionado até este Mac desligar.",
+        restartResetButton: "O botão de reset foi pressionado.",
+        restartOverheating: "Este Mac superaqueceu e desligou para se proteger.",
+        restartWatchdog: "O watchdog de hardware reiniciou este Mac porque o sistema tinha parado de responder.",
+        restartProcessorError: "O processador parou em um erro do qual não conseguiu se recuperar.",
+        restartPowerLoss: "Este Mac provavelmente ficou sem energia.",
+        restartUnknown: "A causa não é conhecida.",
+        restartRecordedNote: "O macOS não foi desligado normalmente, e isto é o que a placa-mãe registrou.",
+        restartPowerLossNote: "O macOS não foi desligado normalmente, e a placa-mãe não registrou outra causa.",
+        restartSeveralNote: "O macOS não foi desligado normalmente. A placa-mãe guarda mais de uma causa e não diz qual foi a última:",
+        restartAbruptNote: "O macOS não foi desligado normalmente, e nada diz por quê. Pode ter sido uma queda de energia, o botão de energia ou de reset, ou um travamento.",
+        restartNoReportsNote: "O macOS não foi desligado normalmente. Esta conta não pode ler os relatórios de kernel panic, então também pode ter sido um erro grave (kernel panic).",
+        restartNoRecordNote: "O macOS não guardou registro de como a última sessão terminou.",
+        restartStartedLabel: "Este Mac iniciou",
+        restartReportLabel: "Relatório de panic",
+        restartRecordLabel: "Registro da placa-mãe",
+        restartFooter: "Dos registros que o macOS guarda e, quando o kext do processador consegue lê-lo, do registro no chipset da placa-mãe. Lido só enquanto esta página está aberta."
     )
 
     static let tr = SystemChecksStrings(
@@ -349,7 +414,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "güç düğmesi",
         reasonNetwork: "ağ",
         reasonPCIe: "PCIe aygıtı",
-        reasonTimer: "uyku zamanlayıcısı"
+        reasonTimer: "uyku zamanlayıcısı",
+        restartTitle: "Son Yeniden Başlatma",
+        restartNormal: "Bu Mac normal şekilde yeniden başlatıldı veya kapatıldı.",
+        restartPanic: "macOS ciddi bir hata (kernel panic) nedeniyle durdu.",
+        restartPowerButton: "Güç düğmesi bu Mac kapanana kadar basılı tutuldu.",
+        restartResetButton: "Reset düğmesine basıldı.",
+        restartOverheating: "Bu Mac aşırı ısındı ve kendini korumak için kapandı.",
+        restartWatchdog: "Sistem yanıt vermeyi bıraktığı için donanım watchdog’u bu Mac’i yeniden başlattı.",
+        restartProcessorError: "İşlemci, kurtulamadığı bir hata nedeniyle durdu.",
+        restartPowerLoss: "Bu Mac’in elektriği büyük olasılıkla kesildi.",
+        restartUnknown: "Nedeni bilinmiyor.",
+        restartRecordedNote: "macOS normal şekilde kapanmadı; anakartın kaydettiği neden bu.",
+        restartPowerLossNote: "macOS normal şekilde kapanmadı ve anakart başka bir neden kaydetmedi.",
+        restartSeveralNote: "macOS normal şekilde kapanmadı. Anakart birden fazla neden tutuyor ve hangisinin sonuncu olduğunu söylemiyor:",
+        restartAbruptNote: "macOS normal şekilde kapanmadı ve nedenini gösteren bir şey yok. Elektrik kesintisi, güç veya reset düğmesi ya da donma olabilir.",
+        restartNoReportsNote: "macOS normal şekilde kapanmadı. Bu hesap kernel panic raporlarını okuyamıyor, bu yüzden ciddi bir hata (kernel panic) da olabilir.",
+        restartNoRecordNote: "macOS son oturumun nasıl bittiğine dair kayıt tutmadı.",
+        restartStartedLabel: "Bu Mac’in başlangıcı",
+        restartReportLabel: "Panic raporu",
+        restartRecordLabel: "Anakart kaydı",
+        restartFooter: "macOS’in tuttuğu kayıtlardan ve işlemci kext’i okuyabildiğinde anakartın yonga setindeki kayıttan. Yalnızca bu sayfa açıkken okunur."
     )
 
     static let ru = SystemChecksStrings(
@@ -421,7 +506,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "кнопка питания",
         reasonNetwork: "сеть",
         reasonPCIe: "устройство PCIe",
-        reasonTimer: "таймер сна"
+        reasonTimer: "таймер сна",
+        restartTitle: "Последний перезапуск",
+        restartNormal: "Этот Mac был перезагружен или выключен обычным образом.",
+        restartPanic: "macOS остановилась из-за серьезной ошибки (kernel panic).",
+        restartPowerButton: "Кнопку питания удерживали, пока этот Mac не выключился.",
+        restartResetButton: "Была нажата кнопка сброса.",
+        restartOverheating: "Этот Mac перегрелся и выключился, чтобы защитить себя.",
+        restartWatchdog: "Аппаратный сторожевой таймер перезапустил этот Mac, потому что система перестала отвечать.",
+        restartProcessorError: "Процессор остановился из-за ошибки, после которой не смог восстановиться.",
+        restartPowerLoss: "Вероятно, у этого Mac пропало питание.",
+        restartUnknown: "Причина неизвестна.",
+        restartRecordedNote: "macOS не завершила работу обычным образом; вот что записала материнская плата.",
+        restartPowerLossNote: "macOS не завершила работу обычным образом, а другой причины материнская плата не записала.",
+        restartSeveralNote: "macOS не завершила работу обычным образом. Материнская плата хранит несколько причин и не сообщает, какая из них последняя:",
+        restartAbruptNote: "macOS не завершила работу обычным образом, и ничто не указывает почему. Это могло быть отключение электричества, кнопка питания или сброса либо зависание.",
+        restartNoReportsNote: "macOS не завершила работу обычным образом. Эта учетная запись не может читать отчеты о kernel panic, поэтому возможна и серьезная ошибка (kernel panic).",
+        restartNoRecordNote: "В macOS нет записи о том, как закончился прошлый сеанс.",
+        restartStartedLabel: "Этот Mac запущен",
+        restartReportLabel: "Отчет о panic",
+        restartRecordLabel: "Запись материнской платы",
+        restartFooter: "По записям, которые хранит macOS, и, если kext процессора может ее прочитать, по записи в чипсете материнской платы. Читается, только пока открыта эта страница."
     )
 
     static let es = SystemChecksStrings(
@@ -493,7 +598,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "botón de encendido",
         reasonNetwork: "red",
         reasonPCIe: "dispositivo PCIe",
-        reasonTimer: "temporizador de reposo"
+        reasonTimer: "temporizador de reposo",
+        restartTitle: "Último reinicio",
+        restartNormal: "Esta Mac se reinició o se apagó con normalidad.",
+        restartPanic: "macOS se detuvo por un error grave (kernel panic).",
+        restartPowerButton: "Se mantuvo pulsado el botón de encendido hasta que este Mac se apagó.",
+        restartResetButton: "Se pulsó el botón de reinicio (reset).",
+        restartOverheating: "Esta Mac se recalentó y se apagó para protegerse.",
+        restartWatchdog: "El watchdog del hardware reinició este Mac porque el sistema había dejado de responder.",
+        restartProcessorError: "El procesador se detuvo por un error del que no pudo recuperarse.",
+        restartPowerLoss: "Lo más probable es que este Mac se haya quedado sin corriente.",
+        restartUnknown: "No se sabe la causa.",
+        restartRecordedNote: "macOS no se apagó con normalidad, y esto es lo que registró la placa base.",
+        restartPowerLossNote: "macOS no se apagó con normalidad, y la placa base no registró otra causa.",
+        restartSeveralNote: "macOS no se apagó con normalidad. La placa base guarda más de una causa y no dice cuál fue la última:",
+        restartAbruptNote: "macOS no se apagó con normalidad, y nada dice por qué. Puede haber sido un corte de luz, el botón de encendido o de reset, o que se haya colgado.",
+        restartNoReportsNote: "macOS no se apagó con normalidad. Esta cuenta no puede leer los informes de kernel panic, así que también puede haber sido un error grave (kernel panic).",
+        restartNoRecordNote: "macOS no guardó registro de cómo terminó la última sesión.",
+        restartStartedLabel: "Esta Mac arrancó",
+        restartReportLabel: "Informe del panic",
+        restartRecordLabel: "Registro de la placa base",
+        restartFooter: "De los registros que guarda macOS y, cuando el kext del procesador puede leerlo, del que guarda el chipset de la placa base. Se lee solo mientras esta página está abierta."
     )
 
     static let de = SystemChecksStrings(
@@ -565,7 +690,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "Ein-/Ausschalter",
         reasonNetwork: "Netzwerk",
         reasonPCIe: "PCIe-Gerät",
-        reasonTimer: "Ruhezustand-Timer"
+        reasonTimer: "Ruhezustand-Timer",
+        restartTitle: "Letzter Neustart",
+        restartNormal: "Dieser Mac wurde normal neu gestartet oder ausgeschaltet.",
+        restartPanic: "macOS wurde wegen eines schweren Fehlers (Kernel Panic) angehalten.",
+        restartPowerButton: "Der Ein-/Ausschalter wurde gedrückt gehalten, bis dieser Mac ausging.",
+        restartResetButton: "Die Reset-Taste wurde gedrückt.",
+        restartOverheating: "Dieser Mac wurde zu heiß und hat sich zum Schutz ausgeschaltet.",
+        restartWatchdog: "Der Hardware-Watchdog hat diesen Mac neu gestartet, weil das System nicht mehr reagierte.",
+        restartProcessorError: "Der Prozessor wurde durch einen Fehler angehalten, von dem er sich nicht erholen konnte.",
+        restartPowerLoss: "Dieser Mac hatte wahrscheinlich keinen Strom mehr.",
+        restartUnknown: "Die Ursache ist nicht bekannt.",
+        restartRecordedNote: "macOS wurde nicht normal beendet; dies hat das Mainboard aufgezeichnet.",
+        restartPowerLossNote: "macOS wurde nicht normal beendet, und das Mainboard hat keine andere Ursache aufgezeichnet.",
+        restartSeveralNote: "macOS wurde nicht normal beendet. Das Mainboard bewahrt mehr als eine Ursache auf und sagt nicht, welche die letzte war:",
+        restartAbruptNote: "macOS wurde nicht normal beendet, und nichts verrät den Grund. Möglich sind ein Stromausfall, der Ein-/Ausschalter, die Reset-Taste oder ein eingefrorenes System.",
+        restartNoReportsNote: "macOS wurde nicht normal beendet. Dieser Account kann die Kernel-Panic-Berichte nicht lesen, daher ist auch ein schwerer Fehler (Kernel Panic) möglich.",
+        restartNoRecordNote: "macOS hat nicht aufgezeichnet, wie die letzte Sitzung endete.",
+        restartStartedLabel: "Dieser Mac wurde gestartet",
+        restartReportLabel: "Panic-Bericht",
+        restartRecordLabel: "Aufzeichnung des Mainboards",
+        restartFooter: "Aus den Aufzeichnungen von macOS und, sofern der Prozessor-Kext sie lesen kann, der des Mainboard-Chipsatzes. Wird nur gelesen, solange diese Seite geöffnet ist."
     )
 
     static let fr = SystemChecksStrings(
@@ -637,7 +782,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "bouton d’alimentation",
         reasonNetwork: "réseau",
         reasonPCIe: "appareil PCIe",
-        reasonTimer: "minuterie de veille"
+        reasonTimer: "minuterie de veille",
+        restartTitle: "Dernier redémarrage",
+        restartNormal: "Ce Mac a été redémarré ou éteint normalement.",
+        restartPanic: "macOS s’est arrêté à cause d’une erreur grave (kernel panic).",
+        restartPowerButton: "Le bouton d’alimentation a été maintenu enfoncé jusqu’à l’extinction de ce Mac.",
+        restartResetButton: "Le bouton de réinitialisation (reset) a été enfoncé.",
+        restartOverheating: "Ce Mac a surchauffé et s’est éteint pour se protéger.",
+        restartWatchdog: "Le watchdog matériel a redémarré ce Mac, car le système ne répondait plus.",
+        restartProcessorError: "Le processeur s’est arrêté sur une erreur dont il n’a pas pu se remettre.",
+        restartPowerLoss: "Ce Mac a probablement perdu l’alimentation.",
+        restartUnknown: "La cause n’est pas connue.",
+        restartRecordedNote: "macOS ne s’est pas éteint normalement, et voici ce que la carte mère a enregistré.",
+        restartPowerLossNote: "macOS ne s’est pas éteint normalement, et la carte mère n’a enregistré aucune autre cause.",
+        restartSeveralNote: "macOS ne s’est pas éteint normalement. La carte mère garde plusieurs causes et n’indique pas laquelle est la dernière :",
+        restartAbruptNote: "macOS ne s’est pas éteint normalement, et rien n’indique pourquoi. Il peut s’agir d’une coupure de courant, du bouton d’alimentation ou de réinitialisation, ou d’un blocage.",
+        restartNoReportsNote: "macOS ne s’est pas éteint normalement. Ce compte ne peut pas lire les rapports de kernel panic : il peut donc aussi s’agir d’une erreur grave (kernel panic).",
+        restartNoRecordNote: "macOS n’a pas gardé de trace de la fin de la dernière session.",
+        restartStartedLabel: "Démarrage de ce Mac",
+        restartReportLabel: "Rapport de panic",
+        restartRecordLabel: "Enregistrement de la carte mère",
+        restartFooter: "D’après ce que macOS enregistre et, quand le kext du processeur peut le lire, ce qu’enregistre le chipset de la carte mère. Lu uniquement quand cette page est ouverte."
     )
 
     static let it = SystemChecksStrings(
@@ -709,7 +874,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "tasto di accensione",
         reasonNetwork: "rete",
         reasonPCIe: "dispositivo PCIe",
-        reasonTimer: "timer di stop"
+        reasonTimer: "timer di stop",
+        restartTitle: "Ultimo riavvio",
+        restartNormal: "Questo Mac è stato riavviato o spento normalmente.",
+        restartPanic: "macOS si è fermato per un errore grave (kernel panic).",
+        restartPowerButton: "Il tasto di accensione è stato tenuto premuto fino allo spegnimento di questo Mac.",
+        restartResetButton: "È stato premuto il tasto di reset.",
+        restartOverheating: "Questo Mac si è surriscaldato e si è spento per proteggersi.",
+        restartWatchdog: "Il watchdog hardware ha riavviato questo Mac perché il sistema non rispondeva più.",
+        restartProcessorError: "Il processore si è fermato per un errore da cui non è riuscito a riprendersi.",
+        restartPowerLoss: "È probabile che a questo Mac sia mancata la corrente.",
+        restartUnknown: "La causa non è nota.",
+        restartRecordedNote: "macOS non si è spento normalmente, e questo è ciò che la scheda madre ha registrato.",
+        restartPowerLossNote: "macOS non si è spento normalmente, e la scheda madre non ha registrato altre cause.",
+        restartSeveralNote: "macOS non si è spento normalmente. La scheda madre conserva più di una causa e non dice quale sia l’ultima:",
+        restartAbruptNote: "macOS non si è spento normalmente, e nulla dice perché. Può essere stata un’interruzione di corrente, il tasto di accensione o di reset, oppure un blocco.",
+        restartNoReportsNote: "macOS non si è spento normalmente. Questo account non può leggere i resoconti dei kernel panic, quindi può essere stato anche un errore grave (kernel panic).",
+        restartNoRecordNote: "macOS non ha conservato traccia di come è finita l’ultima sessione.",
+        restartStartedLabel: "Avvio di questo Mac",
+        restartReportLabel: "Resoconto del panic",
+        restartRecordLabel: "Registrazione della scheda madre",
+        restartFooter: "Dalle registrazioni conservate da macOS e, quando il kext del processore può leggerla, da quella del chipset della scheda madre. Letto solo mentre questa pagina è aperta."
     )
 
     static let ja = SystemChecksStrings(
@@ -781,7 +966,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "電源ボタン",
         reasonNetwork: "ネットワーク",
         reasonPCIe: "PCIeデバイス",
-        reasonTimer: "スリープタイマー"
+        reasonTimer: "スリープタイマー",
+        restartTitle: "前回の再起動",
+        restartNormal: "このMacは正常に再起動またはシステム終了されました。",
+        restartPanic: "重大なエラー（カーネルパニック）のためmacOSが停止しました。",
+        restartPowerButton: "このMacの電源が切れるまで電源ボタンが押し続けられました。",
+        restartResetButton: "リセットボタンが押されました。",
+        restartOverheating: "このMacは過熱し、保護のために電源が切れました。",
+        restartWatchdog: "システムが応答しなくなったため、ハードウェアウォッチドッグがこのMacを再起動しました。",
+        restartProcessorError: "回復できないエラーのためプロセッサが停止しました。",
+        restartPowerLoss: "このMacの電源が失われた可能性が高いです。",
+        restartUnknown: "原因は不明です。",
+        restartRecordedNote: "macOSは正常に終了していません。これはマザーボードに残っていた記録です。",
+        restartPowerLossNote: "macOSは正常に終了していません。マザーボードにほかの原因の記録はありません。",
+        restartSeveralNote: "macOSは正常に終了していません。マザーボードには複数の原因が残っていて、どれが最後のものかはわかりません：",
+        restartAbruptNote: "macOSは正常に終了しておらず、理由を示すものがありません。停電、電源ボタンやリセットボタン、フリーズの可能性があります。",
+        restartNoReportsNote: "macOSは正常に終了していません。このアカウントではカーネルパニックのレポートを読めないため、重大なエラー（カーネルパニック）の可能性もあります。",
+        restartNoRecordNote: "前回のセッションがどのように終わったか、macOSに記録がありません。",
+        restartStartedLabel: "このMacの起動日時",
+        restartReportLabel: "パニックレポート",
+        restartRecordLabel: "マザーボードの記録",
+        restartFooter: "macOSが残す記録と、プロセッサのkextが読み取れる場合はマザーボードのチップセットの記録から。このページを開いているあいだだけ読み取ります。"
     )
 
     static let ko = SystemChecksStrings(
@@ -853,7 +1058,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "전원 버튼",
         reasonNetwork: "네트워크",
         reasonPCIe: "PCIe 기기",
-        reasonTimer: "잠자기 타이머"
+        reasonTimer: "잠자기 타이머",
+        restartTitle: "마지막 재시동",
+        restartNormal: "이 Mac은 정상적으로 재시동되거나 종료되었습니다.",
+        restartPanic: "심각한 오류(커널 패닉) 때문에 macOS가 멈췄습니다.",
+        restartPowerButton: "이 Mac이 꺼질 때까지 전원 버튼을 누르고 있었습니다.",
+        restartResetButton: "리셋 버튼을 눌렀습니다.",
+        restartOverheating: "이 Mac이 과열되어 보호를 위해 꺼졌습니다.",
+        restartWatchdog: "시스템이 응답하지 않아 하드웨어 워치독이 이 Mac을 재시동했습니다.",
+        restartProcessorError: "복구할 수 없는 오류로 프로세서가 멈췄습니다.",
+        restartPowerLoss: "이 Mac의 전원이 끊긴 것으로 보입니다.",
+        restartUnknown: "원인을 알 수 없습니다.",
+        restartRecordedNote: "macOS가 정상적으로 종료되지 않았습니다. 다음은 메인보드에 남은 기록입니다.",
+        restartPowerLossNote: "macOS가 정상적으로 종료되지 않았고, 메인보드에 다른 원인은 기록되지 않았습니다.",
+        restartSeveralNote: "macOS가 정상적으로 종료되지 않았습니다. 메인보드에 원인이 둘 이상 남아 있으며 어느 것이 마지막인지는 알 수 없습니다:",
+        restartAbruptNote: "macOS가 정상적으로 종료되지 않았고 이유를 알려 주는 기록이 없습니다. 정전, 전원 버튼이나 리셋 버튼, 또는 멈춤 현상일 수 있습니다.",
+        restartNoReportsNote: "macOS가 정상적으로 종료되지 않았습니다. 이 계정은 커널 패닉 리포트를 읽을 수 없으므로 심각한 오류(커널 패닉)일 수도 있습니다.",
+        restartNoRecordNote: "마지막 세션이 어떻게 끝났는지 macOS에 기록이 없습니다.",
+        restartStartedLabel: "이 Mac을 시동한 시각",
+        restartReportLabel: "패닉 리포트",
+        restartRecordLabel: "메인보드 기록",
+        restartFooter: "macOS가 보관하는 기록과, 프로세서 kext가 읽을 수 있는 경우 메인보드 칩셋의 기록에서 가져옵니다. 이 페이지가 열려 있을 때만 읽습니다."
     )
 
     static let zhHans = SystemChecksStrings(
@@ -925,7 +1150,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "电源按钮",
         reasonNetwork: "网络",
         reasonPCIe: "PCIe 设备",
-        reasonTimer: "睡眠计时器"
+        reasonTimer: "睡眠计时器",
+        restartTitle: "上次重新启动",
+        restartNormal: "这台 Mac 是正常重新启动或关机的。",
+        restartPanic: "macOS 因严重错误（内核崩溃）而停止。",
+        restartPowerButton: "电源按钮被一直按住，直到这台 Mac 关机。",
+        restartResetButton: "按下了重置按钮。",
+        restartOverheating: "这台 Mac 过热，为保护自身而关机。",
+        restartWatchdog: "系统停止响应，硬件看门狗重新启动了这台 Mac。",
+        restartProcessorError: "处理器因无法恢复的错误而停止。",
+        restartPowerLoss: "这台 Mac 很可能断电了。",
+        restartUnknown: "原因未知。",
+        restartRecordedNote: "macOS 没有正常关机，以下是主板记录的内容。",
+        restartPowerLossNote: "macOS 没有正常关机，主板也没有记录其他原因。",
+        restartSeveralNote: "macOS 没有正常关机。主板保留了多个原因，但没有说明哪个是最后一个：",
+        restartAbruptNote: "macOS 没有正常关机，也没有任何记录说明原因。可能是断电、按了电源按钮或重置按钮，或者系统卡死。",
+        restartNoReportsNote: "macOS 没有正常关机。此账户无法读取内核崩溃报告，因此也可能是严重错误（内核崩溃）。",
+        restartNoRecordNote: "macOS 没有记录上次会话是如何结束的。",
+        restartStartedLabel: "这台 Mac 的启动时间",
+        restartReportLabel: "崩溃报告",
+        restartRecordLabel: "主板记录",
+        restartFooter: "来自 macOS 保留的记录；如果处理器 kext 能够读取，还包括主板芯片组中的记录。仅在此页面打开时读取。"
     )
 
     static let zhTW = SystemChecksStrings(
@@ -997,7 +1242,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "電源按鈕",
         reasonNetwork: "網路",
         reasonPCIe: "PCIe 裝置",
-        reasonTimer: "睡眠計時器"
+        reasonTimer: "睡眠計時器",
+        restartTitle: "上次重新開機",
+        restartNormal: "這台 Mac 是正常重新開機或關機的。",
+        restartPanic: "macOS 因嚴重錯誤（核心崩潰）而停止。",
+        restartPowerButton: "電源按鈕被持續按住，直到這台 Mac 關機。",
+        restartResetButton: "按下了重置按鈕。",
+        restartOverheating: "這台 Mac 過熱，為保護自身而關機。",
+        restartWatchdog: "系統停止回應，硬體看門狗重新啟動了這台 Mac。",
+        restartProcessorError: "處理器因無法復原的錯誤而停止。",
+        restartPowerLoss: "這台 Mac 很可能斷電了。",
+        restartUnknown: "原因不明。",
+        restartRecordedNote: "macOS 沒有正常關機，以下是主機板記錄的內容。",
+        restartPowerLossNote: "macOS 沒有正常關機，主機板也沒有記錄其他原因。",
+        restartSeveralNote: "macOS 沒有正常關機。主機板保留了多個原因，但沒有說明哪個是最後一個：",
+        restartAbruptNote: "macOS 沒有正常關機，也沒有任何記錄說明原因。可能是停電、按了電源按鈕或重置按鈕，或是系統當機。",
+        restartNoReportsNote: "macOS 沒有正常關機。此帳號無法讀取核心崩潰報告，因此也可能是嚴重錯誤（核心崩潰）。",
+        restartNoRecordNote: "macOS 沒有記錄上次作業階段是如何結束的。",
+        restartStartedLabel: "這台 Mac 的開機時間",
+        restartReportLabel: "核心崩潰報告",
+        restartRecordLabel: "主機板記錄",
+        restartFooter: "來自 macOS 保留的記錄；如果處理器 kext 能夠讀取，也包括主機板晶片組中的記錄。只在此頁面開啟時讀取。"
     )
 
     static let zhHK = SystemChecksStrings(
@@ -1069,7 +1334,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "電源按鈕",
         reasonNetwork: "網絡",
         reasonPCIe: "PCIe 裝置",
-        reasonTimer: "睡眠計時器"
+        reasonTimer: "睡眠計時器",
+        restartTitle: "上次重新開機",
+        restartNormal: "這部 Mac 是正常重新開機或關機的。",
+        restartPanic: "macOS 因嚴重錯誤（核心崩潰）而停止。",
+        restartPowerButton: "電源按鈕被持續按住，直到這部 Mac 關機。",
+        restartResetButton: "按下了重置按鈕。",
+        restartOverheating: "這部 Mac 過熱，為保護自身而關機。",
+        restartWatchdog: "系統停止回應，硬體看門狗重新啟動了這部 Mac。",
+        restartProcessorError: "處理器因無法復原的錯誤而停止。",
+        restartPowerLoss: "這部 Mac 很可能斷電了。",
+        restartUnknown: "原因不明。",
+        restartRecordedNote: "macOS 沒有正常關機，以下是主機板記錄的內容。",
+        restartPowerLossNote: "macOS 沒有正常關機，主機板也沒有記錄其他原因。",
+        restartSeveralNote: "macOS 沒有正常關機。主機板保留了多個原因，但沒有說明哪個是最後一個：",
+        restartAbruptNote: "macOS 沒有正常關機，也沒有任何記錄說明原因。可能是停電、按了電源按鈕或重置按鈕，或是系統當機。",
+        restartNoReportsNote: "macOS 沒有正常關機。此帳號無法讀取核心崩潰報告，因此也可能是嚴重錯誤（核心崩潰）。",
+        restartNoRecordNote: "macOS 沒有記錄上次作業階段是如何結束的。",
+        restartStartedLabel: "這部 Mac 的開機時間",
+        restartReportLabel: "核心崩潰報告",
+        restartRecordLabel: "主機板記錄",
+        restartFooter: "來自 macOS 保留的記錄；如果處理器 kext 能夠讀取，也包括主機板晶片組中的記錄。只在此頁面開啟時讀取。"
     )
 
     static let sk = SystemChecksStrings(
@@ -1141,7 +1426,27 @@ extension SystemChecksStrings {
         reasonPowerButton: "tlačidlo napájania",
         reasonNetwork: "sieť",
         reasonPCIe: "zariadenie PCIe",
-        reasonTimer: "časovač spánku"
+        reasonTimer: "časovač spánku",
+        restartTitle: "Posledný reštart",
+        restartNormal: "Tento Mac bol reštartovaný alebo vypnutý normálne.",
+        restartPanic: "macOS sa zastavil pre závažnú chybu (kernel panic).",
+        restartPowerButton: "Tlačidlo napájania bolo podržané, kým sa tento Mac nevypol.",
+        restartResetButton: "Bolo stlačené tlačidlo reset.",
+        restartOverheating: "Tento Mac sa prehrial a vypol sa, aby sa ochránil.",
+        restartWatchdog: "Hardvérový watchdog reštartoval tento Mac, pretože systém prestal reagovať.",
+        restartProcessorError: "Procesor sa zastavil na chybe, z ktorej sa nedokázal zotaviť.",
+        restartPowerLoss: "Tento Mac pravdepodobne prišiel o napájanie.",
+        restartUnknown: "Príčina nie je známa.",
+        restartRecordedNote: "macOS sa nevypol normálne a toto zaznamenala základná doska.",
+        restartPowerLossNote: "macOS sa nevypol normálne a základná doska nezaznamenala inú príčinu.",
+        restartSeveralNote: "macOS sa nevypol normálne. Základná doska uchováva viac príčin a neuvádza, ktorá bola posledná:",
+        restartAbruptNote: "macOS sa nevypol normálne a nič nehovorí prečo. Mohol to byť výpadok prúdu, tlačidlo napájania alebo reset, prípadne zamrznutie.",
+        restartNoReportsNote: "macOS sa nevypol normálne. Tento účet nemôže čítať hlásenia o kernel panic, takže mohlo ísť aj o závažnú chybu (kernel panic).",
+        restartNoRecordNote: "macOS si neuchoval záznam o tom, ako sa skončila posledná relácia.",
+        restartStartedLabel: "Spustenie tohto Macu",
+        restartReportLabel: "Hlásenie o panic",
+        restartRecordLabel: "Záznam základnej dosky",
+        restartFooter: "Zo záznamov, ktoré uchováva macOS, a ak ho kext procesora dokáže prečítať, aj zo záznamu v čipovej súprave základnej dosky. Číta sa, len keď je táto stránka otvorená."
     )
 
     static let uk = SystemChecksStrings(
@@ -1213,6 +1518,26 @@ extension SystemChecksStrings {
         reasonPowerButton: "кнопка живлення",
         reasonNetwork: "мережа",
         reasonPCIe: "пристрій PCIe",
-        reasonTimer: "таймер сну"
+        reasonTimer: "таймер сну",
+        restartTitle: "Останній перезапуск",
+        restartNormal: "Цей Mac було перезавантажено або вимкнено звичайним способом.",
+        restartPanic: "macOS зупинилася через серйозну помилку (kernel panic).",
+        restartPowerButton: "Кнопку живлення утримували, доки цей Mac не вимкнувся.",
+        restartResetButton: "Було натиснуто кнопку скидання.",
+        restartOverheating: "Цей Mac перегрівся й вимкнувся, щоб захистити себе.",
+        restartWatchdog: "Апаратний сторожовий таймер перезапустив цей Mac, бо система перестала відповідати.",
+        restartProcessorError: "Процесор зупинився через помилку, після якої не зміг відновитися.",
+        restartPowerLoss: "Імовірно, у цього Mac зникло живлення.",
+        restartUnknown: "Причина невідома.",
+        restartRecordedNote: "macOS не завершила роботу звичайним способом; ось що записала материнська плата.",
+        restartPowerLossNote: "macOS не завершила роботу звичайним способом, а іншої причини материнська плата не записала.",
+        restartSeveralNote: "macOS не завершила роботу звичайним способом. Материнська плата зберігає кілька причин і не повідомляє, яка з них остання:",
+        restartAbruptNote: "macOS не завершила роботу звичайним способом, і ніщо не вказує чому. Це могло бути вимкнення електрики, кнопка живлення чи скидання або зависання.",
+        restartNoReportsNote: "macOS не завершила роботу звичайним способом. Цей обліковий запис не може читати звіти про kernel panic, тож можлива й серйозна помилка (kernel panic).",
+        restartNoRecordNote: "macOS не має запису про те, як закінчився попередній сеанс.",
+        restartStartedLabel: "Цей Mac запущено",
+        restartReportLabel: "Звіт про panic",
+        restartRecordLabel: "Запис материнської плати",
+        restartFooter: "За записами, які зберігає macOS, і, якщо kext процесора може його прочитати, за записом у чипсеті материнської плати. Читається лише поки відкрита ця сторінка."
     )
 }

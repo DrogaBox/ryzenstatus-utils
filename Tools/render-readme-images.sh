@@ -77,7 +77,7 @@ swiftc -Onone -j "$(sysctl -n hw.logicalcpu)" -suppress-warnings -target "$TARGE
 # strings. Its own bundle id keeps it away from the app's preferences.
 echo "▸ Assembling the renderer bundle…"
 APP="$WORK/Readme Render.app"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$WORK/icons"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 mv "$WORK/readme-render" "$APP/Contents/MacOS/readme-render"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.ryzenstatus.readme-render" \
@@ -87,9 +87,7 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp CHANGELOG.md "$APP/Contents/Resources/"
 for lproj in Resources/*.lproj(N); do cp -R "$lproj" "$APP/Contents/Resources/"; done
 [[ -d Resources/Images ]] && cp -R Resources/Images "$APP/Contents/Resources/"
-swift Tools/MakeIcon.swift "$WORK/icons/AppIcon.iconset" >/dev/null
-cp "$WORK/icons/MenuBarIcon.png" "$WORK/icons/MenuBarIcon@2x.png" "$WORK/icons/BrandMark.png" \
-    "$APP/Contents/Resources/"
+cp Resources/Brand/* "$APP/Contents/Resources/"
 
 echo "▸ Rendering…"
 CFFIXED_USER_HOME="$WORK/home" HOME="$WORK/home" \

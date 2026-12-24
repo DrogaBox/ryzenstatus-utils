@@ -264,11 +264,58 @@ enum NotchAgentSupport {
             let cost = metered.reduce(0) { $0 + $1.cost }
             return AgentFormat.cost(cost, partial: partial)
         case .limit:
-            guard let provider = AgentProvider.allCases.first(where: { provider in live.contains { $0.provider == provider } }),
-                  let window = focusedLimit(snapshot.limits[provider], focus: focus, now: now) else { return elapsed() }
+            guard let window = stripLimit(snapshot, focus: focus, now: now)?.window else { return elapsed() }
             return AgentFormat.percent(display == .used ? window.usedFraction : window.remainingFraction)
         }
     }
+
+    /// The allowance the strip shows while agents work: the tightest among
+    /// the working agents, chosen as the resting island chooses across
+    /// accounts. On a tie the first working agent keeps it.
+    static func stripLimit(_ snapshot: AgentUsageSnapshot, focus: NotchAgentLimitFocus,
+                           now: Date) -> (provider: AgentProvider, window: AgentLimitWindow)? {
+        let working = AgentProvider.allCases.filter { provider in snapshot.live.contains { $0.provider == provider } }
+        func mostSpent(_ pick: (AgentLimits) -> AgentLimitWindow?) -> (provider: AgentProvider, window: AgentLimitWindow)? {
+            var tightest: (provider: AgentProvider, window: AgentLimitWindow)?
+            for provider in working {
+                guard let window = snapshot.limits[provider].flatMap(pick),
+                      window.usedPercent > tightest?.window.usedPercent ?? -.infinity else { continue }
+                tightest = (provider, window)
+            }
+            return tightest
+        }
+        return mostSpent { chosenLimit($0, focus: focus, now: now) }
+            ?? mostSpent { AgentLimitSupport.binding($0, now: now) }
+    }
+
+    /// The agent whose colour the strip's reading takes: the one whose
+    /// allowance it shows, otherwise the first working agent.
+    static func stripProvider(_ snapshot: AgentUsageSnapshot, readout: NotchAgentReadout,
+                              focus: NotchAgentLimitFocus, now: Date) -> AgentProvider? {
+        if readout == .limit, let provider = stripLimit(snapshot, focus: focus, now: now)?.provider {
+            return provider
+        }
+        return AgentProvider.allCases.first { provider in snapshot.live.contains { $0.provider == provider } }
+    }
+
+    /// When the allowance the strip shows was read, once it is old enough to
+    /// show quieter; nil for a current one and for any other reading.
+    static func staleStripLimit(_ snapshot: AgentUsageSnapshot, readout: NotchAgentReadout, focus: NotchAgentLimitFocus,
+                                claudeAccount: Bool, now: Date) -> Date? {
+        guard readout == .limit, let provider = stripLimit(snapshot, focus: focus, now: now)?.provider else { return nil }
+        return staleLimit(snapshot, provider: provider, claudeAccount: claudeAccount, now: now)
+    }
+
+    /// When an agent's own limits were read, once its card shows them quieter.
+    /// A Claude profile the person chose has an account card, quieter sooner.
+    static func staleLimit(_ snapshot: AgentUsageSnapshot, provider: AgentProvider, claudeAccount: Bool,
+                           now: Date) -> Date? {
+        let limits = snapshot.limits[provider]
+        return limitsAreStale(limits, provider: provider, account: provider == .claude && claudeAccount, now: now) ? limits?.observedAt : nil
+    }
+
+    /// How strongly a limit reading shows, on its card and in the closed island.
+    static func limitOpacity(stale: Bool) -> Double { stale ? 0.6 : 1 }
 
     /// Settings must illustrate the selected reading even before any agent
     /// has reported an allowance. Example data stays in this preview copy.
@@ -281,7 +328,7 @@ enum NotchAgentSupport {
                                             tokens: AgentTokens(input: 1_180_000, output: 20_000), cost: 4.56)]
         }
         let working = AgentProvider.allCases.first { provider in sample.live.contains { $0.provider == provider } } ?? provider
-        if working != .cursor, focusedLimit(sample.limits[working], focus: focus, now: now) == nil {
+        if working != .cursor, stripLimit(sample, focus: focus, now: now) == nil {
             sample.limits[working] = AgentLimits(provider: working, windows: [
                 AgentLimitWindow(id: "example-session", kind: .session, minutes: 300, scope: nil,
                                  usedPercent: 32, resetsAt: now.addingTimeInterval(3600)),

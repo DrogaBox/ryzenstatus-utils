@@ -82,21 +82,25 @@ enum FinderCutPasteKeySupport {
     enum Step: Equatable {
         /// The key goes on to Finder and nothing happens here.
         case leave
+        /// The key is held and nothing happens: those files are on their way.
+        case ignore
         case cut, move, saveImage
         /// The key goes on to Finder and the cut is given up.
         case forgetCut
     }
 
     /// What a press does. `clipboardIsTheCut` says nothing was copied since
-    /// the cut: files only move while that holds.
+    /// the cut: files only move while that holds. `clipboardIsMoving` is the
+    /// same about files an earlier paste is still moving.
     static func step(_ command: Command, cutsFiles: Bool, hasCut: Bool,
-                     clipboardIsTheCut: Bool, pastesImages: Bool) -> Step {
+                     clipboardIsTheCut: Bool, clipboardIsMoving: Bool = false, pastesImages: Bool) -> Step {
         let hasCut = cutsFiles && hasCut
         switch command {
         case .cut: return cutsFiles ? .cut : .leave
         case .copy: return hasCut ? .forgetCut : .leave
         case .paste:
             if hasCut, clipboardIsTheCut { return .move }
+            if clipboardIsMoving { return .ignore }
             if pastesImages { return .saveImage }
             return hasCut ? .forgetCut : .leave
         }

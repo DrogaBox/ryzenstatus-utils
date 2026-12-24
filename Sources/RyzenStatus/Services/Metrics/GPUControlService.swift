@@ -283,19 +283,18 @@ final class GPUControlService: ObservableObject {
 
     // MARK: Choices
 
-    /// The pop-up and the panel row: the start-up value is the way back.
+    /// The pop-up and the panel row: the start-up value is the way back, of
+    /// the limit alone where the kext holds a fan, clock or voltage state
+    /// next to it (0.10.0).
     func choosePower(_ watts: Int) {
         guard !kextRefusesWrites else { return }
         guard let controller, let facts else { return }
-        if watts == facts.bootW {
-            backToStartUp()
-            return
-        }
-        controller.choose(.power(watts: UInt32(watts)))
+        controller.choosePower(watts == facts.bootW ? nil : UInt32(watts))
     }
 
     /// "Apply curve": the whole fan state; the controller keeps a held GFX
-    /// maximum with it and gives a power limit back first.
+    /// maximum with it, and a power limit too (kext 0.10.0) or gives it back
+    /// first (older).
     func applyFan(_ draft: GPUControlFanDraft) {
         // Always through the controller: a stock fan keeps a held clock, and
         // never gives back a power limit.
@@ -304,8 +303,8 @@ final class GPUControlService: ObservableObject {
     }
 
     /// The clock control: a lower GFX maximum, or nil for the stock clock.
-    /// The controller keeps a held fan state with it and gives a power limit
-    /// back first.
+    /// The controller keeps a held fan state with it, and treats a power
+    /// limit as "Apply curve" does.
     func chooseGfxMax(_ mhz: Int?) {
         guard !kextRefusesWrites else { return }
         controller?.chooseGfxMax(mhz)
@@ -481,8 +480,8 @@ final class GPUControlService: ObservableObject {
         // The owner's own way back (the button, or a fan or clock control
         // back to stock that left nothing held) forgets the remembered one.
         let released = next.ownerReleased && previous?.ownerReleased != true
-        if next.held != previous?.held || released {
-            if let save = GPUControlRememberPolicy.toSave(held: next.held,
+        if next.settled != previous?.settled || released {
+            if let save = GPUControlRememberPolicy.toSave(held: next.settled,
                                                           ownerChoseStartUp: released && next.held == nil,
                                                           active: rememberActive) {
                 save.save(defaults)
@@ -507,7 +506,7 @@ final class GPUControlService: ObservableObject {
 
     /// The saved profile that is exactly what the card holds now, if any.
     var matchingProfile: String? {
-        GPUControlProfiles.match(profiles, held: snapshot?.held)
+        GPUControlProfiles.match(profiles, held: snapshot?.settled)
     }
 
     /// What the card holds now goes into a profile under `raw`. Only what
@@ -516,7 +515,7 @@ final class GPUControlService: ObservableObject {
     @discardableResult
     func saveProfile(named raw: String) -> GPUControlProfileSave {
         guard !profileStore.isNewerVersion else { return .newerVersion }
-        guard let held = snapshot?.held, held != .startUp else { return .nothingToSave }
+        guard let held = snapshot?.settled, held != .startUp else { return .nothingToSave }
         guard let name = GPUControlProfileStore.clean(raw) else { return .emptyName }
         guard !profileStore.isTaken(name) else { return .duplicateName(name) }
         guard let profile = GPUControlProfiles.profile(named: name, held: held, card: cardNow) else {
@@ -626,7 +625,7 @@ final class GPUControlService: ObservableObject {
             pendingRemembered = false
             rememberTimer?.invalidate()
             rememberTimer = nil
-        } else if rememberActive, let held = snapshot?.held,
+        } else if rememberActive, let held = snapshot?.settled,
                   let save = GPUControlRememberPolicy.toSave(held: held, ownerChoseStartUp: false, active: true) {
             save.save(defaults)
         }
@@ -675,9 +674,12 @@ final class GPUControlService: ObservableObject {
         }
         guard facts.armed else { return }
         let remembered = GPUControlRemembered.load(defaults)
-        if case .od8 = remembered, !facts.od8Ready, control?.writing?.od8Read?.isWaiting ?? true {
+        switch remembered {
+        case .od8, .both:
             // OD8 is not read yet after boot or a wake: keep waiting.
-            return
+            if !facts.od8Ready, control?.writing?.od8Read?.isWaiting ?? true { return }
+        case .power, .nothing:
+            break
         }
         pendingRemembered = false
         // Below the card's floor (saved with an older kext): forget it.

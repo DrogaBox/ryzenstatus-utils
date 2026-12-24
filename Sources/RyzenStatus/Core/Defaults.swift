@@ -217,6 +217,7 @@ enum Defaults {
         "memory",
         "battery", "batteryTime", "batteryTemperature", "peripheralBattery",
         "network", "diskUsage", "diskActivity", "connectedDevices", "power",
+        "boardPump", "boardVRM", "boardChipset",
     ]
     static let allowedMenuBarMemoryStyles = ["dot", "percent", "both"]
     static let allowedMonitorMemoryMetrics = ["used", "app"]
@@ -407,6 +408,7 @@ enum Defaults {
         DefaultsKey.mixerShowFinder: true,
         DefaultsKey.mixerShowLevelMeters: true,
         DefaultsKey.mixerLowerVolumeOnHeadphonesDisconnect: false,
+        DefaultsKey.softwareOutputVolumeEnabled: true,
         DefaultsKey.mixerHeadphonesDisconnectVolumePercent: defaultMixerHeadphonesDisconnectVolumePercent,
         DefaultsKey.mixerHeadphonesDisconnectSilenceAllowed: false,
         DefaultsKey.soundOutputSwitcherEnabled: false,
@@ -447,6 +449,7 @@ enum Defaults {
         DefaultsKey.bluetoothSleepRestoreOnWake: true,
         DefaultsKey.bluetoothSleepRestorePending: false,
         DefaultsKey.brightnessControlEnabled: false,
+        DefaultsKey.monitorControlEnabled: false,
         DefaultsKey.brightnessDisplayNames: [String: String](),
         DefaultsKey.displayVolumeEnabled: false,
         DefaultsKey.displayVolumeKeysEnabled: false,
@@ -942,6 +945,7 @@ enum Defaults {
         DefaultsKey.recorderCountdown: 3,
         DefaultsKey.recorderQuality: "balanced",
         DefaultsKey.recorderFrameRate: 60,
+        DefaultsKey.recorderRadeonHEVC: false,
         DefaultsKey.recorderSystemAudio: true,
         DefaultsKey.recorderSaveFolder: "",
         DefaultsKey.recorderOpenEditor: true,
@@ -1136,6 +1140,9 @@ enum Defaults {
         DefaultsKey.panelControlMouseButtonShortcuts: true,
         DefaultsKey.panelToggleKeyboardLight: true,
         DefaultsKey.menuBarConnectedDevices: false,
+        DefaultsKey.menuBarBoardPump: false,
+        DefaultsKey.menuBarBoardVRM: false,
+        DefaultsKey.menuBarBoardChipset: false,
         DefaultsKey.menuBarIconSymbol: "",
         DefaultsKey.windowLayoutWindowGap: 0,
         DefaultsKey.windowLayoutScreenGap: 0,
@@ -1252,6 +1259,17 @@ enum Defaults {
 
     private static let currentMigrationVersion = 7
 
+    /// The values of the choices nobody has made. They live in this process
+    /// alone: nothing is saved, moved or removed.
+    static func registerValues(in defaults: UserDefaults = .standard) {
+        var defaultValues = registeredDefaults
+#if DEBUG
+        defaultValues[DefaultsKey.screenshotSharingDeveloperEndpoint] = ""
+#endif
+        defaults.register(defaults: defaultValues)
+        defaults.register(defaults: AppFeature.availabilityDefaults)
+    }
+
     static func register() {
         let defaults = UserDefaults.standard
         // These run before registering, so `object(forKey:)` still tells a
@@ -1259,12 +1277,7 @@ enum Defaults {
         migrateClipboardSensitiveTextOptIn(in: defaults)
         migrateBatteryTemperatureVisibility(in: defaults)
         MenuBarStyleMigration.runIfNeeded(in: defaults)
-        var defaultValues = registeredDefaults
-#if DEBUG
-        defaultValues[DefaultsKey.screenshotSharingDeveloperEndpoint] = ""
-#endif
-        defaults.register(defaults: defaultValues)
-        defaults.register(defaults: AppFeature.availabilityDefaults)
+        registerValues(in: defaults)
         // Idempotent repairs, run on every launch.
         migrateSilentHeadphonesDisconnectVolume(in: defaults)
         migrateAppVolumesToPositions(in: defaults)

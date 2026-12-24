@@ -26,8 +26,10 @@ enum NetworkProcessSupport {
         "-s", "1",
     ]
 
-    static func currentActivitySamples(timeout: TimeInterval = 5.5) -> [NetworkProcessSample] {
-        currentActivitySamples(arguments: nettopArguments, timeout: timeout) ?? []
+    /// Nil when the reading failed or ran out of time, which says nothing
+    /// about what the apps are doing.
+    static func currentActivitySamples(timeout: TimeInterval = 5.5) -> [NetworkProcessSample]? {
+        currentActivitySamples(arguments: nettopArguments, timeout: timeout)
     }
 
     /// Uses socket-flow counters instead of interface counters. This stays idle
@@ -128,6 +130,16 @@ enum NetworkProcessSamplingPolicy {
                               now: TimeInterval) -> Bool {
         expiresAt > now
     }
+
+    /// Whether the list still waits for a reading. Rows count only while they
+    /// are recent enough to be shown: past that the list is empty because the
+    /// readings fail, not because nobody is on the network.
+    static func isWarmingUp(loading: Bool, cachedRows: Int, cachedAt: TimeInterval?,
+                            now: TimeInterval, maxAge: TimeInterval) -> Bool {
+        guard loading else { return false }
+        guard cachedRows > 0, let cachedAt else { return true }
+        return now - cachedAt > maxAge
+    }
 }
 
 struct NetworkProcessDeltaTracker {
@@ -144,6 +156,17 @@ struct NetworkProcessDeltaTracker {
     func hasBaseline(now: TimeInterval) -> Bool {
         guard let previousAt else { return false }
         return now > previousAt && now - previousAt <= maxGap
+    }
+
+    /// The rates since the last good reading, or nil while there is nothing to
+    /// tell yet: the first reading, and one that failed. A failed reading
+    /// leaves the last good one in place, so the next can still be compared.
+    mutating func activity(from samples: [NetworkProcessSample]?,
+                           now: TimeInterval) -> [NetworkProcessSample]? {
+        guard let samples else { return nil }
+        let hadBaseline = hasBaseline(now: now)
+        let rates = rates(from: samples, now: now)
+        return hadBaseline ? rates : nil
     }
 
     mutating func rates(from samples: [NetworkProcessSample],

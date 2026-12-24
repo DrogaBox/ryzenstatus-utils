@@ -93,7 +93,7 @@ struct ScreenshotEditorView: View {
     /// actions on the right, the trash for a capture not worth keeping.
     private var topBand: some View {
         ZStack {
-            BrandMark(width: 40, tint: Color(white: 0.92))
+            BrandMark(height: 22, tint: Color(white: 0.92))
             HStack {
                 Spacer()
                 actionCluster
@@ -1768,6 +1768,7 @@ private struct ScreenshotEditorSharedLinkView: View {
                 HStack(spacing: 4) {
                     Text(strings.expiresLabel)
                     Text(record.expiresAt, style: .relative)
+                        .environment(\.locale, L10n.shared.language.formattingLocale())
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

@@ -52,7 +52,8 @@ if [[ -e $plist ]]; then
   done
   say "  options: ${flags:-none (defaults)}"
   if [[ -x $here/bin/vcnencodefix ]] && ! cmp -s $installed $here/bin/vcnencodefix; then
-    say "  the installed binary is not the one in this folder: 'sudo ./install.sh' installs this one"
+    say "  the installed binary is not the one in this folder: 'sudo ./install.sh' installs this one, unless the"
+    say "  installed one is newer (--allow-older installs this one even then)"
   fi
 else
   say "  not installed"

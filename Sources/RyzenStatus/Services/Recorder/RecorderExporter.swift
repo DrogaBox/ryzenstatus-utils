@@ -307,7 +307,7 @@ final class RecorderExporter {
             resolved = RecorderVideoEncoding.automatic.settings(canApply: {
                 writer.canApply(outputSettings: $0, forMediaType: .video)
             }, hevcEncodes: {
-                RecorderWriter.hevcEncodes(width: Int(outputSize.width), height: Int(outputSize.height))
+                RecorderWriter.hevcEncodes(width: Int(outputSize.width), height: Int(outputSize.height), within: $0)
             }, for: {
                 Self.videoSettings(size: outputSize,
                                    frameRate: outputFrameRate,

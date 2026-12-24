@@ -105,6 +105,9 @@ extension DefaultsKey {
     static let mixerShowLevelMeters = "mixerShowLevelMeters" // a level meter under each playing app and the output
     static let mixerLowerVolumeOnHeadphonesDisconnect = "mixerLowerVolumeOnHeadphonesDisconnect"
     static let mixerHeadphonesDisconnectVolumePercent = "mixerHeadphonesDisconnectVolumePercent"
+    static let softwareOutputVolumeEnabled = "softwareOutputVolumeEnabled" // give HDMI and DisplayPort outputs a volume
+    static let softwareOutputLevels = "softwareOutputLevels" // [audio device UID: 0...1] the outputs below full level
+    static let softwareOutputsMuted = "softwareOutputsMuted" // [audio device UID] the muted ones among them
     static let mixerHeadphonesDisconnectSilenceAllowed = "mixerHeadphonesDisconnectSilenceAllowed" // one-time: volumes below 10% were rewritten before silence became a choice
     static let soundOutputSwitcherEnabled = "soundOutputSwitcherEnabled"
     static let soundOutputSwitcherShortcut = "soundOutputSwitcherShortcut"
@@ -142,6 +145,7 @@ extension DefaultsKey {
     // while asleep still gets it back on the next launch.
     static let bluetoothSleepRestorePending = "bluetoothSleepRestorePending"
     static let brightnessControlEnabled = "brightnessControlEnabled" // sliders for every display
+    static let monitorControlEnabled = "monitorControlEnabled" // brightness and contrast in the monitor itself, through a Radeon
     static let brightnessKeysEnabled = "brightnessKeysEnabled" // brightness keys act on the display under the pointer
     static let brightnessOSDEnabled = "brightnessOSDEnabled" // brightness adjustment overlay
     static let musicBlockEnabled = "musicBlockEnabled"
@@ -394,6 +398,7 @@ extension DefaultsKey {
     static let recorderCountdown = "recorderCountdown"
     static let recorderQuality = "recorderQuality"
     static let recorderFrameRate = "recorderFrameRate"
+    static let recorderRadeonHEVC = "recorderRadeonHEVC" // off until switched on; only for the encoder of a Radeon
     static let recorderSystemAudio = "recorderSystemAudio"
     static let recorderSaveFolder = "recorderSaveFolder"
     static let recorderOpenEditor = "recorderOpenEditor"
@@ -936,6 +941,10 @@ extension DefaultsKey {
     // Keep the existing storage key so moving the row preserves its visibility choice.
     static let panelToggleMicMute = "panelUtilityMicMute"
     static let menuBarConnectedDevices = "menuBarConnectedDevices"
+    // Readings of the motherboard's own controller (kext 3.48.0+)
+    static let menuBarBoardPump = "menuBarBoardPump"
+    static let menuBarBoardVRM = "menuBarBoardVRM"
+    static let menuBarBoardChipset = "menuBarBoardChipset"
     static let menuBarIconSymbol = "menuBarIconSymbol" // system symbol name drawn instead of the glyph; empty keeps the glyph
     static let monitorGraphScale = "monitorGraphScale"
     static let monitorSysCPUCores = "monitorSysCPUCores"
@@ -1106,6 +1115,10 @@ extension DefaultsKey {
     // Per-monitor connection paths whose display answered the audio controls
     // with no speakers behind them, remembered like the write-only paths.
     static let displayAudioSilentPaths = "displayAudioSilentPaths"
+    // Monitor connections whose mute control went on reading "muted" after an
+    // accepted unmute, while the volume was confirmed. Kept across launches so
+    // the real volume shows from the start; dropped if one ever reads unmuted.
+    static let displayAudioIgnoredMutePaths = "displayAudioIgnoredMutePaths"
     // The level last written to each monitor whose speakers take volume
     // writes but never answer a reading, by connection path: there is
     // nothing to read it back from.

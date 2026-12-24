@@ -29,6 +29,12 @@ final class BluetoothSleepService {
 
     private var observers: [NSObjectProtocol] = []
 
+    private let wakeRestore = BluetoothWakeRestore(
+        isOn: { BluetoothSleepService.isPoweredOn },
+        turnOn: { BluetoothSleepService.setPowered(true) },
+        settled: { UserDefaults.standard.set(false, forKey: DefaultsKey.bluetoothSleepRestorePending) },
+        schedule: { DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: $0) })
+
     private init() {}
 
     func syncWithPreferences() {
@@ -70,25 +76,20 @@ final class BluetoothSleepService {
     }
 
     private func macWillSleep() {
+        wakeRestore.cancel()
         let defaults = UserDefaults.standard
-        let plan = BluetoothSleepSupport.sleepPlan(
-            isPoweredOn: Self.isPoweredOn,
-            restoresOnWake: defaults.bool(forKey: DefaultsKey.bluetoothSleepRestoreOnWake))
-        defaults.set(plan.owesRestore, forKey: DefaultsKey.bluetoothSleepRestorePending)
+        let restoresOnWake = defaults.bool(forKey: DefaultsKey.bluetoothSleepRestoreOnWake)
+        let plan = BluetoothSleepSupport.sleepPlan(isPoweredOn: Self.isPoweredOn == true,
+                                                   restoresOnWake: restoresOnWake)
+        defaults.set(BluetoothSleepSupport.owesRestoreAfterSleep(
+            plan: plan, owedBefore: defaults.bool(forKey: DefaultsKey.bluetoothSleepRestorePending),
+            restoresOnWake: restoresOnWake), forKey: DefaultsKey.bluetoothSleepRestorePending)
         if plan.powersOff { Self.setPowered(false) }
     }
 
+    /// Reading the controller's power loads IOBluetooth; only a debt needs it.
     private func restoreIfOwed() {
-        let defaults = UserDefaults.standard
-        // Reading the controller's power loads IOBluetooth; only a debt needs it.
-        guard defaults.bool(forKey: DefaultsKey.bluetoothSleepRestorePending) else { return }
-        let restores = BluetoothSleepSupport.restores(
-            owesRestore: defaults.bool(forKey: DefaultsKey.bluetoothSleepRestorePending),
-            isPoweredOn: Self.isPoweredOn)
-        // The debt is settled either way: Bluetooth the user switched on
-        // themselves cancels it instead of waiting for the next sleep.
-        defaults.set(false, forKey: DefaultsKey.bluetoothSleepRestorePending)
-        if restores { Self.setPowered(true) }
+        wakeRestore.start(ifOwed: UserDefaults.standard.bool(forKey: DefaultsKey.bluetoothSleepRestorePending))
     }
 
     // MARK: Controller power
@@ -96,12 +97,21 @@ final class BluetoothSleepService {
     private typealias PowerGet = @convention(c) () -> Int32
     private typealias PowerSet = @convention(c) (Int32) -> Void
 
+    /// Whether there is a controller to ask at this moment. Without it, a
+    /// controller that is still coming back from sleep reads as switched off.
+    private static let controllerAnswers: PowerGet? = {
+        guard let handle = dlopen(frameworkPath, RTLD_LAZY),
+              let symbol = dlsym(handle, "IOBluetoothPreferencesAvailable") else { return nil }
+        return unsafeBitCast(symbol, to: PowerGet.self)
+    }()
+
+    private static let frameworkPath = "/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth"
+
     /// The Bluetooth controller's power switch, the same pair the menu bar
     /// item uses. Resolved once and guarded: without it the feature simply
     /// does nothing rather than pretending to work.
     private static let controllerPower: (get: PowerGet, set: PowerSet)? = {
-        let path = "/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth"
-        guard let handle = dlopen(path, RTLD_LAZY),
+        guard let handle = dlopen(frameworkPath, RTLD_LAZY),
               let getSymbol = dlsym(handle, "IOBluetoothPreferenceGetControllerPowerState"),
               let setSymbol = dlsym(handle, "IOBluetoothPreferenceSetControllerPowerState")
         else { return nil }
@@ -109,9 +119,13 @@ final class BluetoothSleepService {
                 unsafeBitCast(setSymbol, to: PowerSet.self))
     }()
 
-    private static var isPoweredOn: Bool {
-        guard let controllerPower else { return false }
-        return controllerPower.get() != 0
+    private static var isPoweredOn: Bool? {
+        guard let controllerPower, controllerAnswers.map({ $0() != 0 }) ?? true else { return nil }
+        switch controllerPower.get() {
+        case 0: return false
+        case 1: return true
+        default: return nil
+        }
     }
 
     private static func setPowered(_ on: Bool) {

@@ -51,6 +51,9 @@ extension GPUControlStatus {
             var reverts: Int?
             /// The last `set`'s reply (`GPUControlReply`).
             var lastReply: Int?
+            /// `NotBack` (kext 0.10.0), nil from an older one: which parts
+            /// could not be confirmed at their start-up values.
+            var notBack: Int? = nil
         }
 
         /// `OD8WriteState`.
@@ -290,7 +293,8 @@ extension GPUControlStatus.Writing.State {
                     // Kept even when empty: an empty text is the kext saying "not off".
                     writeOffText: (dict["WriteOffText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
                     armed: GPUControlStatus.flag(dict["Armed"]), owned: GPUControlStatus.flag(dict["Owned"]),
-                    heldW: n("HeldW"), changes: c("Changes"), reverts: c("Reverts"), lastReply: n("LastReply"))
+                    heldW: n("HeldW"), changes: c("Changes"), reverts: c("Reverts"), lastReply: n("LastReply"),
+                    notBack: n("NotBack"))
     }
 }
 

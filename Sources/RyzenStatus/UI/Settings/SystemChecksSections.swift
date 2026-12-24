@@ -3,8 +3,8 @@
 
 import SwiftUI
 
-/// The USB port map, audio and sleep sections of the Hardware Validation
-/// page. Read-only: each section reports what macOS is using and why, in
+/// The USB port map, audio, sleep and restart sections of the validation page.
+/// Read-only: each section reports what macOS is using and why, in
 /// the page's grouped-form style (a status line, then label/value rows).
 /// The checks run while the page is on screen; see `SystemChecksModel`.
 struct SystemChecksSections: View {
@@ -24,6 +24,7 @@ struct SystemChecksSections: View {
         usbSection
         audioSection
         sleepSection
+        restartSection
     }
 
     // MARK: - USB
@@ -209,6 +210,61 @@ struct SystemChecksSections: View {
             Text(s.sleepTitle)
         } footer: {
             Text(s.sleepFooter)
+                .font(.caption2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - Restart
+
+    private var restartSection: some View {
+        Section {
+            if let report = model.restart {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    levelIcon(report.level)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(s.restartText(report.cause))
+                        if let note = s.restartNote(report) {
+                            Text(note)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(s.restartTitle)
+                .accessibilityValue([s.restartText(report.cause), s.restartNote(report)]
+                    .compactMap { $0 }.joined(separator: " "))
+                ForEach(report.candidates, id: \.self) { findingRow(.info, s.restartText($0)) }
+                if let startedAt = report.startedAt {
+                    LabeledContent(s.restartStartedLabel) {
+                        Text(startedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened)
+                            .locale(Locale(identifier: l10n.language.rawValue))))
+                    }
+                }
+                if let name = report.panicReport {
+                    LabeledContent(s.restartReportLabel) {
+                        Text(name)
+                            .textSelection(.enabled)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                if let chipset = report.chipset {
+                    LabeledContent(s.restartRecordLabel) {
+                        Text(String(format: "0x%08X", chipset))
+                            .monospacedDigit()
+                            .textSelection(.enabled)
+                    }
+                }
+            } else {
+                pendingRow(busy: model.readingHardware) { model.refreshHardware(force: true) }
+            }
+        } header: {
+            Text(s.restartTitle)
+        } footer: {
+            Text(s.restartFooter)
                 .font(.caption2)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -450,5 +506,34 @@ struct SystemChecksSections: View {
             description = nil
         }
         return description.map { "\(reason) (\($0))" } ?? reason
+    }
+}
+
+extension SystemChecksStrings {
+    func restartText(_ cause: RestartDiagnostics.Cause) -> String {
+        switch cause {
+        case .normal: return restartNormal
+        case .kernelPanic: return restartPanic
+        case .powerButton: return restartPowerButton
+        case .resetButton: return restartResetButton
+        case .overheating: return restartOverheating
+        case .watchdog: return restartWatchdog
+        case .processorError: return restartProcessorError
+        case .powerLoss: return restartPowerLoss
+        case .unknown: return restartUnknown
+        }
+    }
+
+    /// Where the answer comes from, or why there is none.
+    func restartNote(_ report: RestartDiagnostics.Report) -> String? {
+        switch report.cause {
+        case .normal, .kernelPanic: return nil
+        case .powerButton, .resetButton, .overheating, .watchdog, .processorError: return restartRecordedNote
+        case .powerLoss: return restartPowerLossNote
+        case .unknown:
+            if report.endedInOrder == nil { return restartNoRecordNote }
+            if !report.panicReportsRead { return restartNoReportsNote }
+            return report.candidates.isEmpty ? restartAbruptNote : restartSeveralNote
+        }
     }
 }

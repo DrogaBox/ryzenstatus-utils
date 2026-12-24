@@ -185,8 +185,9 @@ final class ProcessUsageService {
         let now = ProcessInfo.processInfo.systemUptime
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        let hasCachedRows = networkCache?.rows.isEmpty == false
-        return networkMonitoringActive(now: now) && networkLoading && !hasCachedRows
+        return networkMonitoringActive(now: now) && NetworkProcessSamplingPolicy.isWarmingUp(
+            loading: networkLoading, cachedRows: networkCache?.rows.count ?? 0, cachedAt: networkCache?.updatedAt,
+            now: now, maxAge: staleCacheSeconds)
     }
 
     func canActivate(_ row: ProcessUsage) -> Bool {
@@ -330,17 +331,20 @@ final class ProcessUsageService {
         return current
     }
 
-    private func publishNetworkSamples(_ samples: [NetworkProcessSample]) {
+    private func publishNetworkSamples(_ samples: [NetworkProcessSample]?) {
         let now = ProcessInfo.processInfo.systemUptime
         cacheLock.lock()
-        // A priming sample only records the baseline and yields no rates; keep
-        // the warming-up state until a real delta exists, or the UI would show
-        // "no activity" for the first ~5 s even during a heavy download.
-        let hadBaseline = networkDeltaTracker.hasBaseline(now: now)
-        let rateSamples = networkDeltaTracker.rates(from: samples, now: now)
-        if hadBaseline {
-            networkLoading = false
+        // A priming sample only records the baseline and yields no rates, and
+        // a reading that failed yields nothing; keep the warming-up state
+        // until a real delta exists, or the UI would show "no activity" even
+        // during a heavy download.
+        guard let rateSamples = networkDeltaTracker.activity(from: samples, now: now) else {
+            networkLoading = true
+            if networkCache?.rows.isEmpty == true { networkCache = nil }
+            cacheLock.unlock()
+            return
         }
+        networkLoading = false
         cacheLock.unlock()
 
         let rows = groupedNetworkByApp(rateSamples)

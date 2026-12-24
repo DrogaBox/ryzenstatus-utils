@@ -362,7 +362,7 @@ private struct NotchAgentLimitsCard: View {
         VStack(spacing: 5) {
             ForEach(windows) { row($0) }
         }
-        .opacity(stale ? 0.6 : 1)
+        .opacity(NotchAgentSupport.limitOpacity(stale: stale))
     }
 
     private func updated(_ limits: AgentLimits) -> String {

@@ -27,6 +27,8 @@ struct GPUControlPageStrings {
     let heldPowerFormat: String
     /// %d = watts.
     let reaskingFormat: String
+    /// The same for a power limit and an OD8 state together.
+    let reaskingBoth: String
     /// %d = the kext's channel version, then the app's.
     let otherVersionFormat: String
     let connectionLost: String
@@ -46,7 +48,10 @@ struct GPUControlPageStrings {
     /// %d = watts.
     let wattsFormat: String
     let backToBoot: String
+    /// A kext before 0.10.0, which holds a power limit or an OD8 state.
     let exclusiveNote: String
+    /// Kext 0.10.0, which holds both.
+    let togetherNote: String
     let powerFooter: String
     // Opening writing.
     let armClosed: String
@@ -144,6 +149,8 @@ struct GPUControlPageStrings {
     let listLastSeparator: String
     /// An OD8 hold in the panel row, where the whole list does not fit.
     let heldOD8Short: String
+    /// A power limit and an OD8 hold in the panel row; %d = watts.
+    let heldBothShortFormat: String
     // Accessibility (a11y A6, A13, A15).
     /// VoiceOver's hint on the power limit pop-up.
     let powerHint: String
@@ -173,21 +180,22 @@ struct GPUControlPageStrings {
         }
     }
 
-    /// What an OD8 hold is, in words: "a fan curve and a GFX maximum of 2300 MHz".
-    func od8Held(_ want: GPUControlOD8Want) -> String {
-        guard let text = od8List(want) else { return heldOD8Short }
+    /// What an OD8 hold is, in words: "a fan curve and a GFX maximum of 2300
+    /// MHz", after the power limit held with it, if any.
+    func od8Held(_ want: GPUControlOD8Want, watts: Int? = nil) -> String {
+        guard let text = od8List(want, watts: watts) else { return heldOD8Short }
         return String(format: heldOD8Format, text)
     }
 
     /// What an OD8 state holds, as a list that starts with a capital: a
     /// saved profile's line, where "RyzenStatus is holding" would be wrong.
-    func od8Items(_ want: GPUControlOD8Want) -> String {
-        guard let text = od8List(want) else { return heldOD8Short }
+    func od8Items(_ want: GPUControlOD8Want, watts: Int? = nil) -> String {
+        guard let text = od8List(want, watts: watts) else { return heldOD8Short }
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 
-    private func od8List(_ want: GPUControlOD8Want) -> String? {
-        var items: [String] = []
+    private func od8List(_ want: GPUControlOD8Want, watts: Int?) -> String? {
+        var items: [String] = watts.map { [String(format: wattsFormat, $0)] } ?? []
         if want.curve != nil { items.append(fanCurveItem) }
         if want.zeroRpmOff { items.append(zeroRpmItem) }
         if let mhz = want.gfxMaxMHz { items.append(String(format: gfxItemFormat, mhz)) }
@@ -231,7 +239,7 @@ struct GPUControlPageStrings {
         [stateSection, powerSection, detailsSection, ready, closed, writingOff, waitingForDriver, reverting,
          sleeping, heldByOther, heldByTool, applying, heldPowerFormat, reaskingFormat, otherVersionFormat, connectionLost,
          readyWarning, restartMac, lost, backAfterWake, od8NotRead, liveLabel, liveFormat, powerLabel, bootFormat,
-         wattsFormat, backToBoot, exclusiveNote, powerFooter, armClosed, openWriting, armPrompt, runInTerminal,
+         wattsFormat, backToBoot, exclusiveNote, togetherNote, reaskingBoth, heldBothShortFormat, powerFooter, armClosed, openWriting, armPrompt, runInTerminal,
          copy, copied, notInstalled, unsafeToolFormat, armFailed, rememberToggle, rememberFooter, changes, reverts,
          kextVersion, channel, panelLabel, notAllowed, busy, notReady, off, closedGroup, needsAdministrator,
          otherVersion, unconfirmed, notOwner, settingMissing, offNotAsExpected, offChangeUnconfirmed,
@@ -281,6 +289,7 @@ extension GPUControlPageStrings {
         applying: "Applying…",
         heldPowerFormat: "RyzenStatus is holding %d W",
         reaskingFormat: "Back at the start-up values; asking for %d W again…",
+        reaskingBoth: "Back at the start-up values; asking for the held settings again…",
         otherVersionFormat: "The kext speaks channel version %d and the app version %d. Update one of them.",
         connectionLost: "The connection to the kext closed and it went back to the start-up values. Open RyzenStatus again to use the control.",
         readyWarning: "GPU changes are allowed until you close them or restart: any program on this Mac can change the power limit, the fan and the clock.",
@@ -295,6 +304,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d W",
         backToBoot: "Back to start-up values",
         exclusiveNote: "The kext holds one thing at a time: a power limit and fan or clock settings are never held together.",
+        togetherNote: "A power limit and fan, clock or voltage settings can be held together: changing one keeps the other, and going back to the start-up values gives back both.",
         powerFooter: "Applies when chosen. Only lower limits, down to the card's minimum; the kext checks every request and goes back on its own if RyzenStatus quits or stops answering.",
         armClosed: "An administrator can allow changes until you close them or restart the Mac.",
         openWriting: "Allow GPU Changes…",
@@ -361,6 +371,7 @@ extension GPUControlPageStrings {
         listSeparator: ", ",
         listLastSeparator: " and ",
         heldOD8Short: "RyzenStatus is holding OD8 settings",
+        heldBothShortFormat: "RyzenStatus is holding %d W and OD8",
         powerHint: "Applies when chosen. Only lowers the limit, down to the card's minimum.",
         openWritingHint: "Asks for an administrator password. Changes stay allowed until you close them or restart the Mac.",
         kextSaysFormat: "From the kext: %@",
@@ -382,6 +393,7 @@ extension GPUControlPageStrings {
         applying: "Aplicando…",
         heldPowerFormat: "RyzenStatus mantiene %d W",
         reaskingFormat: "Volvió a los valores de arranque; pidiendo %d W de nuevo…",
+        reaskingBoth: "Volvió a los valores de arranque; pidiendo de nuevo lo que mantenía…",
         otherVersionFormat: "El kext habla la versión %d del canal y la app la versión %d. Actualiza uno de los dos.",
         connectionLost: "La conexión con el kext se cerró y volvió a los valores de arranque. Abre RyzenStatus de nuevo para usar el control.",
         readyWarning: "Cambios en la GPU permitidos hasta que los cierres o reinicies: cualquier programa de este Mac puede cambiar el límite de potencia, el ventilador y el reloj.",
@@ -396,6 +408,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d W",
         backToBoot: "Volver a los valores de arranque",
         exclusiveNote: "El kext mantiene una sola cosa a la vez: un límite de potencia y los ajustes del ventilador o del reloj nunca se mantienen juntos.",
+        togetherNote: "Un límite de potencia y los ajustes de ventilador, reloj o voltaje se pueden mantener juntos: cambiar uno conserva el otro, y volver a los valores de arranque devuelve los dos.",
         powerFooter: "Se aplica al elegir. Solo límites más bajos, hasta el mínimo de la tarjeta; el kext revisa cada pedido y vuelve solo si RyzenStatus se cierra o deja de responder.",
         armClosed: "Un administrador habilita los cambios hasta que los cierres o reinicies el Mac.",
         openWriting: "Permitir cambios en la GPU…",
@@ -462,6 +475,7 @@ extension GPUControlPageStrings {
         listSeparator: ", ",
         listLastSeparator: " y ",
         heldOD8Short: "RyzenStatus mantiene ajustes OD8",
+        heldBothShortFormat: "RyzenStatus mantiene %d W y OD8",
         powerHint: "Se aplica al elegir. Solo baja el límite, hasta el mínimo de la tarjeta.",
         openWritingHint: "Pide la contraseña de un administrador. Los cambios quedan permitidos hasta que los cierres o reinicies el Mac.",
         kextSaysFormat: "Del kext: %@",
@@ -483,6 +497,7 @@ extension GPUControlPageStrings {
         applying: "Aplicando…",
         heldPowerFormat: "O RyzenStatus está mantendo %d W",
         reaskingFormat: "De volta aos valores de inicialização; pedindo %d W de novo…",
+        reaskingBoth: "De volta aos valores de inicialização; pedindo de novo o que mantinha…",
         otherVersionFormat: "O kext fala a versão %d do canal e o app a %d. Atualize um deles.",
         connectionLost: "A conexão com o kext foi fechada e ele voltou aos valores de inicialização. Abra o RyzenStatus de novo para usar o controle.",
         readyWarning: "Alterações na GPU permitidas até você fechá-las ou reiniciar: qualquer programa deste Mac pode alterar o limite de energia, a ventoinha e o clock.",
@@ -497,6 +512,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d W",
         backToBoot: "Voltar aos valores de inicialização",
         exclusiveNote: "O kext mantém uma coisa por vez: um limite de energia e ajustes de ventoinha ou clock nunca ficam juntos.",
+        togetherNote: "Um limite de energia e ajustes de ventoinha, clock ou tensão podem ser mantidos juntos: mudar um conserva o outro, e voltar aos valores de inicialização devolve os dois.",
         powerFooter: "Aplica ao escolher. Só limites menores, até o mínimo da placa; o kext verifica cada pedido e volta sozinho se o RyzenStatus fechar ou parar de responder.",
         armClosed: "Um administrador libera as alterações até você fechá-las ou reiniciar o Mac.",
         openWriting: "Permitir alterações na GPU…",
@@ -563,6 +579,7 @@ extension GPUControlPageStrings {
         listSeparator: ", ",
         listLastSeparator: " e ",
         heldOD8Short: "O RyzenStatus está mantendo ajustes OD8",
+        heldBothShortFormat: "O RyzenStatus está mantendo %d W e OD8",
         powerHint: "Aplica ao escolher. Só reduz o limite, até o mínimo da placa.",
         openWritingHint: "Pede a senha de um administrador. As alterações ficam liberadas até você fechá-las ou reiniciar o Mac.",
         kextSaysFormat: "Do kext: %@",
@@ -584,6 +601,7 @@ extension GPUControlPageStrings {
         applying: "Uygulanıyor…",
         heldPowerFormat: "RyzenStatus %d W tutuyor",
         reaskingFormat: "Başlangıç değerlerine dönüldü; %d W yeniden isteniyor…",
+        reaskingBoth: "Başlangıç değerlerine dönüldü; tutulan ayarlar yeniden isteniyor…",
         otherVersionFormat: "Kext kanalın %d sürümünü, uygulama %d sürümünü konuşuyor. Birini güncelleyin.",
         connectionLost: "Kext ile bağlantı kapandı ve kext başlangıç değerlerine döndü. Denetimi kullanmak için RyzenStatus'u yeniden açın.",
         readyWarning: "GPU değişikliklerine siz kapatana ya da yeniden başlatılana kadar izin verildi: bu Mac'teki herhangi bir program güç sınırını, fanı ve saat hızını değiştirebilir.",
@@ -598,6 +616,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d W",
         backToBoot: "Başlangıç değerlerine dön",
         exclusiveNote: "Kext aynı anda tek bir şey tutar: güç sınırı ile fan veya saat hızı ayarları asla birlikte tutulmaz.",
+        togetherNote: "Güç sınırı ile fan, saat hızı veya gerilim ayarları birlikte tutulabilir: birini değiştirmek diğerini korur, başlangıç değerlerine dönmek ikisini de geri alır.",
         powerFooter: "Seçildiğinde uygulanır. Yalnızca daha düşük limitler, kartın minimumuna kadar; kext her isteği denetler ve RyzenStatus kapanırsa veya yanıt vermezse kendiliğinden geri döner.",
         armClosed: "Bir yönetici, siz kapatana ya da Mac yeniden başlatılana kadar değişikliklere izin verebilir.",
         openWriting: "GPU değişikliklerine izin verin…",
@@ -664,6 +683,7 @@ extension GPUControlPageStrings {
         listSeparator: ", ",
         listLastSeparator: " ve ",
         heldOD8Short: "RyzenStatus OD8 ayarlarını tutuyor",
+        heldBothShortFormat: "RyzenStatus %d W ve OD8 tutuyor",
         powerHint: "Seçildiğinde uygulanır. Sınırı yalnızca kartın minimumuna kadar düşürür.",
         openWritingHint: "Bir yönetici parolası ister. Değişikliklere, siz kapatana ya da Mac yeniden başlatılana kadar izin verilir.",
         kextSaysFormat: "Kext'ten: %@",
@@ -685,6 +705,7 @@ extension GPUControlPageStrings {
         applying: "Применение…",
         heldPowerFormat: "RyzenStatus удерживает %d Вт",
         reaskingFormat: "Вернулись к значениям загрузки; снова запрашиваем %d Вт…",
+        reaskingBoth: "Вернулись к значениям загрузки; снова запрашиваем удерживаемые настройки…",
         otherVersionFormat: "Kext работает с версией канала %d, приложение — с версией %d. Обновите одно из них.",
         connectionLost: "Соединение с kext закрылось, и он вернулся к значениям загрузки. Откройте RyzenStatus снова, чтобы пользоваться управлением.",
         readyWarning: "Изменения GPU разрешены, пока вы их не закроете или не перезапустите Mac: любая программа на этом Mac может изменить лимит мощности, вентилятор и частоту.",
@@ -699,6 +720,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d Вт",
         backToBoot: "Вернуть значения загрузки",
         exclusiveNote: "Kext удерживает только одно за раз: лимит мощности и настройки вентилятора или частоты никогда не удерживаются вместе.",
+        togetherNote: "Лимит мощности и настройки вентилятора, частоты или напряжения можно удерживать вместе: изменение одного сохраняет другое, а возврат к значениям загрузки отменяет и то и другое.",
         powerFooter: "Применяется при выборе. Только более низкие лимиты, до минимума карты; kext проверяет каждый запрос и сам возвращается, если RyzenStatus закроется или перестанет отвечать.",
         armClosed: "Администратор может разрешить изменения, пока вы их не закроете или не перезапустите Mac.",
         openWriting: "Разрешить изменения GPU…",
@@ -765,6 +787,7 @@ extension GPUControlPageStrings {
         listSeparator: ", ",
         listLastSeparator: " и ",
         heldOD8Short: "RyzenStatus удерживает настройки OD8",
+        heldBothShortFormat: "RyzenStatus удерживает %d Вт и OD8",
         powerHint: "Применяется при выборе. Только снижает лимит, до минимума карты.",
         openWritingHint: "Запрашивает пароль администратора. Изменения разрешены, пока вы их не закроете или не перезапустите Mac.",
         kextSaysFormat: "Сообщение kext: %@",
@@ -786,6 +809,7 @@ extension GPUControlPageStrings {
         applying: "Používa sa…",
         heldPowerFormat: "RyzenStatus drží %d W",
         reaskingFormat: "Späť na štartovacích hodnotách; znova sa žiada %d W…",
+        reaskingBoth: "Späť na štartovacích hodnotách; držané nastavenia sa znova žiadajú…",
         otherVersionFormat: "Kext hovorí verziou kanála %d a aplikácia verziou %d. Aktualizujte jedno z nich.",
         connectionLost: "Spojenie s kextom sa zatvorilo a kext sa vrátil na štartovacie hodnoty. Ak chcete riadenie použiť, otvorte RyzenStatus znova.",
         readyWarning: "Zmeny GPU sú povolené, kým ich nezatvoríte alebo nereštartujete Mac: akýkoľvek program na tomto Macu môže zmeniť limit príkonu, ventilátor a takt.",
@@ -800,6 +824,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d W",
         backToBoot: "Späť na štartovacie hodnoty",
         exclusiveNote: "Kext drží naraz len jednu vec: limit príkonu a nastavenia ventilátora alebo taktu sa nikdy nedržia spolu.",
+        togetherNote: "Limit príkonu a nastavenia ventilátora, taktu alebo napätia sa môžu držať spolu: zmena jedného ponechá druhé a návrat na štartovacie hodnoty vráti oboje.",
         powerFooter: "Použije sa pri výbere. Len nižšie limity, až po minimum karty; kext kontroluje každú požiadavku a sám sa vráti, ak sa RyzenStatus zatvorí alebo prestane odpovedať.",
         armClosed: "Správca môže povoliť zmeny, kým ich nezatvoríte alebo nereštartujete Mac.",
         openWriting: "Povoliť zmeny GPU…",
@@ -866,6 +891,7 @@ extension GPUControlPageStrings {
         listSeparator: ", ",
         listLastSeparator: " a ",
         heldOD8Short: "RyzenStatus drží nastavenia OD8",
+        heldBothShortFormat: "RyzenStatus drží %d W a OD8",
         powerHint: "Použije sa pri výbere. Limit iba znižuje, až po minimum karty.",
         openWritingHint: "Vyžiada heslo správcu. Zmeny zostanú povolené, kým ich nezatvoríte alebo nereštartujete Mac.",
         kextSaysFormat: "Od kextu: %@",
@@ -887,6 +913,7 @@ extension GPUControlPageStrings {
         applying: "Wird angewendet…",
         heldPowerFormat: "RyzenStatus hält %d W",
         reaskingFormat: "Zurück bei den Startwerten; %d W werden erneut angefragt…",
+        reaskingBoth: "Zurück bei den Startwerten; die gehaltenen Einstellungen werden erneut angefragt…",
         otherVersionFormat: "Der Kext spricht Kanalversion %d und die App Version %d. Aktualisieren Sie eines von beiden.",
         connectionLost: "Die Verbindung zum Kext wurde geschlossen und er ist zu den Startwerten zurückgekehrt. Öffnen Sie RyzenStatus erneut, um die Steuerung zu nutzen.",
         readyWarning: "GPU-Änderungen sind erlaubt, bis Sie sie schließen oder neu starten: Jedes Programm auf diesem Mac kann Leistungslimit, Lüfter und Takt ändern.",
@@ -901,6 +928,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d W",
         backToBoot: "Zurück zu den Startwerten",
         exclusiveNote: "Der Kext hält immer nur eines: Ein Leistungslimit und Lüfter- oder Takteinstellungen werden nie gleichzeitig gehalten.",
+        togetherNote: "Ein Leistungslimit und Lüfter-, Takt- oder Spannungseinstellungen können gleichzeitig gehalten werden: Wird eines geändert, bleibt das andere; zurück zu den Startwerten gehen beide.",
         powerFooter: "Wird bei der Auswahl angewendet. Nur niedrigere Limits, bis zum Minimum der Karte; der Kext prüft jede Anfrage und kehrt von selbst zurück, wenn RyzenStatus beendet wird oder nicht mehr antwortet.",
         armClosed: "Ein Administrator kann Änderungen erlauben, bis Sie sie schließen oder den Mac neu starten.",
         openWriting: "GPU-Änderungen erlauben…",
@@ -967,6 +995,7 @@ extension GPUControlPageStrings {
         listSeparator: ", ",
         listLastSeparator: " und ",
         heldOD8Short: "RyzenStatus hält OD8-Einstellungen",
+        heldBothShortFormat: "RyzenStatus hält %d W und OD8",
         powerHint: "Wird bei der Auswahl angewendet. Senkt das Limit nur, bis zum Minimum der Karte.",
         openWritingHint: "Fragt nach einem Administratorpasswort. Änderungen bleiben erlaubt, bis Sie sie schließen oder den Mac neu starten.",
         kextSaysFormat: "Vom Kext: %@",
@@ -988,6 +1017,7 @@ extension GPUControlPageStrings {
         applying: "Application…",
         heldPowerFormat: "RyzenStatus maintient %d W",
         reaskingFormat: "Retour aux valeurs de démarrage ; %d W redemandés…",
+        reaskingBoth: "Retour aux valeurs de démarrage ; les réglages maintenus sont redemandés…",
         otherVersionFormat: "Le kext parle la version %d du canal et l’app la version %d. Mettez l’un des deux à jour.",
         connectionLost: "La connexion au kext s’est fermée et il est revenu aux valeurs de démarrage. Rouvrez RyzenStatus pour utiliser le contrôle.",
         readyWarning: "Modifications du GPU autorisées jusqu’à ce que vous les fermiez ou redémarriez : tout programme de ce Mac peut changer la limite de puissance, le ventilateur et la fréquence.",
@@ -1002,6 +1032,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d W",
         backToBoot: "Revenir aux valeurs de démarrage",
         exclusiveNote: "Le kext ne maintient qu’une chose à la fois : une limite de puissance et des réglages de ventilateur ou de fréquence ne sont jamais maintenus ensemble.",
+        togetherNote: "Une limite de puissance et des réglages de ventilateur, de fréquence ou de tension peuvent être maintenus ensemble : modifier l’un conserve l’autre, et revenir aux valeurs de démarrage annule les deux.",
         powerFooter: "S’applique dès la sélection. Seulement des limites plus basses, jusqu’au minimum de la carte ; le kext vérifie chaque demande et revient de lui-même si RyzenStatus se ferme ou ne répond plus.",
         armClosed: "Un administrateur active les modifications jusqu’à ce que vous les fermiez ou redémarriez le Mac.",
         openWriting: "Autoriser les modifications du GPU…",
@@ -1068,6 +1099,7 @@ extension GPUControlPageStrings {
         listSeparator: ", ",
         listLastSeparator: " et ",
         heldOD8Short: "RyzenStatus maintient des réglages OD8",
+        heldBothShortFormat: "RyzenStatus maintient %d W et OD8",
         powerHint: "S’applique dès la sélection. Abaisse seulement la limite, jusqu’au minimum de la carte.",
         openWritingHint: "Demande le mot de passe d’un administrateur. Les modifications restent autorisées jusqu’à ce que vous les fermiez ou redémarriez le Mac.",
         kextSaysFormat: "Du kext : %@",
@@ -1089,6 +1121,7 @@ extension GPUControlPageStrings {
         applying: "Applicazione…",
         heldPowerFormat: "RyzenStatus mantiene %d W",
         reaskingFormat: "Di nuovo ai valori di avvio; %d W richiesti di nuovo…",
+        reaskingBoth: "Di nuovo ai valori di avvio; le impostazioni mantenute vengono richieste di nuovo…",
         otherVersionFormat: "Il kext parla la versione %d del canale e l’app la %d. Aggiornane uno.",
         connectionLost: "La connessione con il kext si è chiusa ed è tornato ai valori di avvio. Riapri RyzenStatus per usare il controllo.",
         readyWarning: "Modifiche alla GPU consentite finché non le chiudi o riavvii: qualsiasi programma di questo Mac può cambiare il limite di potenza, la ventola e il clock.",
@@ -1103,6 +1136,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d W",
         backToBoot: "Torna ai valori di avvio",
         exclusiveNote: "Il kext mantiene una cosa alla volta: un limite di potenza e le impostazioni di ventola o clock non sono mai mantenuti insieme.",
+        togetherNote: "Un limite di potenza e le impostazioni di ventola, clock o tensione possono essere mantenuti insieme: cambiare uno conserva l’altro, e tornare ai valori di avvio annulla entrambi.",
         powerFooter: "Si applica alla scelta. Solo limiti più bassi, fino al minimo della scheda; il kext controlla ogni richiesta e torna da solo se RyzenStatus si chiude o smette di rispondere.",
         armClosed: "Un amministratore abilita le modifiche finché non le chiudi o riavvii il Mac.",
         openWriting: "Consenti modifiche alla GPU…",
@@ -1169,6 +1203,7 @@ extension GPUControlPageStrings {
         listSeparator: ", ",
         listLastSeparator: " e ",
         heldOD8Short: "RyzenStatus mantiene impostazioni OD8",
+        heldBothShortFormat: "RyzenStatus mantiene %d W e OD8",
         powerHint: "Si applica alla scelta. Abbassa solo il limite, fino al minimo della scheda.",
         openWritingHint: "Chiede la password di un amministratore. Le modifiche restano abilitate finché non le chiudi o riavvii il Mac.",
         kextSaysFormat: "Dal kext: %@",
@@ -1190,6 +1225,7 @@ extension GPUControlPageStrings {
         applying: "適用中…",
         heldPowerFormat: "RyzenStatus が %d W を保持中",
         reaskingFormat: "起動時の値に戻りました。%d W を再度要求中…",
+        reaskingBoth: "起動時の値に戻りました。保持していた設定を再度要求中…",
         otherVersionFormat: "kext はチャネルのバージョン %d、アプリはバージョン %d です。どちらかをアップデートしてください。",
         connectionLost: "kext との接続が閉じ、kext は起動時の値に戻りました。制御を使うには RyzenStatus をもう一度開いてください。",
         readyWarning: "変更を閉じるか再起動するまで GPU の変更が許可されています。この Mac のどのプログラムでも電力制限、ファン、クロックを変更できます。",
@@ -1204,6 +1240,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d W",
         backToBoot: "起動時の値に戻す",
         exclusiveNote: "kext は一度に1つだけ保持します。電力制限とファンまたはクロックの設定を同時に保持することはありません。",
+        togetherNote: "電力制限とファン、クロック、電圧の設定は同時に保持できます。片方を変更してももう片方はそのままで、起動時の値に戻すと両方が戻ります。",
         powerFooter: "選ぶとすぐに適用されます。カードの最小値までの低い制限のみです。kext はすべての要求を確認し、RyzenStatus が終了するか応答しなくなると自動で戻します。",
         armClosed: "管理者は、変更を閉じるか Mac を再起動するまで変更を許可できます。",
         openWriting: "GPU の変更を許可…",
@@ -1270,6 +1307,7 @@ extension GPUControlPageStrings {
         listSeparator: "、",
         listLastSeparator: "と",
         heldOD8Short: "RyzenStatus が OD8 設定を保持中",
+        heldBothShortFormat: "RyzenStatus が %d W と OD8 を保持中",
         powerHint: "選ぶとすぐに適用されます。制限はカードの最小値まで下げるだけです。",
         openWritingHint: "管理者のパスワードを求めます。変更を閉じるか Mac を再起動するまで、変更が許可されます。",
         kextSaysFormat: "kext から: %@",
@@ -1291,6 +1329,7 @@ extension GPUControlPageStrings {
         applying: "적용 중…",
         heldPowerFormat: "RyzenStatus가 %d W를 유지 중",
         reaskingFormat: "시동 값으로 돌아갔습니다. %d W를 다시 요청하는 중…",
+        reaskingBoth: "시동 값으로 돌아갔습니다. 유지하던 설정을 다시 요청하는 중…",
         otherVersionFormat: "kext는 채널 버전 %d, 앱은 버전 %d를 사용합니다. 둘 중 하나를 업데이트하십시오.",
         connectionLost: "kext와의 연결이 닫혀 kext가 시동 값으로 돌아갔습니다. 제어를 사용하려면 RyzenStatus를 다시 여십시오.",
         readyWarning: "변경을 닫거나 재시동할 때까지 GPU 변경이 허용됩니다. 이 Mac의 어떤 프로그램이든 전력 한도, 팬, 클록을 바꿀 수 있습니다.",
@@ -1305,6 +1344,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d W",
         backToBoot: "시동 값으로 돌아가기",
         exclusiveNote: "kext는 한 번에 하나만 유지합니다. 전력 한도와 팬 또는 클록 설정은 함께 유지되지 않습니다.",
+        togetherNote: "전력 한도와 팬, 클록 또는 전압 설정은 함께 유지할 수 있습니다. 하나를 변경해도 다른 하나는 그대로이며, 시동 값으로 되돌리면 둘 다 돌아갑니다.",
         powerFooter: "선택하면 적용됩니다. 카드 최소값까지 더 낮은 한도만 가능하며, kext는 모든 요청을 확인하고 RyzenStatus가 종료되거나 응답하지 않으면 스스로 돌아갑니다.",
         armClosed: "관리자가 변경을 닫거나 Mac을 재시동할 때까지 변경을 허용할 수 있습니다.",
         openWriting: "GPU 변경 허용…",
@@ -1371,6 +1411,7 @@ extension GPUControlPageStrings {
         listSeparator: ", ",
         listLastSeparator: " 및 ",
         heldOD8Short: "RyzenStatus가 OD8 설정을 유지 중",
+        heldBothShortFormat: "RyzenStatus가 %d W와 OD8을 유지 중",
         powerHint: "선택하면 적용됩니다. 한도는 카드 최소값까지 낮추기만 합니다.",
         openWritingHint: "관리자 암호를 요청합니다. 변경을 닫거나 Mac을 재시동할 때까지 변경이 허용됩니다.",
         kextSaysFormat: "kext 메시지: %@",
@@ -1392,6 +1433,7 @@ extension GPUControlPageStrings {
         applying: "正在应用…",
         heldPowerFormat: "RyzenStatus 正在限制 %d W",
         reaskingFormat: "已回到启动值；正在再次请求 %d W…",
+        reaskingBoth: "已回到启动值；正在再次请求之前维持的设置…",
         otherVersionFormat: "kext 使用通道版本 %d，App 使用版本 %d。请更新其中一个。",
         connectionLost: "与 kext 的连接已关闭，它已返回启动值。请重新打开 RyzenStatus 以使用控制。",
         readyWarning: "在你关闭更改或重新启动前允许更改 GPU：这台 Mac 上的任何程序都可以更改功率上限、风扇和时钟频率。",
@@ -1406,6 +1448,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d W",
         backToBoot: "返回启动值",
         exclusiveNote: "kext 一次只维持一项：功率上限与风扇或时钟频率设置绝不会同时维持。",
+        togetherNote: "功率上限与风扇、时钟频率或电压设置可以同时维持：更改其中一项会保留另一项，返回启动值则两项都会恢复。",
         powerFooter: "选择后即应用。仅限更低的上限，最低至显卡的最低值；kext 会检查每个请求，并在 RyzenStatus 退出或不再响应时自行返回。",
         armClosed: "管理员可以允许更改，直到你关闭更改或重新启动 Mac。",
         openWriting: "允许更改 GPU 设置…",
@@ -1472,6 +1515,7 @@ extension GPUControlPageStrings {
         listSeparator: "、",
         listLastSeparator: "和",
         heldOD8Short: "RyzenStatus 正在维持 OD8 设置",
+        heldBothShortFormat: "RyzenStatus 正在维持 %d W 和 OD8",
         powerHint: "选择后即应用。只会降低上限，最低至显卡的最低值。",
         openWritingHint: "需要管理员密码。在你关闭更改或重新启动 Mac 之前，允许更改。",
         kextSaysFormat: "来自 kext：%@",
@@ -1493,6 +1537,7 @@ extension GPUControlPageStrings {
         applying: "正在套用…",
         heldPowerFormat: "RyzenStatus 正在限制 %d W",
         reaskingFormat: "已回到啟動值；正在再次要求 %d W…",
+        reaskingBoth: "已回到啟動值；正在再次要求先前維持的設定…",
         otherVersionFormat: "kext 使用通道版本 %d，App 使用版本 %d。請更新其中一個。",
         connectionLost: "與 kext 的連線已關閉，它已返回啟動值。請重新打開 RyzenStatus 以使用控制。",
         readyWarning: "在你關閉更改或重新啟動前允許更改 GPU：這台 Mac 上的任何程式都可以更改功率上限、風扇和時脈。",
@@ -1507,6 +1552,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d W",
         backToBoot: "返回啟動值",
         exclusiveNote: "kext 一次只維持一項：功率上限與風扇或時脈設定絕不會同時維持。",
+        togetherNote: "功率上限與風扇、時脈或電壓設定可以同時維持：更改其中一項會保留另一項，返回啟動值則兩項都會恢復。",
         powerFooter: "選擇後即套用。僅限更低的上限，最低至顯示卡的最低值；kext 會檢查每個要求，並在 RyzenStatus 結束或不再回應時自行返回。",
         armClosed: "管理員可以允許更改，直到你關閉更改或重新啟動 Mac。",
         openWriting: "允許更改 GPU 設定…",
@@ -1573,6 +1619,7 @@ extension GPUControlPageStrings {
         listSeparator: "、",
         listLastSeparator: "和",
         heldOD8Short: "RyzenStatus 正在維持 OD8 設定",
+        heldBothShortFormat: "RyzenStatus 正在維持 %d W 和 OD8",
         powerHint: "選擇後即套用。只會降低上限，最低至顯示卡的最低值。",
         openWritingHint: "需要管理員密碼。在你關閉更改或重新啟動 Mac 之前，允許更改。",
         kextSaysFormat: "來自 kext：%@",
@@ -1594,6 +1641,7 @@ extension GPUControlPageStrings {
         applying: "Застосування…",
         heldPowerFormat: "RyzenStatus утримує %d Вт",
         reaskingFormat: "Повернулися до значень завантаження; знову запитуємо %d Вт…",
+        reaskingBoth: "Повернулися до значень завантаження; знову запитуємо утримувані налаштування…",
         otherVersionFormat: "Kext працює з версією каналу %d, а застосунок — з версією %d. Оновіть одне з них.",
         connectionLost: "З’єднання з kext закрилося, і він повернувся до значень завантаження. Відкрийте RyzenStatus знову, щоб користуватися керуванням.",
         readyWarning: "Зміни GPU дозволено, доки ви їх не закриєте або не перезапустите Mac: будь-яка програма на цьому Mac може змінити ліміт потужності, вентилятор і частоту.",
@@ -1608,6 +1656,7 @@ extension GPUControlPageStrings {
         wattsFormat: "%d Вт",
         backToBoot: "Повернути значення завантаження",
         exclusiveNote: "Kext утримує лише одне за раз: ліміт потужності й налаштування вентилятора чи частоти ніколи не утримуються разом.",
+        togetherNote: "Ліміт потужності й налаштування вентилятора, частоти чи напруги можна утримувати разом: зміна одного зберігає інше, а повернення до значень завантаження скасовує обидва.",
         powerFooter: "Застосовується під час вибору. Лише нижчі ліміти, до мінімуму картки; kext перевіряє кожен запит і сам повертається, якщо RyzenStatus закриється або перестане відповідати.",
         armClosed: "Адміністратор може дозволити зміни, доки ви їх не закриєте або не перезапустите Mac.",
         openWriting: "Дозволити зміни GPU…",
@@ -1674,6 +1723,7 @@ extension GPUControlPageStrings {
         listSeparator: ", ",
         listLastSeparator: " і ",
         heldOD8Short: "RyzenStatus утримує налаштування OD8",
+        heldBothShortFormat: "RyzenStatus утримує %d Вт і OD8",
         powerHint: "Застосовується під час вибору. Лише знижує ліміт, до мінімуму картки.",
         openWritingHint: "Запитує пароль адміністратора. Зміни дозволені, доки ви їх не закриєте або не перезапустите Mac.",
         kextSaysFormat: "Повідомлення kext: %@",

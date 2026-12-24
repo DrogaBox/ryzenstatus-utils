@@ -4,6 +4,28 @@
 import AppKit
 import IOKit.pwr_mgt
 
+/// The commands that only look. They run beside the app, so they write neither
+/// its preferences nor anything it has set in the Mac. Both hold the main
+/// thread until they exit: what `ProcessorModel` puts back on the main actor
+/// once it is connected, the saved power preset among it, never gets its turn.
+enum DiagnosticCommand: String, CaseIterable {
+    case selfTest = "--selftest"
+    case sensors = "--sensors"
+
+    static func requested(in arguments: [String]) -> DiagnosticCommand? {
+        allCases.first { arguments.dropFirst().contains($0.rawValue) }
+    }
+
+    static func runIfRequestedAndExit(arguments: [String] = CommandLine.arguments) {
+        guard let command = requested(in: arguments) else { return }
+        Defaults.registerValues()
+        switch command {
+        case .selfTest: SelfTest.runAndExit()
+        case .sensors: SensorDump.runAndExit()
+        }
+    }
+}
+
 /// Quick subsystem check, run with `RyzenStatus --selftest`.
 /// Core capabilities fail the test; hardware-dependent readings only warn.
 enum SelfTest {
@@ -98,13 +120,11 @@ enum SelfTest {
             passed.append("power metrics")
         }
 
-        UserDefaults.standard.set("ok", forKey: "selftest")
-        if UserDefaults.standard.string(forKey: "selftest") != "ok" {
-            failures.append("UserDefaults")
-        } else {
+        if preferencesRoundTrip() {
             passed.append("UserDefaults round-trip")
+        } else {
+            failures.append("UserDefaults")
         }
-        UserDefaults.standard.removeObject(forKey: "selftest")
 
         var glyphsValid = true
         for style in KeepAwakeActiveIcon.allCases {
@@ -113,7 +133,7 @@ enum SelfTest {
                 glyphsValid = false
                 continue
             }
-            if image.size != NSSize(width: 20, height: 14) {
+            if image.size != BlackHoleGlyph.pointSize {
                 failures.append("Keep Awake icon size \(style.rawValue)")
                 glyphsValid = false
             }
@@ -160,6 +180,21 @@ enum SelfTest {
             print("SELFTEST FAILED: \(failures.joined(separator: ", "))")
             exit(1)
         }
+    }
+
+    /// Saves a value and reads it back, in preferences of its own: the app
+    /// that may be running watches and saves the real ones.
+    static func preferencesRoundTrip(in parent: URL = FileManager.default.temporaryDirectory) -> Bool {
+        let folder = parent.appendingPathComponent("ryzenstatus-selftest-\(UUID().uuidString)", isDirectory: true)
+        guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else {
+            return false
+        }
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let domain = folder.appendingPathComponent("preferences").path
+        guard let defaults = UserDefaults(suiteName: domain) else { return false }
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set("ok", forKey: "selftest")
+        return defaults.persistentDomain(forName: domain)?["selftest"] as? String == "ok"
     }
 }
 

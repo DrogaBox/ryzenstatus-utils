@@ -12,6 +12,8 @@ import ServiceManagement
 /// Used by `Tools/uninstall.sh`. Must run from the installed bundle, since
 /// `SMAppService.mainApp` is scoped to the running app's bundle identifier.
 enum Uninstaller {
+    static let argument = "--uninstall"
+
     static func runAndExit() -> Never {
         // This runs before `NSApplication.shared` exists, so the password
         // dialog the in-app uninstall falls back to is not available here: it

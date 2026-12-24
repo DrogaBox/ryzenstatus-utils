@@ -6,7 +6,7 @@ import SwiftUI
 
 /// Shared look & feel: brand colors, card styling and the brand mark.
 enum Theme {
-    /// Near-black background behind the brand mark. Neutral greys into black, no
+    /// Near-black background behind the mascot and the symbols. Neutral greys into black, no
     /// colour cast, with just a hint of depth so the badge does not read as flat.
     static let spaceGradient = LinearGradient(
         colors: [Color(white: 0.10),
@@ -180,10 +180,11 @@ func appDelegate() -> AppDelegate? {
     NSApp.delegate as? AppDelegate
 }
 
-/// The official mark (Resources/Brand/logo.png, trimmed at build time),
-/// tintable for light or dark surfaces.
+/// Tosh's face in one ink (Resources/Brand/BrandMark.png), tintable for light
+/// or dark surfaces. It is almost as tall as it is wide, so the height is what
+/// a bar gives it.
 struct BrandMark: View {
-    var width: CGFloat
+    var height: CGFloat
     var tint: Color = .white
 
     private static let mark: NSImage? = {
@@ -200,21 +201,22 @@ struct BrandMark: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .foregroundStyle(tint)
-                .frame(width: width)
+                .frame(height: height)
         } else {
             Image(systemName: "circle.fill")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .foregroundStyle(tint)
-                .frame(width: width * 0.5)
+                .frame(height: height * 0.8)
         }
     }
 }
 
-/// Carpintosh, DrogaBox's mascot, signing the About tab. Its own white edge
-/// keeps the ink readable on a dark window. Draws nothing without the picture.
-struct MascotSignature: View {
-    static let name = "Carpintosh"
+/// Carpintosh (Tosh), DrogaBox's mascot, in color, for the places with room
+/// for him. His own white edge keeps the ink readable on a dark surface.
+/// Draws nothing without the picture, which is sharp up to 108 points tall.
+struct MascotFace: View {
+    var height: CGFloat
 
     private static let face: NSImage? = {
         guard let url = Bundle.main.url(forResource: "carpintosh", withExtension: "png",
@@ -224,33 +226,66 @@ struct MascotSignature: View {
 
     var body: some View {
         if let face = Self.face {
-            VStack(spacing: 4) {
-                Image(nsImage: face)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(height: 72)
-                    .accessibilityHidden(true)
-                Text(verbatim: Self.name)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.top, 6)
+            Image(nsImage: face)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(height: height)
+                .accessibilityHidden(true)
         }
     }
 }
 
-/// Squircle badge with the mark on the space gradient — the app's face in the
-/// About tab and onboarding.
-struct BrandBadge: View {
-    var size: CGFloat
+/// Tosh's face in color at the top of the panel, 24 points tall. There is a
+/// drawing for each kind of screen, made at that very size and shown pixel for
+/// pixel: this small, a picture scaled by the system loses the face.
+struct PanelFace: View {
+    @Environment(\.displayScale) private var displayScale
+
+    private static let standard = face("tosh-color-24", scale: 1)
+    private static let retina = face("tosh-color-24@2x", scale: 2)
+
+    private static func face(_ name: String, scale: CGFloat) -> NSImage? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
+              let data = try? Data(contentsOf: url),
+              let picture = NSBitmapImageRep(data: data) else { return nil }
+        picture.size = NSSize(width: CGFloat(picture.pixelsWide) / scale,
+                              height: CGFloat(picture.pixelsHigh) / scale)
+        let image = NSImage(size: picture.size)
+        image.addRepresentation(picture)
+        return image
+    }
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .fill(Theme.spaceGradient)
-            BrandMark(width: size * 0.8)
+        if let face = displayScale > 1 ? Self.retina : Self.standard {
+            Image(nsImage: face)
+                .accessibilityHidden(true)
         }
-        .frame(width: size, height: size)
+    }
+}
+
+/// The app's own icon as the system draws it, the app's face in the About tab
+/// and in What's New.
+struct BrandBadge: View {
+    /// Side of the visible shape. The icon keeps a margin around it.
+    var size: CGFloat
+
+    private var side: CGFloat { size * 1024 / 824 }
+
+    /// NSApp.applicationIconImage carries a single 128 pixel picture, which
+    /// blurs on a Retina screen. The workspace's icon has every size, and its
+    /// own size decides which one is drawn.
+    private var icon: NSImage {
+        let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        icon.size = NSSize(width: side, height: side)
+        return icon
+    }
+
+    var body: some View {
+        Image(nsImage: icon)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: side, height: side)
+            .frame(width: size, height: size)
     }
 }

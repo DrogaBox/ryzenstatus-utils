@@ -1,5 +1,47 @@
 # Changelog
 
+## [1.98.0] — 2026-12-24 — kexts 3.49.0
+
+Monitors and TVs connected by HDMI or DisplayPort now have a volume. With the volume mixer on, the slider and the volume keys work on them, and nothing runs in the background while they are at full volume.
+
+On a Mac with a Radeon you can change the brightness and contrast of the monitor itself instead of darkening the picture. It is off until you turn on "Adjust the monitor itself" in Settings › Displays, and a monitor that doesn't answer works as before. Under each display, that page now says whether its slider moves the light or only darkens the picture.
+
+Screen recordings can use HEVC on Radeon cards, which makes smaller files. It is off until you turn on Record in HEVC in the recorder's options, and H.264 is still used for the sizes the card doesn't handle well.
+
+GPU control can now keep a power limit and an undervolt, a fan curve or a clock change at the same time. With the new GPUSensors, the undervolt never gets more power than the limit you chose with it, also around a sleep.
+
+Hardware Validation tells you how the Mac's last session ended: a normal restart, a kernel panic with the name of its report, or a Mac that was cut off. With the new processor kexts it can also tell a power cut from the power button, the reset button or overheating. When it doesn't know, it says so.
+
+On the ASUS ROG Crosshair VII Hero, Settings › Sensors shows the pump of the water cooler, the VRM, the chipset and the current of the processor. You can keep the pump, the VRM and the chipset in the menu bar.
+
+The island says the processor is at its PPT limit only when it really is. Before, it said so as soon as the power passed the mark you set in Alerts.
+
+Cleaning the logs used to throw away the folder where macOS keeps crash reports, and after that no new report was saved. Now only the reports inside go. If an earlier version took that folder, the app puts it back when it opens. The cleaner and the uninstaller also leave the other folders that belong to macOS where they are.
+
+Tosh, the capybara, is now the face of the app: its icon, the menu bar, the welcome window and the installer.
+
+This version comes with new kexts, so the ones on your EFI need an update too: 3.49.0 for the AMD processor kexts and 0.10.1 for GPUSensors. The two processor kexts go together, so replace both. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
+
+The rest is a long list of small fixes.
+
+The GPU installer no longer replaces a part of your Mac with an older one. If what you have is newer than what comes with the app, it says so and leaves it alone.
+
+Moving files to another disk with cut and paste in Finder is safer. The original goes away only after the copy was compared with it, you can cut something else while the move is still running, and quitting doesn't break it. The clipboard history keeps an SVG drawing as a drawing. In the scratchpad, undo stays in its own note and a checkbox marks its own task.
+
+The panel opens over full-screen apps without taking you to a desktop, and opening RyzenStatus again shows it even with the island on. Steam and other apps like it can now be moved, resized and snapped, and so can Quick Look windows. The green button works in apps that draw their own title bar, and a window you just closed no longer comes back when focus follows the pointer. In the Dock previews you can use a window's menu without the preview closing on you.
+
+Your mouse acceleration setting comes back when you reconnect the mouse, also with two of the same model. Quick three-finger clicks count, and sliders follow the wheel when you have it inverted. Cmd-Q in Finder does nothing again, as on any Mac.
+
+If you hold a volume key while the sound moves to your headphones, their volume stays where it was. On outputs whose volume macOS handles you see one indicator instead of two. Mic Mute no longer warns about a headset that simply isn't connected. With Bluetooth off during sleep, Bluetooth also comes back on Macs that take a while to find their adapter.
+
+On a laptop, a Keep Awake session without an end stops when you unplug it, if you asked it to follow the power. The island closes without cutting its animation and leaves the screen before a restart. Lyrics stay with the song when Spotify's crossfade shortens it.
+
+GIFs last as long as the video they come from, and photos taken with the camera turned stay upright. Pictures dragged from Chrome land on the Shelf at once. App Updates no longer picks an update meant for another copy of an app, and the uninstaller offers an app again if you took it out of the Trash and threw it away a second time. The network list no longer says that nothing uses the network when it couldn't measure it.
+
+The question macOS asks for sound used to say that nothing is recorded or leaves your Mac. That isn't true if you record your screen with sound, use AirPlay or share a recording, so now it says what the app really does with it.
+
+Running RyzenStatus with `--sensors` or `--selftest` in Terminal no longer undoes the mouse acceleration setting of the app that is open, and a mistyped option no longer starts the app a second time.
+
 ## [1.96.0] — 2026-12-24 — kexts 3.48.0
 
 The app now reads 1.96.0 and comes with new kexts, so the ones on your EFI need an update too: 3.48.0 for the AMD processor kexts, 0.4.0 for AMDCCDScheduler and 0.10.0 for GPUSensors. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.

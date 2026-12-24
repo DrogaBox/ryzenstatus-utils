@@ -24,8 +24,16 @@ jobs:
     name: Changed paths
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
     outputs:
       code: ${{ steps.paths.outputs.code || steps.nonpr.outputs.code }}
+      # 'yes' for each Mac job a pull request already ran, green, on this tree
+      test: ${{ steps.tested.outputs.test }}
+      package: ${{ steps.tested.outputs.package }}
+      sdk15: ${{ steps.tested.outputs.sdk15 }}
     steps:
       - name: Check changed paths
         id: paths
@@ -46,7 +54,6 @@ jobs:
               filename.startsWith('Config/') ||
               filename === 'Package.swift' ||
               filename === 'build.sh' ||
-              filename === 'Tools/MakeIcon.swift' ||
               filename === '.github/workflows/ci.yml');
             core.setOutput('code', code ? 'true' : 'false');
 
@@ -55,8 +62,57 @@ jobs:
         if: github.event_name != 'pull_request'
         run: echo "code=true" >> "$GITHUB_OUTPUT"
 
+      # Merging a pull request that was up to date with main gives the tree its
+      # own CI run just tested. Then the Mac jobs that were green there are not
+      # run a second time. release.yml looks for the disk image by tree among the
+      # successful runs, passes over this one, which has none, and takes the pull
+      # request's. Any doubt or missing answer leaves the jobs to run.
+      - name: Look for a pull request that tested this tree
+        id: tested
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api() { gh api "repos/$GITHUB_REPOSITORY/$1" --jq "$2"; }
+          run_all() { echo "The Mac jobs run: $1" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+
+          # A merge commit (main, pull request), with the pull request's own tree.
+          commit="$(api "git/commits/$GITHUB_SHA" '[.tree.sha, .parents[].sha] | join(" ")')" || run_all "no answer about the commit"
+          read -r tree main head more <<< "$commit"
+          [[ -n "$head" && -z "$more" ]] || run_all "this is not the merge of a pull request"
+          head_tree="$(api "git/commits/$head" .tree.sha)" || run_all "no answer about the pull request's commit"
+          [[ "$head_tree" == "$tree" ]] || run_all "the merge is not the tree of the pull request"
+
+          # CI tests a pull request merged into its base. That was this same tree
+          # only if the pull request already held all of main, and its base was
+          # always main.
+          behind="$(api "compare/$main...$head?per_page=1" .behind_by)" || run_all "no answer about main"
+          [[ "$behind" == 0 ]] || run_all "main had moved since the pull request was tested"
+          run="$(api "actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&status=success&per_page=1" \
+            '.workflow_runs[0] // empty | "\(.id) \(.head_repository.owner.login):\(.head_branch | @uri)"')" || run_all "no answer about its runs"
+          [[ -n "$run" ]] || run_all "no green run of the pull request"
+          read -r id branch <<< "$run"
+          bases="$(api "pulls?state=all&per_page=100&head=$branch" '.[] | "\(.number) \(.base.ref)"')" || run_all "no answer about the pull request"
+          [[ -n "$bases" ]] || run_all "the pull request was not found"
+          while read -r number base; do
+            [[ "$base" == main ]] || run_all "#$number does not go to main"
+            moved="$(api "issues/$number/events?per_page=100" '[.[] | select(.event == "base_ref_changed")] | length')" || run_all "no answer about #$number"
+            [[ "$moved" == 0 ]] || run_all "#$number changed its base"
+          done <<< "$bases"
+
+          green="$(api "actions/runs/$id/jobs?filter=latest&per_page=100" '.jobs[] | select(.conclusion == "success") | .name')" || run_all "no answer about its jobs"
+          image="$(api "actions/runs/$id/artifacts?name=RyzenStatus-dmg" '[.artifacts[] | select(.expired | not)] | length')" || run_all "no answer about its disk image"
+          tested() { grep -qxF -- "$2" <<< "$green" || return 0; echo "$1=yes" >> "$GITHUB_OUTPUT"; echo "- $2" >> "$GITHUB_STEP_SUMMARY"; }
+          echo "Already green on this same tree in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id, and not run again:" | tee -a "$GITHUB_STEP_SUMMARY"
+          tested test "Tests & concurrency gate"
+          [[ "$image" == 0 ]] || tested package "Build & package"
+          tested sdk15 "SDK 15 fallback build (Xcode 16)"
+
   test:
     name: Tests & concurrency gate
+    needs: changes
+    # Also when that job failed: only a clear 'yes' leaves this one out.
+    if: ${{ !cancelled() && needs.changes.outputs.test != 'yes' }}
     runs-on: macos-26
     # Unit tests and the gate take about half an hour together.
     timeout-minutes: 45
@@ -87,6 +143,8 @@ jobs:
   # whose status is success.
   package:
     name: Build & package
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.package != 'yes' }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -126,7 +184,7 @@ jobs:
   sdk15:
     name: SDK 15 fallback build (Xcode 16)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.sdk15 != 'yes'
     runs-on: macos-15
     timeout-minutes: 45
     steps:

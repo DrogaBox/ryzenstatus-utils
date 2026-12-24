@@ -506,6 +506,14 @@ enum MediaSupport {
         return Int(count)
     }
 
+    /// GIF stores delays in hundredths of a second. Rounding the running clock
+    /// instead of each delay keeps 12, 15 and 30 fps at the speed of the video.
+    static func gifFrameDelay(index: Int, fps: Double) -> Double {
+        let start = (Double(index) * 100 / fps).rounded()
+        let end = (Double(index + 1) * 100 / fps).rounded()
+        return (end - start) / 100
+    }
+
     static func maximumGIFDuration(fps: Double) -> Int {
         guard fps.isFinite, fps > 0 else { return 1 }
         return max(1, Int(floor(Double(maximumGIFFrames) / fps)))
@@ -759,6 +767,30 @@ enum MediaSupport {
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: max(1, maxPixel),
         ] as CFDictionary)
+    }
+
+    /// What is written beside the pixels: nothing of the source's own data
+    /// when the person asked to remove it.
+    static func outputImageProperties(from properties: [CFString: Any], image: CGImage, quality: Double,
+                                      stripMetadata: Bool) -> [CFString: Any] {
+        let output: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: sanitizedQuality(quality)]
+        guard !stripMetadata else { return output }
+        return output.merging(sanitizedImageProperties(properties, image: image)) { current, _ in current }
+    }
+
+    /// The source metadata for an image that was already decoded upright. The
+    /// TIFF dictionary repeats the orientation, and Image I/O writes that copy
+    /// back as the file's own, so both have to go or viewers turn it again.
+    static func sanitizedImageProperties(_ properties: [CFString: Any], image: CGImage) -> [CFString: Any] {
+        var clean = properties
+        clean.removeValue(forKey: kCGImagePropertyOrientation)
+        if var tiff = clean[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+            tiff.removeValue(forKey: kCGImagePropertyTIFFOrientation)
+            clean[kCGImagePropertyTIFFDictionary] = tiff
+        }
+        clean[kCGImagePropertyPixelWidth] = image.width
+        clean[kCGImagePropertyPixelHeight] = image.height
+        return clean
     }
 
     static func imageDisplaySize(properties: [CFString: Any]) -> CGSize? {

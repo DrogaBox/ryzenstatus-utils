@@ -28,14 +28,14 @@ final class NotchSoundCueService: @unchecked Sendable {
             let name = cue.rawValue
             if let sound = self.cachedSounds[name] {
                 sound.stop()
-                sound.play()
+                sound.playAtOutputLevel()
                 return
             }
             let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "Sounds")
                 ?? Bundle.main.url(forResource: name, withExtension: "wav")
             guard let url, let sound = NSSound(contentsOf: url, byReference: true) else { return }
             self.cachedSounds[name] = sound
-            sound.play()
+            sound.playAtOutputLevel()
         }
     }
 }

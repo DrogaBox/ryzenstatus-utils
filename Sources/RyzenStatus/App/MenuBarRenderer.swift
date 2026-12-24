@@ -5,7 +5,7 @@ import AppKit
 
 /// A live reading the user can pin next to the menu bar icon.
 enum MenuBarMetric: String, CaseIterable, Identifiable {
-    case cpu, gpu, memory, cpuTemperature, gpuTemperature, cpuPower, gpuPower, cpuFrequency, cpuTempPower, gpuTempPower, batteryTemperature, network, diskUsage, diskActivity, battery, batteryTime, peripheralBattery, power, connectedDevices
+    case cpu, gpu, memory, cpuTemperature, gpuTemperature, cpuPower, gpuPower, cpuFrequency, cpuTempPower, gpuTempPower, batteryTemperature, network, diskUsage, diskActivity, battery, batteryTime, peripheralBattery, power, connectedDevices, boardPump, boardVRM, boardChipset
 
     var id: String { rawValue }
 
@@ -30,6 +30,9 @@ enum MenuBarMetric: String, CaseIterable, Identifiable {
         case .peripheralBattery: return DefaultsKey.menuBarPeripheralBattery
         case .power: return DefaultsKey.menuBarPower
         case .connectedDevices: return DefaultsKey.menuBarConnectedDevices
+        case .boardPump: return DefaultsKey.menuBarBoardPump
+        case .boardVRM: return DefaultsKey.menuBarBoardVRM
+        case .boardChipset: return DefaultsKey.menuBarBoardChipset
         }
     }
 
@@ -54,6 +57,8 @@ enum MenuBarMetric: String, CaseIterable, Identifiable {
         case .peripheralBattery: return "keyboard"
         case .power: return "powerplug.fill"
         case .connectedDevices: return "cable.connector"
+        case .boardPump: return "drop"
+        case .boardVRM, .boardChipset: return "thermometer.medium"
         }
     }
 
@@ -78,6 +83,9 @@ enum MenuBarMetric: String, CaseIterable, Identifiable {
         case .peripheralBattery: return strings.monitorShowPeripheralBattery
         case .power: return strings.monitorShowPowerLabel
         case .connectedDevices: return FeatureStrings.connectedDevices(L10n.shared.language).title
+        case .boardPump: return FeatureStrings.boardController(L10n.shared.language).pump
+        case .boardVRM: return FeatureStrings.boardController(L10n.shared.language).vrmTemperature
+        case .boardChipset: return FeatureStrings.boardController(L10n.shared.language).chipsetTemperature
         }
     }
 
@@ -87,6 +95,7 @@ enum MenuBarMetric: String, CaseIterable, Identifiable {
         .memory,
         .battery, .batteryTime, .batteryTemperature, .peripheralBattery,
         .network, .diskUsage, .diskActivity, .connectedDevices, .power,
+        .boardPump, .boardVRM, .boardChipset,
     ]
 
     static func order(in defaults: UserDefaults) -> [MenuBarMetric] {
@@ -104,7 +113,8 @@ enum MenuBarMetric: String, CaseIterable, Identifiable {
     /// pinned in defaults but stops rendering (and sampling) until it returns.
     var feature: AppFeature {
         switch self {
-        case .cpu, .cpuTemperature, .cpuPower, .cpuFrequency, .cpuTempPower: return .monitorCPU
+        case .cpu, .cpuTemperature, .cpuPower, .cpuFrequency, .cpuTempPower,
+             .boardPump, .boardVRM, .boardChipset: return .monitorCPU
         case .gpu, .gpuTemperature, .gpuPower, .gpuTempPower: return .monitorGPU
         case .memory: return .monitorMemory
         case .network: return .monitorNetwork
@@ -118,8 +128,22 @@ enum MenuBarMetric: String, CaseIterable, Identifiable {
         switch self {
         case .battery, .batteryTime, .batteryTemperature:
             return PowerSampler.hasInternalBattery
+        case .boardPump, .boardVRM, .boardChipset:
+            // Not known until the kext has been asked, which happens once
+            // somebody pins one of them or opens the list to choose from.
+            return BoardControllerLatest.shared.presence != .absent
         default:
             return true
+        }
+    }
+
+    /// The sensor of the board's own controller that this reading shows.
+    var boardSensor: BoardControllerSensor.Kind? {
+        switch self {
+        case .boardPump: return .pump
+        case .boardVRM: return .vrm
+        case .boardChipset: return .chipset
+        default: return nil
         }
     }
 
@@ -437,7 +461,8 @@ enum MenuBarRenderer {
         /// A one-value reading in the metric's text style.
         func text(_ metric: MenuBarMetric, label: String, value: String, minimum: String,
                   widthKey: String? = nil, pressure: MemoryPressure? = nil,
-                  fraction: Double? = nil, symbol: String? = nil, spokenTitle: String? = nil) {
+                  fraction: Double? = nil, symbol: String? = nil, spokenTitle: String? = nil,
+                  spokenValue: String? = nil) {
             let key = widthKey ?? metric.rawValue
             let color = settings.highlightHex(for: fraction)
             let segment: MenuBarSegment
@@ -455,7 +480,7 @@ enum MenuBarRenderer {
                 segment = .metricBlock(label: label, value: value, minimumValue: minimum, widthKey: key,
                                        pressure: pressure, valueColorHex: color)
             }
-            list.add(segment, spoken: "\(spokenTitle ?? metric.title(strings)) \(value)")
+            list.add(segment, spoken: "\(spokenTitle ?? metric.title(strings)) \(spokenValue ?? value)")
         }
 
         /// A two-value reading: two lines with or without its name, or one line.
@@ -747,6 +772,23 @@ enum MenuBarRenderer {
                     text(.connectedDevices,
                          label: FeatureStrings.connectedDevices(L10n.shared.language).menuBarLabel,
                          value: "\(devices.count)", minimum: "99", symbol: "cable.connector")
+                }
+            case .boardPump, .boardVRM, .boardChipset:
+                // Read by a service of its own while one of them is pinned.
+                guard let kind = metric.boardSensor,
+                      let value = BoardControllerLatest.shared.value(of: kind) else { break }
+                let words = FeatureStrings.boardController(L10n.shared.language)
+                let label = metric == .boardPump
+                    ? "PUMP" : temperatureLabel(metric == .boardVRM ? "VRM" : "CHIP", settings)
+                switch value {
+                case .rpm(let rpm):
+                    text(metric, label: label, value: "\(rpm)", minimum: "9999", spokenValue: "\(rpm) RPM")
+                case .celsius(let degrees):
+                    text(metric, label: label, value: temperatureCompact(degrees, settings), minimum: "999°")
+                case .noReading, .zeroSinceStart, .ampere, .flow:
+                    // The block keeps its place, without a number.
+                    text(metric, label: label, value: "–", minimum: metric == .boardPump ? "9999" : "999°",
+                         spokenValue: value == .zeroSinceStart ? words.zeroSinceStart : words.noReading)
                 }
             }
         }
@@ -1359,8 +1401,7 @@ enum MenuBarRenderer {
     // MARK: - Helpers
 
     private static func primaryDisk(from reading: DiskReading?) -> DiskDeviceReading? {
-        guard let devices = reading?.devices, !devices.isEmpty else { return nil }
-        return devices.first(where: { $0.isInternal }) ?? devices.first
+        reading?.primaryDevice
     }
 
     private static func diskActivity(from reading: DiskReading?) -> (read: Double, write: Double)? {

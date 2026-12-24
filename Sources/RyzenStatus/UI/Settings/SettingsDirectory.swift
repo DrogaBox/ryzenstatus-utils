@@ -9,6 +9,10 @@ struct SettingsSearchState: Equatable {
         let battery, notchedDisplay, plainDisplay, keyboardLight, bluetoothSleep, brightnessOSD: Bool
         /// GPUSensors.kext with its write path: the GPU control page exists.
         var gpuControl = false
+        /// A Radeon that can reach its monitors' own controls.
+        var monitorControl = false
+        /// A Radeon that can be allowed to record in HEVC.
+        var radeonHEVC = false
     }
 
     let hardware: Hardware
@@ -57,7 +61,9 @@ extension SettingsSearchState {
             bluetoothSleep: BluetoothSleepService.isSupported,
             brightnessOSD: AppFeature.brightness.isAvailable && UserDefaults.standard.bool(forKey: DefaultsKey.brightnessControlEnabled)
                 && BrightnessService.shared.brightnessOSDSupported,
-            gpuControl: GPUControlVisibility.isVisible))
+            gpuControl: GPUControlVisibility.isVisible,
+            monitorControl: BrightnessService.offersMonitorControl,
+            radeonHEVC: RadeonVideoEncoding.isOffered))
     }
 }
 
@@ -418,6 +424,8 @@ enum SettingsDirectory {
                                         .init([brightness.keyStep, brightness.keyStepHalf, brightness.keyStepQuarter,
                                                brightness.keysToggle, brightness.displayBrightnessShortcuts, brightness.volumeToggle],
                                               feature: .brightness, when: state.on(DefaultsKey.brightnessControlEnabled)),
+                                        .init([MonitorControlStrings.localized(language).toggle, "DDC/CI"], feature: .brightness,
+                                              when: state.hardware.monitorControl && state.on(DefaultsKey.brightnessControlEnabled)),
                                         .init([brightness.volumeKeysToggle], feature: .brightness,
                                               when: state.on(DefaultsKey.brightnessControlEnabled) && state.on(DefaultsKey.displayVolumeEnabled)),
                                         .init([brightness.speakersStep, brightness.speakersMinimum, brightness.speakersMaximum],
@@ -470,7 +478,9 @@ enum SettingsDirectory {
                                                  "layout-id", "pmset", "wake",
                                                  FeatureStrings.systemChecks(language).usbTitle,
                                                  FeatureStrings.systemChecks(language).audioTitle,
-                                                 FeatureStrings.systemChecks(language).sleepTitle]),
+                                                 FeatureStrings.systemChecks(language).sleepTitle,
+                                                 "restart", "kernel panic",
+                                                 FeatureStrings.systemChecks(language).restartTitle]),
             ]),
             (categories.windowsControls, [
                 SettingsDirectoryItem(page: .mouse, title: s.tabMouse, icon: "computermouse",
@@ -682,7 +692,11 @@ enum SettingsDirectory {
                                        title: FeatureStrings.screenshot(language).screenCaptureTitle,
                                        icon: "camera.viewfinder",
                                        featureKeywords: SettingsSearchSupport
-                                        .screenCaptureFeatureKeywords(s, language: language)),
+                                        .screenCaptureFeatureKeywords(s, language: language),
+                                       terms: [
+                                        .init([RecorderHEVCStrings.localized(language).toggle, "HEVC", "H.265"],
+                                              feature: .screenRecorder, when: state.hardware.radeonHEVC),
+                                       ]),
                 SettingsDirectoryItem(page: .urlCleaner, title: s.urlCleanerName, icon: "link"),
                 SettingsDirectoryItem(page: .nowPlaying,
                                       title: FeatureStrings.nowPlaying(language).pageTitle,

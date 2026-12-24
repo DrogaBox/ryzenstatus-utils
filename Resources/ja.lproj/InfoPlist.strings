@@ -2,13 +2,13 @@
 "NSAppleEventsUsageDescription" = "RyzenStatusは、Finderでのファイル移動、ゴミ箱への移動、Homebrew操作時のターミナルコマンド実行のためにオートメーションを使用します。";
 
 /* macOS Screen & System Audio Recording permission prompt. */
-"NSAudioCaptureUsageDescription" = "RyzenStatusは、ミキサーで各アプリの音量を調整するためだけに、それぞれのアプリの音声にアクセスします。何も録音されず、Macの外に送信されることもありません。";
+"NSAudioCaptureUsageDescription" = "RyzenStatusは、音量ミキサーとDynamic Islandの音楽バーに各アプリの音声を使用します。録音や画面収録にMacの音声を含めるか、AirPlayで再生するか、収録した内容を共有するかは、自分で選べます。";
 
 /* macOS Camera permission prompt. */
 "NSCameraUsageDescription" = "RyzenStatusは、通話前のプレビュー表示のためだけにカメラを使用します。何も録画されず、Macの外に送信されることもありません。";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "RyzenStatusは、画面録画に音声を含めたり、オーディオレベルを監視するためにマイクを使用します。";
+"NSMicrophoneUsageDescription" = "RyzenStatusは、録音や画面収録の際にマイクをオンにした場合にのみマイクを使用します。収録した内容を共有するかどうかは自分で選べます。一時リンクを作成すると、動画は残した音声とともにアップロードされます。";
 
 /* macOS Location permission prompt. */
 "NSLocationUsageDescription" = "RyzenStatusは、次の予定までの移動時間を計算して出発の時刻をDynamic Islandで知らせるためだけに位置情報を使用します。位置情報は保存されません。";

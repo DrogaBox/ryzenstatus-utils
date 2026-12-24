@@ -255,6 +255,19 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// The chip's own name for input N (1 scalar in, string out).
     case superIOVoltageName = 106
 
+    // MARK: — Board controller (embedded controller of some ASUS boards, kext 3.48.0+)
+
+    /// 1 × UInt64: the controller's state; 32 bytes per sensor: AIO pump, CPU
+    /// current, VRM, chipset, T_Sensor and the water loop. Read only. The kext
+    /// reads the controller while it is called and stops 10 s after.
+    case boardControllerRead = 108
+
+    // MARK: — Last restart (kext 3.49.0+)
+
+    /// 1 × UInt64: the chipset's reset status register as the kext found it
+    /// when it started (`RestartDiagnostics`). Read only.
+    case resetStatusRead = 109
+
     // MARK: — Curve Optimizer
 
     /// Read current Curve Optimizer per-core offsets.

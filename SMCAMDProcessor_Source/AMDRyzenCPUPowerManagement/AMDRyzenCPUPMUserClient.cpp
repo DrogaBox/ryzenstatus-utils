@@ -2143,6 +2143,23 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             break;
         }
 
+        // Why the chipset last reset the machine or cut its power, read only,
+        // no privilege. Scalar 0: the FCH's S5_RESET_STATUS register as the
+        // driver found it when it started. Its bits stay until they are
+        // written, which this driver never does, so one can be left from an
+        // earlier restart. The main ones: 0 and 9 overheating, 1 power button
+        // held for 4 s, 16 reset button, 17 to 21 restart by software, 25
+        // watchdog, 27 uncorrected error. kIOReturnNoDevice when it was not
+        // read: another processor family, a virtual machine, no answer.
+        case 109: {
+            if (!provider->resetStatusRead)
+                return kIOReturnNoDevice;
+            arguments->scalarOutputCount = 1;
+            arguments->scalarOutput[0] = provider->resetStatus;
+            arguments->structureOutputSize = 0;
+            break;
+        }
+
         // Get Curve Optimizer offsets
         case 110: {
             if(!provider)

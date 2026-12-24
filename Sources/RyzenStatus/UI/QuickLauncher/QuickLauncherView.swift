@@ -119,7 +119,7 @@ struct QuickLauncherView: View {
         VStack(spacing: 6) {
             ZStack {
                 // The same transparent mark the menu panel shows, centered.
-                if notchSize == nil { BrandMark(width: 52, tint: colorScheme == .light ? Color(white: 0.03) : .white)
+                if notchSize == nil { BrandMark(height: 24, tint: colorScheme == .light ? Color(white: 0.03) : .white)
                     .frame(height: 30)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .accessibilityHidden(true) }

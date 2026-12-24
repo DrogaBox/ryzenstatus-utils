@@ -157,10 +157,22 @@ enum SingleInstance {
     }
 
     /// The cleanup children, the diagnostics and the backup commands are the
-    /// same executable with a `--` argument, and they run beside the app.
+    /// same executable with an argument of theirs, and they run beside the
+    /// app. An option nobody knows, a mistyped one, is a plain launch: it must
+    /// not start a second app on the same fans.
     static func applies(to arguments: [String]) -> Bool {
-        !arguments.dropFirst().contains { $0.hasPrefix("--") }
+        let options = Set(arguments.dropFirst())
+        guard options.isDisjoint(with: commands) else { return false }
+#if DEBUG
+        if NotchPresentationProbe.isRequested(by: arguments) { return false }
+#endif
+        return true
     }
+
+    static let commands = Set(DiagnosticCommand.allCases.map(\.rawValue)
+        + [SettingsBackupSupport.exportFlag, SettingsBackupSupport.importFlag,
+           SuperKeyMappingGuard.cleanupArgument, MouseAccelerationGuard.cleanupArgument,
+           Uninstaller.argument])
 
     // MARK: - The app's own lock
 

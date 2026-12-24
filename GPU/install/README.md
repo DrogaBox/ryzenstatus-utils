@@ -57,6 +57,31 @@ when they fail: it lets in only these plug-ins and the next run needs it.
 Every tool has `--help`. The `check` commands change nothing and need no `sudo`. Run them
 first.
 
+## A part newer than this package
+
+An install never puts an older part over a newer one. It compares the version of what is on
+the Mac with its own, number by number (1.10.0 is newer than 1.9.9), and when the Mac's is
+higher it says "kept ... newer than this package's", leaves it, and goes on with the rest.
+That holds for the kexts on the EFI, the service of the encoding fix, the decoder plug-ins,
+the DaVinci Resolve library, and `gpucontrol` and `gpusensors`, which go with GPUSensors.kext.
+The `config.plist` entry of a kext that stays is still checked and repaired. `check` calls
+the part "newer than this package's" and does not offer an update. When the EFI is not
+mounted, the version that is running counts.
+
+The same version of another build is replaced, and so is a part whose version cannot be read;
+the install says so.
+
+To go back to the older part on purpose, use the Terminal and add `--allow-older` to the
+install, for one part or for all of them:
+
+```
+sudo install/loader.sh install --allow-older
+sudo install/install.sh --with-encoder --with-sensors --with-jpeg --allow-older
+```
+
+The loader kext lists the plug-ins of its own package, so go back with the loader and the
+decoders together. The installer window has no button for this.
+
 ## Undo everything
 
 To remove every part this repository installed, in a safe order (EFI kexts first, decoders

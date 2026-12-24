@@ -499,6 +499,113 @@ VCNVT_FAKE_RECORDS=$R $SN uninstall --efi-folder $T/u > $T/u3.out 2>&1 &&
   ok "the uninstall then goes ahead; the record left is the removal one" ||
   bad "uninstall after restore: $(cat $T/u3.out; cat $rec 2>&1)"
 
+# 20. a kext on the EFI that is newer than this package's stays: its entry is looked after,
+#     the checks call it fine and offer nothing; --allow-older puts the package's in. The
+#     same version of another build, an older one and one whose version cannot be read are
+#     replaced as always.
+info() { print -r -- $T/$1/EFI/OC/Kexts/$2.kext/Contents/Info.plist; }          # folder kext
+bin() { print -r -- $T/$1/EFI/OC/Kexts/$2.kext/Contents/MacOS/$2; }             # folder kext
+hold() { # folder kext version: the EFI holds another build of the kext, of that version
+  plutil -replace CFBundleShortVersionString -string "$3" "$(info $1 $2)"
+  print -n x >> "$(bin $1 $2)"
+}
+shown() { plutil -extract CFBundleShortVersionString raw "$(info $1 $2)"; }
+pkgv=$(plutil -extract CFBundleShortVersionString raw $B/VCNVTLoader.kext/Contents/Info.plist)
+snsv=$(plutil -extract CFBundleShortVersionString raw $ROOT/sensors/build/GPUSensors.kext/Contents/Info.plist)
+up=${pkgv%%.*}.$(( ${${pkgv#*.}%%.*} + 9 )).0      # 1.10.0 and the like: higher as numbers, not as text
+make_efi n1
+$L install --efi-folder $T/n1 > /dev/null 2>&1
+hold n1 VCNVTLoader $up
+s1=$(state n1)
+$L install --efi-folder $T/n1 > $T/n1.out 2>&1 && [[ $(state n1) == $s1 ]] &&
+  grep -q "kept VCNVTLoader $up, which is newer than this package's $pkgv" $T/n1.out &&
+  ok "a newer kext on the EFI stays, the install ends well and says so" || bad "newer: $(cat $T/n1.out)"
+$L check --json --efi-folder $T/n1 | spy 'd["newer"] == "'$up'" and d["efis"][0]["kext"] == "newer" and d["efis"][0]["kextVersion"] == "'$up'" and d["efis"][0]["entry"] == "ok"' &&
+  ok "check --json calls it newer" || bad "newer json: $($L check --json --efi-folder $T/n1)"
+$L check --efi-folder $T/n1 > $T/n1.chk 2>&1
+grep -q "Result: .*newer than this package's $pkgv" $T/n1.chk && ! grep -q "another build\|puts it on\|update" $T/n1.chk &&
+  ok "the text check says it is newer and offers no update" || bad "newer text: $(cat $T/n1.chk)"
+perl -0pi -e 's{(<string>VCNVTLoader.kext</string>.*?<key>Enabled</key>\s*)<true/>}{$1<false/>}s' $T/n1/EFI/OC/config.plist
+$L install --efi-folder $T/n1 > $T/n1b.out 2>&1 && grep -q "The entry is replaced" $T/n1b.out && [[ $(shown n1 VCNVTLoader) == $up ]] &&
+  $L check --efi-folder $T/n1 2>&1 | grep -q "config entry ok" &&
+  ok "the entry of a newer kext is repaired, the kext stays" || bad "newer entry: $(cat $T/n1b.out)"
+$L install --efi-folder $T/n1 --allow-older > $T/n1c.out 2>&1 && cmp -s "$(bin n1 VCNVTLoader)" $B/VCNVTLoader.kext/Contents/MacOS/VCNVTLoader &&
+  [[ $(shown n1 VCNVTLoader) == $pkgv ]] && ok "--allow-older puts this package's in its place" || bad "--allow-older: $(cat $T/n1c.out)"
+s1=$(state n1)
+$L install --efi-folder $T/n1 > $T/n1d.out 2>&1 && [[ $(state n1) == $s1 ]] && grep -q "already there, the same build" $T/n1d.out &&
+  ok "the same build: nothing to change, as always" || bad "equal: $(cat $T/n1d.out)"
+replaced() { # name version text: another build of that version is replaced
+  hold n1 VCNVTLoader "$2"
+  $L check --json --efi-folder $T/n1 | spy 'd["newer"] == "" and d["efis"][0]["kext"] == "outdated"' &&
+    $L install --efi-folder $T/n1 > $T/n1e.out 2>&1 && grep -q "$3" $T/n1e.out &&
+    cmp -s "$(bin n1 VCNVTLoader)" $B/VCNVTLoader.kext/Contents/MacOS/VCNVTLoader && ok "$1" || bad "$1: $(cat $T/n1e.out)"
+}
+replaced "the same version, another build: replaced" $pkgv "kext: replaced"
+replaced "an older one: replaced" 0.9.9 "kext: replaced"
+replaced "a version that cannot be read: replaced, and it says so" "1.x" "whose version cannot be read"
+$L check --allow-older --efi-folder $T/n1 > /dev/null 2>&1; [[ $? == 64 ]] && ok "--allow-older goes with install only" || bad "check --allow-older"
+vnew() { /bin/zsh -c 'emulate -L zsh; setopt no_unset; ROOT=$1; source $ROOT/install/common.zsh; version_newer "$2" "$3"' v $ROOT "$1" "$2"; }
+vnew 1.10.0 1.9.9 && vnew 1.10 1.9 && ! vnew 1.9 1.10 && ! vnew 1.9.9 1.10.0 && vnew 10.0 9.9.9 && ! vnew 1.5.0 1.5.0 && ! vnew 1.5 1.5.0 &&
+  ! vnew "" 1.0 && ! vnew 1.0 "" && ! vnew 1.0b 0.9 && ok "versions are compared as numbers (1.10 is newer than 1.9)" || bad "version_newer"
+
+# the sensors and the JPEG kext go the same way; the two sensor commands go with their kext
+for part in "$SN GPUSensors" "$ROOT/install/jpeg.sh VCNJpeg"; do
+  p=(${=part}); k=$p[2]
+  [[ -d $ROOT/sensors/build/$k.kext || -d $ROOT/jpeg/build/$k.kext ]] || continue
+  make_efi n-$k
+  $p[1] install --efi-folder $T/n-$k > $T/nk0.out 2>&1
+  hold n-$k $k 99.10.0
+  s1=$(state n-$k)
+  $p[1] install --efi-folder $T/n-$k > $T/nk.out 2>&1 && [[ $(state n-$k) == $s1 ]] && grep -q "kept $k 99.10.0, which is newer" $T/nk.out &&
+    $p[1] check --json --efi-folder $T/n-$k | spy 'd["newer"] == "99.10.0" and d["efis"][0]["kext"] == "newer"' &&
+    ok "$k: a newer one stays, check calls it newer" || bad "$k newer: $(cat $T/nk0.out $T/nk.out)"
+  $p[1] install --allow-older --efi-folder $T/n-$k > $T/nk2.out 2>&1 && [[ $(shown n-$k $k) != 99.10.0 ]] &&
+    ok "$k: --allow-older replaces it" || bad "$k --allow-older: $(cat $T/nk2.out)"
+done
+# a newer one runs and its EFI cannot be looked into (here: a folder without the kext)
+VCNVT_FAKE_RUNNING=99.0.0 $SN check --json --efi-folder $T/r | spy 'd["newer"] == "99.0.0" and not d["pendingReboot"]' &&
+  ok "a newer kext that runs from an EFI not mounted counts as newer" || bad "running newer: $(VCNVT_FAKE_RUNNING=99.0.0 $SN check --json --efi-folder $T/r)"
+# the newer one is on the EFI and an older one still runs: the next boot loads the newer one
+hold n-GPUSensors GPUSensors 99.10.0
+VCNVT_FAKE_RUNNING=0.0.1 $SN check --json --efi-folder $T/n-GPUSensors | spy 'd["pendingReboot"] and d["newer"] == "99.10.0" and "puts it on" not in d["result"]' &&
+  ok "a newer kext on the EFI and an older one running: ready for the next boot" || bad "newer pending: $(VCNVT_FAKE_RUNNING=0.0.1 $SN check --json --efi-folder $T/n-GPUSensors)"
+
+# the encoding fix: its kext (put_kext in the package's install.sh) and what its check makes of
+# the EFI partitions (efi_state in install/encoder.sh)
+enc_fns=$(sed -n '/^plist_value() {/p; /^version_newer() {/,/^}/p; /^kext_ver() {/p; /^put_kext() {/,/^}/p' $ROOT/encode/scripts/install.sh)
+mkdir -p $T/enc/src $T/enc/efi
+enc_kext() { # folder version contents
+  /bin/rm -rf -- $1; mkdir -p $1/Contents/MacOS; print -r -- "$3" > $1/Contents/MacOS/VCNEncodeFloor
+  plutil -create xml1 $1/Contents/Info.plist && plutil -insert CFBundleShortVersionString -string "$2" $1/Contents/Info.plist
+}
+enc_kext $T/enc/src/VCNEncodeFloor.kext 1.9.9 package
+enc_put() { # version-there allow_older -> what is there afterwards
+  enc_kext $T/enc/efi/VCNEncodeFloor.kext "$1" there
+  /bin/zsh -c 'emulate -L zsh; setopt no_unset; autoload -Uz is-at-least
+    say() { print -r -- "$@"; }; die() { say "error: $*"; exit 1; }
+    kext_src=$1/src/VCNEncodeFloor.kext dst=$1/efi/VCNEncodeFloor.kext efi=$1/efi allow_older=$3
+    eval "$2"; put_kext' enc $T/enc "$enc_fns" $2 > $T/enc.out 2>&1 || print -n "failed: "
+  cat $T/enc/efi/VCNEncodeFloor.kext/Contents/MacOS/VCNEncodeFloor
+}
+[[ $(enc_put 1.10.0 0) == there ]] && grep -q "kept VCNEncodeFloor.kext 1.10.0, which is newer than this package's 1.9.9" $T/enc.out &&
+  ok "encoding fix: a newer kext on the EFI stays" || bad "encoder newer: $(cat $T/enc.out)"
+[[ $(enc_put 1.10.0 1) == package && $(enc_put 1.9.9 0) == package && $(enc_put 1.9.8 0) == package && $(enc_put unknown 0) == package ]] &&
+  grep -q "cannot be read; it is replaced" $T/enc.out &&
+  ok "encoding fix: --allow-older, the same version, an older and an unreadable one: replaced" || bad "encoder replace: $(cat $T/enc.out)"
+enc_state=$(sed -n '/^efi_state() {/,/^}/p' $E)
+enc_eval() { # running-kext-line rows... -> NEWER EFI_OLD EFI_NEW PENDING_REBOOT
+  /bin/zsh -c 'emulate -L zsh; setopt no_unset; ROOT=$1; source $ROOT/install/common.zsh
+    pkg_version() { print 1.9.9; }; line=$3; kext_line() { print -r -- $line; }; record_read() { return 1; }
+    PKG_KEXT_BIN=/nonexistent EFI_SEEN=() EFI_LINES=(); eval "$2"; shift 3; EFI_JSON=("$@"); efi_state
+    print -r -- "${NEWER:--} $EFI_OLD ${EFI_NEW:--} $PENDING_REBOOT"' enc $ROOT "$enc_state" "$@"
+}
+row() { print -r -- '{"id":"disk1s1","entry":"'$1'","kext":"'$2'","kextVersion":"'$3'"}'; }
+[[ $(enc_eval "loaded 1.10.0, active: encode" "$(row yes newer 1.10.0)") == "1.10.0 0 disk1s1 0" ]] && ok "encoder check: newer on the EFI and running" || bad "enc state 1"
+[[ $(enc_eval "loaded 1.9.8, active: encode" "$(row yes newer 1.10.0)") == "1.10.0 0 disk1s1 1" ]] && ok "encoder check: newer on the EFI, loads at the next boot" || bad "enc state 2"
+[[ $(enc_eval "loaded 1.10.0, active: encode" "$(row unknown unknown '')") == "1.10.0 0 - 0" ]] && ok "encoder check: newer running, the EFI not mounted" || bad "enc state 3"
+[[ $(enc_eval "loaded 1.9.8, active: encode" "$(row yes outdated 1.9.8)") == "- 1 - 0" ]] && ok "encoder check: an older one is an update" || bad "enc state 4"
+[[ $(enc_eval "loaded 1.10.0, active: encode" "$(row old newer 1.10.0)") == "1.10.0 1 - 0" ]] && ok "encoder check: a newer one with an old entry needs the entry put right" || bad "enc state 5"
+
 cd /; /bin/rm -rf -- "$T"
 print "loader install tests: $pass passed, $fail failed"
 (( fail == 0 ))

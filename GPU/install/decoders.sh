@@ -17,6 +17,8 @@
 #   --force         install on a macOS build that is not in install/validated-builds.json.
 #                   The video driver of that build was not checked, and a wrong message to
 #                   it can hang the GPU.
+#   --allow-older   with install and repair: put these plug-ins in also when the ones installed
+#                   are newer. Without it the newer ones stay.
 #   --bundles DIR   take the plug-ins from DIR instead of decode/build
 #   --legacy        with check, install and repair: the MPEG-2, VC-1 and MPEG-4 plug-ins
 #                   too (the same as VCNVT_LEGACY_DECODERS=1). Off by default: they have
@@ -101,7 +103,7 @@ LIVE_ALIAS=/$ALIASDIR
 show_help() { help_of "$SELF_DIR/decoders.sh"; }
 usage_error() {
   print -r -u2 -- "decoders.sh: $1"
-  print -r -u2 -- "usage: decoders.sh {check [--json] | install [--force] | repair [--force] | uninstall [--sealed]} [--bundles DIR] [--legacy] [--jpeg]"
+  print -r -u2 -- "usage: decoders.sh {check [--json] | install [--force] [--allow-older] | repair [--force] [--allow-older] | uninstall [--sealed]} [--bundles DIR] [--legacy] [--jpeg]"
   exit 64
 }
 
@@ -113,6 +115,7 @@ SEALED=0
 while (( $# )); do
   case $1 in
     --force) FORCE=1 ;;
+    --allow-older) ALLOW_OLDER=1 ;;
     --json) JSON=1 ;;
     --sealed) SEALED=1 ;;
     --bundles)
@@ -159,6 +162,7 @@ missing_aliases() {
 }
 [[ $JSON -eq 1 && $CMD != check ]] && usage_error "--json goes with check only"
 [[ $FORCE -eq 1 && $CMD != install && $CMD != repair ]] && usage_error "--force goes with install and repair only"
+[[ $ALLOW_OLDER -eq 1 && $CMD != install && $CMD != repair ]] && usage_error "--allow-older goes with install and repair only"
 [[ $SEALED -eq 1 && $CMD != uninstall ]] && usage_error "--sealed goes with uninstall only"
 # VCNVT_FAKE_RECORDS and VCNVT_FAKE_LIVE are for testing only (tests/loader_install.sh), and
 # like VCNVT_FAKE_BUILD they count for check only, which changes nothing: a folder of the
@@ -537,8 +541,21 @@ preflight() {
 }
 
 
-# none | current | outdated | unknown  — what is in /System/Library/Video/Plug-Ins right
-# now, against the plug-ins to install (unknown: none built to compare with)
+# The version of a decoder plug-in in a plug-in folder that is newer than the one to install,
+# or nothing. One is enough for all of them to stay: they are built together, and the loader
+# kext lists them together.
+newer_decoders() { # folder
+  local b v
+  for b in $WANT; do
+    [[ -d $1/$b ]] || continue
+    v=$(kext_file_version "$1/$b")
+    version_newer "$v" "$(kext_file_version "$BUNDLES/$b")" && { print -r -- $v; return 0; }
+  done
+  return 0
+}
+# none | current | newer | outdated | unknown  — what is in /System/Library/Video/Plug-Ins
+# right now, against the plug-ins to install (newer: they stay; unknown: none built to
+# compare with)
 installed_state() {
   local any=0 same=1 b live
   for b in $WANT; do
@@ -557,6 +574,7 @@ installed_state() {
   if [[ $any -eq 0 ]]; then echo none
   elif ! all_built; then echo unknown
   elif [[ $same -eq 1 ]]; then echo current
+  elif [[ -n $(newer_decoders "$LIVE") ]]; then echo newer
   else echo outdated
   fi
 }
@@ -659,6 +677,7 @@ emit_check_text() {
   case $INSTALLED in
     none)     now="no decoder plug-in in $LIVE" ;;
     current)  now="both plug-ins, the same code as the ones to install" ;;
+    newer)    now="plug-ins of version $(newer_decoders "$LIVE"), newer than the ones to install" ;;
     outdated) now="one or both plug-ins, not the same code as the ones to install" ;;
     unknown)  now="decoder plug-ins in $LIVE; none built in $BUNDLES to compare them with" ;;
   esac
@@ -686,6 +705,9 @@ emit_check_text() {
     print -r -- "Result: installed; they load at the next reboot.$still"
   elif [[ $PENDING == remove ]]; then
     print -r -- "Result: removed; the running system keeps them until the next reboot."
+  elif [[ $INSTALLED == newer ]]; then
+    # the checks are about the plug-ins to install, and there is nothing to install
+    print -r -- "Result: installed. The plug-ins are version $(newer_decoders "$LIVE"), newer than this package's $(kext_file_version "$BUNDLES/$AV1"), and stay."
   elif [[ $CAN_INSTALL -eq 1 ]]; then
     case $INSTALLED in
       current)  print -r -- "Result: installed. Both plug-ins are the ones $(pick "in $BUNDLES" "in this app"); nothing to do." ;;
@@ -1327,7 +1349,11 @@ drop_aliases() {
 # ones it leaves out off it.
 put_decoders() {
   local b
-  for b in $WANT; do install_one "$BUNDLES/$b" "$b" || return 1; done
+  for b in $WANT; do
+    [[ ! -d $MNT/$PLUGDIR/$b ]] || kext_file_version "$MNT/$PLUGDIR/$b" > /dev/null ||
+      echo "the version of the $b there cannot be read; it is replaced"
+    install_one "$BUNDLES/$b" "$b" || return 1
+  done
   drop_stale_legacy || return 1
   drop_stale_jpeg || return 1
   link_aliases
@@ -1450,7 +1476,13 @@ do_repair() {
   [[ $rc -eq 0 ]] || exit 6
   # install our decoders in the same snapshot (one reboot), unless the build is unvalidated
   local want=any
-  if [[ $with_decoders -eq 1 ]]; then
+  local newer=""
+  (( ALLOW_OLDER )) || newer=$(newer_decoders "$MNT/$PLUGDIR")
+  if [[ -n $newer ]]; then
+    with_decoders=0
+    want=present
+    note "kept the decoder plug-ins $newer, newer than this package's $(kext_file_version "$BUNDLES/$AV1") (Apple's plug-ins repaired only)"
+  elif [[ $with_decoders -eq 1 ]]; then
     put_decoders || exit 1
     want=present
   else
@@ -1462,8 +1494,22 @@ do_repair() {
   echo "OK: reboot to apply"
 }
 
+# Newer plug-ins stay: says so and ends the install well, with nothing changed.
+keep_newer() { # plug-in folder
+  local v
+  (( ALLOW_OLDER )) && return 0
+  v=$(newer_decoders "$1")
+  [[ -n $v ]] || return 0
+  echo "kept the decoder plug-ins $v, which are newer than this package's $(kext_file_version "$BUNDLES/$AV1"). Nothing was changed.$(pick " (--allow-older puts these in their place)" "")"
+  exit 0
+}
+
 do_install() {
   need_root install
+  # the ones that run now, unless this boot took them off; then, before the first change, the
+  # ones of the next boot
+  look_installed
+  [[ $PENDING == remove ]] || keep_newer "$LIVE"
   preflight
   if [[ $HARD_FAIL -eq 1 ]]; then
     echo "preflight has blocking failures; aborting" >&2
@@ -1487,6 +1533,7 @@ do_install() {
   [[ -d "$MNT/$PLUGDIR" && ! -e "$MNT/$PLUGDIR/Contents" && -d "$MNT/$PLUGDIR/AppleGVAHEVCDecoder.bundle" && ${#mntbundles} -ge 5 ]] \
     || { echo "system Plug-Ins folder looks damaged; not touching it ($(pick "'sudo install/decoders.sh repair'" "Decoder plug-ins > Repair in this window") restores Apple's plug-ins)" >&2; exit 4; }
   require_safe_volume "$vol" "the install"
+  keep_newer "$MNT/$PLUGDIR"
   put_decoders || exit 1
   bless_snapshot "the install" present || exit 1
   dec_record_write install
@@ -1613,6 +1660,7 @@ case "$CMD" in
     look_installed
     if [[ $JSON -eq 1 || $CAN_INSTALL -eq 1 ]]; then exit 0
     elif [[ $PENDING == install && $REPAIRABLE -eq 1 ]]; then exit 0
+    elif [[ $PENDING == none && $INSTALLED == newer && $SYS_DAMAGED -eq 0 ]]; then exit 0
     elif [[ $BLOCK_OVERRIDABLE -eq 1 ]]; then exit 3
     else exit 2
     fi ;;

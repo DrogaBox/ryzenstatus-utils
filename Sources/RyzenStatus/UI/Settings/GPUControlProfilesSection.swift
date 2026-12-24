@@ -127,15 +127,13 @@ struct GPUControlProfilesSection: View {
         switch request {
         case .power(let watts): return String(format: page.wattsFormat, Int(watts))
         case .od8(let want): return page.od8Items(want)
+        case .both(let watts, let want): return page.od8Items(want, watts: Int(watts))
         case .startUp: return ""
         }
     }
 
     /// What the card holds now, when that is something a profile could keep.
-    private var held: GPUControlRequest? {
-        guard case .heldByApp(let request)? = input.state, request != .startUp else { return nil }
-        return request
-    }
+    private var held: GPUControlRequest? { input.held == .startUp ? nil : input.held }
 
     /// Loading goes through the page's own path, so it waits where the
     /// controls wait: writing open, nothing else on its way.
@@ -173,6 +171,7 @@ struct GPUControlProfilesSection: View {
         case .fanNotChecked: return strings.blockedFan
         case .outOfRange: return strings.blockedOutOfRange
         case .raiseNeedsOverclock: return strings.raiseNeedsOverclock
+        case .oneAtATime: return strings.blockedOneAtATime
         }
     }
 

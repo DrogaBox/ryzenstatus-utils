@@ -227,6 +227,8 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
                 // the lane and everything else run on the recording's. One
                 // conversion, in one place.
                 self.currentTime = CMTimeGetSeconds(time)
+                let level = SoftwareOutputLevels.ownSounds
+                if self.player.volume != level { self.player.volume = level }
                 if self.isPlaying, self.currentTime >= self.outputDuration - 0.02 {
                     self.pause()
                     self.seekOutput(to: 0)
@@ -262,6 +264,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         if outputDuration > 0, currentTime >= outputDuration - 0.05 {
             seekOutput(to: 0)
         }
+        player.volume = SoftwareOutputLevels.ownSounds
         player.play()
         isPlaying = true
     }

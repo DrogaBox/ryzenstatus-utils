@@ -17,6 +17,8 @@
 #   --efi-folder DIR   instead of a partition: a folder that holds EFI/OC (a mounted EFI, a
 #                      USB stick, a copy). Nothing is mounted or unmounted.
 #   --kext DIR         the kext to install (default jpeg/build/VCNJpeg.kext)
+#   --allow-older      with install: put this kext in also when the one on the EFI is newer.
+#                      Without it a newer one stays; only its config.plist entry is looked after.
 #   --json             with check: print the result as one JSON object (for a front end)
 #
 # What install changes is described in install/efikext.zsh: the kext is copied into
@@ -52,7 +54,7 @@ BUILDS_JSON=$SELF_DIR/validated-builds.json
 show_help() { help_of "$SELF_DIR/jpeg.sh"; }
 usage_error() {
   print -r -u2 -- "jpeg.sh: $1"
-  print -r -u2 -- "usage: jpeg.sh {check [--json] [--efi-folder DIR] | install | uninstall [--efi diskNsM | --efi-folder DIR]} [--kext DIR]"
+  print -r -u2 -- "usage: jpeg.sh {check [--json] [--efi-folder DIR] | install [--allow-older] | uninstall [--efi diskNsM | --efi-folder DIR]} [--kext DIR]"
   exit 64
 }
 
@@ -75,6 +77,7 @@ while (( $# )); do
       (( $# >= 2 )) && [[ -n $2 ]] || usage_error "--kext needs a folder"
       KEXT=${2:A}
       shift ;;
+    --allow-older) ALLOW_OLDER=1 ;;
     --json) JSON=1 ;;
     -h|--help) show_help; exit 0 ;;
     *) usage_error "unknown option '$1'" ;;
@@ -82,6 +85,7 @@ while (( $# )); do
   shift
 done
 [[ $JSON -eq 1 && $CMD != check ]] && usage_error "--json goes with check only"
+[[ $ALLOW_OLDER -eq 1 && $CMD != install ]] && usage_error "--allow-older goes with install only"
 [[ -n $EFI_ID && $CMD == check ]] && usage_error "check looks at every EFI partition; --efi goes with install and uninstall"
 [[ -n $EFI_ID && -n $EFI_DIR ]] && usage_error "give --efi or --efi-folder, not both"
 
@@ -201,11 +205,12 @@ conclude() {
   RESULT_OK=1
   PENDING_REBOOT=0
   local new=$(kext_file_version "$KEXT") on_efi=0
+  # a newer kext stays: what the next boot loads is that one
+  [[ -n $NEWER ]] && new=$NEWER
   [[ -n $READY_ON && -z $STALE_ON && -n $new && $RUN_VERSION != "$new" ]] && on_efi=1
   local next=""
   (( on_efi )) && next=" VCNJpeg $new is on $READY_ON and loads at the next boot."
-  local update=""
-  [[ -n $STALE_ON && $CAN_INSTALL -eq 1 ]] && update=" The kext on $STALE_ON is not the one in ${KEXT:h:t}: 'sudo install/jpeg.sh install' updates it."
+  local update=$(kext_note "'sudo install/jpeg.sh install'" "'sudo install/jpeg.sh install'")
   local blocked=""
   (( CAN_INSTALL )) || blocked=" The checks marked FAIL stop a new install."
   if [[ $RUN_STATE == (ready*|decoding*) ]]; then
@@ -216,14 +221,16 @@ conclude() {
     RESULT_OK=0
     PENDING_REBOOT=$on_efi
   elif [[ -n $RUN_VERSION ]] && (( on_efi )); then
-    RESULT="installed on $READY_ON: VCNJpeg $new loads at the next boot; $RUN_VERSION runs until then. Reboot from that EFI to start it."
+    RESULT="installed on $READY_ON: VCNJpeg $new loads at the next boot; $RUN_VERSION runs until then. Reboot from that EFI to start it.$update"
     PENDING_REBOOT=1
   elif [[ $CAN_INSTALL -eq 0 ]]; then
     RESULT="blocked. Fix the checks marked FAIL first."
     RESULT_OK=0
   elif [[ -n $READY_ON && -z $STALE_ON ]]; then
-    RESULT="installed on $READY_ON, not running yet. Reboot from that EFI to start it."
+    RESULT="installed on $READY_ON, not running yet. Reboot from that EFI to start it.$update"
     PENDING_REBOOT=1
+  elif [[ -n $NEWER ]]; then
+    RESULT="$( (( STALE_ENTRY )) && print "not ready for the next boot" || print installed).$update"
   else
     RESULT="ready. 'sudo install/jpeg.sh install' puts the kext on your EFI; then reboot."
   fi
@@ -231,7 +238,7 @@ conclude() {
 
 check_json() {
   print -rn -- "{\"canInstall\":$([[ $CAN_INSTALL -eq 1 ]] && echo true || echo false),"
-  print -rn -- "\"version\":\"$(jesc "$(kext_file_version "$KEXT")")\",\"running\":\"$(jesc "$RUN_LINE")\","
+  print -rn -- "\"version\":\"$(jesc "$(kext_file_version "$KEXT")")\",\"newer\":\"$NEWER\",\"running\":\"$(jesc "$RUN_LINE")\","
   print -rn -- "\"pendingReboot\":$([[ $PENDING_REBOOT -eq 1 ]] && echo true || echo false),"
   print -rn -- "\"result\":\"$(jesc "$RESULT")\",\"efis\":[${(j:,:)EFI_JSON}],\"checks\":[${(j:,:)CHECKS}]}"
   print

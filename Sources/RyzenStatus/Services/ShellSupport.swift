@@ -157,12 +157,17 @@ enum Sudoers {
     /// exercises the exact call the feature makes. Listing checks (`sudo -l`)
     /// reported the rule as ready on Macs where the real call still asked for
     /// a password, which put every toggle behind a prompt.
-    static func isConfigured() -> Bool {
+    static func isConfigured() -> Bool { status().configured }
+
+    /// The same check with the state it read on the way: whether the Mac's
+    /// sleep is switched off right now, nil when `pmset` did not answer.
+    static func status() -> (configured: Bool, sleepDisabled: Bool?) {
         sleepStateQueue.sync {
-            guard sleepStateProbeSuspensions == 0 else { return false }
+            guard sleepStateProbeSuspensions == 0 else { return (false, nil) }
             let report = Shell.run("/usr/bin/pmset", ["-g"])
-            guard report.status == 0 else { return false }
-            return pmsetDisableSleepOnQueue(SudoersSupport.sleepDisabled(inPmsetOutput: report.output))
+            guard report.status == 0 else { return (false, nil) }
+            let disabled = SudoersSupport.sleepDisabled(inPmsetOutput: report.output)
+            return (pmsetDisableSleepOnQueue(disabled), disabled)
         }
     }
 

@@ -14,6 +14,9 @@
 # Options:
 #   --efi diskNsM   the EFI partition your Mac boots OpenCore from (see "check" for the list);
 #                   --efi auto finds it: what OpenCore says, else the only EFI with OpenCore
+#   --allow-older   with install: put in this package's service and kext also when newer ones are
+#                   installed. Without it the newer ones stay; the kext's config.plist entry is
+#                   still looked after.
 #   --package DIR   use the package in DIR instead of encode/dist/VCNEncodeFix-<version>
 #   --json          with check: print the result as one JSON object (for a front end)
 #
@@ -46,7 +49,7 @@ PKG=$ROOT/encode/dist/VCNEncodeFix-$(cat "$ROOT/encode/VERSION" 2>/dev/null)
 show_help() { help_of "$SELF_DIR/encoder.sh"; }
 usage_error() {
   print -r -u2 -- "encoder.sh: $1"
-  print -r -u2 -- "usage: encoder.sh {check [--json] | install [--efi diskNsM|auto] | uninstall [--efi diskNsM|auto]} [--package DIR]"
+  print -r -u2 -- "usage: encoder.sh {check [--json] | install [--efi diskNsM|auto] [--allow-older] | uninstall [--efi diskNsM|auto]} [--package DIR]"
   exit 64
 }
 
@@ -66,6 +69,7 @@ while (( $# )); do
       (( $# >= 2 )) && [[ -n $2 ]] || usage_error "--package needs a folder"
       PKG=${2:A}
       shift ;;
+    --allow-older) ALLOW_OLDER=1 ;;
     --json) JSON=1 ;;
     -h|--help) show_help; exit 0 ;;
     *) usage_error "unknown option '$1'" ;;
@@ -73,6 +77,7 @@ while (( $# )); do
   shift
 done
 [[ $JSON -eq 1 && $CMD != check ]] && usage_error "--json goes with check only"
+[[ $ALLOW_OLDER -eq 1 && $CMD != install ]] && usage_error "--allow-older goes with install only"
 [[ -n $EFI_ID && $CMD == check ]] && usage_error "check looks at every EFI partition; --efi goes with install and uninstall"
 
 TOOL=$PKG/bin/vcnencodefix
@@ -202,11 +207,17 @@ preflight() {
   fi
 }
 
-# none | current | outdated | unknown (no package to compare with)
+# The version of the service that is installed, or nothing when it does not say. Only for the
+# checks, which run as the user.
+service_version() { "$BIN_DST" --version 2>/dev/null | sed -n 's/^vcnencodefix \([0-9.]*\)$/\1/p'; }
+# none | current | newer (it stays) | outdated | unknown (no package to compare with)
 installed_state() {
   [[ -e $PLIST_DST ]] || { echo none; return; }
   [[ -f $TOOL ]] || { echo unknown; return; }
-  cmp -s "$BIN_DST" "$TOOL" && echo current || echo outdated
+  if cmp -s "$BIN_DST" "$TOOL"; then echo current
+  elif (( EUID != 0 )) && version_newer "$(service_version)" "$(pkg_version)"; then echo newer
+  else echo outdated
+  fi
 }
 
 # What a config.plist says about the clock-floor kext: ok | old (install updates it) |
@@ -275,26 +286,29 @@ efi_scan() {
     local mp=$(print -r -- "$info" | awk -F': *' '/Mount Point:/{print $2; exit}')
     local whole=$(print -r -- "$info" | awk -F': *' '/Part of Whole:/{print $2; exit}')
     local media=$(/usr/sbin/diskutil info "$whole" 2>/dev/null | awk -F': *' '/Device \/ Media Name:/{print $2; exit}')
-    local oc=unknown entry=unknown kext=unknown
+    local oc=unknown entry=unknown kext=unknown kextv="" kd=""
     if [[ $mounted == Yes && -n "$mp" ]]; then
       EFI_SEEN+=("${(U)$(print -r -- "$info" | awk -F': *' '/Disk \/ Partition UUID:/{print $2; exit}')}")
       if [[ -f $mp/EFI/OC/config.plist ]]; then
         oc=yes
         entry=$(efi_entry "$mp/EFI/OC/config.plist")
         [[ $entry == ok ]] && entry=yes
-        local k=$mp/EFI/OC/Kexts/VCNEncodeFloor.kext/Contents/MacOS/VCNEncodeFloor
+        kd=$mp/EFI/OC/Kexts/VCNEncodeFloor.kext
+        local k=$kd/Contents/MacOS/VCNEncodeFloor
+        [[ -f $k ]] && kextv=$(kext_file_version "$kd")
         if [[ ! -f $k ]]; then kext=missing
         elif [[ ! -f $PKG/Kexts/VCNEncodeFloor.kext/Contents/MacOS/VCNEncodeFloor ]]; then kext=unknown
         elif cmp -s "$k" "$PKG/Kexts/VCNEncodeFloor.kext/Contents/MacOS/VCNEncodeFloor"; then kext=current
+        elif [[ -s $k ]] && version_newer "$kextv" "$(pkg_version)"; then kext=newer
         else kext=outdated
         fi
       else
         oc=no
       fi
     fi
-    EFI_JSON+=("{\"id\":\"$id\",\"name\":\"$(jesc "${name:-EFI}")\",\"media\":\"$(jesc "${media:-?}")\",\"mounted\":$([[ $mounted == Yes ]] && echo true || echo false),\"mountPoint\":\"$(jesc "$mp")\",\"openCore\":\"$oc\",\"entry\":\"$entry\",\"kext\":\"$kext\"}")
+    EFI_JSON+=("{\"id\":\"$id\",\"name\":\"$(jesc "${name:-EFI}")\",\"media\":\"$(jesc "${media:-?}")\",\"mounted\":$([[ $mounted == Yes ]] && echo true || echo false),\"mountPoint\":\"$(jesc "$mp")\",\"openCore\":\"$oc\",\"entry\":\"$entry\",\"kext\":\"$kext\",\"kextVersion\":\"$kextv\"}")
     if [[ $mounted == Yes && -n "$mp" ]]; then
-      EFI_LINES+=("  $id  \"${name:-EFI}\" on ${media:-?}: mounted at $mp; OpenCore $oc; config entry $entry; kext $kext")
+      EFI_LINES+=("  $id  \"${name:-EFI}\" on ${media:-?}: mounted at $mp; OpenCore $oc; config entry $entry; kext $kext${kextv:+ ($kextv)}$([[ $kext == outdated && -z $kextv ]] && print ' (its version cannot be read)')")
     else
       EFI_LINES+=("  $id  \"${name:-EFI}\" on ${media:-?}: not mounted, so not looked into")
     fi
@@ -306,30 +320,40 @@ efi_scan() {
 # EFI_OLD (a mounted EFI holds another build or an old entry), EFI_BAD (an entry with other
 # settings), EFI_NEW (where the package's kext waits with its entry: a mounted EFI, or from
 # the install record of this boot a partition not mounted now), KX, KXV (the version that
-# runs) and PENDING_REBOOT (the package's kext is on EFI_NEW and another one, or none, runs:
-# the next boot loads it).
+# runs), NEWER (the version of a kext newer than the package's, on an EFI or running: it
+# stays) and PENDING_REBOOT (the package's kext, or the newer one, is on EFI_NEW and another
+# one, or none, runs: the next boot loads it).
+NEWER=""
 EFI_OLD=0 EFI_BAD=0 EFI_NEW="" KX="" KXV="" PENDING_REBOOT=0
 efi_state() {
   EFI_OLD=0 EFI_BAD=0 EFI_NEW="" PENDING_REBOOT=0
   KX=$(kext_line)
   KXV=${${KX#loaded }%%,*}
-  local row new_row=""
+  local row new_row="" mine=$(pkg_version)
+  NEWER=""
   for row in "${EFI_JSON[@]}"; do
     # a mounted EFI that holds the package's kext with its entry: the next boot loads that one
     [[ -z $new_row && $row == *'"entry":"yes","kext":"current"'* ]] && new_row=${${row#*\"id\":\"}%%\"*}
+    [[ -z $new_row && $row == *'"entry":"yes","kext":"newer"'* ]] && new_row=${${row#*\"id\":\"}%%\"*}
+    [[ -z $NEWER && $row == *'"kext":"newer"'* ]] && NEWER=${${row#*\"kextVersion\":\"}%%\"*}
     [[ $row == *'"kext":"outdated"'* ]] && EFI_OLD=1
     [[ $row == *'"entry":"old"'* ]] && EFI_OLD=1
     [[ $row == *'"entry":"differs"'* ]] && EFI_BAD=1
   done
+  # an EFI with an older kext has something to update
+  [[ ${(j::)EFI_JSON} == *'"kext":"outdated"'* ]] && NEWER=""
   EFI_NEW=$new_row
   # none mounted shows it: the record of this boot's install, for a partition not looked into
   if [[ -z $EFI_NEW && $EFI_OLD -eq 0 && -f $PKG_KEXT_BIN ]] && record_read VCNEncodeFloor &&
-     [[ $REC_BUNDLE == com.droga.VCNEncodeFloor && $REC_VERSION == "$(pkg_version)" &&
-        $REC_HASH == "$(files_hash "$PKG_KEXT_BIN")" ]] && (( ! ${EFI_SEEN[(Ie)${(U)REC_PARTITION}]} )); then
+     [[ $REC_BUNDLE == com.droga.VCNEncodeFloor ]] && { version_newer "$REC_VERSION" "$mine" ||
+        [[ $REC_VERSION == "$mine" && $REC_HASH == "$(files_hash "$PKG_KEXT_BIN")" ]]; } && (( ! ${EFI_SEEN[(Ie)${(U)REC_PARTITION}]} )); then
     EFI_NEW=$(record_where) || EFI_NEW=""
-    [[ -n $EFI_NEW ]] && EFI_LINES+=("  $EFI_NEW  \"$REC_NAME\": not mounted; the package's kext was put there in this boot session (install record)")
+    [[ -n $EFI_NEW && $REC_VERSION != "$mine" ]] && NEWER=$REC_VERSION
+    [[ -n $EFI_NEW ]] && EFI_LINES+=("  $EFI_NEW  \"$REC_NAME\": not mounted; $([[ -n $NEWER ]] && print "it holds VCNEncodeFloor $NEWER, newer than the package's $mine" || print "the package's kext was put there") in this boot session (install record)")
   fi
-  [[ -n $EFI_NEW && $EFI_OLD -eq 0 && ( $KX != loaded* || $KXV != "$(pkg_version)" ) ]] && PENDING_REBOOT=1
+  # none looked into shows a kext: the one that runs came from a partition not mounted now
+  if [[ -z $NEWER && -z $EFI_NEW && $EFI_OLD -eq 0 && $KX == loaded* ]] && version_newer "$KXV" "$mine"; then NEWER=$KXV; fi
+  [[ -n $EFI_NEW && $EFI_OLD -eq 0 && ( $KX != loaded* || $KXV != "${NEWER:-$mine}" ) ]] && PENDING_REBOOT=1
   return 0
 }
 
@@ -337,7 +361,7 @@ emit_check_json() {
   efi_scan
   print -rn -- "{\"canInstall\":$([[ $CAN_INSTALL -eq 1 ]] && echo true || echo false),"
   print -rn -- "\"version\":\"$(jesc "$(pkg_version)")\",\"installed\":\"$(installed_state)\",\"service\":\"$(service_state)\","
-  print -rn -- "\"kext\":\"$(jesc "$KX")\",\"pendingReboot\":$([[ $PENDING_REBOOT -eq 1 ]] && echo true || echo false),\"efis\":[${(j:,:)EFI_JSON}],\"checks\":["
+  print -rn -- "\"newer\":\"$NEWER\",\"kext\":\"$(jesc "$KX")\",\"pendingReboot\":$([[ $PENDING_REBOOT -eq 1 ]] && echo true || echo false),\"efis\":[${(j:,:)EFI_JSON}],\"checks\":["
   local first=1 c
   for c in "${CHECKS[@]}"; do
     [[ $first -eq 1 ]] || print -rn -- ","
@@ -353,7 +377,8 @@ emit_check_text() {
   case $(installed_state) in
     none)     print -r -- "Service: not installed" ;;
     current)  print -r -- "Service: installed, the same binary as the package; $(service_state)" ;;
-    outdated) print -r -- "Service: installed, not the same binary as the package; $(service_state)" ;;
+    newer)    print -r -- "Service: installed, version $(service_version), newer than the package's; $(service_state)" ;;
+    outdated) print -r -- "Service: installed, not the same binary as the package$([[ -n $(service_version) ]] || print " (its version cannot be read)"); $(service_state)" ;;
     unknown)  print -r -- "Service: installed; no package in $PKG to compare it with; $(service_state)" ;;
   esac
   print -r -- "Kext: $(kext_line)"
@@ -361,29 +386,38 @@ emit_check_text() {
   if (( ${#EFI_LINES} )); then print -rl -- "${EFI_LINES[@]}"; else print -r -- "  none found"; fi
   local svc=$(installed_state) run=$(service_state) kx=$KX
   local efi_old=$EFI_OLD efi_bad=$EFI_BAD efi_new=$EFI_NEW
-  # the kext that runs must be the package's version and active
-  local kx_ok=0
-  [[ $kx == "loaded $(pkg_version), active"* ]] && kx_ok=1
+  # the kext that runs must be the package's version, or the newer one that stays, and active
+  local kx_ok=0 what_newer=()
+  [[ $kx == "loaded ${NEWER:-$(pkg_version)}, active"* ]] && kx_ok=1
+  # what is newer than the package's, and stays
+  [[ $svc == newer ]] && what_newer+=("the service ($(service_version))")
+  [[ -n $NEWER ]] && what_newer+=("the kext ($NEWER)")
+  local stays=""
+  (( ${#what_newer} )) && stays=" Newer than this package's $(pkg_version), so it stays: ${(j: and :)what_newer}."
   # another version of the kext runs, and the package's waits on EFI_NEW
   local kx_next=0 kxv=$KXV
   [[ $kx == loaded* && $PENDING_REBOOT -eq 1 ]] && kx_next=1
-  if [[ $CAN_INSTALL -eq 1 && $svc == current && $run == running && $kx_ok -eq 1 && $efi_old -eq 0 && $efi_bad -eq 0 ]]; then
-    print -r -- "Result: installed and working. The service and the kext are the ones in the package; nothing to do."
+  if [[ $CAN_INSTALL -eq 1 && $svc == (current|newer) && $run == running && $kx_ok -eq 1 && $efi_old -eq 0 && $efi_bad -eq 0 ]]; then
+    if [[ -n $stays ]]; then print -r -- "Result: installed and working.$stays Nothing to do."
+    else print -r -- "Result: installed and working. The service and the kext are the ones in the package; nothing to do."
+    fi
   elif [[ $CAN_INSTALL -eq 1 && $svc != none ]]; then
     local what=()
     [[ $svc == outdated ]] && what+=("the service")
-    (( efi_old )) && what+=("the kext on the EFI")
-    [[ $kx == loaded* && $kx_ok -eq 0 && $efi_old -eq 0 && $kx_next -eq 0 ]] && what+=("the kext (${kx#loaded }; the package has $(pkg_version))")
-    [[ $svc == current && $run != running ]] && what+=("the service, which is not running")
+    (( efi_old )) && what+=("$([[ -n $NEWER ]] && print "the config.plist entry of the kext" || print "the kext") on the EFI")
+    [[ $kx == loaded* && $kx_ok -eq 0 && $efi_old -eq 0 && $kx_next -eq 0 && -z $NEWER ]] && what+=("the kext (${kx#loaded }; the package has $(pkg_version))")
+    [[ $svc == (current|newer) && $run != running ]] && what+=("the service, which is not running")
     (( efi_bad )) && print -r -- "Note: an EFI's config.plist lists the clock-floor kext with other settings; install refuses that EFI until the entry is fixed or removed by hand."
     if (( ${#what} )); then
-      print -r -- "Result: installed; an update is ready for ${(j: and :)what}: $(pick "'sudo install/encoder.sh install' (add --efi auto, or --efi diskNsM, for the kext)" "Encoding fix > Update or Reinstall in this window")."
+      print -r -- "Result: installed; an update is ready for ${(j: and :)what}: $(pick "'sudo install/encoder.sh install' (add --efi auto, or --efi diskNsM, for the kext)" "Encoding fix > Update or Reinstall in this window").$stays"
     elif (( kx_next )); then
-      print -r -- "Result: installed. The kext on $efi_new is the package's ($(pkg_version)) and loads at the next boot; $kxv runs until then. Reboot from that EFI to start it."
+      print -r -- "Result: installed.$stays The kext on $efi_new is $([[ -n $NEWER ]] && print $NEWER || print "the package's ($(pkg_version))") and loads at the next boot; $kxv runs until then. Reboot from that EFI to start it."
     elif [[ $efi_old -eq 0 && -n $efi_new && $kx != loaded* ]]; then
-      print -r -- "Result: installed. The kext is on $efi_new and loads at the next boot. Reboot from that EFI to start it."
+      print -r -- "Result: installed.$stays The kext is on $efi_new and loads at the next boot. Reboot from that EFI to start it."
+    elif [[ $kx == loaded* && $kx_ok -eq 0 ]]; then
+      print -r -- "Result: installed.$stays The kext does not report that it is active (${kx#loaded })."
     else
-      print -r -- "Result: installed. The kext is not loaded: $(pick "'sudo install/encoder.sh install --efi diskNsM'" "Encoding fix > Reinstall in this window") adds it, then reboot."
+      print -r -- "Result: installed.$stays The kext is not loaded: $(pick "'sudo install/encoder.sh install --efi diskNsM'" "Encoding fix > Reinstall in this window") adds it, then reboot."
     fi
   elif [[ $CAN_INSTALL -eq 1 ]]; then
     print -r -- "Result: ready. $(pick "'sudo install/encoder.sh install' can run (add --efi auto, or --efi diskNsM, for the kext)" "Encoding fix > Install in this window can run")."
@@ -436,6 +470,8 @@ do_install() {
   preflight
   [[ $CAN_INSTALL -eq 1 ]] || { echo "the encoding fix cannot be installed on this Mac (see the checks)" >&2; print -rl -u2 -- "${CHECK_LINES[@]}"; exit 2; }
   local rc
+  local -a opts=()
+  (( ALLOW_OLDER )) && opts+=(--allow-older)
   # the copy preflight made is the one every step below takes the package's files from
   [[ -n $STAGE_PKG ]] || { echo "cannot verify a root-owned copy of the encoding fix package" >&2; exit 1; }
   resolve_efi
@@ -449,14 +485,16 @@ do_install() {
       echo "config.plist on $EFI_ID: ${ENTRY_WHY:-cannot be checked}. Fix or remove the VCNEncodeFloor.kext entry by hand (or enable Lilu), then run this again. Nothing was changed." >&2
       exit 3
     fi
-    /bin/zsh -f "$STAGE_PKG/install.sh" --efi "$EFI_MP" 2>&1
+    /bin/zsh -f "$STAGE_PKG/install.sh" --efi "$EFI_MP" $opts 2>&1
     rc=$?
-    # the record of this install, for the checks until the reboot (common.zsh)
+    # the record of this install, for the checks until the reboot (common.zsh): of the kext
+    # that is there now, this one or a newer one that stayed
+    local kd=$EFI_MP/EFI/OC/Kexts/VCNEncodeFloor.kext
     (( rc == 0 )) && record_write VCNEncodeFloor "$(efi_field $EFI_ID 'Disk / Partition UUID')" "$(efi_field $EFI_ID 'Volume Name')" $EFI_ID \
-      com.droga.VCNEncodeFloor "$(pkg_version)" "$(files_hash "$STAGE_PKG/$PKG_KEXT")"
+      com.droga.VCNEncodeFloor "$(kext_file_version "$kd")" "$(files_hash "$kd/Contents/MacOS/VCNEncodeFloor")"
     enc_cleanup
   else
-    /bin/zsh -f "$STAGE_PKG/install.sh" 2>&1
+    /bin/zsh -f "$STAGE_PKG/install.sh" $opts 2>&1
     rc=$?
   fi
   [[ $rc -eq 0 ]] || { echo "VCNEncodeFix install.sh failed ($rc); see the lines above" >&2; exit $rc; }

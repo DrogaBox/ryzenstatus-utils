@@ -58,6 +58,12 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     -I"$OUT" firmware_board_test.cpp -o "$OUT/firmware_board_test"
 "$OUT/firmware_board_test"
 
+cut_out $DRIVER.cpp "bool AMDRyzenCPUPowerManagement::readResetStatus(" "// OpenCore with UpdateSMBIOSMode" > "$OUT/reset_status.inc"
+cut_out ../AMDRyzenCPUPMUserClient.cpp "        case 109: {" "        // Get Curve Optimizer offsets" > "$OUT/reset_status_selector.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" reset_status_test.cpp -o "$OUT/reset_status_test"
+"$OUT/reset_status_test"
+
 cut_out $DRIVER.hpp "    // Sensors of the board's embedded controller" "    // Fan telemetry (tachometers" > "$OUT/board_ec_public.inc"
 cut_out $DRIVER.hpp "    bool findBoardEC();" "    bool serviceInitialized" > "$OUT/board_ec_private.inc"
 cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::initBoardEC(" "#pragma mark - MSR Access" > "$OUT/board_ec_functions.inc"

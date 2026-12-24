@@ -44,8 +44,7 @@ struct GPUControlOverclockSection: View {
 
     /// A raised GFX maximum the app holds (the overclock flag with it).
     static func heldMHz(_ input: GPUControlPageInput) -> Int? {
-        if case .heldByApp(.od8(let want))? = input.state, want.overclock { return want.gfxMaxMHz }
-        return nil
+        input.heldOD8.overclock ? input.heldOD8.gfxMaxMHz : nil
     }
 
     static func gfxLimits(_ input: GPUControlPageInput) -> GPUControlOverclockLogic.GfxLimits? {
@@ -107,7 +106,7 @@ struct GPUControlOverclockSection: View {
         } header: {
             Text(overclock.ocSection)
         } footer: {
-            Text(overclock.ocFooter)
+            Text(input.facts?.takesBoth == true ? overclock.ocFooterTogether : overclock.ocFooter)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

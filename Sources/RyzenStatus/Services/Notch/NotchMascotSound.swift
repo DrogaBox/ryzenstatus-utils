@@ -202,7 +202,7 @@ final class NotchMascotSound {
         guard prepare() else { return }
         let buffer = buffers[effect] ?? Self.render(effect, format: format)
         buffers[effect] = buffer
-        engine.mainMixerNode.outputVolume = Float(Self.volume)
+        engine.mainMixerNode.outputVolume = Float(Self.volume) * SoftwareOutputLevels.ownSounds
         let player = players[next]
         next = (next + 1) % players.count
         player.pan = max(-1, min(1, pan))

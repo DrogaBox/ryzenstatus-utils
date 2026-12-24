@@ -917,7 +917,9 @@ struct AboutSettings: View {
 
     private var aboutContent: some View {
         VStack(spacing: 14) {
-            BrandBadge(size: 76)
+            BrandBadge(size: 96)
+                .help("Carpintosh")
+                .accessibilityHidden(true)
             VStack(spacing: 3) {
                 Text(AppInfo.name)
                     .font(.title2.bold())
@@ -957,7 +959,6 @@ struct AboutSettings: View {
                 }
                 Link(l10n.s.viewOnGitHub, destination: AppInfo.repositoryURL)
             }
-            MascotSignature()
             Text(AppInfo.copyright)
                 .font(.caption2)
                 .foregroundStyle(.tertiary)

@@ -234,6 +234,12 @@ public:
     void fetchOEMBaseBoardInfo();
     static bool readFirmwareBoard(char *vendor, char *name);
 
+    // Selector 109: the chipset's reset status register as it was when the
+    // driver started. Read once, never written.
+    static bool readResetStatus(uint8_t family, uint32_t features, uint32_t &status);
+    uint32_t resetStatus {0};
+    bool resetStatusRead {false};
+
     // Sensors of the board's embedded controller (SuperIO/AsusEC.hpp), read
     // by a thread of their own and only while somebody calls selector 108.
     // Everything here is null on a board that is not in AsusEC's list.

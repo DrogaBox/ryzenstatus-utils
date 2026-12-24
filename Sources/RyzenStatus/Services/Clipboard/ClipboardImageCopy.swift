@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 RyzenStatus
+
+import AppKit
+import UniformTypeIdentifiers
+
+extension NSPasteboard.PasteboardType {
+    static let svg = NSPasteboard.PasteboardType(UTType.svg.identifier)
+    /// How some browsers and drawing apps name the same thing.
+    static let svgMIME = NSPasteboard.PasteboardType("image/svg+xml")
+}
+
+/// A picture as the history keeps it: a PNG, and the drawing it comes from
+/// when the app that copied it offers one. Without the drawing, pasting it
+/// back later gives only the pixels.
+struct ClipboardImageCopy {
+    static let maxBytes = 16 * 1024 * 1024
+    static let maxRawBytes = 64 * 1024 * 1024
+    /// The longest side of the picture made here for a drawing copied alone.
+    static let maxDrawnPixels: CGFloat = 4096
+    /// How long a copy may wait for that picture. Some drawings take minutes,
+    /// and every other copy waits behind this one.
+    static let drawingTime: TimeInterval = 1
+
+    let data: Data
+    let svg: Data?
+    let width: Int
+    let height: Int
+    /// What tells this copy from others, the best first. A picture made here
+    /// can come out another size next time; its drawing is always the same.
+    let identities: [Data]
+
+    /// Runs on the shared pasteboard lane.
+    init?(from pasteboard: NSPasteboard) {
+        let svg = Self.drawing(in: pasteboard)
+        let png = pasteboard.data(forType: .png)
+        guard let source = png ?? pasteboard.data(forType: .tiff) else {
+            // With text beside it, that text is the copy: often it is the
+            // drawing's own source.
+            guard let svg, pasteboard.string(forType: .string)?.isEmpty != false,
+                  let drawn = Self.picture(of: svg), drawn.data.count <= Self.maxBytes else { return nil }
+            (data, self.svg, width, height) = (drawn.data, svg, drawn.width, drawn.height)
+            identities = [svg, drawn.data]
+            return
+        }
+        guard source.count <= (png == nil ? Self.maxRawBytes : Self.maxBytes),
+              let rep = NSBitmapImageRep(data: source),
+              rep.pixelsWide > 0, rep.pixelsHigh > 0,
+              let data = png ?? rep.representation(using: .png, properties: [:]),
+              data.count <= Self.maxBytes
+        else { return nil }
+        (self.data, self.svg, width, height) = (data, svg, rep.pixelsWide, rep.pixelsHigh)
+        identities = [data] + (svg.map { [$0] } ?? [])
+    }
+
+    private static func drawing(in pasteboard: NSPasteboard) -> Data? {
+        guard let svg = pasteboard.data(forType: .svg) ?? pasteboard.data(forType: .svgMIME),
+              !svg.isEmpty, svg.count <= maxBytes else { return nil }
+        return svg
+    }
+
+    typealias Picture = (data: Data, width: Int, height: Int)
+
+    private static let drawingQueue = DispatchQueue(label: "com.ryzenstatus.clipboard.drawing", qos: .utility)
+    private static let drawingLock = NSLock()
+    private static var isDrawing = false
+
+    /// The best picture of a drawing that is ready within `limit`, or nil. One
+    /// that takes longer finishes by itself, and until then no other is drawn.
+    static func picture(of svg: Data, limit: TimeInterval = drawingTime,
+                        draw: @escaping (Data, CGFloat) -> Picture? = png(drawing:side:)) -> Picture? {
+        guard drawingLock.withLock({ isDrawing ? false : { isDrawing = true; return true }() }) else { return nil }
+        let lock = NSLock(), done = DispatchSemaphore(value: 0), start = DispatchTime.now()
+        var best: Picture?
+        drawingQueue.async {
+            defer {
+                drawingLock.withLock { isDrawing = false }
+                done.signal()
+            }
+            // A small one first, then twice as large each time while there is
+            // time for four times the work of the last one.
+            var side: CGFloat = 512, spent: TimeInterval = 0
+            while true {
+                let picture = autoreleasepool { draw(svg, side) }
+                guard let picture else { return }
+                lock.withLock { best = picture }
+                let now = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
+                guard CGFloat(max(picture.width, picture.height)) >= side, side < maxDrawnPixels,
+                      now + (now - spent) * 4 < limit else { return }
+                (side, spent) = (side * 2, now)
+            }
+        }
+        _ = done.wait(timeout: start + limit)
+        return lock.withLock { best }
+    }
+
+    static func png(drawing svg: Data, side: CGFloat = maxDrawnPixels) -> Picture? {
+        guard let image = NSImage(data: svg) else { return nil }
+        let size = image.size
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
+        let scale = min(1, side / max(size.width, size.height))
+        let width = max(1, Int((size.width * scale).rounded())), height = max(1, Int((size.height * scale).rounded()))
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        image.draw(in: NSRect(x: 0, y: 0, width: width, height: height), from: .zero, operation: .copy, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let data = rep.representation(using: .png, properties: [:]) else { return nil }
+        return (data, width, height)
+    }
+}

@@ -32,7 +32,6 @@ struct NotchAgentStrip: View {
         // walks the preferences for every font, inset and frame.
         let geometry = displayGeometry ?? service.compactActivityGeometry
         let working = working(live)
-        let tint = working.first?.tint ?? .white
         let budget = geometry.compactActivityContentHeight - NotchLayout.compactEdgeGap * 2
         let iconSize = min(working.count > 1 ? 11.0 : 14.0, max(8, budget - 4))
         let textSize = NotchAgentSupport.stripTextSize(height: geometry.compactActivityContentHeight)
@@ -61,7 +60,8 @@ struct NotchAgentStrip: View {
                             Text(text)
                                 .font(.system(size: textSize, weight: .medium))
                                 .monospacedDigit()
-                                .foregroundStyle(tint)
+                                .foregroundStyle(tint(at: date, live: live))
+                                .opacity(NotchAgentSupport.limitOpacity(stale: staleSince(at: date, live: live) != nil))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
                                 // A reading that gains a digit, like an hour
@@ -85,10 +85,20 @@ struct NotchAgentStrip: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(working.map(\.displayName).joined(separator: ", "))
-        .accessibilityValue(reading(at: Date(), live: live))
+        .accessibilityValue(FeatureStrings.notchAgents(l10n.language).reading(
+            reading(at: Date(), live: live), staleSince: staleSince(at: Date(), live: live),
+            locale: l10n.language.formattingLocale()))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { service.openActivity(.agents) }
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
+    }
+
+    private func staleSince(at now: Date, live: [AgentLiveSession]) -> Date? {
+        var snapshot = usage.snapshot
+        snapshot.live = live
+        return NotchAgentSupport.staleStripLimit(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                                                 focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed,
+                                                 claudeAccount: !usage.claudeProfile.isDefault, now: now)
     }
 
     private func reading(at now: Date, live: [AgentLiveSession]) -> String {
@@ -97,6 +107,15 @@ struct NotchAgentStrip: View {
         return NotchAgentSupport.stripReading(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
                                               display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining,
                                               focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed, now: now)
+    }
+
+    /// A limit takes the colour of the agent it belongs to.
+    private func tint(at now: Date, live: [AgentLiveSession]) -> Color {
+        var snapshot = usage.snapshot
+        snapshot.live = live
+        return NotchAgentSupport.stripProvider(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                                               focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed,
+                                               now: now)?.tint ?? .white
     }
 }
 
@@ -138,13 +157,19 @@ struct NotchAgentRestingWing: View {
         let used = display == NotchAgentLimitDisplay.used.rawValue
         if let limit {
             let tint = agentLimitTint(limit.provider, usedFraction: limit.window.usedFraction)
+            // As on its card, a reading that missed its checks shows quieter.
+            let opacity = NotchAgentSupport.limitOpacity(
+                stale: NotchAgentSupport.staleLimit(snapshot, provider: limit.provider,
+                                                    claudeAccount: !usage.claudeProfile.isDefault, now: now) != nil)
             if leading {
                 NotchAgentRing(value: used ? limit.window.usedFraction : limit.window.remainingFraction,
                                tint: tint, lineWidth: 2)
                     .frame(width: 11, height: 11)
+                    .opacity(opacity)
             } else {
                 Text(AgentFormat.percent(used ? limit.window.usedFraction : limit.window.remainingFraction))
                     .font(.system(size: 9, weight: .medium))
+                    .opacity(opacity)
                     .monospacedDigit()
                     .lineLimit(1)
             }

@@ -325,6 +325,11 @@ struct SensorsView: View {
                 SensorsBoardVoltagesGroup(language: l10n.language,
                                           isExpanded: $boardVoltagesExpanded)
 
+                // 6c. The board's embedded controller (kext 3.48.0): the AIO
+                // pump, the VRM, the chipset. Nothing on boards without one.
+                SensorsBoardControllerGroup(language: l10n.language,
+                                            isExpanded: $boardControllerExpanded)
+
                 // 7. System & Airflow Section
                 if !airSensors.isEmpty || !batterySensors.isEmpty {
                     Section {
@@ -384,6 +389,7 @@ struct SensorsView: View {
             smcDump.rediscoverKeys()
             smcDump.refresh()
             BoardVoltageService.shared.refresh()
+            BoardControllerService.shared.probe()
             loadTimer?.invalidate()
             let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
                 Task { @MainActor in
@@ -393,12 +399,16 @@ struct SensorsView: View {
             }
             timer.tolerance = 0.2
             loadTimer = timer
+            syncBoardController()
         }, deactivate: {
             loadTimer?.invalidate()
             loadTimer = nil
+            syncBoardController()
             GPUSensorsService.shared.stop()
             AMDGPUPerformanceService.shared.stop()
         })
+        .onChange(of: boardControllerExpanded) { _, _ in syncBoardController() }
+        .onChange(of: showRawSMCSensors) { _, _ in syncBoardController() }
         .sheet(isPresented: $showingCPUDetails) {
             VStack {
                 HStack {
@@ -422,8 +432,16 @@ struct SensorsView: View {
     @State private var fansExpanded = false
     @State private var powerExpanded = false
     @State private var boardVoltagesExpanded = false
+    @State private var boardControllerExpanded = false
     @State private var systemExpanded = false
     
+    /// The board's controller is asked only while its values are in the page:
+    /// with the group closed, or the raw list in its place, it rests.
+    private func syncBoardController() {
+        BoardControllerService.shared.setWatching(
+            .sensorsPage, loadTimer != nil && boardControllerExpanded && !showRawSMCSensors)
+    }
+
     /// Follows the app's temperature unit; the precise option adds one decimal.
     private func formatTemp(_ value: Double) -> String {
         Self.formatTemp(value, unitRaw: temperatureUnitRaw, precise: showPreciseTemperature)
@@ -875,6 +893,24 @@ private struct SensorsBoardVoltagesGroup: View {
                                  sensorCount: FeatureStrings.sensors(language).sensorCount,
                                  choice: $choice,
                                  isExpanded: $isExpanded)
+        }
+    }
+}
+
+/// Settings > Sensors: the board controller's group, redrawn by itself.
+private struct SensorsBoardControllerGroup: View {
+    let language: AppLanguage
+    @Binding var isExpanded: Bool
+    @ObservedObject private var controller = BoardControllerService.shared
+    @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnitRaw = TemperatureUnit.celsius.rawValue
+
+    var body: some View {
+        if let reading = controller.reading {
+            BoardControllerSection(reading: reading,
+                                   strings: FeatureStrings.boardController(language),
+                                   unit: TemperatureUnit(rawValue: temperatureUnitRaw) ?? .celsius,
+                                   sensorCount: FeatureStrings.sensors(language).sensorCount,
+                                   isExpanded: $isExpanded)
         }
     }
 }

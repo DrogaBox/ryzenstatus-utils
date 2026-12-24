@@ -37,13 +37,13 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.96.0</string>
+	<string>1.98.0</string>
 	<key>CFBundleSupportedPlatforms</key>
 	<array>
 		<string>MacOSX</string>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>184</string>
+	<string>186</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
@@ -55,7 +55,7 @@
 	<key>NSAppleMusicUsageDescription</key>
 	<string>RyzenStatus reads the current track to show it in the menu bar.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>RyzenStatus taps individual app audio only to adjust each app's volume in the mixer. Nothing is recorded or leaves your Mac.</string>
+	<string>RyzenStatus uses each app's audio for the volume mixer and Dynamic Island's music bars. You choose whether to include Mac sound in audio-only or screen recordings, stream it via AirPlay or share a recording.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>RyzenStatus uses Bluetooth only to read the battery level of connected peripherals. Nothing leaves your Mac.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
@@ -77,7 +77,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>RyzenStatus uses your location only to work out the travel time to an upcoming event, so the Dynamic Island can tell you when to leave. Your location is not stored.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>RyzenStatus uses your microphone to include your voice in screen recordings and monitor audio levels when enabled.</string>
+	<string>RyzenStatus uses your microphone only when you turn it on for an audio-only or screen recording. You choose whether to share the recording. Creating a temporary link uploads the video with the audio you keep.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>RyzenStatus organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
 	<key>NSPrincipalClass</key>

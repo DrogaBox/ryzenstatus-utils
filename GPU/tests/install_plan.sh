@@ -253,6 +253,39 @@ print -r -- open > "$WORK/jpegok/efi"
 plan jpegok --with-jpeg
 expect "the partition is chosen when installing: the kext is a step" $(( RC == 0 && $(has "put VCNJpeg.kext on the EFI") ))
 
+print -r -- "parts newer than this package's stay, and nothing else of the run is stopped"
+efis() { print -r -- '"efis":[{"id":"disk9s9","mounted":true,"openCore":"yes","entry":"'$1'","kext":"'$2'"}]'; }   # entry kext
+DEC_NEWER='{"canInstall":true,"installed":"newer","pending":"none"}'
+LDR_NEWER='{"canInstall":true,"newer":"1.10.0","pendingReboot":false,"result":"working: VCNVTLoader is active.",'$(efis ok newer)'}'
+LDR_NEWER_OFF='{"canInstall":true,"newer":"1.10.0","pendingReboot":false,"result":"working: VCNVTLoader is active.",'$(efis differs newer)'}'
+SNS_NEWER='{"canInstall":true,"version":"0.8.0","newer":"0.10.0","running":"loaded 0.10.0, active, 10 readings since boot","tools":"newer","toolsOnly":false,"pendingReboot":false,"result":"working: GPUSensors is active and has readings.",'$(efis ok newer)'}'
+JPG_NEWER='{"canInstall":true,"version":"1.0.3","newer":"1.0.4","running":"loaded 1.0.4, ready, block off, 0 pictures decoded since boot","pendingReboot":false,"result":"working: VCNJpeg is ready.",'$(efis ok newer)'}'
+ENC_NEWER='{"canInstall":true,"version":"1.2.4","installed":"newer","service":"running","newer":"1.10.0","kext":"loaded 1.10.0, active: encode",'$(efis yes newer)'}'
+ENC_NEWER_KEXT='{"canInstall":true,"version":"1.2.4","installed":"outdated","service":"running","newer":"1.10.0","kext":"loaded 1.10.0, active: encode",'$(efis yes newer)'}'
+fake newer on "$DEC_NEWER" "" "$LDR_NEWER" "" "$ENC_NEWER" "$SNS_NEWER"
+print -r -- "$JPG_NEWER" > "$WORK/newer/jpeg.json"
+print -r -- "" > "$WORK/newer/jpeg.txt"
+plan newer --with-encoder --with-sensors --with-jpeg --with-legacy-decoders
+expect "every part newer: nothing to install (exit 0)" $(( RC == 0 && $(lacks "kext on the EFI") && $(lacks "install the") ))
+expect "each one is said to stay" $(( $(has "skip decoders: the plug-ins installed are newer") && $(has "skip loader kext: the one on this Mac (1.10.0) is newer") &&
+  $(has "skip encoder: already installed and running; what is newer") && $(has "skip sensors: the version on this Mac (0.10.0) is newer") && $(has "skip jpeg: the version on this Mac (1.0.4) is newer") ))
+print -r -- "${JPG_NEWER/"entry\":\"ok\",\"kext\":\"newer"/entry\":\"unknown\",\"kext\":\"unknown}" > "$WORK/newer/jpeg.json"
+plan newer --with-jpeg
+expect "a newer VCNJpeg, the EFI not mounted: the install looks at its entry only" \
+  $(( RC == 0 && $(has "check the entry of VCNJpeg.kext on the EFI: the version on this Mac (1.0.4) is newer") ))
+print -r -- "$JPG_NEWER" > "$WORK/newer/jpeg.json"
+plan newer --with-encoder --with-sensors --with-jpeg --with-legacy-decoders --allow-older
+expect "--allow-older makes them steps" $(( RC == 0 && $(has "put VCNVTLoader.kext on the EFI") && $(has "put GPUSensors.kext on the EFI") &&
+  $(has "put VCNJpeg.kext on the EFI") && $(has "install the encoding fix") && $(has "install the decoder plug-ins") ))
+fake newermix on "$DEC_NO_PENDING" "" "$LDR_NEWER_OFF" "" "$ENC_NEWER_KEXT" "$SNS_OLD_KEXT"
+plan newermix --with-encoder --with-sensors --with-legacy-decoders
+expect "a newer loader whose entry is off: a step, for the entry" $(has "put VCNVTLoader.kext on the EFI")
+expect "an older service next to a newer kext, older sensors: steps" $(( RC == 0 && $(has "install the encoding fix") && $(has "put GPUSensors.kext on the EFI") ))
+fake newerldr on "$DEC_WAIT_OLD" "$OTHER_BUILD" "$LDR_NEWER" "" "$ENC_NONE" "$SNS_OLD_KEXT"
+plan newerldr --with-sensors --with-legacy-decoders
+expect "decoders the newer loader does not let in: left as they are, the rest goes on" \
+  $(( RC == 0 && $(has "skip decoders: left as they are") && $(has "put GPUSensors.kext on the EFI") && $(lacks "Nothing was installed") ))
+
 print -r -- "the stand-in is for plan only"
 GPU_INSTALL_PLAN_FAKE=$WORK/fresh /bin/zsh "$INSTALL" > /dev/null 2>&1
 rc=$?

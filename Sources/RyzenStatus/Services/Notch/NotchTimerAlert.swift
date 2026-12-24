@@ -25,7 +25,7 @@ final class NotchTimerAlert {
         self.init(sound: {
             // A ringtone can run longer than the repeat interval, so each one
             // finishes before it rings again.
-            if let sound = current() { if !sound.isPlaying { sound.play() } }
+            if let sound = current() { sound.ringAtOutputLevel() }
             else { NSSound.beep() }
         }, stopSound: { tone?.sound?.stop() })
     }
