@@ -118,18 +118,6 @@ enum ResponsibleProcess {
            let image = ImageThumbnailer.thumbnail(for: url, pointSize: pointSize) {
             return image
         }
-        if let url = Bundle.main.url(forResource: "BrandMark", withExtension: "png"),
-           let image = ImageThumbnailer.thumbnail(for: url, pointSize: pointSize) {
-            return image
-        }
-        if let url = Bundle.main.url(forResource: "MenuBarIcon@2x", withExtension: "png"),
-           let image = ImageThumbnailer.thumbnail(for: url, pointSize: pointSize) {
-            return image
-        }
-        if let url = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png"),
-           let image = ImageThumbnailer.thumbnail(for: url, pointSize: pointSize) {
-            return image
-        }
         return nil
     }
 }

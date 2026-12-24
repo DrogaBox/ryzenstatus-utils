@@ -93,7 +93,7 @@ struct ScreenshotEditorView: View {
     /// actions on the right, the trash for a capture not worth keeping.
     private var topBand: some View {
         ZStack {
-            BrandMark(width: 40, tint: Color(white: 0.92))
+            BrandMark(height: 22, tint: Color(white: 0.92))
             HStack {
                 Spacer()
                 actionCluster

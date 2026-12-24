@@ -44,7 +44,7 @@ struct ShelfView: View {
         .background(
             ZStack {
                 HUDBackdrop(cornerRadius: 18)
-                if brandWatermark { brandWatermarkLayer }
+                if brandWatermark, !shelf.items.isEmpty { brandWatermarkLayer }
             }
         )
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -68,10 +68,10 @@ struct ShelfView: View {
         shelf.dropTargeted
     }
 
-    /// The official mark, large and faint in the corner: unmistakably ours,
-    /// never loud enough to fight the tiles.
+    /// Tosh's face, large and faint in the corner: unmistakably ours, never
+    /// loud enough to fight the tiles.
     private var brandWatermarkLayer: some View {
-        BrandMark(width: 128, tint: colorScheme == .light ? Color.black : Color.white)
+        BrandMark(height: 96, tint: colorScheme == .light ? Color.black : Color.white)
             .opacity(colorScheme == .light ? 0.05 : 0.08)
             .rotationEffect(.degrees(-8))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -246,9 +246,7 @@ struct ShelfView: View {
             .frame(height: Self.tileAreaHeight)
             .overlay(
                 VStack(spacing: 8) {
-                    Image(systemName: "arrow.down.to.line")
-                        .font(.system(size: 21))
-                        .foregroundStyle(.secondary)
+                    MascotFace(height: 60)
                     Text(l10n.s.shelfEmpty)
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)

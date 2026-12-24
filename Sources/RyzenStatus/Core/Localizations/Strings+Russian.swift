@@ -700,7 +700,7 @@ extension Strings {
         obStatusRecheck: "Проверить снова",
         obStepDoneTitle: "Всё готово!",
         obStepDoneBody: "RyzenStatus уже заботится о вашем Mac.",
-        obDoneHint: "Ищите чёрную дыру в строке меню, в правом верхнем углу экрана.",
+        obDoneHint: "Ищите капибару в строке меню, в правом верхнем углу экрана.",
         obWhatsNewTitle: "Что нового в этой версии",
         obWhatsNewFallback: "В это обновление вошли последние исправления и улучшения.",
         obLanguageUpdateTitle: "Теперь и на вашем языке",

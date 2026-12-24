@@ -87,7 +87,7 @@ private struct ShelfPill: View {
                 .foregroundStyle(.green)
                 .transition(.scale.combined(with: .opacity))
         } else {
-            BrandMark(width: 15, tint: colorScheme == .light ? Color(white: 0.16) : .white)
+            BrandMark(height: 14, tint: colorScheme == .light ? Color(white: 0.16) : .white)
                 .opacity(0.85)
         }
     }
@@ -111,7 +111,7 @@ private struct ShelfTopCenterBadge: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.green)
             } else {
-                BrandMark(width: 18, tint: foreground)
+                BrandMark(height: 16, tint: foreground)
             }
             Text(l10n.s.shelfTitle)
                 .font(.system(.callout, weight: .medium))
