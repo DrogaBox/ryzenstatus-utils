@@ -27,10 +27,23 @@ enum SpaceHopSupport {
     /// An accepted Accessibility raise gets a chance to travel directly to the
     /// target Space. Arrival still has to be verified; success is only an
     /// acknowledgement of the request.
+    /// Safari accepts the raise of a full-screen video and never travels, so
+    /// waiting for it only shows the window it left on the desktop.
     static func firstStage(appHasWindowOnVisibleSpace: Bool,
-                           directRaiseSucceeded: Bool = false) -> FirstStage {
-        if directRaiseSucceeded { return .waitForActivationTravel }
+                           directRaiseSucceeded: Bool = false,
+                           isFullscreenVideo: Bool = false) -> FirstStage {
+        if directRaiseSucceeded, !isFullscreenVideo { return .waitForActivationTravel }
         return appHasWindowOnVisibleSpace ? .moveASpace : .waitForActivationTravel
+    }
+
+    enum LeftoverTravel: Equatable { case stillSliding, hidesTarget, harmless }
+
+    /// Where a slide left over from a replaced switch stands. Until it lands
+    /// the window server reports the Spaces it began with.
+    static func leftoverTravel(visibleBefore: Set<UInt64>, visibleNow: Set<UInt64>,
+                               targetIsHidden: () -> Bool) -> LeftoverTravel {
+        if visibleNow == visibleBefore { return .stillSliding }
+        return targetIsHidden() ? .hidesTarget : .harmless
     }
 
     /// Whether the user went to a third app while the hop was still looking

@@ -1930,6 +1930,11 @@ enum SwitcherSupport {
             if currentSpaceOnly, item.isOnHiddenSpace,
                let here = items[index...].firstIndex(where: { $0.pid == item.pid && !$0.isOnHiddenSpace }) {
                 representativeIndex = here
+            } else if !currentSpaceOnly,
+                      let video = items[index...].firstIndex(where: {
+                          $0.pid == item.pid && $0.isFullscreenVideo && $0.isOnHiddenSpace
+                      }) {
+                representativeIndex = video
             }
             groups.append(SwitcherAppGroup(pid: item.pid,
                                            appName: item.appName,
