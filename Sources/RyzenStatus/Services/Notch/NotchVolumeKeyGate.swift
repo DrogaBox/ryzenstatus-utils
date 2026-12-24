@@ -24,6 +24,10 @@ struct NotchVolumeKeyGate {
             if released { held[keyCode] = nil }
             guard original == outputLifetime else { return .cancelFeedback }
             if released { return .consume }
+        } else {
+            // The release of an earlier press can be lost, and a new press must
+            // not be swallowed on its account.
+            held[keyCode] = nil
         }
         guard enabled, (isRepeat || acceptsNewPress), !commandOrControl, !option || shift,
               key == .mute ? hasMute : hasVolume else { return held[keyCode] == nil ? .passThrough : .consume }

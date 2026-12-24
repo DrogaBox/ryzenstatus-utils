@@ -37,6 +37,12 @@ enum VolumeKeyOwnerTests {
                         && key(up, down, repeats: true, on: speakers) == .passThrough,
                      "a press that began with macOS stays there")
 
+        // A press whose release never arrived, then an output the app leaves to macOS.
+        _ = key(up, down, on: speakers)
+        suite.expect(key(up, down, on: headphones, volume: false) == .passThrough
+                        && key(up, released, on: headphones, volume: false) == .passThrough,
+                     "a lost release does not swallow the next press")
+
         // A key that macOS answers, with its own indicator.
         let press = NotchNativeVolumeKey(lifetime: speakers, generation: 4, pressedAt: 100)
         suite.expect([100, 100.02, 100.4, 100.99].allSatisfy { press.moved(lifetime: speakers, generation: 4, at: $0) },
