@@ -104,7 +104,8 @@ enum MetricDetailKind: String, Equatable, Identifiable {
 extension MenuBarMetric {
     var detailKind: MetricDetailKind {
         switch self {
-        case .cpu, .cpuTemperature, .cpuPower, .cpuFrequency, .cpuTempPower:
+        case .cpu, .cpuTemperature, .cpuPower, .cpuFrequency, .cpuTempPower,
+             .boardPump, .boardVRM, .boardChipset:
             return .cpu
         case .gpu, .gpuTemperature, .gpuPower, .gpuTempPower:
             return .gpu

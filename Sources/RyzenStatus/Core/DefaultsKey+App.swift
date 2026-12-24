@@ -936,6 +936,10 @@ extension DefaultsKey {
     // Keep the existing storage key so moving the row preserves its visibility choice.
     static let panelToggleMicMute = "panelUtilityMicMute"
     static let menuBarConnectedDevices = "menuBarConnectedDevices"
+    // Readings of the motherboard's own controller (kext 3.48.0+)
+    static let menuBarBoardPump = "menuBarBoardPump"
+    static let menuBarBoardVRM = "menuBarBoardVRM"
+    static let menuBarBoardChipset = "menuBarBoardChipset"
     static let menuBarIconSymbol = "menuBarIconSymbol" // system symbol name drawn instead of the glyph; empty keeps the glyph
     static let monitorGraphScale = "monitorGraphScale"
     static let monitorSysCPUCores = "monitorSysCPUCores"

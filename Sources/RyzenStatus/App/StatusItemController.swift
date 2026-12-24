@@ -34,6 +34,9 @@ final class StatusItemController {
     /// Whether the pinned Connected Devices metric holds a watch on the
     /// device list, so it is read only while the menu bar shows it.
     private var watchesConnectedDevices = false
+    /// Redraws on a new reading of the board's controller; only while one of
+    /// its readings is pinned.
+    private var boardControllerFeed: AnyCancellable?
     private var titleTimer: Timer?
     private var defaultsObserver: NSObjectProtocol?
     /// Last combination applied by updateIconAppearance, so refresh ticks
@@ -454,6 +457,7 @@ final class StatusItemController {
         for item in metricStatusItems.values {
             item.isVisible = !hidden
         }
+        refresh()
     }
 
     /// Whether Dynamic Island takes the glyph's place (user request). The
@@ -489,6 +493,20 @@ final class StatusItemController {
         }
     }
 
+    /// The kext is asked for the board's readings only while one is pinned and
+    /// the menu bar shows it.
+    private func syncBoardControllerWatch(_ sensors: [BoardControllerSensor.Kind]) {
+        BoardControllerService.shared.setWatching(.menuBar, !sensors.isEmpty)
+        guard sensors.isEmpty == (boardControllerFeed != nil) else { return }
+        boardControllerFeed = sensors.isEmpty ? nil : BoardControllerService.shared.$reading
+            // The CPU current changes at each reading and is not drawn here.
+            .map { reading in MenuBarMetric.allCases.compactMap(\.boardSensor).map { reading?.value(of: $0) } }
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refresh() }
+    }
+
     func refresh() {
         guard !isRefreshing else {
             refreshRequestedWhileRunning = true
@@ -514,6 +532,8 @@ final class StatusItemController {
         let metrics = MenuBarMetric.enabled(in: defaults)
         let separateMetrics = defaults.bool(forKey: DefaultsKey.menuBarSeparateMetrics)
         syncConnectedDevicesWatch(metrics.contains(.connectedDevices))
+        let barHidden = forceHidden || defaults.bool(forKey: DefaultsKey.hideMenuBarItem)
+        syncBoardControllerWatch(barHidden ? [] : metrics.compactMap(\.boardSensor))
 
         // Compose the title from the keep-awake countdown (when shown) followed by
         // the pinned live metrics. Built attributed so the memory pressure dot can
@@ -772,7 +792,7 @@ final class StatusItemController {
             case .cpuPower, .cpuFrequency, .cpuTempPower,
                  .gpuPower, .gpuTempPower,
                  .memory, .network, .diskUsage, .diskActivity, .batteryTime, .peripheralBattery, .power,
-                 .connectedDevices:
+                 .connectedDevices, .boardPump, .boardVRM, .boardChipset:
                 // Co-family metrics (power, frequency, temp+power)
                 // must be emitted as their own individual MetricStatusGroup rather
                 // than being silently swallowed by the component pairing logic.

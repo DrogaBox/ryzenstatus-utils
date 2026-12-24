@@ -217,6 +217,7 @@ enum Defaults {
         "memory",
         "battery", "batteryTime", "batteryTemperature", "peripheralBattery",
         "network", "diskUsage", "diskActivity", "connectedDevices", "power",
+        "boardPump", "boardVRM", "boardChipset",
     ]
     static let allowedMenuBarMemoryStyles = ["dot", "percent", "both"]
     static let allowedMonitorMemoryMetrics = ["used", "app"]
@@ -1136,6 +1137,9 @@ enum Defaults {
         DefaultsKey.panelControlMouseButtonShortcuts: true,
         DefaultsKey.panelToggleKeyboardLight: true,
         DefaultsKey.menuBarConnectedDevices: false,
+        DefaultsKey.menuBarBoardPump: false,
+        DefaultsKey.menuBarBoardVRM: false,
+        DefaultsKey.menuBarBoardChipset: false,
         DefaultsKey.menuBarIconSymbol: "",
         DefaultsKey.windowLayoutWindowGap: 0,
         DefaultsKey.windowLayoutScreenGap: 0,

@@ -1986,6 +1986,28 @@ actor ProcessorModel {
             inputs: (0..<count).map { SuperIOVoltageInput(index: $0, raw: raw[$0], pin: pins[$0]) })
     }
 
+    // MARK: - Board controller (kext 3.48.0+)
+
+    /// The sensors of the board's embedded controller (selector 108). The
+    /// kext answers at once with what its last pass left and goes on reading
+    /// for ten seconds, so this never waits for the controller. A board that
+    /// is not in the kext's list answers that there is no such device.
+    nonisolated func getBoardController() -> BoardControllerAnswer {
+        let kextVersion = identityCache.kextVersion
+        guard !isTerminating, !kextVersion.isEmpty else { return .unavailable }
+        guard kextVersion.compare("3.48.0", options: .numeric) != .orderedAscending else { return .absent }
+        var state: UInt64 = 0
+        var stateCount: UInt32 = 1
+        var bytes = [UInt8](repeating: 0, count: BoardControllerAnswer.recordSize * BoardControllerAnswer.maxSensors)
+        var size = bytes.count
+        let status = safeIOConnectCallMethod(AMDKextSelector.boardControllerRead.id, nil, 0, nil, 0,
+                                             &state, &stateCount, &bytes, &size)
+        // The app's own answer for a closed connection is the same code.
+        if status == kIOReturnNoDevice { return isConnected ? .absent : .unavailable }
+        guard status == KERN_SUCCESS else { return .unavailable }
+        return .parse(state: stateCount > 0 ? state : nil, bytes: Array(bytes.prefix(min(size, bytes.count))))
+    }
+
     // MARK: - SMC Fan Control
 
     /// Returns the kext's own status, so callers can say why a write failed.
