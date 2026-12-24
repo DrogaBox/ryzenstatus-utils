@@ -244,8 +244,17 @@ struct BrandBadge: View {
 
     private var side: CGFloat { size * 1024 / 824 }
 
+    /// NSApp.applicationIconImage carries a single 128 pixel picture, which
+    /// blurs on a Retina screen. The workspace's icon has every size, and its
+    /// own size decides which one is drawn.
+    private var icon: NSImage {
+        let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        icon.size = NSSize(width: side, height: side)
+        return icon
+    }
+
     var body: some View {
-        Image(nsImage: NSApp.applicationIconImage)
+        Image(nsImage: icon)
             .resizable()
             .interpolation(.high)
             .frame(width: side, height: side)
