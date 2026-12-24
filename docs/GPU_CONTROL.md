@@ -14,12 +14,14 @@ Some things hold for all of it:
 - Changes are closed until an administrator allows them (Allow GPU Changes), and they stay
   allowed only until the Mac restarts or you close them again. With Allow changes after restart too,
   asking for your password once lets remembered settings come back after a restart as well.
-- One program holds one change at a time. When `gpucontrol hold` from Terminal holds the card,
+- One program has the control at a time. When `gpucontrol hold` from Terminal holds the card,
   Settings › GPU control says it is RyzenStatus's own tool instead of "Another program has the control".
   The kext puts the card back to stock on its own when RyzenStatus quits or crashes, when it stops
   answering for 30 seconds, after every sleep, and on restart. Nothing is stored on the card.
-- The power limit and the OverDrive settings (fan, clocks, voltage) are never held at the
-  same time: while one is held, the other answers "busy".
+- Settings › GPU control holds either the power limit or the OverDrive settings (fan, clocks,
+  voltage), not both. Since GPUSensors 0.10.0 the kext can hold both for one program, and
+  `gpucontrol hold power 230 volt 1050 -- <command>` in Terminal does; before that the second
+  one always answered "busy".
 - Whatever raises a clock or the power limit, and the fan curve, are held under a watchdog
   that reads the hotspot temperature every second. At 95 °C, or when the readings stop for
   10 seconds, it puts stock back and closes changes until restart. While any setting is held,

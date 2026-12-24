@@ -1,10 +1,15 @@
 #!/bin/zsh
-# Builds the pure C++ NCT67XX chip/register/pin model in user space and runs
-# the table tests (no IOKit, no kernel headers, no hardware access).
+# User-space tests of the Super I/O drivers, no hardware access: the NCT67XX
+# register tables, and the drivers themselves against a model of the chip or of
+# the board controller.
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
-clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
-    nct_model_test.cpp -o "$OUT/nct_model_test"
+FLAGS=(-std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined)
+clang++ $FLAGS nct_model_test.cpp -o "$OUT/nct_model_test"
 "$OUT/nct_model_test"
+for t in fan_handover_test board_temperature_test asus_ec_test; do
+    clang++ $FLAGS -Wno-unused-parameter -Wno-unused-function -Istub $t.cpp -o "$OUT/$t"
+    "$OUT/$t"
+done

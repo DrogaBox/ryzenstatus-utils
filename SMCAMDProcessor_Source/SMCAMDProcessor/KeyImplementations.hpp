@@ -77,4 +77,12 @@ protected:
     SMC_RESULT readAccess() override;
 };
 
+// BoardTempValue: the motherboard temperature the Super I/O reads (sp78), from
+// the provider's cache; 0 while there is no reading.
+class BoardTempValue : public AMDSupportVsmcValue {
+    using AMDSupportVsmcValue::AMDSupportVsmcValue;
+protected:
+    SMC_RESULT readAccess() override;
+};
+
 #endif /* KeyImplementations_hpp */

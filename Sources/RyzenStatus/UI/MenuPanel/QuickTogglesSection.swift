@@ -22,10 +22,10 @@ struct QuickTogglesSection: View {
             }
             // Actions here activate other apps (the Finder restarting, System
             // Events, the Trash confirmation), which would dismiss the panel
-            // mid-flow; holding it open keeps a toggle-back one click away.
-            // The status icon and switching tabs still close as always.
-            .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
-            .onDisappear { PanelInteractionState.shared.viewKeepsPopoverOpen = false }
+            // mid-flow; staying open keeps a toggle-back one click away. A
+            // click away, the status icon and switching tabs close as always.
+            .onAppear { PanelInteractionState.shared.viewStartsOtherApps = true }
+            .onDisappear { PanelInteractionState.shared.viewStartsOtherApps = false }
         }
     }
 }

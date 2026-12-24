@@ -7,14 +7,7 @@
 
 #include "ISSuperIOIT86XXEFamily.hpp"
 
-namespace {
-// One hand-over of the chip for the lifetime of the object; nests.
-struct ChipAccess {
-    ISSuperIOIT86XXEFamily &chip;
-    explicit ChipAccess(ISSuperIOIT86XXEFamily &c) : chip(c) { chip.beginAccess(); }
-    ~ChipAccess() { chip.endAccess(); }
-};
-}
+using ChipAccess = ISSuperIOAccess;
 
 ISSuperIOIT86XXEFamily::ISSuperIOIT86XXEFamily(int psel, uint16_t addr, uint16_t chipIntel, uint16_t gpioAddr, bool allowUnlock,
                                                uint8_t ecConfig, uint8_t smbusBits, bool avcc3)
@@ -30,9 +23,9 @@ ISSuperIOIT86XXEFamily::ISSuperIOIT86XXEFamily(int psel, uint16_t addr, uint16_t
     {
         case CHIP_IT8665E:
             //
-            // Selected BEFORE the backup loop below, which reads the control-mode
-            // bytes through regPwmCtrl. Getting this order wrong would snapshot
-            // the wrong registers and then restore them on top of the real ones.
+            // Selected BEFORE anything reads the control-mode bytes through
+            // regPwmCtrl. Getting this order wrong would snapshot the wrong
+            // registers and then restore them on top of the real ones.
             //
             regFanRPM = kFAN_RPM_REGS_8665;
             regFanRPMExt = kFAN_RPM_EXT_REGS_8665;
@@ -54,12 +47,9 @@ ISSuperIOIT86XXEFamily::ISSuperIOIT86XXEFamily(int psel, uint16_t addr, uint16_t
         writeByte(0x0c, static_cast<uint8_t>(readByte(0x0c) | 0x3f));
     }
 
-    // backup default ctrl mode
+    // What the firmware runs each fan with; read again when a fan is taken.
     for (int i = 0; i < activeFansOnSystem; i++)
-    {
-        fanDefaultControlMode[i] = readByte(regPwmCtrl[i]);
-        fanDefaultExtControlMode[i] = readByte(kFAN_PWM_CTRL_EXT_REGS[i]);
-    }
+        readFirmwareFanState(i);
 
     // Analog inputs. ADC step: 10.9 mV on the IT8665E, 12 mV on the others
     // (Linux it87 FEAT_10_9MV_ADC / FEAT_12MV_ADC, adc_lsb()).
@@ -80,6 +70,26 @@ ISSuperIOIT86XXEFamily::ISSuperIOIT86XXEFamily(int psel, uint16_t addr, uint16_t
         }
         IOLog("IT%04XE voltages: AVCC3 %s, register 0x77 0x%02x\n", chipIntel,
               (is8665 || avcc3) ? "on" : "off", temp456);
+
+        // Temperature inputs, as Linux it87 finds them. Six on the IT8665E,
+        // each with a source; ASUS gives several the same sensor, which is
+        // listed once. On the others 4-6 share pins with voltages (register
+        // 0x77). The boards agree on the first ones: 1 CPU and 2 motherboard
+        // on ASUS (IT8665E), 1 system and 3 CPU on Gigabyte (the others).
+        uint16_t sourcesSeen = 0;
+        for (int i = 0; i < kTEMPERATURE_INPUTS; i++) {
+            if (is8665) {
+                const uint8_t pair = readReg(static_cast<uint16_t>(kTEMP_SRC1_REG + i / 2));
+                const uint8_t source = static_cast<uint8_t>((pair >> (4 * (i % 2))) & 0x0f);
+                if (sourcesSeen & (1u << source)) continue;
+                sourcesSeen = static_cast<uint16_t>(sourcesSeen | (1u << source));
+            } else if (i >= 3 && ((temp456 >> (2 * (i - 3))) & 0x03) < 0x02) {
+                continue;
+            }
+            const int cpu = is8665 ? 0 : 2, board = is8665 ? 1 : 0;
+            addTemperature(static_cast<uint16_t>(kTEMP1_REG + i), kTEMPERATURE_NAMES[i],
+                           i == cpu ? kTEMP_CPU : i == board ? kTEMP_BOARD : kTEMP_OTHER);
+        }
     }
 
     if (allowUnlock && chipIntel == CHIP_IT8665E) {
@@ -398,11 +408,30 @@ void ISSuperIOIT86XXEFamily::updateFanControl()
     }
 }
 
+// The registers a fan is given back with. A chip that does not answer reads
+// 0xFF everywhere; the last good reading is kept then.
+void ISSuperIOIT86XXEFamily::readFirmwareFanState(int fan)
+{
+    const uint8_t mode = readByte(regPwmCtrl[fan]);
+    const uint8_t duty = readByte(kFAN_PWM_CTRL_EXT_REGS[fan]);
+    const uint8_t main = readByte(kFAN_MAIN_CTRL_REG);
+    if (mode == 0xFF && duty == 0xFF && main == 0xFF)
+        return;
+    fanDefaultControlMode[fan] = mode;
+    fanDefaultExtControlMode[fan] = duty;
+    if (fan < 3) {
+        fanDefaultMainCtrl = static_cast<uint8_t>((fanDefaultMainCtrl & ~(1 << fan)) | (main & (1 << fan)));
+    }
+}
+
 void ISSuperIOIT86XXEFamily::overrideFanControl(int fan, uint8_t thr)
 {
     if (fan < 0 || fan >= activeFansOnSystem)
         return;
     ChipAccess access(*this);
+    if (!isFanHeld(fan))
+        readFirmwareFanState(fan);
+    noteFanTaken(fan, thr);
     // Channels 0-2 only, as LibreHardwareMonitor does. Channels 3-5 have no
     // such bit: the old code set bits 0-2 of register 0x14 for them, which
     // belong to channels 0-2 on the chips that use that register at all and
@@ -431,16 +460,19 @@ void ISSuperIOIT86XXEFamily::resume()
 
 void ISSuperIOIT86XXEFamily::setDefaultFanControl(int fan)
 {
-    if (fan < 0 || fan >= activeFansOnSystem)
+    if (!isFanHeld(fan) || fan >= activeFansOnSystem)
         return;
     ChipAccess access(*this);
-    // Clear override bit (restore BIOS automatic control). Channels 0-2
-    // only; see overrideFanControl().
+    // The main control bit as the firmware had it, set or clear. Channels 0-2
+    // only; see overrideFanControl(). It used to be cleared always, which
+    // left a header the BIOS runs with the bit set in another mode.
     if (fan < 3) {
-        writeByte(kFAN_MAIN_CTRL_REG, static_cast<uint8_t>(readByte(kFAN_MAIN_CTRL_REG) & ~(1 << fan)));
+        writeByte(kFAN_MAIN_CTRL_REG, static_cast<uint8_t>((readByte(kFAN_MAIN_CTRL_REG) & ~(1 << fan))
+                                                           | (fanDefaultMainCtrl & (1 << fan))));
     }
     writeByte(regPwmCtrl[fan], fanDefaultControlMode[fan]);
     writeByte(kFAN_PWM_CTRL_EXT_REGS[fan], fanDefaultExtControlMode[fan]);
+    noteFanGivenBack(fan);
 }
 
 uint8_t ISSuperIOIT86XXEFamily::enterBank0()
@@ -467,5 +499,14 @@ void ISSuperIOIT86XXEFamily::updateVoltages()
         if (voltageFlags[i] & kVOLTAGE_PRESENT)
             storeVoltage(i, readByte(kVOLTAGE_REGS[i]));
     }
+    leaveBank0(bank);
+}
+
+void ISSuperIOIT86XXEFamily::updateTemperatures()
+{
+    ChipAccess access(*this);
+    const uint8_t bank = enterBank0();
+    for (int i = 0; i < temperatureCount; i++)
+        storeTemperature(i, readByte(temperatureRegs[i]));
     leaveBank0(bank);
 }

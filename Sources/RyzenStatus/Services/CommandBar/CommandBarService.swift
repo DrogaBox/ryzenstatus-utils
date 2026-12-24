@@ -43,6 +43,13 @@ final class CommandBarService: ObservableObject {
             }
         }
 
+        /// A Return still held from the press that opened a question must not
+        /// answer it: Restart and Shut Down close every app.
+        func ignoresRepeatedReturn(_ keyCode: Int, isRepeat: Bool) -> Bool {
+            guard isRepeat, keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter else { return false }
+            if case .confirm = self { return true }
+            return isUninstallFlow
+        }
     }
 
     /// One line in the actions list.
@@ -336,6 +343,7 @@ final class CommandBarService: ObservableObject {
             normalizedByID = [:]
             entriesByStableKey = [:]
             cachedApps = []
+            ApplicationWalks.commandBar.forget()
             uninstallableAppIDs = []
             pendingAppShortcut.cancel()
             windowsLoadedAt = nil
@@ -437,6 +445,12 @@ final class CommandBarService: ObservableObject {
         // uninstaller, the way hide() once skipped the same exit. Leaving the
         // review first is the one cleanup every opening owes it.
         exitUninstallReviewIfNeeded()
+        // First, so that what was copied a moment ago is in the list the bar
+        // is about to draw. The history loads its file when it is first
+        // asked for, so while the feature is off nobody asks.
+        if isEnabled(.clipboard), AppFeature.clipboardHistory.isAvailable {
+            ClipboardHistoryService.shared.readPendingCopy()
+        }
         let panel = ensurePanel()
         // The window that shows the bar takes the keyboard before anything is
         // prepared, so keys typed right after the shortcut wait in this app
@@ -1613,9 +1627,7 @@ final class CommandBarService: ObservableObject {
                     let content = CommandBarService.uniqued(categoryContent(category, bar: bar))
                     let byID = Dictionary(content.map { ($0.id, $0) },
                                           uniquingKeysWith: { first, _ in first })
-                    let usage = CommandBarUsage.decode(
-                        UserDefaults.standard.string(forKey: DefaultsKey.commandBarUsage))
-                    let durableUsage = usage.filter { byID[$0.key]?.countsUsage == true }
+                    let durableUsage = usageCache.filter { byID[$0.key]?.countsUsage == true }
                     rows = CommandBarUsage.categoryIDs(usage: durableUsage,
                                                        available: content.map(\.id))
                         .compactMap { byID[$0] }
@@ -3131,12 +3143,14 @@ final class CommandBarService: ObservableObject {
                 NSSound.beep()
                 return
             }
+            // The key that is ⌘V on the current keyboard, not its QWERTY spot.
+            let paste = GlobalShortcut.pasteKeyCode
             guard let source = CGEventSource(stateID: .hidSystemState),
                   let keyDown = CGEvent(keyboardEventSource: source,
-                                        virtualKey: CGKeyCode(kVK_ANSI_V),
+                                        virtualKey: paste,
                                         keyDown: true),
                   let keyUp = CGEvent(keyboardEventSource: source,
-                                      virtualKey: CGKeyCode(kVK_ANSI_V),
+                                      virtualKey: paste,
                                       keyDown: false)
             else { return }
             keyDown.flags = .maskCommand
@@ -3168,7 +3182,8 @@ final class CommandBarService: ObservableObject {
             let apps = SpotlightNames.enriching(InstalledApps.installedApplications(
                 includeSystemApplications: true,
                 includeBundledApplications: true,
-                spotlightPaths: Self.spotlightApplicationPaths()))
+                spotlightPaths: Self.spotlightApplicationPaths(maximumAge: 60),
+                walks: .commandBar))
             // The uninstall browse offers only what the uninstaller will
             // take, and its check reads the disk for every app. The rule is
             // the same one the pickers run: `selection(for:)` is the gate.
@@ -3245,14 +3260,22 @@ final class CommandBarService: ObservableObject {
     /// Apps Spotlight finds in the home folder, which the bar lists beside the
     /// application folders. The uninstaller asks for the same paths, so a copy
     /// the bar still lists keeps its shortcut.
-    static func spotlightApplicationPaths() -> [String] {
-        let result = Shell.run(
-            "/usr/bin/mdfind",
-            ["-onlyin", NSHomeDirectory(),
-             "kMDItemContentType == 'com.apple.application-bundle'"])
-        guard result.status == 0 else { return [] }
-        return result.output.split(separator: "\n").map(String.init)
+    ///
+    /// Each question starts a process that takes about 0.2 s, so the bar takes
+    /// an answer up to `maximumAge` seconds old. Whoever lists the paths drops
+    /// the ones no longer on disk. The uninstaller always asks again.
+    static func spotlightApplicationPaths(maximumAge: TimeInterval = 0) -> [String] {
+        spotlightPaths.paths(now: ProcessInfo.processInfo.systemUptime, maximumAge: maximumAge) {
+            let result = Shell.run(
+                "/usr/bin/mdfind",
+                ["-onlyin", NSHomeDirectory(),
+                 "kMDItemContentType == 'com.apple.application-bundle'"])
+            guard result.status == 0 else { return nil }
+            return result.output.split(separator: "\n").map(String.init)
+        }
     }
+
+    private static let spotlightPaths = CommandBarSpotlightPaths()
 
     /// Open windows, listed away from the main thread because the walk asks
     /// Accessibility. Titles only exist with Screen Recording granted, so
@@ -3777,15 +3800,12 @@ final class CommandBarService: ObservableObject {
                     return nil
                 }
             }
+            if self.mode.ignoresRepeatedReturn(Int(event.keyCode), isRepeat: event.isARepeat) {
+                return nil
+            }
             // In a checklist, native controls own Tab, Space and arrows.
-            // Only Return in the search field means the flow's primary action,
-            // and only a fresh press: a Return still held from the app list
-            // must not confirm the review the moment its scan finishes.
+            // Only Return in the search field means the flow's primary action.
             if self.mode.isUninstallFlow {
-                if event.isARepeat,
-                   Int(event.keyCode) == kVK_Return || Int(event.keyCode) == kVK_ANSI_KeypadEnter {
-                    return nil
-                }
                 return self.handleUninstallKey(Int(event.keyCode),
                                                searchFieldFocused: panel.firstResponder is NSTextView)
                     ? nil : event

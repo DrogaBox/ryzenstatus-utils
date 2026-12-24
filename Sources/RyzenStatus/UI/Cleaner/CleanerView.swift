@@ -4,6 +4,24 @@
 import SwiftUI
 import UserNotifications
 
+/// The checkbox of a group of finds: checked with every find selected, empty
+/// with none, mixed with part of them. A group can hold selected finds past
+/// the rows it draws, and an empty box would hide them.
+enum CleanerGroupMark {
+    /// The system toggle draws two sources that disagree as mixed: the first
+    /// is the whole group, the second only tells part from none. A click on
+    /// the mixed mark selects the whole group.
+    static func sources(included: @escaping () -> [Bool],
+                        select: @escaping (Bool) -> Void) -> [Binding<Bool>] {
+        let some = { included().contains(true) }
+        let every = { some() && !included().contains(false) }
+        return [
+            Binding(get: every, set: { select($0 || (some() && !every())) }),
+            Binding(get: some, set: { _ in }),
+        ]
+    }
+}
+
 /// The junk cleaner, built for one glance: a safe section that is fully
 /// selected and ready for a single click, and an optional section that
 /// starts unchecked and collapsed for whoever wants to dig. Every group has
@@ -36,12 +54,28 @@ struct CleanerView: View {
     /// The panel hosted card starts folded; the Settings page shows it open.
     @State private var scheduleExpanded = false
     @State private var whatsAppExpanded = false
+    /// The groups open in the results, and how many pages of rows past the
+    /// first each one was asked for. A new scan starts folded again.
+    @State private var expandedGroups: Set<DisplayGroup> = []
+    @State private var extraRowPages: [DisplayGroup: Int] = [:]
     /// Tightens paddings for the panel and launcher.
     var compact = false
+    /// The panel this page is in, for the scan it starts.
+    var scanHost: UUID?
+    @State private var viewerID = UUID()
 
     var body: some View {
         content
             .frame(maxWidth: .infinity)
+            .onChange(of: cleaner.phase) { _, _ in
+                expandedGroups = []
+                extraRowPages = [:]
+            }
+            // A closed panel or window keeps its page, so the window tells.
+            .background(WindowVisibilityReader(includeCovered: true) {
+                cleaner.viewers.update(viewerID, visible: $0)
+            })
+            .onDisappear { cleaner.viewers.update(viewerID, visible: false) }
     }
 
     @ViewBuilder
@@ -103,14 +137,14 @@ struct CleanerView: View {
     /// judgment calls under optional, unchecked and collapsed.
     private enum DisplayGroup: Int, CaseIterable, Identifiable {
         case loginItems, safeCaches, logs, developer
-        case leftovers, otherCaches, deviceBackups, screenshots, trash
+        case leftovers, otherCaches, optionalDeveloper, deviceBackups, screenshots, trash
 
         var id: Int { rawValue }
 
         var isSafe: Bool {
             switch self {
             case .loginItems, .safeCaches, .logs, .developer: return true
-            case .leftovers, .otherCaches, .deviceBackups, .screenshots, .trash: return false
+            case .leftovers, .otherCaches, .optionalDeveloper, .deviceBackups, .screenshots, .trash: return false
             }
         }
 
@@ -119,7 +153,7 @@ struct CleanerView: View {
             case .loginItems: return [.loginItems]
             case .safeCaches, .otherCaches: return [.caches]
             case .logs: return [.logs]
-            case .developer: return [.developer]
+            case .developer, .optionalDeveloper: return [.developer]
             case .leftovers: return [.leftovers]
             case .deviceBackups: return [.deviceBackups]
             case .screenshots: return [.screenshots]
@@ -132,7 +166,7 @@ struct CleanerView: View {
             case .loginItems: return "power"
             case .safeCaches: return "archivebox"
             case .logs: return "doc.text"
-            case .developer: return "hammer"
+            case .developer, .optionalDeveloper: return "hammer"
             case .leftovers: return "puzzlepiece"
             case .otherCaches: return "internaldrive"
             case .deviceBackups: return "iphone"
@@ -146,6 +180,8 @@ struct CleanerView: View {
         switch group {
         case .safeCaches: return cleaner.items.filter { $0.category == .caches && $0.recommended }
         case .otherCaches: return cleaner.items.filter { $0.category == .caches && !$0.recommended }
+        case .developer, .optionalDeveloper:
+            return cleaner.items.filter { $0.category == .developer && $0.recommended == group.isSafe }
         default: return cleaner.items.filter { group.categories.contains($0.category) }
         }
     }
@@ -155,7 +191,7 @@ struct CleanerView: View {
         case .loginItems: return l10n.s.cleanerCatLoginItems
         case .safeCaches: return l10n.s.cleanerCatCaches
         case .logs: return l10n.s.cleanerCatLogs
-        case .developer: return l10n.s.cleanerCatDeveloper
+        case .developer, .optionalDeveloper: return l10n.s.cleanerCatDeveloper
         case .leftovers: return l10n.s.cleanerCatLeftovers
         case .otherCaches: return l10n.s.cleanerCatOtherCaches
         case .deviceBackups: return l10n.s.cleanerCatDeviceBackups
@@ -170,6 +206,7 @@ struct CleanerView: View {
         case .safeCaches: return l10n.s.cleanerCachesCaption
         case .logs: return l10n.s.cleanerLogsCaption
         case .developer: return l10n.s.cleanerDeveloperCaption
+        case .optionalDeveloper: return items(for: group).map(\.name).joined(separator: ", ")
         case .leftovers: return l10n.s.cleanerLeftoversCaption
         case .otherCaches: return l10n.s.cleanerOtherCachesCaption
         case .deviceBackups: return l10n.s.cleanerDeviceBackupsCaption
@@ -194,7 +231,7 @@ struct CleanerView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 380)
-            Button(l10n.s.cleanerScan) { cleaner.scan(attended: true) }
+            Button(l10n.s.cleanerScan) { cleaner.scan(attended: true, host: scanHost) }
                 .controlSize(.large)
                 .buttonStyle(.borderedProminent)
             scheduleCard
@@ -780,9 +817,16 @@ struct CleanerView: View {
         }
     }
 
+    /// An open group draws its finds a page at a time, largest first. The
+    /// panels size themselves to their whole content, so every row drawn is a
+    /// live view that is measured again on each update, and the thousands of
+    /// leftovers of an old Mac froze the app. The group's checkbox and size
+    /// still cover every find, drawn or not.
     private func groupRow(_ group: DisplayGroup) -> some View {
         let group_items = items(for: group)
-        return HeaderDisclosureGroup {
+        let shown = group_items.prefix(
+            CleanerPolicy.resultRowLimit(extraPages: extraRowPages[group, default: 0]))
+        return HeaderDisclosureGroup(isExpanded: expansionBinding(group)) {
             if group == .leftovers {
                 Text(l10n.s.cleanerLeftoversNote)
                     .font(.caption2)
@@ -793,10 +837,27 @@ struct CleanerView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            ForEach(group_items) { item in itemRow(item) }
+            ForEach(shown) { item in itemRow(item) }
+            if shown.count < group_items.count {
+                Button { extraRowPages[group, default: 0] += 1 } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(String(format: l10n.s.uninstallerFailedMoreFormat,
+                                    group_items.count - shown.count))
+                            .font(.system(size: 11))
+                    }
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.leading, 8)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         } label: {
             HStack(spacing: 10) {
-                Toggle("", isOn: groupBinding(group)).labelsHidden().toggleStyle(.checkbox)
+                Toggle("", sources: groupMarks(group), isOn: \.self)
+                    .labelsHidden().toggleStyle(.checkbox)
                 Image(systemName: group.icon)
                     .font(.system(size: 14))
                     .foregroundStyle(.secondary)
@@ -813,6 +874,21 @@ struct CleanerView: View {
             }
             .padding(.vertical, 3)
         }
+    }
+
+    /// Folding a group also forgets its extra pages, so it opens light again.
+    private func expansionBinding(_ group: DisplayGroup) -> Binding<Bool> {
+        Binding(
+            get: { expandedGroups.contains(group) },
+            set: { expanded in
+                if expanded {
+                    expandedGroups.insert(group)
+                } else {
+                    expandedGroups.remove(group)
+                    extraRowPages[group] = nil
+                }
+            }
+        )
     }
 
     private func itemRow(_ item: JunkCleaner.Item) -> some View {
@@ -896,18 +972,10 @@ struct CleanerView: View {
         )
     }
 
-    private func groupBinding(_ group: DisplayGroup) -> Binding<Bool> {
-        Binding(
-            get: {
-                let group_items = items(for: group)
-                return !group_items.isEmpty && group_items.allSatisfy(\.include)
-            },
-            set: { include in
-                for item in items(for: group) {
-                    cleaner.setInclude(include, for: item.id)
-                }
-            }
-        )
+    private func groupMarks(_ group: DisplayGroup) -> [Binding<Bool>] {
+        CleanerGroupMark.sources(included: { items(for: group).map(\.include) }) { include in
+            cleaner.setInclude(include, forItems: Set(items(for: group).map(\.id)))
+        }
     }
 
     private func prettyPath(_ url: URL) -> String {
@@ -924,6 +992,7 @@ struct CleanerView: View {
 /// shared header and close affordance of the other hosted utilities.
 struct PanelCleanerView: View {
     @ObservedObject private var l10n = L10n.shared
+    @State private var scanHost = UUID()
     var onClose: () -> Void
 
     var body: some View {
@@ -937,8 +1006,7 @@ struct PanelCleanerView: View {
                 Button {
                     // Closing means cancel: a scan left running would come
                     // back on the next open. Cleaning in progress is left alone.
-                    let cleaner = JunkCleaner.shared
-                    if cleaner.phase == .scanning { cleaner.reset() }
+                    JunkCleaner.shared.cancelScan(from: scanHost)
                     onClose()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -948,7 +1016,7 @@ struct PanelCleanerView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(l10n.s.menuClose)
             }
-            CleanerView(compact: true)
+            CleanerView(compact: true, scanHost: scanHost)
         }
         .padding(2)
         .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }

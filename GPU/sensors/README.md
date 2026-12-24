@@ -93,7 +93,7 @@ The properties of `DrogaBoxGPUSensors` are:
 | `Power` | the power watch (0.4.0): `watching the power limit, sleep and wake`, `watching in part: see PowerWatch`, `waiting for ...`, or `off...` with the reason |
 | `PowerWatch` | `BootW` (the limit the card booted with, as the framebuffer read it), `LastReadW` and `Reads` (it reads again after each wake), `Sent`, `LastSentW`, `LastSentSource`, `LastSentResult` (limits sent to the power firmware by anyone; result 0 = sent), `Sleeps`, `Wakes`; each only when its function is watched, `BootW` and `LastReadW` once read, `LastSent*` once `Sent` is above 0 |
 | `Write` | the power limit write path (0.5.0): `off until restart: see WriteState`, `read only: this card can only be read (see WriteState)` (0.8.0; the RX 6900 XT until 0.9.4; the RX 6800, RX 6900 XT XTXH, RX 6950 XT and Navi 23 since 0.9.5), `waiting for ...`, `closed: sudo gpucontrol arm opens it until restart`, or `armed: ...` (nothing held, a program holds a lower limit, a program holds a fan or clock change (see `OD8Write`), a program is setting a limit, going back, between sleep and wake) |
-| `WriteState` | `WriteOff` and `WriteOffText` (why writing is off, 0 and empty when it is not; 15 = `ReadOnlyCard` since 0.8.0), `Armed`, `Owned`, `HeldW` (the limit now: the start-up one when nothing is held), `Changes` and `Reverts` (confirmed since boot), `LastReply` (the last `set`'s answer, numbered as in `control_logic.hpp`) |
+| `WriteState` | `WriteOff` and `WriteOffText` (why writing is off, 0 and empty when it is not; 15 = `ReadOnlyCard` since 0.8.0), `Armed`, `Owned`, `HeldW` (the limit now: the start-up one when nothing is held), `Changes` and `Reverts` (confirmed since boot), `LastReply` (the last `set`'s answer, numbered as in `control_logic.hpp`), `NotBack` (0.10.0: 0, or what could not be confirmed back at its start-up value once writing went off: 1 the limit, 2 the OD8 state, 3 both) |
 | `PowerRangeState` | the card's power range (0.8.0): `from the card: start-up limit less its OD8 power percent`, `not known yet: waiting for a clean OD8 read`, `not known: ...` (the start-up limit is not read or not believable for that card's window, or the OD8 power entry is not as expected), `the card offers no lower power limit: only the start-up limit`, `waiting for the driver's library` or `off...` |
 | `PowerRange` | (0.8.0) `Known` (1 once the floor is known), `FloorW` and `MaxW` (the lowest and highest limit `set` takes, W; only when known; equal when the card offers nothing lower), `CeilW` (0.9.0: the highest limit `set`'s raise form takes; `MaxW` when the card offers nothing higher; 261 on the test card), `StepW` (10), `PercentMin` and `PercentMax` (the card's OD8 power percent, signed 32-bit like the OD8 settings: -6 and 9 on the test RX 6800 XT; once OD8 was read). Published on a read-only card too (its own floor, for reading only: nothing is taken there). See [The power limit](#the-power-limit-050) |
 | `OD8State` | OD8, read only (0.6.0): `read`, `read, but an entry is not as expected`, `not available: ...`, `no data: ...`, `not read: ...`, `stopped: ...`, `waiting ...` or `off: ...` |
@@ -177,7 +177,8 @@ What the kext lets a program do, and nothing else:
   the start-up limit. Asking for the start-up limit itself is the same as `release`.
   Never raise anything: there is no way to ask for more than the card started with.
 - One program at a time; another program's `set` hears "busy". At most one change every
-  2 s.
+  2 s. That program may hold a fan, clock or voltage change as well since 0.10.0
+  ([Both together](#both-together-0100)).
 - Only after `sudo gpucontrol arm` since the last restart (the caller must be root).
   `gpucontrol disarm` (0.8.0) closes it again without a restart. Any program may: closing
   can only make it safer, and only `arm` (root) opens it again. It is refused ("a change
@@ -241,8 +242,8 @@ work.
 How it checks: every limit sent to the power firmware passes through
 `smu_11_0_7_set_power_limit`, which the kext watches. A 0x6e counts as done only when that
 watcher saw, on the kext's own thread, exactly one send of those watts that the firmware
-took. If it did not, the kext sends the start-up limit once and turns writing off until
-restart. If 0x2a says the GPU is not up, nothing is sent and the program hears "GPU asleep or
+took. If it did not, the kext sends the start-up limit and turns writing off until
+restart; if that send is not confirmed either, it tries 3 more times, 500 ms apart. If 0x2a says the GPU is not up, nothing is sent and the program hears "GPU asleep or
 not ready"; if the driver could not send the 0x6e, the start-up limit goes back and the
 program hears "busy". Nothing is retried.
 
@@ -250,15 +251,18 @@ When the start-up limit goes back:
 
 | When | What the kext does |
 |---|---|
-| the program releases, or asks for the start-up limit | at once |
+| the program releases, or asks for the start-up limit | at once; with a fan, clock or voltage change held too, asking for the start-up limit gives back the limit only |
 | the program quits, crashes or is killed (its connection closes) | at once |
 | the program says nothing for 30 s (`hold` says "alive" every 5 s) | at 30 s |
 | `set` gets no answer in 5 s, or is interrupted | whatever that program held goes back |
 | the Mac sleeps | nothing is sent between sleep and wake; the program loses the hold |
 | the Mac wakes, and a change was held before the sleep | 2 s after the framebuffer has read the limit again (or after 10 + 2 s) |
 | a dark wake ends in another sleep before that | nothing; it waits for the next wake |
+| the driver starts its power management again | as for a sleep and a wake; if it did so with a new object the way back goes to that one, never to the old one, and writing is off until restart |
 | the GPU is busy or not up during a way back | tried 3 times, 500 ms apart; then writing is off until restart |
-| power-off, restart, or the GPU goes away | nothing more is sent |
+| a way back fails for good, or writing goes off for any other reason with something held | 3 more tries, 500 ms apart, once; `NotBack` in `WriteState` says what is still not confirmed |
+| power-off or restart | what is still held, or on its way back, gets 1 s at most to go back (0.10.0), then nothing more is sent; with nothing held there is no wait |
+| the GPU goes away | nothing more is sent |
 | restart | nothing is kept: the card starts with its own limit |
 
 `gpucontrol hold` releases when the command ends, on Ctrl-C, SIGTERM (passed on to the
@@ -278,6 +282,52 @@ look at any value they carry, so an absurd value still gets the real reason. The
 clock of `setOd8` is no longer cut at 5000 MHz on the wire (only what the 32-bit field
 cannot carry is malformed): its first check is the card's stock maximum. The numbers and
 answers are in `sensors/kext/control_logic.hpp` ("channel").
+
+### Both together (0.10.0)
+
+Until 0.9.6 a program that held a fan curve or an undervolt got "busy" for a power limit, and
+the other way round. Now it may hold both. The kext keeps one record of what is not at its
+start-up value, and there is one way back: whatever ends a hold (the list above) takes back
+all of it. Everything else stays as it was: the same limits for each, one program at a time,
+2 s between changes, the watchdog (a raised limit is watched next to an undervolt too). A
+program that holds one at a time, as every app before this does, sees no difference.
+
+The two go to the card through different calls and behave differently over a sleep. Seen on
+an RX 6800 XT:
+
+| | Power limit (0x6e) | Fan, clocks, voltage (0xa1) |
+|---|---|---|
+| after a sleep | gone: the driver writes its table again and sends the start-up limit | still on the card, though the driver keeps nothing for its replay |
+| what the kext does after the wake | sends the start-up limit all the same, which confirms it | sends the stock state |
+
+So a wake leaves half of what was held. The kext puts both at stock and the program asks
+again, as `gpucontrol hold` and the app do.
+
+The order of the way back never gives the card more power than it had with settings that are
+not stock: a limit above the start-up one, or one that could not be confirmed, goes back
+first; a limit below it goes back last. A part that is confirmed is struck from the record,
+so a sleep in the middle leaves only the rest for after the wake. If one part cannot be put
+back, the other one is all the same, writing goes off, what is left gets three more tries,
+and `NotBack` names it.
+
+The 0xa1 call writes the driver's whole table, the power percent included. Whether the power
+firmware then forgets a limit it got before is not known, so the kext sends a held limit
+again, and confirms it, after every such call. If the driver is too busy to take a new limit
+while a fan, clock or voltage change is held, nothing was sent: the program hears "busy" and
+keeps what it had.
+
+`gpucontrol hold power <W> [raise] fan ... -- <command>` asks for both: a lower limit first, a
+raised one last, 2 s apart because the kext takes one change every 2 s, and the command
+starts after the second. If the second one is refused, the first goes back and the command
+does not start. With an older kext it says that it cannot hold both and asks for nothing.
+
+`status` says the kext can do this with flag 4096. In the channel, `set` with the start-up
+watts gives back only the limit when both are held, and `setOd8` with the stock state only
+the other part.
+
+RyzenStatus still holds one of the two at a time. It also only sends values to the kext
+versions it was checked against, so an app from before 0.10.0 says the GPU package is out of
+date and leaves GPU control off with this one; the readings go on.
 
 ## OD8, read only (0.6.0)
 
@@ -325,6 +375,7 @@ sensors/build/gpucontrol check fan 30:20,40:36,44:52,46:68,48:100          # sen
 sensors/build/gpucontrol hold fan 30:20,40:36,44:52,46:68,48:100 -- gpubench 60
 sensors/build/gpucontrol hold zerorpm off -- sleep 30
 sensors/build/gpucontrol hold gfxmax 2300 -- gpubench 60
+sensors/build/gpucontrol hold power 230 volt 1050 -- gpubench 60           # both (0.10.0)
 ```
 
 What a program may hold, through the power limit's channel and owner rules, and nothing
@@ -369,8 +420,8 @@ recorded but never programmed (25G342, read 2026-11-25). The fan minimum speed a
 temperature are not offered by the driver while it offers the curve (feature 0; the driver
 skips them). A request
 that fails a check is refused with the reason, never clamped; `gpucontrol check` runs the
-same checks on the published OD8 and says what would be taken. OD8 and the power limit are
-never held together.
+same checks on the published OD8 and says what would be taken. One
+program may hold a power limit next to it ([Both together](#both-together-0100)).
 
 How it sends: on the kext's worker thread, each change reads 0x9f and 0xa0 fresh and checks
 that OD8 is still what it read at boot (the GFX pair may drift 25 MHz, as it does across a
@@ -456,6 +507,7 @@ One second: the watchdog looks once a second and takes a change only while the c
 | Power limit and OD8 at once (0.7.1) | With 230 W held, an OD8 change was refused ("busy") and the 230 W stayed; with zero RPM off held, a power limit was refused. Curve + zero RPM off + GFX max 2300 in one call: all three read back, all three taken back |
 | OD8 across a sleep (0.7.1) | Zero RPM off, and then the curve, held while the Mac slept. The curve was still on the card right after the wake (fan 1950 RPM); 2 s later the kext had put stock back by itself (1329, then 1201 RPM), `gpucontrol hold` asked again and the curve came back; stock again at the end. The GPU log lines at sleep are the same as with nothing held |
 | A long load at stock (2026-11-19) | gpubench --sustain 300 at the 240 W start-up limit, stock fan, read only: 232.5 W, no compute errors; hotspot 85 C after 80 s, 88 C after 2 minutes, 90-91 C after 5 and still rising about 0.7 C a minute; edge 62 C at most; stock fan 96-100 %. 220 of the 300 s at 85 C or more, which is why the watchdog's limit went from 85 to 95 C in 0.7.2 |
+| Both together (0.10.0) | `holdtest`, 10503 checks on the CPU: the kext's own `kern_control.cpp`, address and undefined-behaviour checks on, against a model of the card, its driver and a sleep, with a clock of its own. Every order of asking and giving back; a dead program, a second program, a sleep, a driver start, a power off and a lost GPU after every single step; every call refused, busy, ignored, answered wrong or without data, once or for good; 550 random runs with fixed seeds. The 0.9.6 code fails 4309 of the 8458 checks there were before the power off ones. With one kind at a time, 3000 random steps give the same answers, texts, numbers and calls as 0.9.6. At rest the kext's thread does not wake once in 24 h, and holding both wakes it as often as holding one. `tooltest`, 19 checks of `gpucontrol hold` against a pretend kext. Not run on a card |
 | The 0.9.0 decisions | `controltest`, 371 checks on the CPU (was 336): the GFX minimum against the card's real 0x9f (500 to 2800, never above the stock or the lowered maximum, the range from the entry, not a constant), the call it builds (the pair with the minimum, memory and fan entries untouched), the shapes never sent (minimum above the maximum, the pair split, a minimum of 0), its read-back (up to 25 MHz lower, never higher), the 14- and 13-scalar wire forms and every other count, the watchdog without a curve (only 95 C and no readings count). `curve-cases.jsonl` grew by 20 GFX minimum cases, the first 100 unchanged. Four mutations of the new rules each failed the tests. Then the GFX voltage and the raises, also 0.9.0: 432 checks (the voltage against the card's real 881-1075 mV entry, stock+1, min-1 and a step that is not 25 mV refused, the stock value in every call, an exact read-back; the GFX maximum up to 2800 only with the overclock flag and 2801 refused; the 261 W ceiling from the +9 % entry, 262 and 270 W refused, a +20 % table cut at +15; the 15- and 3-scalar wire forms); `curve-cases.jsonl` grew to 149 lines, the first 120 unchanged; four more mutations each failed the tests. Not booted |
 | The 0.8.0 decisions | `controltest`, 336 checks on the CPU (was 277): the floor from the card's real 0x9f (225 W at 240 W, 248 W at 264 W, Linux's integer division), no floor and every change refused when OD8 is not read, odd or its power entry is not as expected; disarm taken from any caller, administrator or not, refused while a change, its way back or an unconfirmed state is there, and closed afterwards (arm still needs an administrator); a read-only card readable, never armable or changeable, its worker started; `set` and `setOd8` answering "off" / "not armed" before any value, absurd ones included; the GFX clock refused by the card's stock maximum, not the wire; the scan's decision for one read-only card and for a mixed machine; which reason `WriteOff` keeps; a request counted as being handled only while waiting or running. Each new check was broken on purpose once and failed. Not booted |
 | The floor's source on this Mac (0.8.0) | `PP_PhmSoftPowerPlayTable` in ioreg, read 2026-11-20: overdrive table revision 0x81, power limit cap set, `POWERPERCENTAGE` max 9 min 6, `SocketPowerLimitAc[0]` 240; the kext's 0x9f gives -6 to 9 and the start-up read 240 W. Linux's formula read in `sienna_cichlid_ppt.c` (master, and v6.6, which had no minimum) |

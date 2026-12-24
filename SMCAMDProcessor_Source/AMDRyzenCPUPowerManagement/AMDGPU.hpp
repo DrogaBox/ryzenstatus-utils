@@ -50,7 +50,7 @@ public:
 
     void free() APPLE_KEXT_OVERRIDE;
 
-    /** Current GPU temperature in whole °C (255 = the GPU flagged it invalid). */
+    /** Current GPU temperature in whole °C (0 = no reading). */
     IOReturn getTemperature(UInt16 *celsius);
 
     /**

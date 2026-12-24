@@ -51,6 +51,13 @@ extern uint32_t pmRyzen_num_logi;
 // CC6 entry port, 0 = CC1 (hlt). Written by the kext, read on every idle entry.
 extern volatile uint32_t pmRyzen_c6_port;
 
+// Where a waking thread goes (see pmRyzen_choose_cpu). Set by the boot-arg
+// amdwakecore and by sysctl debug.amd_wake_core, read on every idle exit and
+// every wake.
+#define PMRYZEN_WAKE_OWN        0   // the core it last ran on
+#define PMRYZEN_WAKE_LAST_AWAKE 1   // the core that left idle last (until 3.46)
+extern volatile uint32_t pmRyzen_wake_core;
+
 
 #pragma mark - Idle Strategy
 extern uint32_t pmRyzen_hpcpus;

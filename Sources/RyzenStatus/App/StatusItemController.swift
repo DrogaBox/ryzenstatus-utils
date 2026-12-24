@@ -258,10 +258,8 @@ final class StatusItemController {
 
         bindClipboardPreviewIfAvailable()
 
-        defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
-                                                                  object: nil,
-                                                                  queue: .main) { [weak self] _ in
-            // Registered with `queue: .main`, so delivery is on the main thread.
+        defaultsObserver = DefaultsChangeObserver.observe { [weak self] in
+            // Always called on the main thread.
             MainActor.assumeIsolated { self?.scheduleSettingsSync() }
         }
 

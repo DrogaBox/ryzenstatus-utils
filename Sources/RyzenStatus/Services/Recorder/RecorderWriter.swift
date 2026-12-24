@@ -45,11 +45,27 @@ final class RecorderWriter {
         }
     }
 
-    /// Audio preparation and finalization must still reach the main thread
-    /// while AppKit is waiting for a deferred termination reply.
-    static func onMainRunLoop(_ work: @escaping () -> Void) {
-        RunLoop.main.perform(inModes: [.default, .modalPanel]) { work() }
+    /// Audio preparation and every finalization must still reach the main
+    /// thread while AppKit is waiting for a deferred termination reply: that
+    /// wait may be nested in a main-queue callback, and then the main queue
+    /// delivers nothing until it ends.
+    static func onMainRunLoop(modes: [RunLoop.Mode] = [.default, .modalPanel],
+                              _ work: @escaping () -> Void) {
+        RunLoop.main.perform(inModes: modes) { work() }
         CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+
+    /// The modes a video uses: also while a menu is open or a window is being
+    /// moved, as the main queue it replaces did.
+    static let videoModes: [RunLoop.Mode] = [.common, .modalPanel]
+
+    static func valueOnMainRunLoop<Value>(_ work: @escaping @MainActor () -> Value) async -> Value {
+        await withCheckedContinuation { continuation in
+            onMainRunLoop(modes: videoModes) {
+                nonisolated(unsafe) let value = MainActor.assumeIsolated { work() }
+                continuation.resume(returning: value)
+            }
+        }
     }
 
     enum AppendOutcome {
@@ -103,7 +119,8 @@ final class RecorderWriter {
           frameRate: Int,
           capturesSystemAudio: Bool,
           capturesMicrophone: Bool,
-          pauseClock: RecorderPauseClock) {
+          pauseClock: RecorderPauseClock,
+          encoding: RecorderVideoEncoding = .automatic) {
         guard !audioOnly || capturesSystemAudio || capturesMicrophone else { return nil }
         let container = RecorderTakeStore.AudioContainer(systemAudio: capturesSystemAudio,
                                                          microphone: capturesMicrophone)
@@ -120,22 +137,18 @@ final class RecorderWriter {
         if !audioOnly {
             let width = Int(pixelSize.width)
             let height = Int(pixelSize.height)
-            let settings = Self.videoSettings(width: width,
-                                              height: height,
-                                              frameRate: frameRate,
-                                              codec: .hevc)
-            let resolved = writer.canApply(outputSettings: settings, forMediaType: .video)
-                && Self.hevcEncodes(width: width, height: height)
-                ? settings
-                : Self.videoSettings(width: width,
-                                     height: height,
-                                     frameRate: frameRate,
-                                     codec: .h264)
-            guard writer.canApply(outputSettings: resolved, forMediaType: .video) else { return nil }
+            guard let resolved = encoding.settings(canApply: {
+                writer.canApply(outputSettings: $0, forMediaType: .video)
+            }, hevcEncodes: {
+                Self.hevcEncodes(width: width, height: height, softwareOnly: encoding.softwareOnly)
+            }, for: {
+                Self.videoSettings(width: width, height: height, frameRate: frameRate, codec: $0)
+            }) else { return nil }
 
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: resolved)
             videoInput = input
             input.expectsMediaDataInRealTime = true
+            input.metadata = RecorderCaptureRate.trackMetadata(frameRate: frameRate)
             guard writer.canAdd(input) else { return nil }
             writer.add(input)
         }
@@ -181,10 +194,12 @@ final class RecorderWriter {
     /// `canApply` accepts HEVC for sizes the machine's encoder then rejects on
     /// the first frame (-12902 on some Intel Macs for small frames), which
     /// fails the whole file. Encoding one blank frame is the only reliable test.
-    static func hevcEncodes(width: Int, height: Int) -> Bool {
+    static func hevcEncodes(width: Int, height: Int, softwareOnly: Bool = false) -> Bool {
         var session: VTCompressionSession?
         guard VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),
-                                         codecType: kCMVideoCodecType_HEVC, encoderSpecification: nil,
+                                         codecType: kCMVideoCodecType_HEVC,
+                                         encoderSpecification: softwareOnly
+                                             ? RecorderVideoEncoding.softwareSpecification as CFDictionary : nil,
                                          imageBufferAttributes: nil, compressedDataAllocator: nil,
                                          outputCallback: nil, refcon: nil,
                                          compressionSessionOut: &session) == noErr,
@@ -213,10 +228,10 @@ final class RecorderWriter {
         func set(_ value: Bool) { lock.lock(); stored = value; lock.unlock() }
     }
 
-    private static func videoSettings(width: Int,
-                                      height: Int,
-                                      frameRate: Int,
-                                      codec: AVVideoCodecType) -> [String: Any] {
+    static func videoSettings(width: Int,
+                              height: Int,
+                              frameRate: Int,
+                              codec: AVVideoCodecType) -> [String: Any] {
         let bitRate = RecorderSupport.averageBitRate(width: width,
                                                      height: height,
                                                      fps: frameRate,
@@ -468,28 +483,49 @@ final class RecorderWriter {
         return result
     }
 
+    /// How long the encoder may take to accept the frame that closes the file.
+    static let finalFrameWait: Duration = .milliseconds(250)
+
     /// Closes the file. The last frame is written once more at the moment the
     /// person pressed stop, otherwise a recording that ended on a still screen
     /// would be as short as its last change instead of as long as it felt.
-    func finish(at wallClockEnd: CMTime) async -> Bool {
+    ///
+    /// `appendFinalFrame` is how that frame is handed over; a test takes its
+    /// place to act as an encoder that is busy.
+    func finish(at wallClockEnd: CMTime,
+                appendFinalFrame: (AVAssetWriterInput, CMSampleBuffer) -> AppendOutcome = {
+                    guard $0.isReadyForMoreMediaData else { return .notReady }
+                    return $0.append($1) ? .appended : .dropped
+                }) async -> Bool {
+        guard writer.status == .writing else { return false }
         guard started, !failed, hasAnyMedia else {
             writer.cancelWriting()
             return false
         }
+        // Every source has stopped. With the sound closed, the writer takes
+        // the rest of the picture without waiting for more of it.
+        systemAudioInput?.markAsFinished()
+        microphoneInput?.markAsFinished()
         if let lastVideoSample, let videoInput {
+            self.lastVideoSample = nil
             let end = CMTime(
                 seconds: pauseClock.elapsed(at: wallClockEnd.seconds),
                 preferredTimescale: 600_000_000)
-            if end > lastVideoTime, videoInput.isReadyForMoreMediaData,
-               let tail = RecorderSampleTiming.retimed(lastVideoSample, to: end) {
-                videoInput.append(tail)
+            if end > lastVideoTime, let tail = RecorderSampleTiming.retimed(lastVideoSample, to: end) {
+                // The encoder can still be busy with the last burst. It gets a
+                // moment, and the frames it already has are kept either way.
+                // Only a full queue is worth another try: a refusal is final.
+                let deadline = ContinuousClock.now + Self.finalFrameWait
+                while writer.status == .writing, ContinuousClock.now < deadline {
+                    if appendFinalFrame(videoInput, tail) != .notReady { break }
+                    do { try await Task.sleep(for: .milliseconds(5)) } catch { break }
+                }
             }
+            guard writer.status == .writing else { return false }
             writer.endSession(atSourceTime: end)
         }
-        lastVideoSample = nil
         videoInput?.markAsFinished()
-        systemAudioInput?.markAsFinished()
-        microphoneInput?.markAsFinished()
+        guard writer.status == .writing else { return false }
         await writer.finishWriting()
         return writer.status == .completed
     }

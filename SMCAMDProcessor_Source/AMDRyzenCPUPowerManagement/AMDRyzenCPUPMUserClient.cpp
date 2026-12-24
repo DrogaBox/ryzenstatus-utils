@@ -98,6 +98,7 @@ void AMDRyzenCPUPMUserClient::releaseOwnedState() {
                 if (provider->fanOwner[i] != (const void *)this) continue;
                 provider->fanOwner[i] = nullptr;
                 provider->fanToCurveMap[i] = -1;
+                provider->fanHandover.forget(i);
                 provider->superIO->setDefaultFanControl(i);
                 provider->lastAppliedPWM[i] = 0;
                 provider->lastPWMAssertMs[i] = 0;
@@ -786,6 +787,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         }
 
         // Get CPPC Highest Performance values per logical core
+        // (the preferred-core ranking). From the CPPC MSRs or, since 3.47.0,
+        // from ACPI CPPC; 0 for a CPU whose value is not known.
         case 21: {
             // Clamp to MaxCpus to prevent OOB read from cppcHighestPerf_perCore[64] on >64-thread machines
             uint32_t numLogicalCores = provider->totalNumberOfLogicalCores;
@@ -1119,8 +1122,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         // [2] lowest non-linear, [3] nominal, [4] highest perf (the fastest
         // core's), [5] min limit, [6] max limit (0 = the CPU's own bound),
         // [7] 1 while the limits are in force (CPPC autonomous mode engaged).
-        // [1]..[4] are 0 until known: on ACPI CPPC the first PCC read that
-        // engages CPPC fills them.
+        // [1]..[4] are 0 until known: on ACPI CPPC a PCC read at the first
+        // tick fills them (3.47.0+; before, the first one that engaged CPPC).
         case 68: {
             uint64_t highest = provider->cppcCapHighest;
             const uint32_t cpus = provider->totalNumberOfLogicalCores < CPUInfo::MaxCpus
@@ -1699,19 +1702,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 IOLockUnlock(provider->superIOLock);
                 return kIOReturnUnsupported;
             }
-            // A duty below kCURVE_MIN_ACTIVE_PWM may not start a stopped rotor,
-            // and nothing would notice: the controller is open loop. So such a
-            // duty is raised to the floor when the tachometer is trusted and
-            // reads a stopped fan. A fan that is already turning keeps the
-            // requested duty (holding speed is safe at low duty, and the app's
-            // guardOnlyPWM path relies on it), and an untrusted reading changes
-            // nothing.
-            if (pwm != 0 && pwm < kCURVE_MIN_ACTIVE_PWM
-                && provider->superIO->getFanRPMValid(fanSel)
-                && provider->superIO->getRPMForFan(fanSel) < kFAN_STOPPED_RPM) {
-                pwm = kCURVE_MIN_ACTIVE_PWM;
-            }
-            provider->superIO->overrideFanControl(fanSel, pwm);
+            // A duty too low to start a stopped rotor is raised there.
+            provider->fanHandover.setManualDuty(*provider->superIO, fanSel, pwm);
             provider->fanOwner[fanSel] = (const void *)this;
             fModifiedFanControl = true;
             IOLockUnlock(provider->superIOLock);
@@ -1745,6 +1737,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 IOLockUnlock(provider->superIOLock);
                 return kIOReturnBadArgument;
             }
+            provider->fanHandover.forget(fanSel);
             provider->superIO->setDefaultFanControl(fanSel);
             provider->fanOwner[fanSel] = (const void *)this;
             fModifiedFanControl = true;
@@ -1775,10 +1768,12 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             }
             int numFan = provider->superIO->getNumberOfFans();
             for (int i = 0; i < numFan; i++) {
-                if(arguments->scalarInput[0])
-                    provider->superIO->overrideFanControl(i, 0xC8);
-                else
+                if(arguments->scalarInput[0]) {
+                    provider->fanHandover.setManualDuty(*provider->superIO, i, 0xC8);
+                } else {
+                    provider->fanHandover.forget(i);
                     provider->superIO->setDefaultFanControl(i);
+                }
                 provider->fanOwner[i] = (const void *)this;
             }
             fModifiedFanControl = true;
@@ -1933,6 +1928,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             }
             provider->fanToCurveMap[fanIdx] = (int8_t)curveIdx;
             provider->fanOwner[fanIdx] = (const void *)this;
+            provider->fanHandover.forget(fanIdx);
             // Whatever the fan held (a manual duty, another curve), the next
             // curve tick writes it.
             provider->lastPWMAssertMs[fanIdx] = 0;
@@ -2081,6 +2077,69 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
 
             strlcpy(dataOut, localBuf, maxLen);
             arguments->structureOutputSize = (uint32_t)strlen(dataOut);
+            break;
+        }
+
+        // Board temperatures (3.47.0): the Super I/O's temperature inputs,
+        // read only, no privilege. 24 bytes for each: the chip's name for the
+        // input (16 bytes, zero-terminated), its temperature in degrees
+        // Celsius (uint32, 0 = no reading) and what it is (uint32: 1 CPU,
+        // 2 motherboard, 0 not known). At most kBOARD_TEMP_INTERVAL_MS old.
+        case 107: {
+            if (!provider->superIOLock)
+                return kIOReturnNoDevice;
+
+            struct BoardTemperature {
+                char name[16];
+                uint32_t celsius;
+                uint32_t role;
+            };
+            static_assert(sizeof(BoardTemperature) == 24, "selector 107 layout");
+            arguments->scalarOutputCount = 0;
+            const uint32_t maxLen = arguments->structureOutputSize;
+
+            IOLockLock(provider->superIOLock);
+            const uint32_t count = provider->superIO ? (uint32_t)provider->superIO->getNumberOfTemperatures() : 0;
+            const uint32_t requiredSize = count * (uint32_t)sizeof(BoardTemperature);
+            if (count == 0 || !arguments->structureOutput || maxLen < requiredSize) {
+                IOLockUnlock(provider->superIOLock);
+                return count == 0 ? kIOReturnNoDevice : kIOReturnBadArgument;
+            }
+            arguments->structureOutputSize = requiredSize;
+            BoardTemperature *dataOut = (BoardTemperature *)arguments->structureOutput;
+            bzero(dataOut, requiredSize);
+            for (uint32_t i = 0; i < count; i++) {
+                strlcpy(dataOut[i].name, provider->superIO->getTemperatureName((int)i), sizeof(dataOut[i].name));
+                dataOut[i].celsius = provider->superIO->getTemperature((int)i);
+                dataOut[i].role = provider->superIO->getTemperatureRole((int)i);
+            }
+            IOLockUnlock(provider->superIOLock);
+            break;
+        }
+
+        // Sensors of the board's embedded controller (3.48.0), read only, no
+        // privilege: the AIO pump first, then CPU current, VRM, chipset,
+        // T_Sensor, water in, water out and water flow. 32 bytes for each: its
+        // name (16 bytes, zero-terminated), the value (int32), its unit
+        // (uint32: 1 C, 2 rpm, 3 A, 4 flow, whose unit the firmware does not
+        // state), its status (uint32: 0 no reading, 1 valid, 2 reads 0 and
+        // has not turned since boot) and its age in ms (uint32, 0xFFFFFFFF
+        // never read). Scalar 0: 1 reading, 2 switched off by -amdnoec, 3 the
+        // firmware does not have the methods, 4 the controller went silent.
+        // kIOReturnNoDevice on every board that is not in the driver's list.
+        // The answer never waits for the controller: the first call only
+        // starts it, and it stops 10 s after the last. Ask once in 2 s.
+        case 108: {
+            AMDRyzenCPUPowerManagement::BoardECReading readings[AsusEC::kCOUNT];
+            const uint32_t state = provider->copyBoardEC(readings);
+            if (state == AMDRyzenCPUPowerManagement::kBOARD_EC_NONE)
+                return kIOReturnNoDevice;
+            if (!arguments->structureOutput || arguments->structureOutputSize < sizeof(readings))
+                return kIOReturnBadArgument;
+            arguments->scalarOutputCount = 1;
+            arguments->scalarOutput[0] = state;
+            arguments->structureOutputSize = sizeof(readings);
+            memcpy(arguments->structureOutput, readings, sizeof(readings));
             break;
         }
 

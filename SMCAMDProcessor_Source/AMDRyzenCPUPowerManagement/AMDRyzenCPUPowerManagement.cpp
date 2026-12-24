@@ -9,6 +9,7 @@
 #include <IOKit/IOPlatformExpert.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSData.h>
+#include <sys/sysctl.h>
 
 OSDefineMetaClassAndStructors(AMDRyzenCPUPowerManagement, IOService);
 
@@ -36,6 +37,15 @@ static constexpr float  kTHERMAL_THROTTLE_CLEAR_C    = 85.0f;
 // two samples (500 ms apart) in a row for each move.
 static constexpr float    kOC_THERMAL_LIMIT_DEFAULT_C = 90.0f;  // Tjmax, 105 W Ryzen 5000
 static constexpr float    kOC_THERMAL_RESTORE_HYST_C  = 10.0f;
+
+// A temperature for IOLog, which has no floating point and prints a %.1f
+// without its number: whole degrees and tenths, for a "%d.%d".
+struct LogTemp {
+    int whole, tenth;
+    explicit constexpr LogTemp(float c) : whole((int)(c * 10.0f + 0.5f) / 10), tenth((int)(c * 10.0f + 0.5f) % 10) {}
+};
+static_assert(LogTemp(95.26f).whole == 95 && LogTemp(95.26f).tenth == 3, "LogTemp rounds to a tenth");
+static_assert(LogTemp(89.97f).whole == 90 && LogTemp(89.97f).tenth == 0, "LogTemp carries");
 static constexpr uint8_t  kOC_THERMAL_SAMPLES         = 2;
 static constexpr uint32_t kOC_THERMAL_STEP_MHZ        = 200;
 static constexpr uint32_t kOC_THERMAL_FLOOR_MHZ       = 2000;
@@ -58,6 +68,31 @@ uint64_t pmRyzen_rdmsr_safe(void *handle, uint32_t addr){
 pmRyzen_symtable_t pmRyzen_symtable = {};
 uint8_t pmRyzen_symtable_ready = 0;
 
+}
+
+#pragma mark - sysctl
+
+static int wakeCoreSysctl SYSCTL_HANDLER_ARGS {
+    int v = (int)pmRyzen_wake_core;
+    const int err = sysctl_handle_int(oidp, &v, 0, req);
+    if (err || !req->newptr) return err;
+    if (v != PMRYZEN_WAKE_OWN && v != PMRYZEN_WAKE_LAST_AWAKE) return EINVAL;
+    pmRyzen_wake_core = (uint32_t)v;
+    return 0;
+}
+SYSCTL_PROC(_debug, OID_AUTO, amd_wake_core, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0,
+            wakeCoreSysctl, "I",
+            "Core a waking thread goes to: 0 the one it last ran on, 1 the one that left idle last (until 3.46)");
+
+static void setupWakeCore() {
+    // The kext never unloads (kmod stop fails), so the oid is never taken back.
+    // start() can run again on the same load; the list must get it once.
+    static volatile uint32_t registered = 0;
+    if (!OSCompareAndSwap(0, 1, &registered)) return;
+    uint32_t v = PMRYZEN_WAKE_OWN;
+    if (PE_parse_boot_argn("amdwakecore", &v, sizeof(v)) && v == PMRYZEN_WAKE_LAST_AWAKE)
+        pmRyzen_wake_core = v;
+    sysctl_register_oid(&sysctl__debug_amd_wake_core);
 }
 
 #pragma mark - Lifecycle (init, free, start, stop)
@@ -108,6 +143,7 @@ void AMDRyzenCPUPowerManagement::free(){
     // Mapped or probed early in start(); stop() has already cleared both on
     // the normal path.
     releaseAcpiCppc();
+    releaseBoardEC();
     if (superIO) { delete superIO; superIO = nullptr; }
     if (pciConfigLock)   { IOSimpleLockFree(pciConfigLock);   pciConfigLock = nullptr; }
     if (superIOLock)     { IOLockFree(superIOLock);           superIOLock = nullptr; }
@@ -151,10 +187,9 @@ bool AMDRyzenCPUPowerManagement::getPCIService(){
     }
 
     // The SMN index/data pair (config 0x60/0x64) belongs to the root complex
-    // at 00:00.0, which is where Linux amd_smn sends it too. Writing 0x60 on
-    // any other AMD function (USB, SATA, a GPP bridge) would hit an unrelated
-    // config register, so 00:00.0 is taken whenever it is found; the first
-    // AMD function is only a fallback for an unexpected topology.
+    // at 00:00.0, which is where Linux amd_smn sends it too. smnRead32() and
+    // smnWrite32() name 00:00.0 in every access, so another device only lends
+    // its way to the bus, for a boot where 00:00.0 is not published yet.
     IOPCIDevice *firstAMD = nullptr;
     while (OSObject *obj = service_iter->getNextObject()) {
         IOPCIDevice *dev = OSDynamicCast(IOPCIDevice, obj);
@@ -166,9 +201,20 @@ bool AMDRyzenCPUPowerManagement::getPCIService(){
         if (!firstAMD) firstAMD = dev;
     }
     if (!service && firstAMD) {
-        IOLog("AMDRyzenCPUPowerManagement::getPCIService: AMD root complex 00:00.0 not found, using %u:%u.%u\n",
-              firstAMD->getBusNumber(), firstAMD->getDeviceNumber(), firstAMD->getFunctionNumber());
-        service = firstAMD;
+        // Is 00:00.0 AMD's at all? It is not in a virtual machine that only
+        // has an AMD card or USB controller passed through, and 0x60 of that
+        // host bridge is some other register.
+        IOPCIAddressSpace root;
+        root.bits = 0;
+        const uint16_t rootVendor = (uint16_t)firstAMD->configRead32(root, kIOPCIConfigVendorID);
+        if (rootVendor == kAMD_HOST_BRIDGE_VENDOR) {
+            IOLog("AMDRyzenCPUPowerManagement::getPCIService: AMD root complex 00:00.0 not published, reaching it through %u:%u.%u\n",
+                  firstAMD->getBusNumber(), firstAMD->getDeviceNumber(), firstAMD->getFunctionNumber());
+            service = firstAMD;
+        } else {
+            IOLog("AMDRyzenCPUPowerManagement::getPCIService: 00:00.0 is not an AMD root complex (vendor %04x), leaving it alone.\n",
+                  rootVendor);
+        }
     }
     service_iter->release();
 
@@ -281,6 +327,9 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
             provider->serviceInitialized = true;
             provider->timerEvent_main->setTimeoutMS(1);
             IOLockUnlock(provider->rendezvousLock);
+            // The core ranking and the perf range, also while CPPC is off.
+            // Linux reads them the same way at every boot (cppc_acpi).
+            provider->settleCoreRanking();
             return;
         }
 
@@ -318,6 +367,7 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
             provider->pollProcessorParameters();
             provider->pollSmuVersion();
             IOLockUnlock(provider->rendezvousLock);
+            provider->settleCoreRanking();
             provider->mainSamplingIdle = true;
             provider->seedNextSample = true;
             return;
@@ -442,9 +492,8 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
         // Feed the fan curves' GPU source from the card that is actually
         // driving the display (or the one with fan sensors), never from a
         // Navi 22 that drives no display, a Navi 24 or an unsupported card,
-        // and only with a real reading: SMU7 reports 255 for an invalid sample
-        // and a failed read leaves 0, and either would replace the value the
-        // app last sent through selector 103. With several AMD GPUs the old first-in-bus-order choice could
+        // and only with a real reading: 0 is a sample without one, and it would
+        // replace the value the app last sent through selector 103. With several AMD GPUs the old first-in-bus-order choice could
         // follow an unused second card.
         if (provider->gpuCount > 0) {
             GPUFanSource::Candidate candidates[16] = {};
@@ -783,6 +832,7 @@ bool AMDRyzenCPUPowerManagement::start(IOService *provider){
           cstateIoBase, idleDispatchActive ? "owned" : "kernel's",
           c6IdleSupported() ? "available" : (c6Forbidden ? "forbidden by amdcstate" : "unavailable"));
 
+    if (idleDispatchActive) setupWakeCore();
     pmRyzen_init(this, idleDispatchActive ? 1 : 0, pmDispatchAllowed ? 1 : 0);
 
     selectSmuCommandSet(nameString);
@@ -849,6 +899,7 @@ bool AMDRyzenCPUPowerManagement::start(IOService *provider){
     gpuTempC = 0.0f;
     gpuTempOwner = nullptr;
 
+    initBoardEC();
     initWorkLoop();
 
     PMinit();
@@ -874,6 +925,7 @@ void AMDRyzenCPUPowerManagement::stop(IOService *provider){
         if (timerEvent_tempe) workLoop->removeEventSource(timerEvent_tempe);
     }
     serviceInitialized = false;
+    suspendBoardEC();
 
     // 3. release() and null each timer
     if (timerEvent_main)  { timerEvent_main->release();  timerEvent_main = nullptr; }
@@ -899,9 +951,7 @@ void AMDRyzenCPUPowerManagement::stop(IOService *provider){
     if (superIOLock) {
         IOLockLock(superIOLock);
         if (superIO) {
-            for (int i = 0; i < superIO->getNumberOfFans(); i++) {
-                superIO->setDefaultFanControl(i);
-            }
+            FanHandover::giveBackAll(*superIO);
             delete superIO;
             superIO = nullptr;
         }
@@ -974,6 +1024,8 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
         IOLog("AMDRyzenCPUPowerManagement::setPowerState preparing for sleep\n");
         wentToSleep = true;
         stopWorkLoop();
+        suspendBoardEC();
+        suspendFans("sleep");
         forgetSMUSettingsForSleep();
     } else if (1 == powerStateOrdinal && wentToSleep) {
         // Waking up
@@ -982,9 +1034,66 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
         if (workLoop) {
             resumeWorkLoop();
         }
+        resumeBoardEC();
     }
 
     return kIOPMAckImplied;
+}
+
+// Shutdown and restart. The registers of a Super I/O chip outlive a restart
+// until the BIOS writes them, and a header it does not write would keep our
+// duty; the fans go back while the chip is still ours.
+void AMDRyzenCPUPowerManagement::systemWillShutdown(IOOptionBits specifier) {
+    stopWorkLoop();
+    suspendBoardEC();
+    suspendFans("shutdown");
+    IOService::systemWillShutdown(specifier);
+}
+
+// OpenCore with UpdateSMBIOSMode=Custom puts its Mac tables beside the
+// firmware's own and leaves those where they were, so the real board is still
+// named there. Both kinds of entry point sit in the device tree under their
+// GUIDs. Everything is checked before it is used, because the memory is only
+// known to be the firmware's by the checksum of its entry point.
+bool AMDRyzenCPUPowerManagement::readFirmwareBoard(char *vendor, char *name) {
+    static const char *const kEntryPoints[] = {
+        "/efi/configuration-table/F2FD1544-9794-4A2C-992E-E5BBCF20E394",   // SMBIOS 3
+        "/efi/configuration-table/EB9D2D31-2D88-11D3-9A16-0090273FC14D",   // SMBIOS
+    };
+    const auto copyPhysical = [](uint64_t address, void *out, uint32_t length) {
+        IOMemoryDescriptor *md = IOMemoryDescriptor::withPhysicalAddress((IOPhysicalAddress)address, length, kIODirectionIn);
+        IOMemoryMap *map = md ? md->createMappingInTask(kernel_task, 0, kIOMapAnywhere | kIOMapReadOnly) : nullptr;
+        if (map) memcpy(out, (const void *)map->getVirtualAddress(), length);
+        const bool copied = map != nullptr;
+        OSSafeReleaseNULL(map);
+        OSSafeReleaseNULL(md);
+        return copied;
+    };
+    for (const char *path : kEntryPoints) {
+        IORegistryEntry *entry = IORegistryEntry::fromPath(path, IORegistryEntry::getPlane("IODeviceTree"));
+        if (!entry) continue;
+        uint64_t entryAt = 0, tableAt = 0;
+        uint32_t length = 0;
+        OSData *data = OSDynamicCast(OSData, entry->getProperty("table"));
+        if (data && data->getLength() == sizeof(entryAt)) memcpy(&entryAt, data->getBytesNoCopy(), sizeof(entryAt));
+        entry->release();
+
+        uint8_t raw[FirmwareBoard::kENTRY_SIZE] {};
+        if (entryAt == 0 || !copyPhysical(entryAt, raw, sizeof(raw))
+            || !FirmwareBoard::tableAt(raw, sizeof(raw), tableAt, length)) continue;
+        uint8_t *table = (uint8_t *)IOMalloc(length);
+        if (!table) continue;
+        char maker[BASEBOARD_STRING_MAX] {}, product[BASEBOARD_STRING_MAX] {};
+        const bool found = copyPhysical(tableAt, table, length)
+            && FirmwareBoard::find(table, length, maker, product, BASEBOARD_STRING_MAX);
+        IOFree(table, length);
+        // Without Custom mode OpenCore's Mac board is what the entry leads to.
+        if (!found || strncmp(maker, "Apple", 5) == 0) continue;
+        strlcpy(vendor, maker, BASEBOARD_STRING_MAX);
+        strlcpy(name, product, BASEBOARD_STRING_MAX);
+        return true;
+    }
+    return false;
 }
 
 void AMDRyzenCPUPowerManagement::fetchOEMBaseBoardInfo(){
@@ -993,25 +1102,28 @@ void AMDRyzenCPUPowerManagement::fetchOEMBaseBoardInfo(){
     strlcpy(boardVendor, "Unknown Vendor", BASEBOARD_STRING_MAX);
     strlcpy(boardName, "Unknown Platform", BASEBOARD_STRING_MAX);
 
+    // OpenCore leaves both variables only with bit 3 of ExposeSensitiveData
+    // set, and may write them without a final zero.
+    const auto readVariable = [](EfiRuntimeServices *efiRT, const char16_t *name, char *out) {
+        uint32_t att = 0;
+        uint64_t size = BASEBOARD_STRING_MAX - 1;
+        char value[BASEBOARD_STRING_MAX] {};
+        if (efiRT->getVariable(name, &EfiRuntimeServices::LiluVendorGuid, &att, &size, value) != EFI_SUCCESS) return false;
+        value[BASEBOARD_STRING_MAX - 1] = '\0';
+        strlcpy(out, value, BASEBOARD_STRING_MAX);
+        return true;
+    };
     // Locked access, released with put() below: EFI runtime calls are not
     // reentrant and other Lilu users (NVRAM, VirtualSMC) share them.
-    auto efiRT = EfiRuntimeServices::get(true);
-    if (!efiRT) return;
-    uint32_t att = 0;
-    uint64_t sizee = BASEBOARD_STRING_MAX;
-    uint64_t efistat;
+    if (auto efiRT = EfiRuntimeServices::get(true)) {
+        const bool vendorRead = readVariable(efiRT, OC_OEM_VENDOR_VARIABLE_NAME, boardVendor);
+        const bool nameRead = readVariable(efiRT, OC_OEM_BOARD_VARIABLE_NAME, boardName);
+        efiRT->put();
+        boardInfoValid = vendorRead && nameRead;
+    }
 
-    efistat = efiRT->getVariable(OC_OEM_VENDOR_VARIABLE_NAME, &EfiRuntimeServices::LiluVendorGuid,
-                                 &att, &sizee, boardVendor);
-
-    sizee = BASEBOARD_STRING_MAX;
-    uint64_t efistat2 = efiRT->getVariable(OC_OEM_BOARD_VARIABLE_NAME, &EfiRuntimeServices::LiluVendorGuid,
-                                  &att, &sizee, boardName);
-    efiRT->put();
-
-    if (efistat == EFI_SUCCESS && efistat2 == EFI_SUCCESS) {
-        boardInfoValid = true;
-    } else {
+    if (!boardInfoValid) boardInfoValid = readFirmwareBoard(boardVendor, boardName);
+    if (!boardInfoValid) {
         // Fallback: Query IOPlatformExpertDevice properties
         IOPlatformExpert *platform = getPlatform();
         if (platform) {
@@ -1048,12 +1160,167 @@ void AMDRyzenCPUPowerManagement::fetchOEMBaseBoardInfo(){
                 }
             }
             boardInfoValid = foundVendor && foundModel;
-        } else {
-            boardInfoValid = false;
         }
     }
 
     IOLog("MB: %s %s (Valid: %d)\n", boardName, boardVendor, boardInfoValid);
+}
+
+#pragma mark - Board Controller
+
+void AMDRyzenCPUPowerManagement::initBoardEC() {
+    if (boardECLock || !AsusEC::knownBoard(boardVendor, boardName)) return;
+    if (checkKernelArgument("-amdnoec")) {
+        IOLog("AMDRyzenCPUPowerManagement: -amdnoec is set; the board controller stays unread\n");
+        boardECState = kBOARD_EC_SWITCHED_OFF;
+        return;
+    }
+    boardECLock = IOLockAlloc();
+    boardECLoop = IOWorkLoop::workLoop();
+    boardECTimer = IOTimerEventSource::timerEventSource(this, [](OSObject *object, IOTimerEventSource *sender) {
+        AMDRyzenCPUPowerManagement *provider = OSDynamicCast(AMDRyzenCPUPowerManagement, object);
+        if (provider) provider->boardECPass(sender);
+    });
+    if (!boardECLock || !boardECLoop || !boardECTimer
+        || boardECLoop->addEventSource(boardECTimer) != kIOReturnSuccess) {
+        releaseBoardEC();
+        return;
+    }
+    boardECState = kBOARD_EC_READY;
+    IOLog("AMDRyzenCPUPowerManagement: board controller of the %s, read while selector 108 is called\n", boardName);
+}
+
+// The device whose firmware methods read the same registers. Without them the
+// map is another one, whatever the board is called.
+bool AMDRyzenCPUPowerManagement::findBoardEC() {
+    const auto each = [](const char *className, IOACPIPlatformDevice **withMethods) {
+        OSDictionary *match = serviceMatching(className);
+        OSIterator *it = match ? getMatchingServices(match) : nullptr;
+        OSSafeReleaseNULL(match);
+        bool found = false;
+        while (OSObject *object = it && !found ? it->getNextObject() : nullptr) {
+            if (!withMethods) { found = true; break; }
+            IOACPIPlatformDevice *device = OSDynamicCast(IOACPIPlatformDevice, object);
+            found = device != nullptr;
+            for (const char *method : AsusEC::kMETHODS) {
+                found = found && device->validateObject(method) == kIOReturnSuccess;
+            }
+            if (found) { device->retain(); *withMethods = device; }
+        }
+        OSSafeReleaseNULL(it);
+        return found;
+    };
+    if (!each("IOACPIPlatformDevice", &boardECDevice)) {
+        IOLog("AMDRyzenCPUPowerManagement: this firmware does not read the board controller as expected, leaving it alone\n");
+        return false;
+    }
+    // Apple's own driver for the first pair of ports takes no lock.
+    if (each("AppleACPIEC", nullptr)) {
+        IOLog("AMDRyzenCPUPowerManagement: AppleACPIEC drives port 0x62, reading only the pump and the water loop\n");
+        boardEC.leaveAlone(AsusEC::kPORT_62);
+    }
+    return true;
+}
+
+// One pass, on the work loop of the controller. It goes on every kPASS_MS
+// while selector 108 is called, and stops by itself after that.
+void AMDRyzenCPUPowerManagement::boardECPass(IOTimerEventSource *sender) {
+    // Inside macOS the ACPI global lock is a mutex that AML's Acquire(_GL)
+    // waits for too. A timeout counts as one millisecond, and none at all
+    // would wait forever.
+    struct GlobalLock : AsusEC::Lock {
+        IOACPIPlatformDevice *device;
+        UInt32 token = 0;
+        explicit GlobalLock(IOACPIPlatformDevice *d) : device(d) {}
+        bool take() override {
+            const mach_timespec_t oneMillisecond = { 0, 1000000 };
+            for (int i = 0; i < 40; i++) {
+                if (device->acquireGlobalLock(&token, &oneMillisecond) == kIOReturnSuccess) return true;
+                IOSleep(5);
+            }
+            return false;
+        }
+        void give() override { device->releaseGlobalLock(token); }
+    };
+
+    const bool found = boardECDevice || findBoardEC();
+    if (found) {
+        GlobalLock lock(boardECDevice);
+        boardEC.read(lock, getCurrentTimeNs() / 1000000);
+    }
+    const uint64_t nowMs = getCurrentTimeNs() / 1000000;
+    IOLockLock(boardECLock);
+    if (!found) boardECState = kBOARD_EC_NOT_FOUND;
+    else if (!boardEC.alive()) boardECState = kBOARD_EC_SILENT;
+    memcpy(boardECReadings, boardEC.readings, sizeof(boardECReadings));
+    boardECArmed = boardECState == kBOARD_EC_READY && !boardECSuspended && nowMs - boardECDemandMs <= kBOARD_EC_DEMAND_MS;
+    if (boardECArmed) armCoalescedTimeout(sender, AsusEC::kPASS_MS);
+    IOLockUnlock(boardECLock);
+}
+
+// Selector 108: what the last pass left, without waiting for one, and the
+// wish for the next.
+uint32_t AMDRyzenCPUPowerManagement::copyBoardEC(BoardECReading (&out)[AsusEC::kCOUNT]) {
+    bzero(out, sizeof(out));
+    if (!boardECLock) return boardECState;
+    const uint64_t nowMs = getCurrentTimeNs() / 1000000;
+    IOLockLock(boardECLock);
+    for (uint32_t i = 0; i < AsusEC::kCOUNT; i++) {
+        const AsusEC::Reading &r = boardECReadings[i];
+        const uint64_t age = r.readAtMs && nowMs >= r.readAtMs ? nowMs - r.readAtMs : 0;
+        const bool fresh = r.readAtMs && age <= AsusEC::kSTALE_MS;
+        strlcpy(out[i].name, AsusEC::kSENSORS[i].name, sizeof(out[i].name));
+        out[i].unit = AsusEC::kSENSORS[i].unit;
+        out[i].value = fresh ? r.value : 0;
+        out[i].status = fresh ? r.status : (uint8_t)AsusEC::kNO_READING;
+        out[i].ageMs = !r.readAtMs || age > UINT32_MAX ? UINT32_MAX : (uint32_t)age;
+    }
+    boardECDemandMs = nowMs;
+    if (!boardECArmed && !boardECSuspended && boardECState == kBOARD_EC_READY) {
+        boardECArmed = true;
+        boardECTimer->setTimeoutMS(1);
+    }
+    const uint32_t state = boardECState;
+    IOLockUnlock(boardECLock);
+    return state;
+}
+
+// Sleep, shutdown and stop: no pass runs when this returns. One under way
+// ends after the sensor it is reading, a few milliseconds, and gives the lock
+// back.
+void AMDRyzenCPUPowerManagement::suspendBoardEC() {
+    if (!boardECLoop || !boardECTimer) return;
+    IOLockLock(boardECLock);
+    boardECSuspended = true;
+    IOLockUnlock(boardECLock);
+    boardEC.cancelled = true;
+    // Behind the gate of the loop, which a pass holds until it is done.
+    boardECLoop->runAction([](OSObject *target, void *, void *, void *, void *) -> IOReturn {
+        auto provider = static_cast<AMDRyzenCPUPowerManagement *>(target);
+        provider->boardECTimer->cancelTimeout();
+        provider->boardEC.forget();
+        IOLockLock(provider->boardECLock);
+        provider->boardECArmed = false;
+        bzero(provider->boardECReadings, sizeof(provider->boardECReadings));
+        IOLockUnlock(provider->boardECLock);
+        return kIOReturnSuccess;
+    }, this);
+}
+
+void AMDRyzenCPUPowerManagement::resumeBoardEC() {
+    if (!boardECLock) return;
+    IOLockLock(boardECLock);
+    boardEC.cancelled = false;
+    boardECSuspended = false;
+    IOLockUnlock(boardECLock);
+}
+
+void AMDRyzenCPUPowerManagement::releaseBoardEC() {
+    if (boardECLoop && boardECTimer) boardECLoop->removeEventSource(boardECTimer);
+    OSSafeReleaseNULL(boardECTimer);
+    OSSafeReleaseNULL(boardECLoop);
+    OSSafeReleaseNULL(boardECDevice);
+    if (boardECLock) { IOLockFree(boardECLock); boardECLock = nullptr; }
 }
 
 #pragma mark - MSR Access (read_msr, write_msr)
@@ -1252,14 +1519,14 @@ void AMDRyzenCPUPowerManagement::reapplyPerCoreConfig() {
         auto out = static_cast<Outcome*>(obj);
         auto provider = out->provider;
 
-        // HWCR[30] IRPerfEn: the instructions-retired counter behind
-        // kMSR_PERF_IRPC (selectors 5 and 33).
         uint64_t hwConfig;
         if (!provider->read_msr(kMSR_HWCR, &hwConfig)) {
             OSIncrementAtomic(&out->hwcrFailures);
             return;
         }
-        hwConfig |= (1ULL << 30);
+        // HWCR[30] IRPerfEn: the instructions-retired counter behind
+        // kMSR_PERF_IRPC (selectors 5 and 33).
+        if (countsInstructionsRight(provider->cpuFamily, provider->cpuModel)) hwConfig |= (1ULL << 30);
         // HWCR[25] CpbDis: firmware resets it across S3.
         if (provider->cpbRequested == 1) hwConfig &= ~(1ULL << 25);
         else if (provider->cpbRequested == 0) hwConfig |= (1ULL << 25);
@@ -1267,6 +1534,10 @@ void AMDRyzenCPUPowerManagement::reapplyPerCoreConfig() {
 
         uint32_t cpu_num = (uint32_t)cpu_number();
         if (cpu_num >= CPUInfo::MaxCpus) return;
+
+        uint32_t leaf1[4] = {};
+        do_cpuid(1, leaf1);
+        provider->apicId_perCpu[cpu_num] = leaf1[ebx] >> 24;
 
         // Read PStateDef generated by EFI (identical on every core); the
         // clocks are decoded after the rendezvous.
@@ -1278,9 +1549,11 @@ void AMDRyzenCPUPowerManagement::reapplyPerCoreConfig() {
         // the preferred-core ranking comes from (7:0 is LowestPerformance,
         // the same on every core).
         if (provider->cppcSupported) {
+            // A CPU that reads 0 there keeps the value its _CPC gave.
             uint64_t cppcCap = 0;
             if (provider->read_msr(kMSR_AMD_CPPC_CAP1, &cppcCap)) {
-                provider->cppcHighestPerf_perCore[cpu_num] = (cppcCap >> 24) & 0xFF;
+                if ((cppcCap >> 24) & 0xFF)
+                    provider->cppcHighestPerf_perCore[cpu_num] = (cppcCap >> 24) & 0xFF;
             } else {
                 OSIncrementAtomic(&out->cppcFailures);
             }
@@ -1551,6 +1824,7 @@ static AMDRyzenCPUPowerManagement::AcpiGas acpiGasAt(const uint8_t *p) {
 // mismatch leaves acpiCppc.supported false with the reason in .error.
 void AMDRyzenCPUPowerManagement::discoverAcpiCppc(IOService *provider) {
     acpiCppc = {};
+    for (uint32_t cpu = 0; cpu < CPUInfo::MaxCpus; cpu++) acpiCppc.apicId[cpu] = kNoApicId;
     const IORegistryPlane *plane = IORegistryEntry::getPlane("IOACPIPlane");
     IORegistryEntry *parent = (plane && provider) ? provider->getParentEntry(plane) : nullptr;
     OSIterator *it = parent ? parent->getChildIterator(plane) : nullptr;
@@ -1566,6 +1840,9 @@ void AMDRyzenCPUPowerManagement::discoverAcpiCppc(IOService *provider) {
         processors++;
         const uint32_t cpu = index->unsigned32BitValue();
         if (cpu >= CPUInfo::MaxCpus) continue;
+        if (OSNumber *apicId = OSDynamicCast(OSNumber, dev->getProperty("processor-lapic"))) {
+            acpiCppc.apicId[cpu] = apicId->unsigned32BitValue();
+        }
 
         OSObject *result = nullptr;
         if (dev->evaluateObject("_CPC", &result) != kIOReturnSuccess || !result) {
@@ -1876,12 +2153,23 @@ bool AMDRyzenCPUPowerManagement::cpcWrite(const CpcValue &v, uint64_t value) {
     return true;
 }
 
-// Autonomous mode through ACPI CPPC, like amd-pstate shared memory mode: a
-// PCC READ refreshes the capabilities, then for every CPU min = lowest,
-// max = highest, desired = 0 (autonomous), autonomous selection and CPPC
-// enable on, EPP; one PCC WRITE per subspace carries all of them. Registers
-// in SystemMemory take the writes directly, no command needed.
-bool AMDRyzenCPUPowerManagement::applyEPPAcpi(uint8_t epp, uint8_t minLimit, uint8_t maxLimit) {
+// ACPI lists the processors in its own order. It is the order of the CPU
+// numbers on every board seen, but the ranking is worth nothing on the wrong
+// core, so the APIC ids decide when ACPI gives them.
+const AMDRyzenCPUPowerManagement::CpcValue *AMDRyzenCPUPowerManagement::cpcForCpu(uint32_t cpu) const {
+    if (cpu >= CPUInfo::MaxCpus) return nullptr;
+    uint32_t index = cpu;
+    if (acpiCppc.apicId[cpu] != kNoApicId && acpiCppc.apicId[cpu] != apicId_perCpu[cpu]) {
+        for (index = 0; index < CPUInfo::MaxCpus; index++) {
+            if (acpiCppc.apicId[index] == apicId_perCpu[cpu]) break;
+        }
+        if (index == CPUInfo::MaxCpus) return nullptr;
+    }
+    const CpcValue *c = acpiCppc.cpc[index];
+    return c[kSlotEpp].isRegister ? c : nullptr;   // no _CPC for this processor
+}
+
+bool AMDRyzenCPUPowerManagement::readAcpiCapabilities() {
     if (!acpiCppc.supported) return false;
 
     for (uint32_t id = 0; id < kPccMaxSubspaces; id++) {
@@ -1892,6 +2180,68 @@ bool AMDRyzenCPUPowerManagement::applyEPPAcpi(uint8_t epp, uint8_t minLimit, uin
         }
     }
 
+    const auto byte = [](uint64_t v) { return (uint8_t)(v > 0xFF ? 0xFF : v); };
+    const bool first = cppcCapHighest == 0;
+    uint8_t best = 0, worst = 0xFF;
+    uint32_t bestCpu = 0, ranked = 0;
+    for (uint32_t cpu = 0; cpu < CPUInfo::MaxCpus; cpu++) {
+        const CpcValue *c = cpcForCpu(cpu);
+        uint64_t highest = 0, lowest = 0, nominal = 0, nonlinear = 0;
+        if (!c || !cpcRead(c[kSlotHighest], highest) || highest == 0) continue;
+        // Every core has its own highest: the better the silicon, the higher.
+        cppcHighestPerf_perCore[cpu] = byte(highest);
+        ranked++;
+        if (byte(highest) > best) { best = byte(highest); bestCpu = cpu; }
+        if (byte(highest) < worst) worst = byte(highest);
+        // The first CPU's range is the one selector 68 reports.
+        if (cppcCapHighest == 0 && cpcRead(c[kSlotLowest], lowest) && lowest != 0 && lowest <= highest &&
+            cpcRead(c[kSlotNominal], nominal) && cpcRead(c[kSlotLowestNonlinear], nonlinear)) {
+            cppcCapLowest = byte(lowest);
+            cppcCapLowestNonlinear = byte(nonlinear);
+            cppcCapNominal = byte(nominal);
+            cppcCapHighest = byte(highest);
+        }
+    }
+    if (first && ranked) {
+        IOLog("AMDRyzenCPUPowerManagement: core ranking of %u CPUs from ACPI CPPC, highest perf %u (CPU %u) to %u\n",
+              ranked, best, bestCpu, worst);
+    }
+    return true;
+}
+
+// AMDCCDScheduler takes the ranking from here to start threads on the best
+// cores. A resource and not a call: either kext may load first, or alone.
+void AMDRyzenCPUPowerManagement::publishCoreRanking() {
+    if (coreRankingPublished || totalNumberOfLogicalCores == 0 || totalNumberOfLogicalCores > CPUInfo::MaxCpus) return;
+    for (uint32_t cpu = 0; cpu < totalNumberOfLogicalCores; cpu++) {
+        if (cppcHighestPerf_perCore[cpu] == 0) return;
+    }
+    OSData *ranking = OSData::withBytes(cppcHighestPerf_perCore, totalNumberOfLogicalCores);
+    if (!ranking) return;
+    IOService::publishResource(kCoreRankingResource, ranking);
+    ranking->release();
+    coreRankingPublished = true;
+}
+
+void AMDRyzenCPUPowerManagement::settleCoreRanking() {
+    if (coreRankingPublished) return;
+    if (!cppcMsrSupported && cppcCapHighest == 0 && acpiCppc.supported && coreRankingTries < kCoreRankingTries) {
+        coreRankingTries++;
+        IOLockLock(rendezvousLock);
+        readAcpiCapabilities();
+        IOLockUnlock(rendezvousLock);
+    }
+    publishCoreRanking();
+}
+
+// Autonomous mode through ACPI CPPC, like amd-pstate shared memory mode: a
+// PCC READ refreshes the capabilities, then for every CPU min = lowest,
+// max = highest, desired = 0 (autonomous), autonomous selection and CPPC
+// enable on, EPP; one PCC WRITE per subspace carries all of them. Registers
+// in SystemMemory take the writes directly, no command needed.
+bool AMDRyzenCPUPowerManagement::applyEPPAcpi(uint8_t epp, uint8_t minLimit, uint8_t maxLimit) {
+    if (!readAcpiCapabilities()) return false;
+
     for (uint32_t cpu = 0; cpu < CPUInfo::MaxCpus; cpu++) {
         const CpcValue *c = acpiCppc.cpc[cpu];
         if (!c[kSlotEpp].isRegister) continue;   // no _CPC for this index
@@ -1901,16 +2251,6 @@ bool AMDRyzenCPUPowerManagement::applyEPPAcpi(uint8_t epp, uint8_t minLimit, uin
             IOLog("AMDRyzenCPUPowerManagement: CPU %u has no usable CPPC range (%llu..%llu)\n",
                   cpu, lowest, highest);
             return false;
-        }
-        // The first CPU's range is the one selector 68 reports.
-        if (cppcCapHighest == 0) {
-            uint64_t nominal = 0, nonlinear = 0;
-            if (cpcRead(c[kSlotNominal], nominal) && cpcRead(c[kSlotLowestNonlinear], nonlinear)) {
-                cppcCapLowest = (uint8_t)(lowest > 0xFF ? 0xFF : lowest);
-                cppcCapLowestNonlinear = (uint8_t)(nonlinear > 0xFF ? 0xFF : nonlinear);
-                cppcCapNominal = (uint8_t)(nominal > 0xFF ? 0xFF : nominal);
-                cppcCapHighest = (uint8_t)(highest > 0xFF ? 0xFF : highest);
-            }
         }
         uint64_t minPerf = lowest, maxPerf = highest;
         cppcPerfRange(minLimit, maxLimit, lowest, highest, minPerf, maxPerf);
@@ -3116,11 +3456,13 @@ void AMDRyzenCPUPowerManagement::updatePackageTemp(){
     if (cppcActiveMode) {
         if (!cppcThrottled && currentTemp > kTHERMAL_THROTTLE_TEMP_C) {
             cppcThrottled = true;
-            IOLog("AMDRyzenCPUPowerManagement: Thermal limit reached (%.1f°C). Throttling CPPC EPP to Power Save.\n", currentTemp);
+            IOLog("AMDRyzenCPUPowerManagement: Thermal limit reached (%d.%d C). Throttling CPPC EPP to Power Save.\n",
+                  LogTemp(currentTemp).whole, LogTemp(currentTemp).tenth);
             applyEPPControl();
         } else if (cppcThrottled && currentTemp < kTHERMAL_THROTTLE_CLEAR_C) {
             cppcThrottled = false;
-            IOLog("AMDRyzenCPUPowerManagement: Thermal condition cleared (%.1f°C). Restoring CPPC EPP.\n", currentTemp);
+            IOLog("AMDRyzenCPUPowerManagement: Thermal condition cleared (%d.%d C). Restoring CPPC EPP.\n",
+                  LogTemp(currentTemp).whole, LogTemp(currentTemp).tenth);
             applyEPPControl();
         }
     }
@@ -3143,8 +3485,8 @@ void AMDRyzenCPUPowerManagement::updatePackageTemp(){
             /* OC mode on, but this driver set no fixed frequency: a stock boost
                part has no value the kext may pick safely. Say so once. */
             if (!ocThermalNoFreqLogged) {
-                IOLog("AMDRyzenCPUPowerManagement: package at %.1f C with OC mode on and no fixed frequency set by this driver: nothing to lower (%.0f C limit).\n",
-                      currentTemp, limit);
+                IOLog("AMDRyzenCPUPowerManagement: package at %d.%d C with OC mode on and no fixed frequency set by this driver: nothing to lower (%d C limit).\n",
+                      LogTemp(currentTemp).whole, LogTemp(currentTemp).tenth, (int)limit);
                 ocThermalNoFreqLogged = true;
             }
             ocThermalHotSamples = 0;
@@ -3188,8 +3530,8 @@ void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
     }
     if (!lower) {
         if (!ocThermalFloorLogged) {
-            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: the fixed frequency is already at the %u MHz floor and the package is at %.1f C. Nothing more to lower at this VID.\n",
-                  (unsigned)kOC_THERMAL_FLOOR_MHZ, tempC);
+            IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: the fixed frequency is already at the %u MHz floor and the package is at %d.%d C. Nothing more to lower at this VID.\n",
+                  (unsigned)kOC_THERMAL_FLOOR_MHZ, LogTemp(tempC).whole, LogTemp(tempC).tenth);
             ocThermalFloorLogged = true;
         }
         return;
@@ -3201,8 +3543,8 @@ void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
     memcpy(copyCcd, ocFreqMHzPerCcd, sizeof copyCcd);
     bool first = !ocThermalThrottling;
 
-    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: package at %.1f C, above the %.0f C limit for %u samples.\n",
-          tempC, limit, (unsigned)kOC_THERMAL_SAMPLES);
+    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: package at %d.%d C, above the %d C limit for %u samples.\n",
+          LogTemp(tempC).whole, LogTemp(tempC).tenth, (int)limit, (unsigned)kOC_THERMAL_SAMPLES);
 
     bool anyOk = false;
     if (perCcd) {
@@ -3248,8 +3590,8 @@ void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
         ocThermalStartC = tempC;
         ocUserFreqMHzAllCores = copyAll;
         memcpy(ocUserFreqMHzPerCcd, copyCcd, sizeof ocUserFreqMHzPerCcd);
-        IOLog("AMDRyzenCPUPowerManagement: OC heat throttle on: the user's fixed frequencies are kept and come back when the package has cooled %.0f C below the limit. OC mode and the VID stay as they are.\n",
-              kOC_THERMAL_RESTORE_HYST_C);
+        IOLog("AMDRyzenCPUPowerManagement: OC heat throttle on: the user's fixed frequencies are kept and come back when the package has cooled %d C below the limit. OC mode and the VID stay as they are.\n",
+              (int)kOC_THERMAL_RESTORE_HYST_C);
     }
 
     /* highest fixed MHz in force now, for selector 49 */
@@ -3280,8 +3622,8 @@ bool AMDRyzenCPUPowerManagement::ocThermalRestoreLocked(void) {
         IOLog("AMDRyzenCPUPowerManagement: OC heat throttle: the restore is not complete; it is tried again on the next cool samples.\n");
         return false;
     }
-    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle off: the package cooled %.0f C below the limit, the fixed frequencies are the user's own again (VID unchanged).\n",
-          kOC_THERMAL_RESTORE_HYST_C);
+    IOLog("AMDRyzenCPUPowerManagement: OC heat throttle off: the package cooled %d C below the limit, the fixed frequencies are the user's own again (VID unchanged).\n",
+          (int)kOC_THERMAL_RESTORE_HYST_C);
     return true;
 }
 
@@ -3596,7 +3938,11 @@ bool AMDRyzenCPUPowerManagement::initSuperIO(uint16_t *chipIntel, bool allowUnlo
     if (!superIOLock) return false;
 
     IOLockLock(superIOLock);
-    if (superIO) { delete superIO; superIO = nullptr; }
+    if (superIO) {
+        FanHandover::giveBackAll(*superIO);
+        delete superIO;
+        superIO = nullptr;
+    }
     // The FxAc keys read this cache without the lock; until the new chip
     // (if any) is read, they report 0 like the old locked read did.
     for (size_t i = 0; i < kMAX_FANS; i++) fanRPMCache[i] = 0;
@@ -3624,6 +3970,16 @@ bool AMDRyzenCPUPowerManagement::initSuperIO(uint16_t *chipIntel, bool allowUnlo
     voltageLastMs = 0;
     firmwareTempLastMs = 0;
     firmwareTempTrustedMs = 0;
+    boardTempCache = 0;
+    // Read now: the SMC plugin asks for the motherboard's when it starts.
+    if (superIO) {
+        refreshBoardTemperatures(getCurrentTimeNs() / 1000000);
+        for (int i = 0; i < superIO->getNumberOfTemperatures(); i++) {
+            IOLog("AMDRyzenCPUPowerManagement: board temperature %s: %u C%s\n", superIO->getTemperatureName(i),
+                  superIO->getTemperature(i),
+                  superIO->getTemperatureRole(i) == ISSuperIOSMCFamily::kTEMP_BOARD ? " (motherboard)" : "");
+        }
+    }
     // Reset per-curve hysteresis state on re-probe
     for (int i = 0; i < MAX_FAN_CURVES; i++) {
         lastAppliedTemp[i] = 0.0f;
@@ -3664,11 +4020,21 @@ uint32_t AMDRyzenCPUPowerManagement::getHPcpus(){
     return pmRyzen_hpcpus;
 }
 
+// Before a sleep, a shutdown or a restart, with the timers stopped: every fan
+// this driver holds goes back to the firmware as it was found, and no curve
+// tick or client takes one until resumeSuperIO().
+void AMDRyzenCPUPowerManagement::suspendFans(const char *reason) {
+    if (!superIOLock) return;
+    IOLockLock(superIOLock);
+    const int given = fanHandover.suspend(superIO, fanToCurveMap);
+    IOLockUnlock(superIOLock);
+    if (given) IOLog("AMDRyzenCPUPowerManagement: gave %d fan(s) back to the firmware before %s\n", given, reason);
+}
+
 // After a wake: the chip re-applies what its probe set up (16-bit
 // tachometers, I/O-space lock, EC enable), the tachometers are read afresh
-// and every curve fan is written on the next tick whatever it held before
-// sleep, since firmware may have taken the headers back. Manual duties come
-// back with the app's next selector 95 write.
+// and every fan taken before the sleep is taken again: a manual duty here, a
+// curve on the next tick.
 void AMDRyzenCPUPowerManagement::resumeSuperIO() {
     if (!superIOLock) return;
     IOLockLock(superIOLock);
@@ -3689,7 +4055,9 @@ void AMDRyzenCPUPowerManagement::resumeSuperIO() {
             lastPWMAssertMs[i] = 0;
         }
     }
+    const int taken = fanHandover.resume(superIO, fanOwner);
     IOLockUnlock(superIOLock);
+    if (taken) IOLog("AMDRyzenCPUPowerManagement: %d manual fan duty(ies) set again after wake\n", taken);
 }
 
 void AMDRyzenCPUPowerManagement::refreshFanTelemetryIfStale() {
@@ -3707,12 +4075,20 @@ void AMDRyzenCPUPowerManagement::refreshFanTelemetryIfStale() {
         superIO->updateVoltages();
         voltageLastMs = now;
     }
+    if (now - boardTempLastMs >= kBOARD_TEMP_INTERVAL_MS) refreshBoardTemperatures(now);
     superIO->endAccess();
 
     int fans = superIO->getNumberOfFans();
     for (int i = 0; i < (int)kMAX_FANS; i++) {
         fanRPMCache[i] = (i < fans && superIO->getFanRPMValid(i)) ? superIO->getRPMForFan(i) : 0;
     }
+}
+
+// Caller holds superIOLock.
+void AMDRyzenCPUPowerManagement::refreshBoardTemperatures(uint64_t nowMs) {
+    superIO->updateTemperatures();
+    boardTempCache = superIO->getBoardTemperature();
+    boardTempLastMs = nowMs;
 }
 
 int AMDRyzenCPUPowerManagement::fanCount() {
@@ -3756,7 +4132,9 @@ void AMDRyzenCPUPowerManagement::feedFirmwareCPUTemp(float cpuTemp, uint64_t now
 void AMDRyzenCPUPowerManagement::evaluateFanCurves() {
     if (!superIOLock) return;
     IOLockLock(superIOLock);
-    if (!superIO) {
+    // A tick already waiting for the lock when the fans went back must not
+    // take them again.
+    if (!superIO || fanHandover.suspended()) {
         IOLockUnlock(superIOLock);
         return;
     }

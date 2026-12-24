@@ -159,7 +159,7 @@ The kext used to refuse power changes while the package was above 75 °C. That w
 
 #### One CCD per app (optional)
 
-`AMDCCDScheduler.kext` keeps the threads of each app on one CCD while that CCD has a free physical core, so they share its L3 cache instead of crossing the Infinity Fabric. When the CCD is full, the app spreads to the other one as before. On a Ryzen 9 5900XT a Node worker pool ran 12 to 18% faster depending on the boot, and an all-core zstd job ran at the same speed. It does not choose which CCD an app gets.
+`AMDCCDScheduler.kext` keeps the threads of each app on one CCD while that CCD has a free physical core, so they share its L3 cache instead of crossing the Infinity Fabric. When the CCD is full, the app spreads to the other one as before. On a Ryzen 9 5900XT a Node worker pool ran 12 to 18% faster depending on the boot, and an all-core zstd job ran at the same speed. It does not choose which CCD an app gets. Two more rules come with 0.4.0 and are off until you switch them on: starting threads on the best cores by the firmware's ranking (`debug.ccd_rank`), and letting an app leave a busy CCD after a rest (`debug.ccd_rest`). They have not been measured on a real machine yet.
 
 It hooks only the kernels it was checked against, byte for byte: macOS 14.8.9, 15.8.2/15.8.3 and 26.7.2/26.7.3. On any other kernel it stays off and says why. So far it has been booted on one 5900XT with macOS 26.7.3. Its state and counters are in **Settings › AMD Ryzen Power › CCD Scheduler**. How it works and every measurement: [docs/CCD_SCHEDULER.md](docs/CCD_SCHEDULER.md).
 
@@ -265,6 +265,7 @@ By default, any local process may read telemetry from the kext, while hardware *
 - **`-amdoff`**: keeps the CPU kext from starting (kext 3.42.0), a way out if a kext update stops the Mac from booting.
 - **`-amdpdbg`**: verbose driver logging, for troubleshooting.
 - **`-ccdoff`**, **`ccdmode=0`**: keep `AMDCCDScheduler.kext` from loading, or load it switched off.
+- **`ccdrank=1`**, **`ccdrest=1000`**: switch on its two optional rules from the start (0.4.0, both off by default).
 - **`-vcnhevc10`**, **`vcnfloor=N`**, **`vcnjpegpool=<MiB>`**: GPU options for 10-bit HEVC, the video clock floor on cards outside Navi 21 and Navi 23, and the JPEG decoder's buffer pool (8 to 128 MiB, default 128). See [GPU/README.md](GPU/README.md).
 
 ## Build it yourself

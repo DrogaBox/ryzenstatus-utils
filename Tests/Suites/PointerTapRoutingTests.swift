@@ -13,6 +13,7 @@ enum PointerTapRoutingTests {
         mediaKeyChecks(suite)
         dockStripChecks(suite)
         greenButtonChecks(suite)
+        greenButtonInterruptionChecks(suite)
         mouseButtonChecks(suite)
         edgeSnapChecks(suite)
     }
@@ -130,6 +131,25 @@ enum PointerTapRoutingTests {
     }
 
     // MARK: Presses on a green button
+
+    /// The tap of the green button is told that macOS switched it off. No tap
+    /// is up here and nothing is pressed.
+    private static func greenButtonInterruptionChecks(_ suite: TestSuite) {
+        guard let release = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,
+                                    mouseCursorPosition: CGPoint(x: -4000, y: -4000), mouseButton: .left)
+        else { return suite.expect(false, "a release can be made") }
+        let service = WindowMaximizer.shared
+        func passes(_ type: CGEventType) -> Bool { service.handle(type: type, event: release) != nil }
+        service.holdsPress = true
+        suite.expect(!passes(.leftMouseUp) && passes(.leftMouseUp),
+                     "the release of a press on the green button is taken with it, once")
+        for off in [CGEventType.tapDisabledByTimeout, .tapDisabledByUserInput] {
+            service.holdsPress = true
+            _ = passes(off)
+            suite.expect(passes(.leftMouseUp),
+                         "after an interruption the next release goes to the app that got its press")
+        }
+    }
 
     private static func greenButtonChecks(_ suite: TestSuite) {
         func window(_ frame: CGRect, pid: Int32) -> [String: Any] {

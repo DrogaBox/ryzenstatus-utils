@@ -21,33 +21,39 @@ enum CleanerPolicy {
     /// Logs are diagnostic text apps rewrite freely.
     static let precheckLogs = true
 
-    /// Build products and simulator caches regenerate on the next build.
-    static let precheckDeveloper = true
-
-    /// Relative to the home folder. Only ever offered when they exist. The
-    /// DeviceSupport folders are debug symbol caches Xcode rebuilds on the
-    /// next device connection; they quietly grow to tens of gigabytes and
-    /// are a classic slice of the storage macOS files under "Other".
+    /// Relative to the home folder. Only ever offered when they exist. Build
+    /// products and simulator caches regenerate on the next build, so these
+    /// start checked.
     ///
     /// Only paths that the general cache scan cannot reach live here. The
     /// toolchain caches that sit inside `~/Library/Caches` (go-build, pip,
     /// Homebrew) are offered once by that scan, so they are kept out of
     /// this list: one path, one row, one decision.
+    static let derivedDataPath = "/Library/Developer/Xcode/DerivedData"
     static let developerJunkPaths: [String] = [
-        "/Library/Developer/Xcode/DerivedData",
+        derivedDataPath,
         "/Library/Developer/Xcode/DocumentationCache",
         "/Library/Developer/CoreSimulator/Caches",
+    ]
+
+    /// Xcode writes its build products while it is open, and a build breaks
+    /// when they go. They then start unchecked.
+    static func precheckDeveloperPath(_ path: String, xcodeRunning: Bool) -> Bool {
+        developerJunkPaths.contains(path) && (path != derivedDataPath || !xcodeRunning)
+    }
+
+    /// Developer folders that only the person can decide about, so they start
+    /// unchecked and an unattended cleaning never takes them.
+    ///
+    /// The DeviceSupport folders hold debug symbols that quietly grow to tens
+    /// of gigabytes, but Xcode makes them again only with the same device
+    /// connected. The others are toolchain caches outside `~/Library/Caches`
+    /// whose removal forces a re-download of the user's modules, gems, crates
+    /// or uv archives, and an offline machine cannot fetch them again.
+    static let developerJunkPathsUnchecked: [String] = [
         "/Library/Developer/Xcode/iOS DeviceSupport",
         "/Library/Developer/Xcode/watchOS DeviceSupport",
         "/Library/Developer/Xcode/tvOS DeviceSupport",
-    ]
-
-    /// Toolchain caches that live outside `~/Library/Caches` and therefore
-    /// need the developer group, but whose removal forces a re-download of
-    /// the user's modules, gems, crates or uv archives. They start unchecked
-    /// and wait for the user's eye, so an offline machine never loses
-    /// packages it cannot fetch again.
-    static let developerJunkPathsUnchecked: [String] = [
         "/.cache/uv",
         "/go/pkg/mod",
         "/.bundle/cache",
@@ -63,6 +69,15 @@ enum CleanerPolicy {
     /// Forgotten screenshots sit in the user's own folders, so they are
     /// only ever offered, never pre checked: the size is the useful part.
     static let precheckScreenshots = false
+
+    /// Rows an open group of results draws at first, and how many more each
+    /// request adds. Few enough that a group of thousands opens at once, and
+    /// more than anybody reviews by eye.
+    static let resultRowPage = 100
+
+    static func resultRowLimit(extraPages: Int) -> Int {
+        resultRowPage * (min(max(0, extraPages), 1_000_000) + 1)
+    }
 
     /// How long a screenshot must go untouched to count as forgotten. Zero
     /// turns the search off.

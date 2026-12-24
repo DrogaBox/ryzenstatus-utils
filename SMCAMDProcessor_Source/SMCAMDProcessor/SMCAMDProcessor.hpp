@@ -62,6 +62,8 @@ class SMCAMDProcessor : public IOService {
      *  - PGxR/PGxC: GPU power (SP96), only for GPUs that report it
      *  - FNum, FxAc: Super I/O fan count and tachometers (fpe2), x = header
      *  - VC0C: SVI2 core voltage (flt), only on silicon with an SVI2 layout
+     *  - Tm0P, Te0D: motherboard temperature (SP78), only where the Super I/O
+     *    reads one
      */
     static constexpr SMC_KEY KeyPCPR = SMC_MAKE_IDENTIFIER('P','C','P','R');
     static constexpr SMC_KEY KeyPSTR = SMC_MAKE_IDENTIFIER('P','S','T','R');
@@ -107,6 +109,11 @@ class SMCAMDProcessor : public IOService {
     // === CPU core voltage (VC0C flt) ===
     // The key iStat Menus, Stats and HWMonitor read as "CPU Core" voltage.
     static constexpr SMC_KEY KeyVC0C = SMC_MAKE_IDENTIFIER('V','C','0','C');
+    // === Motherboard temperature (sp78) ===
+    // Tm0P is what Apple boards call it (Stats lists it as "Mainboard"). Te0D is
+    // the key RyzenStatus lists as "System environment".
+    static constexpr SMC_KEY KeyTm0P = SMC_MAKE_IDENTIFIER('T','m','0','P');
+    static constexpr SMC_KEY KeyTe0D = SMC_MAKE_IDENTIFIER('T','e','0','D');
     static constexpr SMC_KEY KeyFxAc(size_t i) { return SMC_MAKE_IDENTIFIER('F',KeyIndexes[i < MaxFanIndexCount ? i : 0],'A','c'); }
     
 public:

@@ -44,7 +44,7 @@ static constexpr UInt32 mmCG_MULT_THERMAL_STATUS_THM9  = 0x5A;
 static constexpr UInt32 mmCG_MULT_THERMAL_STATUS_THM11 = 0x5F;
 static constexpr UInt32 kCTF_TEMP_MASK  = 0x0003FE00;
 static constexpr UInt32 kCTF_TEMP_SHIFT = 9;
-static constexpr UInt32 kCTF_TEMP_INVALID = 0x200;   // within the shifted field
+static constexpr UInt32 kTEMP_LIMIT     = 150;   // °C, far above where any card shuts down
 
 // THM_TCON_CUR_TMP on Raven and Navi: CUR_TEMP in bits 31:21, 1/8 °C, with
 // a -49 °C offset when CUR_TEMP_RANGE_SEL is set.
@@ -331,16 +331,18 @@ UInt32 AMDGPUDevice::readIndirectSMC(UInt32 reg) {
 // MARK: - Temperature
 //==============================================================================
 
-/// CTF_TEMP field of CG_MULT_THERMAL_STATUS. GCN 1-4 flag an invalid sample
-/// with bit 9 of the field (si/ci_dpm_get_temp report it as 255); Vega only
-/// keeps the low nine bits (vega10_thermal_get_temperature).
+/// 0, "no reading", for a temperature no card has. One that is off, asleep or
+/// gone answers every read with all ones, which decodes to 206 C on Navi and
+/// 511 C on the older families.
+static UInt16 believable(UInt32 celsius) {
+    return celsius < kTEMP_LIMIT ? static_cast<UInt16>(celsius) : 0;
+}
+
+/// CTF_TEMP field of CG_MULT_THERMAL_STATUS (si/ci_dpm_get_temp,
+/// smu7/vega10_thermal_get_temperature). Linux also tests bit 9 of the field
+/// for an invalid sample, but the field is nine bits wide, 0 to 8.
 IOReturn AMDGPUDevice::ctfTempFrom(UInt32 status, UInt16 *celsius) {
-    UInt32 field = (status & kCTF_TEMP_MASK) >> kCTF_TEMP_SHIFT;
-    if (family != Family::Vega && (field & kCTF_TEMP_INVALID)) {
-        *celsius = 255;
-    } else {
-        *celsius = static_cast<UInt16>(field & 0x1FF);
-    }
+    *celsius = believable((status & kCTF_TEMP_MASK) >> kCTF_TEMP_SHIFT);
     return kIOReturnSuccess;
 }
 
@@ -351,7 +353,7 @@ IOReturn AMDGPUDevice::thm10GetTemp(UInt16 *celsius) {
     if (reg & kCUR_TEMP_RANGE_SEL) {
         degrees = degrees > 49 ? degrees - 49 : 0;
     }
-    *celsius = static_cast<UInt16>(degrees);
+    *celsius = believable(degrees);
     return kIOReturnSuccess;
 }
 

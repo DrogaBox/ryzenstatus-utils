@@ -14,7 +14,13 @@ template <typename T, size_t N> constexpr size_t arrsize(const T (&)[N]) { retur
 #define xStringify(x) #x
 #define ADDPR(x) x
 inline int parseModuleVersion(const char *) { return 0; }
-inline bool PE_parse_boot_argn(const char *, void *, int) { return false; }
+struct BootArg { const char *name; int value; };
+static BootArg g_test_boot_args[2];   // set by the test
+inline bool PE_parse_boot_argn(const char *name, void *out, int size) {
+    for (const auto &arg : g_test_boot_args)
+        if (arg.name && !strcmp(arg.name, name) && size == sizeof arg.value) { memcpy(out, &arg.value, sizeof arg.value); return true; }
+    return false;
+}
 
 // The test drives the patcher through the knobs below: solveSymbol reads solveTable, routeMultiple
 // resolves req.from, writes *req.org only when routeWritesOrg asks, returns routeResult and leaves
@@ -60,6 +66,56 @@ enum class LiluAPI { AllowNormal };
 enum class KernelVersion { Sonoma, Tahoe };
 struct LiluStub { template <typename F> void onPatcherLoadForce(F) {} };
 static LiluStub lilu;
+
+// IOKit, as far as a published resource goes. publish() is AMDRyzenCPUPowerManagement's side.
+struct OSObject {
+    int references = 1;
+    virtual ~OSObject() {}
+    void release() { references--; }
+};
+struct OSData : OSObject {
+    uint8_t bytes[128];
+    unsigned length;
+    const void *getBytesNoCopy() const { return bytes; }
+    unsigned getLength() const { return length; }
+};
+struct OSDictionary : OSObject { const char *resource; };
+struct OSSymbol;
+static const OSSymbol *gIOPublishNotification;
+#define OSDynamicCast(type, object) dynamic_cast<type *>(object)
+#define OSSafeReleaseNULL(object) do { if (object) { (object)->release(); (object) = nullptr; } } while (0)
+struct IONotifier { bool removed = false; void remove() { removed = true; } };
+struct IOService {
+    using Handler = bool (*)(void *target, void *ref, IOService *service, IONotifier *notifier);
+    static inline Handler handler;
+    static inline IONotifier notifier;
+    static inline OSDictionary matching;
+    static inline const char *key;       // the resource somebody waits for
+    static inline const char *published; // the one there is
+    static inline OSObject *value;
+    static OSDictionary *resourceMatching(const char *name) {
+        matching.references = 1;
+        matching.resource = name;
+        return &matching;
+    }
+    static void deliver() {
+        static IOService resources;
+        if (handler && !notifier.removed && published && !strcmp(key, published)) handler(nullptr, nullptr, &resources, &notifier);
+    }
+    static IONotifier *addMatchingNotification(const OSSymbol *, OSDictionary *what, Handler h, void *) {
+        key = what->resource;
+        handler = h;
+        notifier.removed = false;
+        deliver();
+        return &notifier;
+    }
+    static void publish(const char *name, OSObject *object) { published = name; value = object; deliver(); }
+    OSObject *copyProperty(const char *name) {
+        if (!published || strcmp(name, published) || !value) return nullptr;
+        value->references++;
+        return value;
+    }
+};
 struct PluginConfiguration {
     const char *name; int ver; LiluAPI api; const char **off; size_t noff; const char **dbg; size_t ndbg;
     void *a; size_t b; KernelVersion min, max; void (*start)();

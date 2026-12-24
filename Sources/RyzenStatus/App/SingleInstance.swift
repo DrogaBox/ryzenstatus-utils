@@ -29,11 +29,14 @@ enum SingleInstance {
         /// On its way out: a relaunch may open the next copy before this one
         /// has finished giving fans, pointer and displays back.
         case quitting
+        /// On its way out too, but closing a recording first. It takes longer.
+        case saving
 
         var text: String {
             switch self {
             case .running(let pid, let build): return "running \(pid)" + (build.map { " " + $0 } ?? "")
             case .quitting: return "quitting"
+            case .saving: return "saving"
             }
         }
 
@@ -41,6 +44,8 @@ enum SingleInstance {
             let words = text.split(whereSeparator: \.isWhitespace)
             if words == ["quitting"] {
                 self = .quitting
+            } else if words == ["saving"] {
+                self = .saving
             } else if (2...3).contains(words.count), words[0] == "running", let pid = pid_t(words[1]), pid > 0 {
                 self = .running(pid, build: words.count == 3 ? String(words[2]) : nil)
             } else {
@@ -110,8 +115,8 @@ enum SingleInstance {
     /// starts anyway: the person asked for it and the old copy is stuck. A
     /// copy asked to quit has as long to begin.
     static let quittingWait: TimeInterval = 15
-    /// How long it has to finish once it began: an audio recording is saved
-    /// before the app goes.
+    /// How long it has to finish once it began, and how long a copy that is
+    /// closing a recording has: both are saved before the app goes.
     static let takeoverWait: TimeInterval = 60
     private static let pollInterval: TimeInterval = 0.1
 
@@ -124,6 +129,7 @@ enum SingleInstance {
                        pause: (TimeInterval) -> Void) -> Decision {
         var waited: TimeInterval = 0
         var asked: pid_t?
+        var wasSaving = false
         while true {
             guard claim() == .taken else { return .start }
             let other = holder()
@@ -132,7 +138,10 @@ enum SingleInstance {
                 asked = pid
                 waited = 0
             }
-            let limit = asked != nil && other == .quitting ? takeoverWait : quittingWait
+            // With the recording closed, the rest of the exit has its own time.
+            if wasSaving, other == .quitting { waited = 0 }
+            wasSaving = other == .saving
+            let limit = other == .saving || (asked != nil && other == .quitting) ? takeoverWait : quittingWait
             guard waited < limit else { return asked.map(Decision.handOver) ?? .start }
             pause(pollInterval)
             waited += pollInterval
@@ -209,10 +218,11 @@ enum SingleInstance {
         lateClaim = timer
     }
 
-    /// From here on a new copy waits for this one instead of leaving.
-    static func noteQuitting() {
+    /// From here on a new copy waits for this one instead of leaving, and
+    /// longer while this one is `saving` a recording.
+    static func noteQuitting(saving: Bool = false) {
         lateClaim?.invalidate()
-        lock?.write(.quitting)
+        lock?.write(saving ? .saving : .quitting)
     }
 
     // MARK: - Which copy this is

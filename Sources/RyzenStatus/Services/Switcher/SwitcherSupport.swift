@@ -1186,14 +1186,28 @@ enum SwitcherSupport {
     /// Match bundle prefixes case-insensitively because releases vary between
     /// lowercase, uppercase and versioned bundle identifiers.
     static func isSupportedMediaFloatingWindow(bundleIdentifier: String?, subrole: String?) -> Bool {
-        guard let subrole, subrole == "AXFloatingWindow" || subrole == "AXUnknown",
-              let bundleIdentifier else { return false }
-        let lower = bundleIdentifier.lowercased()
+        guard let subrole, subrole == "AXFloatingWindow" || subrole == "AXUnknown" else { return false }
+        return isSupportedMediaApp(bundleIdentifier)
+    }
+
+    static func isSupportedMediaApp(_ bundleIdentifier: String?) -> Bool {
+        guard let lower = bundleIdentifier?.lowercased() else { return false }
         return lower.hasPrefix("com.adobe.audition")
             || lower.hasPrefix("com.adobe.aftereffects")
             || lower.hasPrefix("com.adobe.premiere")
             || lower.hasPrefix("com.adobe.mediaencoder")
             || lower.hasPrefix("com.adobe.characteranimator")
+    }
+
+    /// Whether an entry of an app's window list carries a window's role.
+    ///
+    /// Premiere Pro 2026 publishes its project window as an `AXLayoutArea`
+    /// with the `AXDialog` subrole. It is still an ordinary window: it sits at
+    /// the normal window level and has working title bar buttons. Reading it
+    /// as a window lets the rule for minimizable normal-level dialogs decide,
+    /// so the app's real dialogs and panels stay filtered.
+    static func describesWindow(role: String?, bundleIdentifier: String?) -> Bool {
+        role == "AXWindow" || (role == "AXLayoutArea" && isSupportedMediaApp(bundleIdentifier))
     }
 
     /// Whether a window whose Accessibility subrole is not a standard one is
@@ -1246,6 +1260,17 @@ enum SwitcherSupport {
              "com.bytedance.macos.feishu", "com.larksuite.macos.lark": return true
         default: return false
         }
+    }
+
+    /// The title those clients give their click-through watermark overlay.
+    static let watermarkOverlayTitle = "WatermarkWidget"
+
+    /// An overlay leaves the list only when its app keeps another window: a
+    /// lone surface stays selectable.
+    static func overlaysBesideAnotherWindow(_ overlays: Set<CGWindowID>,
+                                            windows: [(id: CGWindowID, pid: pid_t)]) -> Set<CGWindowID> {
+        let appsWithAnotherWindow = Set(windows.lazy.filter { !overlays.contains($0.id) }.map(\.pid))
+        return Set(windows.lazy.filter { overlays.contains($0.id) && appsWithAnotherWindow.contains($0.pid) }.map(\.id))
     }
 
     /// Picks the entries that survive the visible cap, by index into `appPIDs`
@@ -1321,10 +1346,23 @@ enum SwitcherSupport {
             .key
     }
 
-    /// Picks the processes queried through Accessibility when the switcher
-    /// opens. Every embedded helper stays eligible because Accessibility can be
-    /// the only source for its fullscreen window on another desktop; the
-    /// enumerator overlaps these remote queries so slow helpers do not stack.
+    /// The processes that never show a window of their own. One that is listed
+    /// twice with different answers is not confirmed, so it stays.
+    static func pidsAlwaysProhibited(_ helpers: some Sequence<(pid_t, Bool)>) -> Set<pid_t> {
+        var seen = Set<pid_t>(), prohibited = Set<pid_t>()
+        for (pid, isProhibited) in helpers {
+            if !seen.insert(pid).inserted {
+                prohibited.remove(pid)
+            } else if isProhibited {
+                prohibited.insert(pid)
+            }
+        }
+        return prohibited
+    }
+
+    /// Picks Accessibility candidates before the enumerator checks activation
+    /// policy. An embedded accessory can have a fullscreen window on another
+    /// desktop that only Accessibility can see.
     static func accessibilityPIDs(regularAppPIDs: Set<pid_t>,
                                   embeddedHostPIDs: [pid_t: pid_t],
                                   ownPID: pid_t,
@@ -1504,6 +1542,23 @@ enum SwitcherSupport {
                                              windowSpacesCount: Int) -> Bool {
         guard !isOnScreen, canResolveSpaces else { return false }
         return windowSpacesCount == 0
+    }
+
+    /// Whether an app's Accessibility "minimized" answer is stale. Some apps
+    /// keep a closed window in their list with that flag set, and the window
+    /// keeps its Space, so the leftover check cannot see it. A window the Dock
+    /// really holds carries the window server's minimized tag. One that is off
+    /// screen, ordered out and without the tag was closed. Every missing
+    /// answer, a hidden app and a visible surface keep the window, so a real
+    /// minimized window is never dropped on a guess. The window server
+    /// questions are asked only for a suspect.
+    static func minimizedClaimIsStale(isOnScreen: Bool,
+                                      isAppHidden: Bool,
+                                      isOrderedIn: () -> Bool?,
+                                      hasMinimizedTag: () -> Bool?) -> Bool {
+        guard !isOnScreen, !isAppHidden else { return false }
+        guard isOrderedIn() == false else { return false }
+        return hasMinimizedTag() == false
     }
 
     /// Whether a failed Accessibility read means the app never answered, as
@@ -2267,7 +2322,8 @@ enum SwitcherSupport {
               }) else { return nil }
         guard frontmostPID != ownPID else { return false }
         return windows.contains { window in
-            window.ownerPID == frontmostPID && window.layer >= NSWindow.Level.statusBar.rawValue && window.alpha > 0
+            window.ownerPID == frontmostPID && window.layer >= NSWindow.Level.statusBar.rawValue
+                && window.layer != NotchAppFullscreen.draggingLayer && window.alpha > 0
                 && displays.contains { NotchAppFullscreen.covers(window.bounds, $0) }
         }
     }

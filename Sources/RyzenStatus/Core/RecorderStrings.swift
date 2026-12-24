@@ -4,7 +4,8 @@
 import Foundation
 
 /// Localized strings for the screen recorder.
-struct RecorderFeatureStrings {
+/// A class, because every reader of a text would copy a struct this large.
+final class RecorderFeatureStrings: Sendable {
     let pageTitle: String
     let hubDescription: String
     let panelCaption: String
@@ -21,8 +22,13 @@ struct RecorderFeatureStrings {
     let countdownSecondsFormat: String
     let qualityLabel: String
     let qualitySmall: String
+    let qualityFast: String
     let qualityBalanced: String
     let qualityHigh: String
+    let qualitySmallHintFormat: String
+    let qualityFastHintFormat: String
+    let qualityBalancedHint: String
+    let qualityHighHint: String
     let qualityCaption: String
     let frameRateLabel: String
     let frameRateFormat: String
@@ -149,6 +155,306 @@ struct RecorderFeatureStrings {
     /// Spoken name of the editor's play/pause button (RyzenStatus: a11y).
     let playLabel: String
     let pauseLabel: String
+
+    init(
+        pageTitle: String,
+        hubDescription: String,
+        panelCaption: String,
+        audioRecordButton: String,
+        audioNoMedia: String,
+        audioDeviceChangedHUD: String,
+        startButton: String,
+        stopButton: String,
+        fileNamePrefix: String,
+        selectionPurpose: String,
+        indicatorTooltip: String,
+        countdownLabel: String,
+        countdownOff: String,
+        countdownSecondsFormat: String,
+        qualityLabel: String,
+        qualitySmall: String,
+        qualityFast: String,
+        qualityBalanced: String,
+        qualityHigh: String,
+        qualitySmallHintFormat: String,
+        qualityFastHintFormat: String,
+        qualityBalancedHint: String,
+        qualityHighHint: String,
+        qualityCaption: String,
+        frameRateLabel: String,
+        frameRateFormat: String,
+        systemAudioToggle: String,
+        systemAudioCaption: String,
+        folderLabel: String,
+        folderChoose: String,
+        moreOptions: String,
+        copyButton: String,
+        copyGIFButton: String,
+        saveButton: String,
+        discardButton: String,
+        copiedHUD: String,
+        savedHUDFormat: String,
+        recordFailed: String,
+        unsavedAudioTitle: String,
+        audioSaveFailedHUD: String,
+        noSpaceTitle: String,
+        noSpaceMessage: String,
+        stoppedNoSpaceHUD: String,
+        shortcutLabel: String,
+        editorTitle: String,
+        saveVideoButton: String,
+        saveGIFButton: String,
+        exportingLabel: String,
+        cancelButton: String,
+        exportFailed: String,
+        gifTooLongFormat: String,
+        gifSizeLabel: String,
+        gifSizeSmall: String,
+        gifSizeMedium: String,
+        gifSizeLarge: String,
+        gifFrameRateLabel: String,
+        discardTitle: String,
+        discardMessage: String,
+        openEditorToggle: String,
+        openEditorCaption: String,
+        lookLabel: String,
+        lookRaw: String,
+        lookClean: String,
+        lookStudio: String,
+        lookCaption: String,
+        pointerSectionLabel: String,
+        pointerShowToggle: String,
+        pointerSmoothingLabel: String,
+        pointerSmoothingOff: String,
+        pointerSmoothingLight: String,
+        pointerSmoothingSmooth: String,
+        pointerSmoothingCinematic: String,
+        pointerSizeLabel: String,
+        clickRingToggle: String,
+        zoomSectionLabel: String,
+        zoomToggle: String,
+        zoomAmountLabel: String,
+        backgroundSectionLabel: String,
+        shapeLabel: String,
+        shapeOriginal: String,
+        shapeWide: String,
+        shapeSquare: String,
+        shapeVertical: String,
+        noPointerNote: String,
+        zoomLaneEmptyHint: String,
+        addZoomButton: String,
+        removeZoom: String,
+        thisZoomLabel: String,
+        zoomWhereLabel: String,
+        zoomFollowsPointer: String,
+        zoomPickSpot: String,
+        zoomPickSpotHint: String,
+        regenerateZooms: String,
+        backToOptions: String,
+        cutOutButton: String,
+        cutHint: String,
+        addTextButton: String,
+        textLaneEmptyHint: String,
+        thisTextLabel: String,
+        textPlaceholder: String,
+        textContentLabel: String,
+        textSizeLabel: String,
+        textPositionLabel: String,
+        textColorLabel: String,
+        removeText: String,
+        copyAndDeleteButton: String,
+        saveAsButton: String,
+        discardSavedMessage: String,
+        presetsButton: String,
+        savePreset: String,
+        presetNamePlaceholder: String,
+        removePreset: String,
+        zoomEmptyTitle: String,
+        zoomEmptyCaption: String,
+        createAutomaticZooms: String,
+        typingZoomToggle: String,
+        typingZoomCaption: String,
+        microphoneToggle: String,
+        microphoneCaption: String,
+        systemAudioTrackLabel: String,
+        microphoneTrackLabel: String,
+        audioVolumeLabel: String,
+        removeAudio: String,
+        restoreAudio: String,
+        microphoneUnavailableHUD: String,
+        microphonePermissionName: String,
+        microphonePermissionExplain: String,
+        automaticZoomToggle: String,
+        automaticZoomCaption: String,
+        pauseButton: String,
+        resumeButton: String,
+        blurLaneLabel: String,
+        addBlurButton: String,
+        blurLaneEmptyHint: String,
+        thisBlurLabel: String,
+        blurPickArea: String,
+        blurPickAreaHint: String,
+        blurCaption: String,
+        addImageButton: String,
+        imageLaneLabel: String,
+        imageLaneEmptyHint: String,
+        thisImageLabel: String,
+        imageSizeLabel: String,
+        imageOpacityLabel: String,
+        imagePositionLabel: String,
+        imageImportFailed: String,
+        playLabel: String,
+        pauseLabel: String
+    ) {
+        self.pageTitle = pageTitle
+        self.hubDescription = hubDescription
+        self.panelCaption = panelCaption
+        self.audioRecordButton = audioRecordButton
+        self.audioNoMedia = audioNoMedia
+        self.audioDeviceChangedHUD = audioDeviceChangedHUD
+        self.startButton = startButton
+        self.stopButton = stopButton
+        self.fileNamePrefix = fileNamePrefix
+        self.selectionPurpose = selectionPurpose
+        self.indicatorTooltip = indicatorTooltip
+        self.countdownLabel = countdownLabel
+        self.countdownOff = countdownOff
+        self.countdownSecondsFormat = countdownSecondsFormat
+        self.qualityLabel = qualityLabel
+        self.qualitySmall = qualitySmall
+        self.qualityFast = qualityFast
+        self.qualityBalanced = qualityBalanced
+        self.qualityHigh = qualityHigh
+        self.qualitySmallHintFormat = qualitySmallHintFormat
+        self.qualityFastHintFormat = qualityFastHintFormat
+        self.qualityBalancedHint = qualityBalancedHint
+        self.qualityHighHint = qualityHighHint
+        self.qualityCaption = qualityCaption
+        self.frameRateLabel = frameRateLabel
+        self.frameRateFormat = frameRateFormat
+        self.systemAudioToggle = systemAudioToggle
+        self.systemAudioCaption = systemAudioCaption
+        self.folderLabel = folderLabel
+        self.folderChoose = folderChoose
+        self.moreOptions = moreOptions
+        self.copyButton = copyButton
+        self.copyGIFButton = copyGIFButton
+        self.saveButton = saveButton
+        self.discardButton = discardButton
+        self.copiedHUD = copiedHUD
+        self.savedHUDFormat = savedHUDFormat
+        self.recordFailed = recordFailed
+        self.unsavedAudioTitle = unsavedAudioTitle
+        self.audioSaveFailedHUD = audioSaveFailedHUD
+        self.noSpaceTitle = noSpaceTitle
+        self.noSpaceMessage = noSpaceMessage
+        self.stoppedNoSpaceHUD = stoppedNoSpaceHUD
+        self.shortcutLabel = shortcutLabel
+        self.editorTitle = editorTitle
+        self.saveVideoButton = saveVideoButton
+        self.saveGIFButton = saveGIFButton
+        self.exportingLabel = exportingLabel
+        self.cancelButton = cancelButton
+        self.exportFailed = exportFailed
+        self.gifTooLongFormat = gifTooLongFormat
+        self.gifSizeLabel = gifSizeLabel
+        self.gifSizeSmall = gifSizeSmall
+        self.gifSizeMedium = gifSizeMedium
+        self.gifSizeLarge = gifSizeLarge
+        self.gifFrameRateLabel = gifFrameRateLabel
+        self.discardTitle = discardTitle
+        self.discardMessage = discardMessage
+        self.openEditorToggle = openEditorToggle
+        self.openEditorCaption = openEditorCaption
+        self.lookLabel = lookLabel
+        self.lookRaw = lookRaw
+        self.lookClean = lookClean
+        self.lookStudio = lookStudio
+        self.lookCaption = lookCaption
+        self.pointerSectionLabel = pointerSectionLabel
+        self.pointerShowToggle = pointerShowToggle
+        self.pointerSmoothingLabel = pointerSmoothingLabel
+        self.pointerSmoothingOff = pointerSmoothingOff
+        self.pointerSmoothingLight = pointerSmoothingLight
+        self.pointerSmoothingSmooth = pointerSmoothingSmooth
+        self.pointerSmoothingCinematic = pointerSmoothingCinematic
+        self.pointerSizeLabel = pointerSizeLabel
+        self.clickRingToggle = clickRingToggle
+        self.zoomSectionLabel = zoomSectionLabel
+        self.zoomToggle = zoomToggle
+        self.zoomAmountLabel = zoomAmountLabel
+        self.backgroundSectionLabel = backgroundSectionLabel
+        self.shapeLabel = shapeLabel
+        self.shapeOriginal = shapeOriginal
+        self.shapeWide = shapeWide
+        self.shapeSquare = shapeSquare
+        self.shapeVertical = shapeVertical
+        self.noPointerNote = noPointerNote
+        self.zoomLaneEmptyHint = zoomLaneEmptyHint
+        self.addZoomButton = addZoomButton
+        self.removeZoom = removeZoom
+        self.thisZoomLabel = thisZoomLabel
+        self.zoomWhereLabel = zoomWhereLabel
+        self.zoomFollowsPointer = zoomFollowsPointer
+        self.zoomPickSpot = zoomPickSpot
+        self.zoomPickSpotHint = zoomPickSpotHint
+        self.regenerateZooms = regenerateZooms
+        self.backToOptions = backToOptions
+        self.cutOutButton = cutOutButton
+        self.cutHint = cutHint
+        self.addTextButton = addTextButton
+        self.textLaneEmptyHint = textLaneEmptyHint
+        self.thisTextLabel = thisTextLabel
+        self.textPlaceholder = textPlaceholder
+        self.textContentLabel = textContentLabel
+        self.textSizeLabel = textSizeLabel
+        self.textPositionLabel = textPositionLabel
+        self.textColorLabel = textColorLabel
+        self.removeText = removeText
+        self.copyAndDeleteButton = copyAndDeleteButton
+        self.saveAsButton = saveAsButton
+        self.discardSavedMessage = discardSavedMessage
+        self.presetsButton = presetsButton
+        self.savePreset = savePreset
+        self.presetNamePlaceholder = presetNamePlaceholder
+        self.removePreset = removePreset
+        self.zoomEmptyTitle = zoomEmptyTitle
+        self.zoomEmptyCaption = zoomEmptyCaption
+        self.createAutomaticZooms = createAutomaticZooms
+        self.typingZoomToggle = typingZoomToggle
+        self.typingZoomCaption = typingZoomCaption
+        self.microphoneToggle = microphoneToggle
+        self.microphoneCaption = microphoneCaption
+        self.systemAudioTrackLabel = systemAudioTrackLabel
+        self.microphoneTrackLabel = microphoneTrackLabel
+        self.audioVolumeLabel = audioVolumeLabel
+        self.removeAudio = removeAudio
+        self.restoreAudio = restoreAudio
+        self.microphoneUnavailableHUD = microphoneUnavailableHUD
+        self.microphonePermissionName = microphonePermissionName
+        self.microphonePermissionExplain = microphonePermissionExplain
+        self.automaticZoomToggle = automaticZoomToggle
+        self.automaticZoomCaption = automaticZoomCaption
+        self.pauseButton = pauseButton
+        self.resumeButton = resumeButton
+        self.blurLaneLabel = blurLaneLabel
+        self.addBlurButton = addBlurButton
+        self.blurLaneEmptyHint = blurLaneEmptyHint
+        self.thisBlurLabel = thisBlurLabel
+        self.blurPickArea = blurPickArea
+        self.blurPickAreaHint = blurPickAreaHint
+        self.blurCaption = blurCaption
+        self.addImageButton = addImageButton
+        self.imageLaneLabel = imageLaneLabel
+        self.imageLaneEmptyHint = imageLaneEmptyHint
+        self.thisImageLabel = thisImageLabel
+        self.imageSizeLabel = imageSizeLabel
+        self.imageOpacityLabel = imageOpacityLabel
+        self.imagePositionLabel = imagePositionLabel
+        self.imageImportFailed = imageImportFailed
+        self.playLabel = playLabel
+        self.pauseLabel = pauseLabel
+    }
 }
 
 extension FeatureStrings {
@@ -174,6 +480,27 @@ extension FeatureStrings {
 }
 
 extension RecorderFeatureStrings {
+    func qualityTitle(_ quality: RecorderSupport.Quality) -> String {
+        switch quality {
+        case .small: return qualitySmall
+        case .fast: return qualityFast
+        case .balanced: return qualityBalanced
+        case .high: return qualityHigh
+        }
+    }
+
+    /// A preset as a menu lists it: its name and what it does to the video.
+    func qualityChoice(_ quality: RecorderSupport.Quality) -> String {
+        let hint: String
+        switch quality {
+        case .small: hint = String(format: qualitySmallHintFormat, Int(RecorderSupport.minimumSide))
+        case .fast: hint = String(format: qualityFastHintFormat, RecorderSupport.fastFrameRate)
+        case .balanced: hint = qualityBalancedHint
+        case .high: hint = qualityHighHint
+        }
+        return "\(qualityTitle(quality)) (\(hint))"
+    }
+
     static let enUS = RecorderFeatureStrings(
         pageTitle: "Screen Recording",
         hubDescription: "Records an area, window or screen and edits it afterwards",
@@ -191,9 +518,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Quality",
         qualitySmall: "Small file",
+        qualityFast: "Fast",
         qualityBalanced: "Balanced",
         qualityHigh: "High",
-        qualityCaption: "Balanced fits most uses. High keeps every detail and makes bigger files.",
+        qualitySmallHintFormat: "half the width and height, min. %d px",
+        qualityFastHintFormat: "up to %d fps",
+        qualityBalancedHint: "quality and speed",
+        qualityHighHint: "prioritizes detail",
+        qualityCaption: "Applies only to videos you export from the editor.",
         frameRateLabel: "Frames per second",
         frameRateFormat: "%d fps",
         systemAudioToggle: "Record the sound of the Mac",
@@ -337,9 +669,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Qualidade",
         qualitySmall: "Arquivo pequeno",
+        qualityFast: "Rápida",
         qualityBalanced: "Equilibrada",
         qualityHigh: "Alta",
-        qualityCaption: "A equilibrada serve para quase tudo. A alta guarda cada detalhe e gera arquivos maiores.",
+        qualitySmallHintFormat: "largura e altura ÷ 2, mín. %d px",
+        qualityFastHintFormat: "até %d qps",
+        qualityBalancedHint: "qualidade e velocidade",
+        qualityHighHint: "prioriza os detalhes",
+        qualityCaption: "Só se aplica a vídeos exportados pelo editor.",
         frameRateLabel: "Quadros por segundo",
         frameRateFormat: "%d qps",
         systemAudioToggle: "Gravar o som do Mac",
@@ -483,9 +820,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d sn",
         qualityLabel: "Kalite",
         qualitySmall: "Küçük dosya",
+        qualityFast: "Hızlı",
         qualityBalanced: "Dengeli",
         qualityHigh: "Yüksek",
-        qualityCaption: "Dengeli, çoğu iş için yeterlidir. Yüksek her ayrıntıyı korur ve dosyaları büyütür.",
+        qualitySmallHintFormat: "en ve boy yarıya iner, en az %d px",
+        qualityFastHintFormat: "en fazla %d fps",
+        qualityBalancedHint: "kalite ve hız",
+        qualityHighHint: "ayrıntılara öncelik verir",
+        qualityCaption: "Yalnızca düzenleyiciden dışa aktardığınız videolar için geçerlidir.",
         frameRateLabel: "Kare hızı",
         frameRateFormat: "%d fps",
         systemAudioToggle: "Mac’in sesini kaydet",
@@ -629,9 +971,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d с",
         qualityLabel: "Качество",
         qualitySmall: "Небольшой файл",
+        qualityFast: "Быстрое",
         qualityBalanced: "Сбалансированное",
         qualityHigh: "Высокое",
-        qualityCaption: "Сбалансированное подходит почти для всего. Высокое сохраняет все детали, а файлы получаются больше.",
+        qualitySmallHintFormat: "½ ширины и высоты, от %d пикс.",
+        qualityFastHintFormat: "до %d кадр/с",
+        qualityBalancedHint: "качество и скорость",
+        qualityHighHint: "приоритет детализации",
+        qualityCaption: "Эта настройка действует только при экспорте видео из редактора.",
         frameRateLabel: "Кадров в секунду",
         frameRateFormat: "%d кадр/с",
         systemAudioToggle: "Записывать звук Mac",
@@ -775,9 +1122,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Calidad",
         qualitySmall: "Archivo pequeño",
+        qualityFast: "Rápida",
         qualityBalanced: "Equilibrada",
         qualityHigh: "Alta",
-        qualityCaption: "Equilibrada va bien para casi todo. Alta conserva cada detalle y crea archivos más grandes.",
+        qualitySmallHintFormat: "ancho y alto ÷ 2, mín. %d px",
+        qualityFastHintFormat: "hasta %d fps",
+        qualityBalancedHint: "calidad y velocidad",
+        qualityHighHint: "prioriza el detalle",
+        qualityCaption: "Solo se aplica a los vídeos que exportes desde el editor.",
         frameRateLabel: "Fotogramas por segundo",
         frameRateFormat: "%d fps",
         systemAudioToggle: "Grabar el sonido del Mac",
@@ -921,9 +1273,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Kvalita",
         qualitySmall: "Malý súbor",
+        qualityFast: "Rýchla",
         qualityBalanced: "Vyvážená",
         qualityHigh: "Vysoká",
-        qualityCaption: "Vyvážená sa hodí na väčšinu použití. Vysoká zachová každý detail, súbory sú väčšie.",
+        qualitySmallHintFormat: "polovičné rozmery, min. %d px",
+        qualityFastHintFormat: "najviac %d fps",
+        qualityBalancedHint: "kvalita a rýchlosť",
+        qualityHighHint: "uprednostní detaily",
+        qualityCaption: "Platí len pri exporte videa z editora.",
         frameRateLabel: "Snímky za sekundu",
         frameRateFormat: "%d fps",
         systemAudioToggle: "Nahrávať zvuk Macu",
@@ -1067,9 +1424,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Qualität",
         qualitySmall: "Kleine Datei",
+        qualityFast: "Schnell",
         qualityBalanced: "Ausgewogen",
         qualityHigh: "Hoch",
-        qualityCaption: "Ausgewogen reicht für die meisten Fälle. Hoch behält jedes Detail und erzeugt größere Dateien.",
+        qualitySmallHintFormat: "halbe Breite und Höhe, mind. %d px",
+        qualityFastHintFormat: "bis zu %d fps",
+        qualityBalancedHint: "Qualität und Tempo",
+        qualityHighHint: "Vorrang für Details",
+        qualityCaption: "Gilt nur für Videos, die du aus dem Editor exportierst.",
         frameRateLabel: "Bilder pro Sekunde",
         frameRateFormat: "%d fps",
         systemAudioToggle: "Ton des Mac aufnehmen",
@@ -1213,9 +1575,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Qualité",
         qualitySmall: "Fichier léger",
+        qualityFast: "Rapide",
         qualityBalanced: "Équilibrée",
         qualityHigh: "Élevée",
-        qualityCaption: "Équilibrée convient à la plupart des usages. Élevée garde tous les détails et donne des fichiers plus lourds.",
+        qualitySmallHintFormat: "dimensions ÷ 2, min. %d px",
+        qualityFastHintFormat: "jusqu’à %d i/s",
+        qualityBalancedHint: "qualité et rapidité",
+        qualityHighHint: "priorité aux détails",
+        qualityCaption: "S’applique uniquement aux vidéos exportées depuis l’éditeur.",
         frameRateLabel: "Images par seconde",
         frameRateFormat: "%d i/s",
         systemAudioToggle: "Enregistrer le son du Mac",
@@ -1359,9 +1726,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Qualità",
         qualitySmall: "File piccolo",
+        qualityFast: "Veloce",
         qualityBalanced: "Bilanciata",
         qualityHigh: "Alta",
-        qualityCaption: "Bilanciata va bene quasi sempre. Alta conserva ogni dettaglio e crea file più grandi.",
+        qualitySmallHintFormat: "dimensioni dimezzate, min. %d px",
+        qualityFastHintFormat: "fino a %d fps",
+        qualityBalancedHint: "qualità e velocità",
+        qualityHighHint: "dà priorità ai dettagli",
+        qualityCaption: "Si applica solo ai video che esporti dall’editor.",
         frameRateLabel: "Fotogrammi al secondo",
         frameRateFormat: "%d fps",
         systemAudioToggle: "Registra l’audio del Mac",
@@ -1505,9 +1877,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d秒",
         qualityLabel: "品質",
         qualitySmall: "小さいファイル",
+        qualityFast: "高速",
         qualityBalanced: "バランス",
         qualityHigh: "高品質",
-        qualityCaption: "たいていの用途にはバランスで十分です。高品質は細部まで残りますが、ファイルは大きくなります。",
+        qualitySmallHintFormat: "幅と高さを半分に、最小%d px",
+        qualityFastHintFormat: "最大%d fps",
+        qualityBalancedHint: "画質と速度を両立",
+        qualityHighHint: "細部の描写を優先",
+        qualityCaption: "エディタから動画を書き出すときにのみ適用されます。",
         frameRateLabel: "フレームレート",
         frameRateFormat: "%d fps",
         systemAudioToggle: "Macの音を収録",
@@ -1651,9 +2028,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d초",
         qualityLabel: "품질",
         qualitySmall: "작은 파일",
+        qualityFast: "빠름",
         qualityBalanced: "균형",
         qualityHigh: "높음",
-        qualityCaption: "대부분의 경우 균형으로 충분합니다. 높음은 세세한 부분까지 남기지만 파일이 커집니다.",
+        qualitySmallHintFormat: "가로와 세로를 절반으로, 최소 %dpx",
+        qualityFastHintFormat: "최대 %d fps",
+        qualityBalancedHint: "화질과 속도",
+        qualityHighHint: "세부 묘사 우선",
+        qualityCaption: "편집기에서 동영상을 내보낼 때만 적용됩니다.",
         frameRateLabel: "초당 프레임 수",
         frameRateFormat: "%d fps",
         systemAudioToggle: "Mac의 소리 기록",
@@ -1797,9 +2179,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d 秒",
         qualityLabel: "质量",
         qualitySmall: "小文件",
+        qualityFast: "快速",
         qualityBalanced: "均衡",
         qualityHigh: "高",
-        qualityCaption: "大多数情况用“均衡”就够了。“高”会保留每一处细节，文件也更大。",
+        qualitySmallHintFormat: "宽高减半，最小 %d 像素",
+        qualityFastHintFormat: "最高 %d fps",
+        qualityBalancedHint: "兼顾画质和速度",
+        qualityHighHint: "优先保留细节",
+        qualityCaption: "仅适用于从编辑器导出的视频。",
         frameRateLabel: "帧速率",
         frameRateFormat: "%d fps",
         systemAudioToggle: "录制 Mac 的声音",
@@ -1943,9 +2330,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d 秒",
         qualityLabel: "品質",
         qualitySmall: "小檔案",
+        qualityFast: "快速",
         qualityBalanced: "平衡",
         qualityHigh: "高",
-        qualityCaption: "「平衡」適合大部分情況。「高」會保留所有細節，檔案也比較大。",
+        qualitySmallHintFormat: "寬高減半，最小 %d 像素",
+        qualityFastHintFormat: "最高 %d fps",
+        qualityBalancedHint: "兼顧畫質與速度",
+        qualityHighHint: "優先保留細節",
+        qualityCaption: "僅適用於從編輯器匯出的影片。",
         frameRateLabel: "每秒影格數",
         frameRateFormat: "%d fps",
         systemAudioToggle: "錄製 Mac 的聲音",
@@ -2089,9 +2481,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d 秒",
         qualityLabel: "品質",
         qualitySmall: "檔案較小",
+        qualityFast: "快速",
         qualityBalanced: "平衡",
         qualityHigh: "高",
-        qualityCaption: "「平衡」適合大部分情況。「高」會保留所有細節，檔案亦會較大。",
+        qualitySmallHintFormat: "闊度和高度減半，最小 %d 像素",
+        qualityFastHintFormat: "最高 %d fps",
+        qualityBalancedHint: "兼顧畫質和速度",
+        qualityHighHint: "優先保留細節",
+        qualityCaption: "只適用於從編輯器匯出的影片。",
         frameRateLabel: "每秒影格數",
         frameRateFormat: "%d fps",
         systemAudioToggle: "錄下 Mac 的聲音",
@@ -2234,9 +2631,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d с",
         qualityLabel: "Якість",
         qualitySmall: "Малий файл",
+        qualityFast: "Швидка",
         qualityBalanced: "Збалансована",
         qualityHigh: "Висока",
-        qualityCaption: "«Збалансована» підходить для більшості випадків. «Висока» зберігає всі деталі та створює більші файли.",
+        qualitySmallHintFormat: "½ ширини й висоти, від %d пікс.",
+        qualityFastHintFormat: "до %d к/с",
+        qualityBalancedHint: "якість і швидкість",
+        qualityHighHint: "пріоритет деталізації",
+        qualityCaption: "Це налаштування діє лише під час експорту відео з редактора.",
         frameRateLabel: "Кадрів на секунду",
         frameRateFormat: "%d к/с",
         systemAudioToggle: "Записати звук Mac",

@@ -56,13 +56,17 @@ enum SelfUninstall {
         // rearming services in the app that remains installed.
         func stop(_ body: String) {
             DispatchQueue.main.async {
+                if ScreenRecorderService.isLoaded { ScreenRecorderService.shared.cancelTermination() }
                 Permissions.shared.refresh()
                 KeepAwakeManager.shared.resumeAfterSystemTeardown()
                 FeatureRuntime.shared.sync(AppFeature.allCases)
                 onFailure(body)
             }
         }
-        DispatchQueue.main.async {
+        // A recording lives in the app's own folder until it is closed, and
+        // that folder goes with the preferences: it is put where it belongs
+        // before anything is removed.
+        afterRecordings {
             suspendInputInterceptors()
             DispatchQueue.global(qos: .userInitiated).async {
                 // Removal is the one exit with no next launch to repair a sleep
@@ -92,6 +96,17 @@ enum SelfUninstall {
     }
 
     // MARK: - Steps (each scoped to this app only)
+
+    private static func afterRecordings(_ next: @escaping @MainActor () -> Void) {
+        DispatchQueue.main.async {
+            guard ScreenRecorderService.isLoaded,
+                  ScreenRecorderService.shared.beginTermination(uninstalling: true) else {
+                next()
+                return
+            }
+            ScreenRecorderService.shared.finishBeforeTermination { MainActor.assumeIsolated { next() } }
+        }
+    }
 
     /// Tears down every Accessibility-backed input interceptor. MUST run on the
     /// main thread and BEFORE permissions are reset: otherwise revoking

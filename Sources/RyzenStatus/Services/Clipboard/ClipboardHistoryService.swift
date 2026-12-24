@@ -8,6 +8,7 @@ import CoreGraphics
 import CryptoKit
 import Foundation
 import ImageIO
+import os
 import SwiftUI
 
 enum ClipboardHistoryMoveDirection {
@@ -112,7 +113,7 @@ final class ClipboardHistoryService: ObservableObject {
     /// caller timed out. A blocked provider cannot accumulate user actions.
     private var copyInFlight = false
     private static let pasteboardTimeout: TimeInterval = 5
-    private var panel: NSPanel?
+    private var panel: ClipboardShelfPanel?
     var historyWindow: NSWindow? { panel }
     private var panelResizeObserver: NSObjectProtocol?
     private var panelMoveObserver: NSObjectProtocol?
@@ -139,10 +140,20 @@ final class ClipboardHistoryService: ObservableObject {
     /// only a store-file write that really landed retires that blob, so a
     /// crash mid-migration never loses entries.
     private var migrateLegacyBlob = false
+    /// Saved copies this version cannot read, carried through every save.
+    private(set) var unreadableEntries: [ClipboardUnreadableEntry] = []
+    /// Images named by a history file that waits aside, read once at launch.
+    private var imagesSetAside: Set<String> = []
 
-    private init() {
+    /// Only a test passes a file of its own.
+    init(storeURL: URL? = ClipboardHistoryService.defaultStoreURL) {
+        self.storeURL = storeURL
         load()
     }
+
+    /// The poll can be most of a second behind. A surface that lists copies
+    /// asks for the last one as it opens, before it takes the keyboard.
+    func readPendingCopy() { captureIfChanged() }
 
     func syncWithPreferences() {
         if AppFeature.clipboardHistory.isAvailable,
@@ -437,6 +448,11 @@ final class ClipboardHistoryService: ObservableObject {
     /// removed.
     func clearRecent(_ confirmed: [UUID: Date]) {
         entries.removeAll { !$0.isPinned && confirmed[$0.id] == $0.copiedAt }
+        // Clearing covers what this version cannot show, too. Pinned copies
+        // stay, as the readable ones do.
+        unreadableEntries.removeAll { !$0.isPinned }
+        historyAside?.discard()
+        imagesSetAside = []
         pruneQuickBatchSelection()
         save()
     }
@@ -748,12 +764,7 @@ final class ClipboardHistoryService: ObservableObject {
             isRunning = true
             return
         }
-        let timer = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in
-            self?.captureIfChanged()
-        }
-        timer.tolerance = 0.25
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        timer = GeneralPasteboardAccess.pollTimer { [weak self] in self?.captureIfChanged() }
         let retentionTimer = Timer(timeInterval: 3_600, repeats: true) { [weak self] _ in
             self?.trimToLimit()
         }
@@ -1118,8 +1129,10 @@ final class ClipboardHistoryService: ObservableObject {
                                                               recentLimit: limit,
                                                               retentionDays: retentionDays,
                                                               ageExemptIDs: Set([editingEntryID].compactMap { $0 }))
-        if trimmed != entries {
-            entries = trimmed
+        let unreadable = ClipboardUnreadableEntry.retained(unreadableEntries, retentionDays: retentionDays)
+        if trimmed != entries || unreadable.count != unreadableEntries.count {
+            if trimmed != entries { entries = trimmed }
+            unreadableEntries = unreadable
             save()
         }
     }
@@ -1178,9 +1191,16 @@ final class ClipboardHistoryService: ObservableObject {
     /// can reach. Without a resolvable home the history stays in memory for
     /// the session: UserDefaults is not owner-only, so private text never
     /// falls back to it.
-    private static var storeURL: URL? {
+    private static var defaultStoreURL: URL? {
         PrivateFileStore.containerURL?.appendingPathComponent("ClipboardHistory.json")
     }
+
+    private let storeURL: URL?
+
+    private var historyAside: SavedListAside? { storeURL.map(SavedListAside.init) }
+
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ryzenstatus",
+                                    category: "clipboard")
 
     private static func storedHistoryData(at url: URL) -> Data? {
         guard let values = try? url.resourceValues(
@@ -1195,25 +1215,41 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private func load() {
-        let fileData = Self.storeURL.flatMap { Self.storedHistoryData(at: $0) }
-        var data = fileData
-        if data == nil,
-           let legacy = UserDefaults.standard.data(forKey: DefaultsKey.clipboardHistoryEntries) {
-            data = legacy
-            migrateLegacyBlob = Self.storeURL != nil
+        let retentionDays = Defaults.sanitizedClipboardHistoryRetentionDays(
+            UserDefaults.standard.integer(forKey: DefaultsKey.clipboardHistoryRetentionDays))
+        historyAside?.expire(retentionDays: retentionDays)
+        let fileData = storeURL.flatMap { Self.storedHistoryData(at: $0) }
+        var saved = Self.decodedHistory(fileData)
+        let loadedFromFile = saved != nil
+        // A file that is there and gives no list must not be written over.
+        if saved == nil, historyAside?.takeOriginal() == true { reportHistoryAside() }
+        if saved == nil, let legacy = UserDefaults.standard.data(forKey: DefaultsKey.clipboardHistoryEntries) {
+            saved = Self.decodedHistory(legacy)
+            // One that is neither read nor kept in a file stays where it is.
+            let kept = saved == nil && historyAside?.keep(legacy) == true
+            if kept { reportHistoryAside() }
+            migrateLegacyBlob = storeURL != nil && (saved != nil || kept)
         }
-        guard let data,
-              ClipboardHistoryEditing.canLoadEncodedHistory(byteCount: data.count),
-              let decoded = try? JSONDecoder().decode([ClipboardHistoryEntry].self, from: data)
-        else { return }
-        if fileData != nil,
-           UserDefaults.standard.object(forKey: DefaultsKey.clipboardHistoryEntries) != nil {
-            // The file decoded and is the durable source. A legacy blob still
-            // around (a kill inside the migration window, or a downgrade
-            // round trip) would sit in the preferences plist forever.
-            UserDefaults.standard.removeObject(forKey: DefaultsKey.clipboardHistoryEntries)
+        // The file decoded and is the durable source. A legacy blob still
+        // around (a kill inside the migration window, or a downgrade
+        // round trip) would sit in the preferences plist forever. One that
+        // never could be read is kept in a file first.
+        if loadedFromFile, UserDefaults.standard.object(forKey: DefaultsKey.clipboardHistoryEntries) != nil {
+            let legacy = UserDefaults.standard.data(forKey: DefaultsKey.clipboardHistoryEntries) ?? Data()
+            if legacy.isEmpty || Self.decodedHistory(legacy) != nil || historyAside?.keep(legacy) == true {
+                UserDefaults.standard.removeObject(forKey: DefaultsKey.clipboardHistoryEntries)
+            }
         }
-        entries = ClipboardHistoryEntry.restoringUniqueIDs(decoded)
+        let keptDamaged = saved?.damaged.flatMap { historyAside?.keep($0) } == true
+        imagesSetAside = historyAside?.imageFiles ?? []
+        guard let saved else { return }
+        if keptDamaged { Self.log.error("damaged entries of the saved clipboard history were set aside") }
+        let unreadable = ClipboardUnreadableEntry.entries(saved.unreadable)
+        unreadableEntries = ClipboardUnreadableEntry.retained(unreadable, retentionDays: retentionDays)
+        if !unreadable.isEmpty {
+            Self.log.error("\(unreadable.count) saved copies cannot be read; \(self.unreadableEntries.count) kept")
+        }
+        entries = ClipboardHistoryEntry.restoringUniqueIDs(saved.items)
         normalizeEntryOrder()
         trimToLimit()
         // latestPasteboardEntry is deliberately left nil here rather than
@@ -1225,15 +1261,35 @@ final class ClipboardHistoryService: ObservableObject {
         // captureIfChanged() right after, whose baseline branch matches the
         // pasteboard's real content against entries and sets this correctly
         // — or leaves it nil when nothing matches.
-        // Sweep image files that lost their entry (crash between write and save).
-        ClipboardImageStore.cleanup(keeping: Set(entries.compactMap(\.imageFile)),
-                                    filePaths: Set(entries.flatMap(\.filePaths)))
+        sweepImages()
         // A history read from the legacy blob migrates right away instead of
         // waiting for the next copy: launching once is enough to leave
-        // UserDefaults behind.
-        if migrateLegacyBlob {
+        // UserDefaults behind. One with damaged entries is written clean once
+        // they are safe in a file of their own.
+        if migrateLegacyBlob || keptDamaged {
             save()
         }
+    }
+
+    private static func decodedHistory(_ data: Data?) -> SavedList.Reading<ClipboardHistoryEntry>? {
+        guard let data, ClipboardHistoryEditing.canLoadEncodedHistory(byteCount: data.count) else { return nil }
+        return SavedList.read(ClipboardHistoryEntry.self, from: data)
+    }
+
+    private func reportHistoryAside() {
+        Self.log.error("the saved clipboard history cannot be read; it was set aside")
+    }
+
+    /// Removes image files that lost their entry (crash between write and
+    /// save). An image of a copy this version cannot read is no orphan.
+    private func sweepImages() {
+        // The images belong to the app's own history file.
+        guard storeURL == Self.defaultStoreURL else { return }
+        ClipboardImageStore.cleanup(keeping: imageFilesInUse, filePaths: Set(entries.flatMap(\.filePaths)))
+    }
+
+    var imageFilesInUse: Set<String> {
+        Set(entries.compactMap(\.imageFile)).union(unreadableEntries.compactMap(\.imageFile)).union(imagesSetAside)
     }
 
     /// Coalesces the saves of one mutation cycle into a single persist.
@@ -1250,10 +1306,12 @@ final class ClipboardHistoryService: ObservableObject {
 
     private func persist() {
         let snapshot = entries
+        let unreadable = unreadableEntries
+        let storeURL = storeURL
         let generation = persistenceGeneration
         let retireLegacyBlob = migrateLegacyBlob
         Self.persistQueue.async { [weak self] in
-            guard let encoded = ClipboardHistoryEditing.encodedHistory(snapshot) else { return }
+            guard let encoded = ClipboardHistoryEditing.encodedHistory(snapshot, unreadable: unreadable) else { return }
             let data = encoded.data
             // The PNG sweep waits for the JSON to land and runs back on the
             // main thread against the list as it is then. Sweeping first
@@ -1268,11 +1326,10 @@ final class ClipboardHistoryService: ObservableObject {
                        encoded.entries != snapshot {
                         self.entries = encoded.entries
                     }
-                    ClipboardImageStore.cleanup(keeping: Set(self.entries.compactMap(\.imageFile)),
-                                                filePaths: Set(self.entries.flatMap(\.filePaths)))
+                    self.sweepImages()
                 }
             }
-            guard let url = Self.storeURL else {
+            guard let url = storeURL else {
                 finishPersist()
                 return
             }
@@ -1396,6 +1453,13 @@ final class ClipboardHistoryService: ObservableObject {
     func showHistoryWindow(preferNotch: Bool = true) {
         if preferNotch, NotchSupport.routesClipboardWindow(), NotchService.shared.showClipboard() { return }
         let panel = ensurePanel()
+        // Before the old slide is stopped, so that its end finds a newer
+        // opening. The shelf takes the keyboard again, so nothing that waited
+        // for it to leave may run any more.
+        shelfSlideGeneration += 1
+        shelfIsSlidingOut = false
+        shelfDepartureWork = []
+        panel.stopSliding()
         rememberPasteTarget()
         refreshQuickLayout()
         quickQuery = ""
@@ -1412,9 +1476,6 @@ final class ClipboardHistoryService: ObservableObject {
             slideShelf(panel, in: true)
             return
         }
-        shelfSlideGeneration += 1
-        shelfIsSlidingOut = false
-        shelfDepartureWork = []
         panel.orderFrontRegardless()
         panel.makeKey()
     }
@@ -1454,9 +1515,6 @@ final class ClipboardHistoryService: ObservableObject {
         let hidden = shown.offsetBy(dx: 0, dy: -(shown.height + 8))
         (panel as? ClipboardShelfPanel)?.allowsFrameBelowScreen = true
         if comingIn {
-            // A shelf coming back takes the keyboard again, so nothing that
-            // waited for it to leave may run any more.
-            shelfDepartureWork = []
             panel.setFrame(hidden, display: false)
             panel.orderFrontRegardless()
             panel.makeKey()
@@ -1571,12 +1629,14 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private static func postPasteShortcut(to targetPID: pid_t) {
+        // The key that is ⌘V on the current keyboard, not its QWERTY spot.
+        let paste = GlobalShortcut.pasteKeyCode
         guard let source = CGEventSource(stateID: .hidSystemState),
               let keyDown = CGEvent(keyboardEventSource: source,
-                                    virtualKey: CGKeyCode(kVK_ANSI_V),
+                                    virtualKey: paste,
                                     keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source,
-                                  virtualKey: CGKeyCode(kVK_ANSI_V),
+                                  virtualKey: paste,
                                   keyDown: false)
         else { return }
         keyDown.flags = .maskCommand
@@ -1585,7 +1645,7 @@ final class ClipboardHistoryService: ObservableObject {
         keyUp.postToPid(targetPID)
     }
 
-    private func ensurePanel() -> NSPanel {
+    private func ensurePanel() -> ClipboardShelfPanel {
         if let panel { return panel }
         let panel = ClipboardShelfPanel(contentRect: .zero,
                                         styleMask: [.titled, .closable,
@@ -1604,7 +1664,6 @@ final class ClipboardHistoryService: ObservableObject {
         // rows. The title bar strip still drags the window.
         panel.isMovableByWindowBackground = false
         panel.hidesOnDeactivate = false
-        panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         let sizeLimit = ClipboardPanelSizeLimit(minimumContentSize: { [weak self] in self?.panelMinimumContentSize() },
                                                visibleFrame: { $0.screen?.visibleFrame ?? NSScreen.pointerVisibleFrame })
@@ -1686,8 +1745,6 @@ final class ClipboardHistoryService: ObservableObject {
         switch quickLayout {
         case .cards:
             panel.styleMask.remove(.resizable)
-            // The Dock's level is below the main menu's.
-            panel.level = .mainMenu
             // The shelf draws its own rounded glass or material; the window
             // behind it stays clear so the desktop shows through the glass.
             panel.isOpaque = false
@@ -1699,7 +1756,6 @@ final class ClipboardHistoryService: ObservableObject {
                            display: true,
                            animate: false)
         case .list:
-            panel.level = .floating
             panel.isOpaque = true
             panel.backgroundColor = .windowBackgroundColor
             panel.styleMask.insert(.resizable)
@@ -1883,7 +1939,8 @@ final class ClipboardHistoryService: ObservableObject {
     private static func window(_ window: NSWindow?, belongsTo panel: NSPanel) -> Bool {
         var current = window
         while let candidate = current {
-            if candidate === panel { return true }
+            // A sheet, such as the one that confirms clearing, has no parent.
+            if candidate === panel || candidate.sheetParent === panel { return true }
             current = candidate.parent
         }
         return false
@@ -2191,8 +2248,29 @@ private final class ClipboardPanelSizeLimit: NSObject, NSWindowDelegate {
 /// AppKit keeps a titled window's frame on screen, which would cut the
 /// shelf's slide short at the bottom edge. The constraint is lifted only
 /// while the shelf slides.
-private final class ClipboardShelfPanel: OverlayPanel {
+final class ClipboardShelfPanel: OverlayPanel {
     var allowsFrameBelowScreen = false
+
+    /// One step above the status bar's level, which a floating window can
+    /// reach. That is above the Dock, and still below menus.
+    static let historyLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+
+    override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask,
+                  backing: NSWindow.BackingStoreType, defer flag: Bool) {
+        super.init(contentRect: contentRect, styleMask: style, backing: backing, defer: flag)
+        level = Self.historyLevel
+    }
+
+    /// Ends a slide where it is. A plain `setFrame` does not: the slide goes
+    /// on and carries the window that was just placed away with it.
+    func stopSliding() {
+        guard allowsFrameBelowScreen else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            animator().setFrame(frame, display: false)
+        }
+        allowsFrameBelowScreen = false
+    }
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         allowsFrameBelowScreen ? frameRect : super.constrainFrameRect(frameRect, to: screen)

@@ -159,6 +159,15 @@ public:
         "VIN0", "VIN1", "VIN2", "VIN3", "VIN4", "VIN5", "VIN6", "VIN7", "VIN8",
         "VIN9", "VIN10", "VIN11", "VIN12", "VIN13", "VIN14", "VIN15", "VIN16" };
     static constexpr int kVOLTAGE_SOURCES = 23;
+    // Sources 0x01-0x18 (Linux nct6683_mon_label), in degrees Celsius.
+    static constexpr const char *kTEMPERATURE_SOURCE_NAMES[] = {
+        "Local", "Diode 0 (curr)", "Diode 1 (curr)", "Diode 2 (curr)",
+        "Diode 0 (volt)", "Diode 1 (volt)", "Diode 2 (volt)",
+        "Thermistor 14", "Thermistor 15", "Thermistor 16",
+        "Thermistor 0", "Thermistor 1", "Thermistor 2", "Thermistor 3", "Thermistor 4",
+        "Thermistor 5", "Thermistor 6", "Thermistor 7", "Thermistor 8", "Thermistor 9",
+        "Thermistor 10", "Thermistor 11", "Thermistor 12", "Thermistor 13" };
+    static constexpr int kTEMPERATURE_SOURCES = sizeof(kTEMPERATURE_SOURCE_NAMES) / sizeof(kTEMPERATURE_SOURCE_NAMES[0]);
 
 private:
     uint8_t voltageChannel[kMAX_VOLTAGES]{};
@@ -177,6 +186,9 @@ private:
     uint16_t readWord(uint16_t addr);
 
     void writeByte(uint16_t addr, uint8_t val);
+
+    static constexpr unsigned kFAN_CFG_WAIT_MS = 2;
+    void writeFanCommand(int fan, uint8_t command);
 };
 
 #endif /* ISSuperIONCT668X_hpp */

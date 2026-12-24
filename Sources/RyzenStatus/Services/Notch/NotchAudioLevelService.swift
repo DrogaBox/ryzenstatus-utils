@@ -230,6 +230,13 @@ private final class NotchAudioLevelReader {
     private var tapChannels = 2
     private var aggregateID = AudioObjectID(0)
     private var ioProc: AudioDeviceIOProcID?
+    private var silenceWatch = NotchAudioLevelSupport.SilenceWatch()
+    /// The tap waits for the player's next sound and nothing is analysed.
+    private var resting = false
+    /// The player streams silence: one look a second, and nothing is analysed.
+    private var dozing = false
+    /// Without word of the device starting again there would be no way back.
+    private var canRest = false
     private var timer: DispatchSourceTimer?
     private var analyzer: NotchAudioAnalyzer?
     private var smoother = NotchAudioLevelSupport.Smoother()
@@ -246,7 +253,8 @@ private final class NotchAudioLevelReader {
     private let listenerClient = NotchAudioLevelListeners.reserve()
     private var deviceListening = false
     private var processListening = false
-    private var rateListenerDevice = AudioObjectID(0)
+    /// The aggregate whose rate and running state are listened to.
+    private var listenedDevice = AudioObjectID(0)
     private var processCheck: DispatchWorkItem?
     private var stopped = false
 
@@ -378,26 +386,57 @@ private final class NotchAudioLevelReader {
         self.hostDeviceUID = hostUID
         self.sampleRate = sampleRate
         samples = [Float](repeating: 0, count: analyzer.size)
-        watchSampleRate(of: aggregateID)
+        watchDevice(aggregateID)
+        // A new device waits for the player by itself, and what was known of
+        // the last one is void.
+        listenAgain()
         return true
     }
 
     private func teardownPipeline() {
         let aggregateID = self.aggregateID
         let ioProc = self.ioProc
-        let rateDevice = rateListenerDevice
+        let listened = listenedDevice
         self.aggregateID = 0
         self.ioProc = nil
-        rateListenerDevice = 0
+        listenedDevice = 0
         analyzer = nil
         hostDeviceUID = nil
-        if rateDevice != 0 {
+        if listened != 0 {
             var address = Self.address(kAudioDevicePropertyNominalSampleRate)
-            AudioObjectRemovePropertyListener(rateDevice, &address, Self.deviceCallback, listenerClient)
+            AudioObjectRemovePropertyListener(listened, &address, Self.deviceCallback, listenerClient)
+            address = Self.address(kAudioDevicePropertyDeviceIsRunning)
+            AudioObjectRemovePropertyListener(listened, &address, Self.runningCallback, listenerClient)
         }
         guard aggregateID != 0 else { return }
         if let ioProc { AudioDeviceStop(aggregateID, ioProc) }
         Self.destroy(aggregateID: aggregateID, ioProc: ioProc, tapID: 0)
+    }
+
+    /// Stops capturing a player that went silent. The tap stays, so the
+    /// player's next sound starts it again by itself, and `captureStarted`
+    /// hears of it.
+    private func rest() {
+        guard let ioProc, aggregateID != 0 else { return }
+        stopAnalysis()
+        resting = true
+        AudioDeviceStop(aggregateID, ioProc)
+        if AudioDeviceStart(aggregateID, ioProc) != noErr { release(reporting: onUnavailable) }
+    }
+
+    private func listenAgain() {
+        silenceWatch = NotchAudioLevelSupport.SilenceWatch()
+        guard resting else { return }
+        resting = false
+        startTimer()
+    }
+
+    /// The device started or stopped. A stop is this reader's own doing.
+    private func captureStarted() {
+        guard !stopped, resting, aggregateID != 0 else { return }
+        var running: UInt32 = 0
+        guard Self.read(aggregateID, kAudioDevicePropertyDeviceIsRunning, &running), running != 0 else { return }
+        listenAgain()
     }
 
     /// Gives everything back for good, optionally saying why. The tap goes
@@ -459,12 +498,12 @@ private final class NotchAudioLevelReader {
                                                           Self.processCallback, listenerClient) == noErr
     }
 
-    private func watchSampleRate(of aggregateID: AudioObjectID) {
+    private func watchDevice(_ aggregateID: AudioObjectID) {
         var address = Self.address(kAudioDevicePropertyNominalSampleRate)
-        if AudioObjectAddPropertyListener(aggregateID, &address,
-                                          Self.deviceCallback, listenerClient) == noErr {
-            rateListenerDevice = aggregateID
-        }
+        AudioObjectAddPropertyListener(aggregateID, &address, Self.deviceCallback, listenerClient)
+        address = Self.address(kAudioDevicePropertyDeviceIsRunning)
+        canRest = AudioObjectAddPropertyListener(aggregateID, &address, Self.runningCallback, listenerClient) == noErr
+        listenedDevice = aggregateID
     }
 
     /// A browser makes its sound in a helper process that it opens and shuts
@@ -523,6 +562,15 @@ private final class NotchAudioLevelReader {
         return noErr
     }
 
+    private static let runningCallback: AudioObjectPropertyListenerProc = { _, _, _, client in
+        NotchAudioLevelListeners.reader(for: client)?.deviceRunningChanged()
+        return noErr
+    }
+
+    fileprivate func deviceRunningChanged() {
+        queue.async { [self] in captureStarted() }
+    }
+
     fileprivate func deviceChanged() {
         queue.async { [self] in rebuildIfDeviceChanged() }
     }
@@ -535,11 +583,32 @@ private final class NotchAudioLevelReader {
 
     private func startAnalysis() {
         startedAt = ProcessInfo.processInfo.systemUptime
+        startTimer()
+    }
+
+    private func startTimer() {
+        dozing = false
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 0.1, repeating: 1 / NotchAudioLevelSupport.updatesPerSecond, leeway: .milliseconds(5))
+        pace(timer)
         timer.setEventHandler { [weak self] in self?.analyse() }
         self.timer = timer
         timer.resume()
+    }
+
+    private func pace(_ timer: DispatchSourceTimer) {
+        if dozing {
+            let interval = NotchAudioLevelSupport.dozeInterval
+            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(100))
+        } else {
+            timer.schedule(deadline: .now() + 0.1, repeating: 1 / NotchAudioLevelSupport.updatesPerSecond,
+                           leeway: .milliseconds(5))
+        }
+    }
+
+    private func setDozing(_ dozes: Bool) {
+        guard dozing != dozes, let timer else { return }
+        dozing = dozes
+        pace(timer)
     }
 
     private func stopAnalysis() {
@@ -557,6 +626,14 @@ private final class NotchAudioLevelReader {
                 release(reporting: onSilence)
             }
             return
+        }
+        switch silenceWatch.step(hasSound: ring.takeSound(gain: levelCompensation),
+                                 isRunning: { AppVolumeMixer.isPlaying(tapped) },
+                                 now: ProcessInfo.processInfo.systemUptime) {
+        case .listen: setDozing(false)
+        case .rest:
+            if canRest { return rest() }
+        case .doze: return setDozing(true)
         }
         guard ring.latest(into: &samples) else { return }
         if levelCompensation > 1 {
@@ -649,12 +726,14 @@ private final class NotchAudioLevelReader {
 
 /// Mono samples from the audio thread, most recent last. The audio thread
 /// skips a buffer rather than wait when the analysis thread is reading.
-private final class NotchAudioRing {
+final class NotchAudioRing {
     private let lock = NSLock()
     private var samples: [Float]
     private var head = 0
     private var filled = 0
     private var peak: Float = 0
+    /// The loudest sample since `takeSound` last asked.
+    private var recentPeak: Float = 0
     private var heard = false
     private let capacity: Int
 
@@ -667,6 +746,14 @@ private final class NotchAudioRing {
         defer { lock.unlock() }
         if peak * gain > 0.001 { heard = true }
         return heard
+    }
+
+    /// Whether sound arrived since this was last asked, by the same measure.
+    func takeSound(gain: Float) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        defer { recentPeak = 0 }
+        return recentPeak * gain > 0.001
     }
 
     init(capacity: Int) {
@@ -692,6 +779,7 @@ private final class NotchAudioRing {
         }
         filled = min(capacity, filled + frames)
         peak = max(peak, loudest)
+        recentPeak = max(recentPeak, loudest)
     }
 
     /// The most recent `output.count` samples, oldest first. False until

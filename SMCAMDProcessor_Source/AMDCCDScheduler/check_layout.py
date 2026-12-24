@@ -1,7 +1,7 @@
 #!/usr/bin/env python3 -I
 """Checks AMDCCDScheduler's byte signatures against a kernel file, without booting it.
 
-Reads the layout table (kHead*/kMore*/kPick* and kLayouts) straight from AMDCCDScheduler.cpp, finds the
+Reads the layout table (kHead*/kMore*/kPick*/kHint*/kWork* and kLayouts) straight from AMDCCDScheduler.cpp, finds the
 functions in the kernel's own symbol table and applies the same test the kext does at load, for every
 layout. Takes a kernel Mach-O (/System/Library/Kernels/kernel) or a kernel collection from an installer
 (BootKernelExtensions.kc: its com.apple.kernel entry is used).
@@ -20,17 +20,31 @@ def hexbytes(text):
     return [int(x, 16) for x in re.findall(r"0x[0-9a-fA-F]+", re.sub(r"//[^\n]*", "", text))]
 
 
+def table_body(table, tag):
+    return re.search(r"%s%s\[\] = \{(.*?)\n\};" % (table, tag), src, re.S).group(1)
+
+
+def spots(table, tag):
+    body = table_body(table, tag)
+    return [(int(o, 16), bytes(hexbytes(b)), int(n))
+            for o, b, n in re.findall(r"\{ (0x[0-9a-fA-F]+),\s*\{([^}]*)\}, (\d+) \}", body)]
+
+
+def work(tag):
+    return [(f, int(o, 16), bytes(hexbytes(b)), int(n)) for f, o, b, n in
+            re.findall(r'\{ "(\w+)", \{ (0x[0-9a-fA-F]+), \{([^}]*)\}, (\d+) \} \}', table_body("kWork", tag))]
+
+
 layouts = []
-for m in re.finditer(r'\{ "([^"]+)", ((?:0x[0-9a-f]+,\s*){8})kHead(\w+), arrsize\(kHead\w+\), (0x[0-9a-f]+), '
-                     r'kMore\w+, arrsize\(kMore\w+\), "(\w+)", (0x[0-9a-f]+), kPick\w+', src):
+for m in re.finditer(r'\{ "([^"]+)", ((?:0x[0-9a-f]+,\s*){11})kHead(\w+), arrsize\(kHead\w+\), (0x[0-9a-f]+), '
+                     r'kMore\w+, arrsize\(kMore\w+\), "(\w+)", (0x[0-9a-f]+), kPick\w+, arrsize\(kPick\w+\),\s*'
+                     r'kHint\w+, arrsize\(kHint\w+\), kWork\w+, arrsize\(kWork\w+\) \}', src):
     name, offs, tag, call_off, picker, pick_off = m.groups()
     head = hexbytes(re.search(r"kHead%s\[\] = \{(.*?)\n\};" % tag, src, re.S).group(1))
-    more_src = re.search(r"kMore%s\[\] = \{(.*?)\n\};" % tag, src, re.S).group(1)
-    more = [(int(o, 16), bytes(hexbytes(b)), int(n))
-            for o, b, n in re.findall(r"\{ (0x[0-9a-fA-F]+),\s*\{([^}]*)\}, (\d+) \}", more_src)]
     pick = bytes(hexbytes(re.search(r"kPick%s\[\] = \{(.*?)\};" % tag, src, re.S).group(1)))
-    layouts.append(dict(name=name, head=head, call_off=int(call_off, 16), more=more, picker=picker,
-                        pick_off=int(pick_off, 16), pick=pick))
+    layouts.append(dict(name=name, head=head, call_off=int(call_off, 16), more=spots("kMore", tag),
+                        picker=picker, pick_off=int(pick_off, 16), pick=pick, hint=spots("kHint", tag),
+                        work=work(tag)))
 if not layouts:
     sys.exit("no layouts parsed from AMDCCDScheduler.cpp")
 
@@ -94,10 +108,23 @@ def check(L):
     for off, b, n in L["more"]:
         if len(b) != n or p[off:off + n] != b:
             return f"bytes at 0x{off:x} differ"
-    q = file_off(syms[L["picker"]]) + L["pick_off"]
-    if data[q:q + len(L["pick"])] != L["pick"]:
-        return f"{L['picker'][1:]} bytes at 0x{L['pick_off']:x} differ"
+    q = file_off(syms[L["picker"]])
+    for off, b, n in [(L["pick_off"], L["pick"], len(L["pick"]))] + L["hint"]:
+        if len(b) != n or data[q + off:q + off + n] != b:
+            return f"{L['picker'][1:]} bytes at 0x{off:x} differ"
     return None
+
+
+def rules_missing(L):
+    """What the two optional rules need, which the kext checks apart from the layout."""
+    if len(L["work"]) != 2:
+        return "kWork was not parsed"
+    for name, off, b, n in L["work"]:
+        if name not in syms:
+            return f"no {name[1:]}"
+        if len(b) != n or data[file_off(syms[name]) + off:file_off(syms[name]) + off + n] != b:
+            return f"{name[1:]} bytes at 0x{off:x} differ"
+    return None if "_processor_array" in syms else "no processor_array"
 
 
 count = "sched_num_psets" if "_sched_num_psets" in syms else ("pset_node0" if "_pset_node0" in syms else None)
@@ -110,6 +137,8 @@ for L in layouts:
         match = L
 if match and count:
     print(f"  -> the hook installs with the {match['name']} layout (pset count from {count})")
+    why = rules_missing(match)
+    print("  -> ccd_rank and ccd_rest " + ("can be switched on" if why is None else f"stay off: {why}"))
 elif match:
     print("  -> layout matches but neither sched_num_psets nor pset_node0 exists: the hook stays off")
 else:

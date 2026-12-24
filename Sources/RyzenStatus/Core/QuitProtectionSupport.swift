@@ -50,7 +50,51 @@ struct QuitProtectionConfiguration: Equatable {
     var showFeedback: Bool
 }
 
+/// What the tap does with a key before the main thread knows about it.
+enum QuitProtectionTapStep: Equatable {
+    /// Nobody's here: it goes on to its app at once.
+    case pass
+    /// The repeat of a press this service already took.
+    case consume
+    /// It goes on, and the press waiting for its confirmation is over.
+    case passEndingPress
+    /// Only the main thread knows.
+    case ask
+}
+
 enum QuitProtectionSupport {
+    /// Everything typed on the Mac comes through here, on the thread that
+    /// serves the tap. Only Command-Q, Command-W and what follows them while
+    /// one is waiting for its confirmation is worth asking the main thread
+    /// about.
+    ///
+    /// `takenKeyCode` is the key whose press was swallowed, `keyboardIsElsewhere`
+    /// says an app switcher has the keyboard, and `isProtectedKey` is asked only
+    /// for a fresh Command press.
+    static func tapStep(type: CGEventType,
+                        command: Bool,
+                        isRepeat: Bool,
+                        keyCode: Int64,
+                        pressInFlight: Bool,
+                        takenKeyCode: Int64?,
+                        keyboardIsElsewhere: Bool,
+                        isProtectedKey: () -> Bool) -> QuitProtectionTapStep {
+        guard pressInFlight else {
+            guard type == .keyDown, command, !keyboardIsElsewhere else { return .pass }
+            return isProtectedKey() ? .ask : .pass
+        }
+        switch type {
+        case .flagsChanged:
+            return !command || keyboardIsElsewhere ? .passEndingPress : .pass
+        case .keyDown where isRepeat && command && !keyboardIsElsewhere && keyCode == takenKeyCode:
+            return .consume
+        case .keyDown, .keyUp:
+            return .ask
+        default:
+            return .pass
+        }
+    }
+
     static let holdDurationRange = 125.0...2_000.0
     static let doublePressIntervalRange = 200.0...1_500.0
     static let defaultHoldDurationMilliseconds = 800.0

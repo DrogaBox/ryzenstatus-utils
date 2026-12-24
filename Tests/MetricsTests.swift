@@ -3101,9 +3101,12 @@ struct MetricsTests {
                "device backups and forgotten screenshots have stable category ids")
         expect(!CleanerPolicy.precheckDeviceBackups,
                "device backups never start checked, they are the user's safety net")
-        expect(CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/iOS DeviceSupport")
-               && CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/watchOS DeviceSupport"),
-               "stale DeviceSupport symbol caches count as developer junk")
+        expect(["iOS", "watchOS", "tvOS"].allSatisfy {
+                   let path = "/Library/Developer/Xcode/\($0) DeviceSupport"
+                   return CleanerPolicy.developerJunkPathsUnchecked.contains(path)
+                       && !CleanerPolicy.developerJunkPaths.contains(path)
+               },
+               "DeviceSupport symbol caches are offered as developer junk but never start checked")
         expect(CleanerSupport.looksLikeBundleID("com.vendor.editor")
                && CleanerSupport.looksLikeBundleID("com.foo.Bar-Helper_2"),
                "reverse DNS names are recognized")
@@ -14797,6 +14800,15 @@ struct MetricsTests {
                 ("KextSelectorBoundsTests", KextSelectorBoundsTests.run),
                 ("AwdlActivityTests", AwdlActivityTests.run),
                 ("MixerPanTests", MixerPanTests.run),
+                ("MixerTapWhereaboutsTests", MixerTapWhereaboutsTests.run),
+                ("MixerSilenceTests", MixerSilenceTests.run),
+                ("MixerLimiterRestTests", MixerLimiterRestTests.run),
+                ("MixerUnityTapTests", MixerUnityTapTests.run),
+                ("MixerVolumeKeyTests", MixerVolumeKeyTests.run),
+                ("MicMuteReleaseTests", MicMuteReleaseTests.run),
+                ("MixerRecoveryTests", MixerRecoveryTests.run),
+                ("AirPlayLaneTests", AirPlayLaneTests.run),
+                ("NotchAudioLevelSilenceTests", NotchAudioLevelSilenceTests.run),
                 ("MixerEffectsTests", MixerEffectsTests.run),
                 ("MixerMeterLevelTests", MixerMeterLevelTests.run),
                 ("MixerMeterHoldTests", MixerMeterHoldTests.run),
@@ -14845,6 +14857,13 @@ struct MetricsTests {
                 ("Batch180Tests", Batch180Tests.run),
                 ("Batch185Tests", Batch185Tests.run),
                 ("PointerTapRoutingTests", PointerTapRoutingTests.run),
+                ("MainThreadGateTests", MainThreadGateTests.run),
+                ("EventTapTests", EventTapTests.run),
+                ("FinderCutPasteTests", FinderCutPasteTests.run),
+                ("MouseNavigationPressTests", MouseNavigationPressTests.run),
+                ("TextSnippetExpansionTests", TextSnippetExpansionTests.run),
+                ("SwitcherWindowRulesTests", SwitcherWindowRulesTests.run),
+                ("AutoQuitWindowTests", AutoQuitWindowTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
@@ -14858,9 +14877,24 @@ struct MetricsTests {
                 ("SingleInstanceTests", SingleInstanceTests.run),
                 ("IdleCostTests", IdleCostTests.run),
                 ("PanelReopenTests", PanelReopenTests.run),
+                ("IslandCostTests", IslandCostTests.run),
                 ("SingleInstanceHandOverTests", SingleInstanceHandOverTests.run),
                 ("SingleInstanceTakeoverTests", SingleInstanceTakeoverTests.run),
+                ("RecorderQuitTests", RecorderQuitTests.run),
+                ("RecorderEncodingTests", RecorderEncodingTests.run),
+                ("RecorderEndingTests", RecorderEndingTests.run),
+                ("RecorderDiskSpaceTests", RecorderDiskSpaceTests.run),
+                ("RecorderCaptureRateTests", RecorderCaptureRateTests.run),
+                ("RecorderPresetTests", RecorderPresetTests.run),
+                ("CleanerDeveloperTests", CleanerDeveloperTests.run),
+                ("CleanerResultsTests", CleanerResultsTests.run),
+                ("CleanerScheduleTests", CleanerScheduleTests.run),
                 ("ScratchDefaultsTests", ScratchDefaultsTests.run),
+                ("StringCatalogTests", StringCatalogTests.run),
+                ("DefaultsChangeObserverTests", DefaultsChangeObserverTests.run),
+                ("CommandBarOpeningTests", CommandBarOpeningTests.run),
+                ("SavedListTests", SavedListTests.run),
+                ("ClipboardHistoryPanelTests", ClipboardHistoryPanelTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks

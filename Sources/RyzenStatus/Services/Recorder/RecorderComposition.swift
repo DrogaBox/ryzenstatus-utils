@@ -51,6 +51,50 @@ enum RecorderAudioSource: String, CaseIterable, Hashable {
     }
 }
 
+/// The rate a recording was made at, which its video track carries.
+///
+/// A recording holds a frame only when the screen changes, so the rate that
+/// its file reports is an average that sinks while the screen rests. Read from
+/// that average, a recording made at 30 that rested was drawn and saved at 60,
+/// twice the frames it has, and one made at 60 whose average fell on 30 was
+/// saved without half of its frames. A file that does not say, an imported
+/// video or a recording from before the rate was kept, is still read by its
+/// average.
+enum RecorderCaptureRate {
+    private static let prefix = "com.ryzenstatus.recorder.video.rate."
+
+    static func trackMetadata(frameRate: Int) -> [AVMetadataItem] {
+        let item = AVMutableMetadataItem()
+        item.identifier = .quickTimeMetadataContentIdentifier
+        item.value = (prefix + String(frameRate)) as NSString
+        item.dataType = kCMMetadataBaseDataType_UTF8 as String
+        return [item]
+    }
+
+    /// The rate that a metadata value names, if a recording can be made at it.
+    static func frameRate(named value: String) -> Int? {
+        guard value.hasPrefix(prefix), let rate = Int(value.dropFirst(prefix.count)),
+              RecorderSupport.frameRates.contains(rate) else { return nil }
+        return rate
+    }
+
+    static func resolved(stored: Int?, nominal: Float) -> Int {
+        if let stored { return stored }
+        // A damaged file can report anything, also more than an Int holds.
+        return RecorderSupport.sanitizedFrameRate(Int(exactly: nominal.rounded()) ?? 0)
+    }
+
+    /// The rate that a video is drawn and saved at.
+    static func frameRate(of track: AVAssetTrack) async -> Int {
+        var stored: Int?
+        let metadata = (try? await track.load(.metadata)) ?? []
+        for item in metadata where stored == nil && item.identifier == .quickTimeMetadataContentIdentifier {
+            stored = (try? await item.load(.stringValue)).flatMap { $0 }.flatMap(frameRate(named:))
+        }
+        return resolved(stored: stored, nominal: (try? await track.load(.nominalFrameRate)) ?? 60)
+    }
+}
+
 /// Turns the stretches of a recording that survive the trim and the cuts into
 /// one continuous asset.
 ///

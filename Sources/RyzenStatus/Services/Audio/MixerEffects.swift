@@ -108,8 +108,7 @@ final class MixerEffects: ObservableObject {
     private init() {
         // A backup restored while the app runs replaces what is saved. Chains
         // already loaded keep playing; the rest read the new ones.
-        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil,
-                                               queue: .main) { [weak self] _ in self?.saved = nil }
+        _ = DefaultsChangeObserver.observe { [weak self] in self?.saved = nil }
     }
 
     // MARK: - Keys and counts

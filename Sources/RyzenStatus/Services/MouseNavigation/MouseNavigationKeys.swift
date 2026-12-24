@@ -123,6 +123,17 @@ enum MouseNavigationKeys {
         return keyStroke(for: character, layout: data, command: command)
     }
 
+    /// Resolve the active menu equivalent in the Command map. Never drop
+    /// extra modifiers and send a different shortcut in their place.
+    static func commandStroke(for shortcut: Shortcut, layout: Data? = nil)
+        -> (keyCode: CGKeyCode, needsShift: Bool)? {
+        guard shortcut.menuModifiers == 0 || shortcut.menuModifiers == 1 else { return nil }
+        let stroke = layout.map { keyStroke(for: shortcut.character, layout: $0, command: true) }
+            ?? keyStroke(for: shortcut.character, command: true)
+        guard let stroke else { return nil }
+        return (stroke.keyCode, stroke.needsShift || shortcut.menuModifiers == 1)
+    }
+
     /// Some layouts, including Dvorak–QWERTY Command, have a distinct
     /// Command map. Resolve the same modifiers the caller will actually post.
     static func keyStroke(for character: String, layout: Data,

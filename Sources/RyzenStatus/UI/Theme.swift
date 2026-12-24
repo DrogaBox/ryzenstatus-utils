@@ -211,6 +211,35 @@ struct BrandMark: View {
     }
 }
 
+/// Carpintosh, DrogaBox's mascot, signing the About tab. Its own white edge
+/// keeps the ink readable on a dark window. Draws nothing without the picture.
+struct MascotSignature: View {
+    static let name = "Carpintosh"
+
+    private static let face: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "carpintosh", withExtension: "png",
+                                        subdirectory: "Images") else { return nil }
+        return NSImage(contentsOf: url)
+    }()
+
+    var body: some View {
+        if let face = Self.face {
+            VStack(spacing: 4) {
+                Image(nsImage: face)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: 72)
+                    .accessibilityHidden(true)
+                Text(verbatim: Self.name)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.top, 6)
+        }
+    }
+}
+
 /// Squircle badge with the mark on the space gradient — the app's face in the
 /// About tab and onboarding.
 struct BrandBadge: View {

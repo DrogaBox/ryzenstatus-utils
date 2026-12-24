@@ -91,6 +91,9 @@ struct WriteState {
   uint32_t heldW;  // the limit held now (the start-up one when nothing is)
   uint64_t changes, reverts;
   gpuctl::Reply lastReply;
+  // 0.10.0: writing is off and these parts (gpuctl::Part bits) could not be
+  // confirmed back at their start-up values.
+  uint32_t left;
 };
 bool writeState(WriteState* out);
 

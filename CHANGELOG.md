@@ -1,5 +1,43 @@
 # Changelog
 
+## [1.96.0] — 2026-12-24 — kexts 3.48.0
+
+The app now reads 1.96.0 and comes with new kexts, so the ones on your EFI need an update too: 3.48.0 for the AMD processor kexts, 0.4.0 for AMDCCDScheduler and 0.10.0 for GPUSensors. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
+
+This version is mostly about the app getting out of your way: less work in the background, fewer moments where the rest of the Mac has to wait for it, and a long list of small bugs gone.
+
+Typing and clicking stay smooth in every app even when RyzenStatus is busy. Quit protection, the mouse's side buttons, Cleaning Mode and shortcut recording used to answer from the app's main thread, so a busy moment there held up your keys and clicks. With the app kept busy on purpose, a key used to wait about 10 ms and now waits less than a tenth of a millisecond.
+
+An app you adjusted in the mixer no longer keeps the sound system working while it is silent. After half a minute without sound it rests, and it comes back at the right level with the next sound, which can start about 0.2 seconds late after one of those rests. The mixer also uses far less of the processor while it plays, with exactly the same sound: I compared the old and the new code sample by sample. A browser no longer cuts out when its slider crosses 100 %, an app that stayed mute at 100 % gets its sound back, and on outputs with more than two channels, plugging in another audio device doesn't interrupt the apps you adjusted. With the volume shown in the island, the volume keys on a muted output continue from the level you had.
+
+When you turn Mic Mute off, the microphone comes back even if macOS fails to list it for a moment. Before, it could stay muted after that.
+
+In the app switcher, a slow moment can't close a second window by mistake any more. It shows Premiere Pro's project window, and no longer shows closed windows or the invisible watermarks of Feishu and Lark. Going to a window on another desktop goes straight there more often. Windows that change their title all the time, such as terminals, now cost much less in the background.
+
+Quit on Close leaves an app open if it has a minimized window or didn't answer in time, and should work again on macOS 14 and 15. I only have macOS 26 here, so tell me if it doesn't.
+
+Cut and paste in Finder works on Dvorak and similar keyboards, leaves Cmd-Shift-X to the app, and never moves a file late or after you copied something else. The side buttons go back and forward in open and save dialogs too. Snippets are typed where you wrote the trigger, or not at all if you had already moved on.
+
+The Command Bar no longer reads all your app folders again each time you open it, and a newly installed app still shows up at once. It also finds Keychain Access and other system tools, and it knows what you copied a moment before opening it. Holding Return a moment too long no longer confirms Restart or Shut Down.
+
+One damaged entry no longer empties your clipboard history, your snippets or your saved places. The rest stays, and that entry is kept too. The clipboard history opens above windows that are kept on top, and it no longer slides away if you reopen it quickly.
+
+With a full menu bar, the island no longer disappears for good. It steps aside only while the pointer is on an icon it covers. It stays still while you drag a file over it, and it waits for macOS to announce Mission Control instead of checking several times a second. The menu panel closes when you click elsewhere with the quick toggles on show.
+
+Recordings end when you pressed Stop and keep their last picture. A five second recording could come out as nine. If you quit right after stopping, the app waits until the video is saved; before, that video could end up unreadable. Videos keep the frame rate they were recorded at, and there is a new quality called Fast, which saves a 60 frames per second recording at 30 for smaller files.
+
+The cleaner no longer selects the device files Xcode keeps for your iPhone, Apple Watch or Apple TV, and doesn't touch Xcode's build files on its own while Xcode is open. Opening a long list no longer freezes the app: it shows the 100 largest items first and more when you ask. The scheduled cleaning no longer gets stuck behind old results nobody was looking at.
+
+With the new processor kexts, a program that wakes up goes back to the core it was using when that core is free, where its data still is. Before, it was often sent to another one. Ryzen 5000 desktop processors now show which of their cores are the best ones, the driver can tell the name of your motherboard without any change in OpenCore, and any app that reads the Mac's sensors gets the motherboard temperature. A fan you give back to the BIOS gets back the speed it had, not only the mode.
+
+On the ASUS ROG Crosshair VII Hero the driver can also read the pump of a water cooler and the temperature of the voltage regulators. The app doesn't show them yet, and I still have to compare them with the BIOS screen.
+
+GPUSensors can now hold a power limit and an undervolt or a fan curve at the same time. For now that works from the `gpucontrol` command, and the app still holds one of the two. If putting the card back to normal fails once, it now tries again. Before, a single error could leave the undervolt on until the next restart.
+
+AMDCCDScheduler has two new rules for processors with two groups of cores, one that uses the fastest cores first and one that lets an app leave a busy group. Both are off, because I only tried them in a simulation. With them off it places programs exactly as before.
+
+The About page has a new face: Carpintosh, DrogaBox's mascot. Tosh for friends.
+
 ## [1.95.12] — 2026-12-21 — kexts 3.46.1
 
 The app now reads 1.95.12 and comes with new kexts, so the ones on your EFI need an update this time: 3.46.1 for the AMD processor kexts, 0.9.6 for GPUSensors, 1.0.3 for VCNJpeg and 1.1.4 for the decoder loader.

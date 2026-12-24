@@ -152,12 +152,9 @@ struct ScreenRecordingCaptureSettings: View {
                     Group {
                         VStack(alignment: .leading, spacing: 4) {
                             Picker(strings.qualityLabel, selection: $qualityRaw) {
-                                Text(strings.qualitySmall)
-                                    .tag(RecorderSupport.Quality.small.rawValue)
-                                Text(strings.qualityBalanced)
-                                    .tag(RecorderSupport.Quality.balanced.rawValue)
-                                Text(strings.qualityHigh)
-                                    .tag(RecorderSupport.Quality.high.rawValue)
+                                ForEach(RecorderSupport.Quality.allCases, id: \.rawValue) { quality in
+                                    Text(strings.qualityChoice(quality)).tag(quality.rawValue)
+                                }
                             }
                             Text(strings.qualityCaption)
                                 .font(.caption)

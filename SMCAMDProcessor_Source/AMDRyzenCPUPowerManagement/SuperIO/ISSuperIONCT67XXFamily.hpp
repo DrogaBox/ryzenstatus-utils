@@ -128,8 +128,13 @@ public:
     // set it back on wake.
     bool ioSpaceUnlockRequested = false;
 
-    uint8_t readReg(uint16_t reg) override { return readByte(reg); }
-    void writeReg(uint16_t reg, uint8_t val) override { writeByte(reg, val); }
+    // Every method that touches the chip brackets itself with these; the bank
+    // register is found and left alike.
+    void beginAccess() override;
+    void endAccess() override;
+
+    uint8_t readReg(uint16_t reg) override;
+    void writeReg(uint16_t reg, uint8_t val) override;
 
     void updateVoltages() override;
 
@@ -199,7 +204,13 @@ private:
     // back on in updateVoltages().
     bool vbatMonitorWritable = false;
     bool vbatEnableLogged = false;
+    // What the firmware had (see readFirmwareFanState).
     uint8_t fanDefaultControlMode[NCT67XX_MAX_NUMFAN]{};
+    uint8_t fanDefaultDuty[NCT67XX_MAX_NUMFAN]{};
+    void readFirmwareFanState(int fan);
+
+    int accessDepth = 0;      // beginAccess() nesting; callers hold superIOLock
+    uint8_t savedBank = 0;    // bank register found when the access began
 
     uint8_t readByte(uint16_t addr);
     uint16_t readWord(uint16_t addr);

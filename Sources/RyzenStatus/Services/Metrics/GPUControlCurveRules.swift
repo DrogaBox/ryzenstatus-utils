@@ -42,7 +42,7 @@ enum GPUControlCurveRules {
     /// The GPUSensors release this app carries (`GPU/sensors/VERSION`): an
     /// older kext that runs is one the app's own update did not replace, since
     /// auto-update replaces the app but not the GPU package.
-    static let shippedRelease = "096"
+    static let shippedRelease = "0100"
 
     /// Kext versions checked as a whole: `VersionInfo` is "REL-", the
     /// version's digits, then the build date, and the date comes from
@@ -63,10 +63,13 @@ enum GPUControlCurveRules {
     /// per-card power window; the answers and the channel are unchanged.
     /// GPUSensors 0.9.6 ("096") takes two more start-up profiles
     /// (`gpuprofile` 1 and 4); the answers and the channel are unchanged.
+    /// GPUSensors 0.10.0 ("0100") can hold a power limit and an OD8 state
+    /// together and says so with a flag this app does not read; for a program
+    /// that holds one at a time, as this app does, nothing changes.
     /// 0.9.1 ("091") and 0.9.2 ("092") are not in the set: the keeper called
     /// the driver's library from the kext's own thread and panicked this Mac
     /// (2026-11-27), and neither was ever published.
-    static let checkedReleases: Set<String> = ["080", "081", "090", "093", "094", "095", "096"]
+    static let checkedReleases: Set<String> = ["080", "081", "090", "093", "094", "095", "096", "0100"]
 
     /// The kext build is one this copy was checked against. Neither the
     /// editor nor a remembered fan state sends anything to another build.
@@ -88,13 +91,13 @@ enum GPUControlCurveRules {
     /// still words it as an out-of-date GPU package.
     static func isOutdated(_ version: String?) -> Bool { !isChecked(version) }
 
-    /// "080" for "REL-080-2026-11-21": a release build's version digits,
-    /// when the rest is a date. Nil for a debug build ("DBG-…") or any
-    /// other shape.
+    /// "080" for "REL-080-2026-11-21": a release build's version digits
+    /// (four from 0.10.0 on, "0100"), when the rest is a date. Nil for a debug
+    /// build ("DBG-…") or any other shape.
     static func release(of version: String) -> String? {
         let parts = version.split(separator: "-", omittingEmptySubsequences: false)
         guard parts.count == 5, parts[0] == "REL",
-              parts[1].count == 3, parts[2].count == 4, parts[3].count == 2, parts[4].count == 2,
+              (3...4).contains(parts[1].count), parts[2].count == 4, parts[3].count == 2, parts[4].count == 2,
               parts[1...].allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } })
         else { return nil }
         return String(parts[1])

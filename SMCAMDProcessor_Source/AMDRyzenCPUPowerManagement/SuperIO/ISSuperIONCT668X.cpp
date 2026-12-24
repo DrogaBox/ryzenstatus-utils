@@ -25,6 +25,10 @@ ISSuperIONCT668X::ISSuperIONCT668X(int psel, uint16_t addr, uint16_t chipIntel, 
     voltageCount = 0;
     for (int ch = 0; ch < kMON_CHANNELS && voltageCount < kMAX_VOLTAGES; ch++) {
         const uint8_t src = static_cast<uint8_t>(readByte(static_cast<uint16_t>(kMON_CFG_REG + ch)) & 0x7f);
+        // Sources 1-0x18 are the chip's own temperature inputs. Which one the
+        // board maker put where is not known, so none carries a role.
+        if (src >= 1 && src <= kTEMPERATURE_SOURCES)
+            addTemperature(static_cast<uint16_t>(kMON_REG + 2 * ch), kTEMPERATURE_SOURCE_NAMES[src - 1], kTEMP_OTHER);
         if (src < kMON_SRC_VOLTAGE_FIRST || src >= kMON_SRC_VOLTAGE_FIRST + kVOLTAGE_SOURCES)
             continue;
         const int n = src - kMON_SRC_VOLTAGE_FIRST;
@@ -255,23 +259,30 @@ void ISSuperIONCT668X::updateFanControl(){
     }
 }
 
+// The EC takes a fan command only after it has answered a request, and Linux
+// nct6683 gives it 1 to 2 ms for that. After 50 us, the wait there was here,
+// it could still be busy and drop the command. The caller holds superIOLock, a
+// mutex: whoever wants the chip meanwhile waits those 2 ms, and the CPU is
+// free. The last write also takes the request back, as it must: firmware waits
+// for ever on one that is left standing.
+void ISSuperIONCT668X::writeFanCommand(int fan, uint8_t command){
+    writeByte(FAN_CFG_CTRL_REG, FAN_CFG_REQ);
+    IOSleep(kFAN_CFG_WAIT_MS);
+    writeByte(static_cast<uint16_t>(FAN_PWMCMD_REGS(fan)), command);
+    writeByte(FAN_CFG_CTRL_REG, FAN_CFG_DONE);
+}
+
 void ISSuperIONCT668X::overrideFanControl(int fan, uint8_t thr){
     if(fan < 0 || fan >= activeFansOnSystem || !fanWritesAllowed) return;
-    writeByte(FAN_CFG_CTRL_REG, FAN_CFG_REQ);
-    // IODelay (µs) instead of IOSleep (ms): evaluateFanCurves may hold superIOLock;
-    // sleeping while holding the lock stalls concurrent UserClient SuperIO calls.
-    IODelay(50);
-    writeByte(static_cast<uint16_t>(FAN_PWMCMD_REGS(fan)), thr);
-    writeByte(FAN_CFG_CTRL_REG, FAN_CFG_DONE);
+    writeFanCommand(fan, thr);
+    noteFanTaken(fan, thr);
 }
 
 void ISSuperIONCT668X::setDefaultFanControl(int fan){
     if(fan < 0 || fan >= activeFansOnSystem || !fanWritesAllowed) return;
-    writeByte(FAN_CFG_CTRL_REG, FAN_CFG_REQ);
-    IODelay(50);
-    writeByte(static_cast<uint16_t>(FAN_PWMCMD_REGS(fan)), 0);
-    writeByte(FAN_CFG_CTRL_REG, FAN_CFG_DONE);
+    writeFanCommand(fan, 0);
     fanControlMode[fan] = 1;
+    noteFanGivenBack(fan);
 }
 
 // One byte per assigned channel, in the fan pass and under its lock.

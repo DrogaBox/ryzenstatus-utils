@@ -205,7 +205,7 @@ private final class RecorderSession: NSObject, RecorderCaptureEngineDelegate, @u
         // two samplers install AppKit event monitors, which belong to the
         // main thread's dispatch, so they are started and stopped there.
         if !isAudioOnly {
-            await MainActor.run {
+            await RecorderWriter.valueOnMainRunLoop { [pointer, typing] in
                 pointer?.start()
                 typing?.start()
             }
@@ -279,7 +279,9 @@ private final class RecorderSession: NSObject, RecorderCaptureEngineDelegate, @u
                 forKey: DefaultsKey.recorderSystemAudioTapVerified)
         }
         let (track, typingTrack): (RecorderPointerTrack?, RecorderTypingTrack?) = isAudioOnly
-            ? (nil, nil) : await MainActor.run { (pointer?.stop(), typing?.stop()) }
+            ? (nil, nil) : await RecorderWriter.valueOnMainRunLoop { [pointer, typing] in
+                (pointer?.stop(), typing?.stop())
+            }
         writerQueue.sync {}
         let hasMedia = writer.hasRequiredMedia
         let written = await writer.finish(at: end)
@@ -367,7 +369,12 @@ final class ScreenRecorderService: ObservableObject {
     private var pendingStartGeneration = 0
     private var isPendingAudioStart = false
     private var isTerminating = false
-    private let pendingAudioWork = DispatchGroup()
+    /// The app goes with its private folder, and nothing kept there is found
+    /// again on a next launch.
+    private var isUninstalling = false
+    /// Everything that has to end before the app may go: a recording being
+    /// closed and put in its folder, or an audio file being copied.
+    private let pendingWork = DispatchGroup()
     @Published private var isAwaitingMicrophone = false
     @Published private var isPreparingRecording = false
     private var sleepActivity: NSObjectProtocol?
@@ -382,7 +389,13 @@ final class ScreenRecorderService: ObservableObject {
         FeatureStrings.recorder(L10n.shared.language)
     }
 
-    private init() {}
+    /// Whether anything asked for the recorder in this process. Quitting must
+    /// not build it just to learn that it has nothing to finish, and a recorder
+    /// switched off in the meantime can still be closing its last file.
+    /// Main thread only.
+    nonisolated(unsafe) private(set) static var isLoaded = false
+
+    private init() { Self.isLoaded = true }
 
     // MARK: - Preferences
 
@@ -480,10 +493,10 @@ final class ScreenRecorderService: ObservableObject {
         let url = take.videoURL
         isPreparingRecording = true
         isPendingAudioStart = true
-        pendingAudioWork.enter()
+        pendingWork.enter()
         RecorderWriter.prepare(url: url, pixelSize: .zero, audioOnly: true, frameRate: 1,
-            capturesSystemAudio: systemAudio, capturesMicrophone: microphone, pauseClock: clock) { [weak self, pendingAudioWork] writer in
-            defer { pendingAudioWork.leave() }
+            capturesSystemAudio: systemAudio, capturesMicrophone: microphone, pauseClock: clock) { [weak self, pendingWork] writer in
+            defer { pendingWork.leave() }
             guard let self, self.pendingStartIsAuthorized(generation), self.session == nil,
                   !self.isFinishing else {
                 writer?.cancel()
@@ -526,7 +539,7 @@ final class ScreenRecorderService: ObservableObject {
     }
 
     func prepareForSelection() -> Bool {
-        guard AppFeature.screenRecorder.isAvailable, !isFinishing,
+        guard !isTerminating, AppFeature.screenRecorder.isAvailable, !isFinishing,
               session == nil, countdown == nil, !isAwaitingMicrophone,
               !isPreparingRecording else { return false }
         guard Permissions.shared.screenRecording else {
@@ -825,21 +838,15 @@ final class ScreenRecorderService: ObservableObject {
         invalidatePendingStart()
         endRecordingSurfaces()
 
-        if session.isAudioOnly {
-            pendingAudioWork.enter()
-            // Quit may already be in an AppKit modal loop nested in a main-queue
-            // callback, including when the user pressed Stop just before Quit.
-            Task.detached(priority: .userInitiated) { [weak self, pendingAudioWork] in
-                let written = await session.stop()
-                RecorderWriter.onMainRunLoop {
-                    defer { pendingAudioWork.leave() }
-                    self?.finishStop(session, written: written, cancelsAudioStartup: cancelsAudioStartup, reason: reason)
-                }
-            }
-        } else {
-            Task { @MainActor [weak self] in
-                let written = await session.stop()
-                self?.finishStop(session, written: written, cancelsAudioStartup: false, reason: reason)
+        pendingWork.enter()
+        // Quit may already be in an AppKit modal loop nested in a main-queue
+        // callback, including when the user pressed Stop just before Quit.
+        Task.detached(priority: .userInitiated) { [weak self, pendingWork] in
+            let written = await session.stop()
+            RecorderWriter.onMainRunLoop(modes: session.isAudioOnly ? [.default, .modalPanel]
+                                                                    : RecorderWriter.videoModes) {
+                defer { pendingWork.leave() }
+                self?.finishStop(session, written: written, cancelsAudioStartup: cancelsAudioStartup, reason: reason)
             }
         }
     }
@@ -848,13 +855,16 @@ final class ScreenRecorderService: ObservableObject {
                             cancelsAudioStartup: Bool, reason: String?) {
         self.session = nil
         isFinishing = false
-        if isTerminating, session.isAudioOnly {
+        if isTerminating {
             // A session may have received samples before its start callback
-            // reached the UI. Keep the finalized private master for recovery.
-            if !written, cancelsAudioStartup, session.finalizationFailure == .noMedia {
+            // reached the UI. Only one that is known to be empty is deleted.
+            if session.isAudioOnly, !written, cancelsAudioStartup, session.finalizationFailure == .noMedia {
                 RecorderTakeStore.shared.delete(session.take)
             } else {
-                RecorderTakeStore.shared.finishAudioCapture(session.take, written: written)
+                RecorderTakeStore.shared.settleWhileQuitting(
+                    session.take, written: written, uninstalling: isUninstalling,
+                    destinations: Self.quitDestinations(strings: strings,
+                                                        fileExtension: session.take.videoURL.pathExtension))
             }
             return
         }
@@ -876,25 +886,31 @@ final class ScreenRecorderService: ObservableObject {
         sweepTakes()
     }
 
-    func beginTermination() -> Bool {
+    /// How long a quit waits for a video, in time the Mac is awake: closing one
+    /// takes a moment, and an encoder that hangs must not keep the app from
+    /// ever leaving. Less than a new copy waits for this one
+    /// (`SingleInstance.takeoverWait`).
+    static let videoQuitWait: TimeInterval = 45
+
+    /// The app is about to go. Ends whatever is being recorded and says whether
+    /// there is anything to wait for.
+    func beginTermination(uninstalling: Bool = false) -> Bool {
         isTerminating = true
-        if isPendingAudioStart { invalidatePendingStart() }
-        if session?.isAudioOnly == true { stop() }
-        return pendingAudioWork.wait(timeout: .now()) != .success
+        isUninstalling = isUninstalling || uninstalling
+        if session != nil { stop() } else { invalidatePendingStart() }
+        return pendingWork.wait(timeout: .now()) != .success
     }
 
-    func finishAudioBeforeTermination(_ completion: @escaping () -> Void) {
-        guard pendingAudioWork.wait(timeout: .now()) != .success else {
-            completion()
-            return
-        }
-        pendingAudioWork.notify(queue: .global(qos: .userInitiated)) {
-            RecorderWriter.onMainRunLoop(completion)
-        }
+    /// Calls back once, on the main thread, when every recording is in its
+    /// place.
+    func finishBeforeTermination(_ completion: @escaping () -> Void) {
+        let limit = session?.isAudioOnly == false ? Self.videoQuitWait : nil
+        RecorderSupport.whenDone(pendingWork, limit: limit, completion)
     }
 
     func cancelTermination() {
         isTerminating = false
+        isUninstalling = false
         if AppFeature.screenRecorder.isAvailable { refreshRecoverableAudio() }
     }
 
@@ -967,8 +983,8 @@ final class ScreenRecorderService: ObservableObject {
     private func updateAudioFile(_ work: @escaping () async throws -> Void,
                                  completion: @escaping (Bool) -> Void) {
         guard !isTerminating else { return }
-        pendingAudioWork.enter()
-        Task.detached(priority: .utility) { [weak self, pendingAudioWork] in
+        pendingWork.enter()
+        Task.detached(priority: .utility) { [weak self, pendingWork] in
             let succeeded: Bool
             do {
                 try await work()
@@ -977,7 +993,7 @@ final class ScreenRecorderService: ObservableObject {
                 succeeded = false
             }
             RecorderWriter.onMainRunLoop {
-                defer { pendingAudioWork.leave() }
+                defer { pendingWork.leave() }
                 guard let self, !self.isTerminating else { return }
                 completion(succeeded)
                 self.refreshRecoverableAudio()
@@ -1008,11 +1024,12 @@ final class ScreenRecorderService: ObservableObject {
     /// a unique dated name. Deliberately the same shape the screenshot tool
     /// uses, so both tools behave the same way about where things land.
     static func saveDestination(strings: RecorderFeatureStrings,
-                                fileExtension: String) -> URL {
+                                fileExtension: String,
+                                in chosen: URL? = nil) -> URL {
         let manager = FileManager.default
-        var folder: URL?
+        var folder = chosen
         let stored = UserDefaults.standard.string(forKey: DefaultsKey.recorderSaveFolder) ?? ""
-        if !stored.isEmpty {
+        if folder == nil, !stored.isEmpty {
             let expanded = (stored as NSString).expandingTildeInPath
             var isDirectory: ObjCBool = false
             if manager.fileExists(atPath: expanded, isDirectory: &isDirectory),
@@ -1030,6 +1047,16 @@ final class ScreenRecorderService: ObservableObject {
             manager.fileExists(atPath: destination.appendingPathComponent(candidate).path)
         }
         return destination.appendingPathComponent(unique)
+    }
+
+    /// Where a recording may go when the app is leaving, best first: its usual
+    /// place, the Desktop, and Movies, which the app can write to also when the
+    /// person keeps it out of the Desktop.
+    static func quitDestinations(strings: RecorderFeatureStrings, fileExtension: String) -> [URL] {
+        let others = [FileManager.SearchPathDirectory.desktopDirectory, .moviesDirectory].compactMap {
+            FileManager.default.urls(for: $0, in: .userDomainMask).first
+        }
+        return ([nil] + others).map { saveDestination(strings: strings, fileExtension: fileExtension, in: $0) }
     }
 
     // MARK: - Failures

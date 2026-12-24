@@ -130,8 +130,7 @@ private final class MenuBarStyleState: ObservableObject {
 
     init() {
         reload()
-        observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
-                                                          object: nil, queue: .main) { [weak self] _ in
+        observer = DefaultsChangeObserver.observe { [weak self] in
             MainActor.assumeIsolated { self?.reload() }
         }
     }

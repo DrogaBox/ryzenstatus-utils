@@ -31,7 +31,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var currentGeometry: NotchGeometry
     private var appliedFrame = CGRect.zero
     private var animationGeneration = 0
-    private var isAnimating = false
+    private(set) var isAnimating = false
     private var hidesWhenSettled = false
     private var vanishing = false
     private static let vanishKey = "notch.vanish"
@@ -46,6 +46,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var lastMissionControlCheck: TimeInterval = -.infinity
     private var lastMissionControlProbe: TimeInterval = -.infinity
     private var overviewWasVisible = false
+    private var overviewWatch = NotchOverviewWatch()
+    private var overviewEvents: NotchOverviewEvents.Subscription?
     private var restoringFromMissionControl = false
     var missionControlDidRestore: (() -> Void)?
     private let overlaySpace = NotchOverlaySpace()
@@ -105,6 +107,13 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         appliedFrame = panel.frame
         overlaySpace?.add(panel)
         panel.visibilityDidChange = { [weak self] in self?.syncMissionControlMonitoring() }
+        overviewEvents = NotchOverviewEvents.shared.subscribe { [weak self] change in
+            guard let self else { return }
+            if change == .overview {
+                self.overviewWatch.eventArrived(at: ProcessInfo.processInfo.systemUptime)
+            }
+            self.syncMissionControlMonitoring()
+        }
     }
 
     /// Whether leaving content is fading out with the shape rather than hidden at once.
@@ -142,11 +151,17 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         if panel.ignoresMouseEvents != effective { panel.ignoresMouseEvents = effective }
     }
 
-    /// An animation reserves the old wings until it settles. Release that
-    /// actual window frame as soon as a native menu item needs its place.
-    func yieldToHostedStatusItems(overlaps: (CGRect) -> Bool) {
-        if isAnimating, !hidesWhenSettled, overlaps(panel.frame) { settle() }
-        setMouseEventsIgnored(overlaps(panel.frame))
+    /// An animation reserves the bounds it started from until it settles;
+    /// closing, those of the open island, across the items beside the camera.
+    /// The items take their clicks through that frame meanwhile, and `recheck`
+    /// decides again on the settled one. Settling at once to free them cut
+    /// every closing animation of a resting island short.
+    func yieldToHostedStatusItems(overlaps: (CGRect) -> Bool, recheck: @escaping () -> Void) {
+        let overlapping = overlaps(panel.frame)
+        setMouseEventsIgnored(overlapping)
+        // Only clicks handed over have to be taken back: with no item there,
+        // as on every macOS before 27, a motion ends with nothing to redo.
+        if overlapping, isAnimating, !hidesWhenSettled { whenSettled(recheck) }
     }
 
     func setOutline(enabled: Bool, color: NSColor) {
@@ -818,20 +833,27 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     /// The stationary island must stay on Show Desktop for file drops, but it
-    /// covers desktop names in Mission Control. A full-screen overview window
-    /// is the cheap hint, and the frame probe, which waits on the window
-    /// server, runs only while one is up or the island is concealed.
+    /// covers desktop names in Mission Control. The Dock says when to look, or
+    /// a timer where it does not. A full-screen overview window is the cheap
+    /// hint, and the frame probe, which waits on the window server, runs only
+    /// while one is up or the island is concealed.
     private func syncMissionControlMonitoring() {
         updateMissionControlTimer()
         if panel.isVisible { refreshMissionControlState(now: true) }
     }
 
     private var missionControlCheckInterval: TimeInterval {
-        overviewWasVisible || concealedForMissionControl ? 0.08 : 0.25
+        overviewWatch.checkInterval(overviewUp: overviewWasVisible || concealedForMissionControl,
+                                    now: ProcessInfo.processInfo.systemUptime)
     }
 
+    var watchesMissionControlByTimer: Bool { missionControlTimer != nil }
+
     private func updateMissionControlTimer() {
-        guard panel.isVisible || concealedForMissionControl else {
+        guard panel.isVisible || concealedForMissionControl,
+              overviewWatch.polls(overviewUp: overviewWasVisible || concealedForMissionControl,
+                                  dockAnnounces: NotchOverviewEvents.shared.observing,
+                                  now: ProcessInfo.processInfo.systemUptime) else {
             missionControlTimer?.invalidate()
             missionControlTimer = nil
             return
@@ -870,6 +892,15 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     private func sampleMissionControl() {
+        // Pushing a dragged file against the top of the screen is macOS's own
+        // way into Mission Control, and the island's drop target sits right
+        // there. While a file it accepted is over it, it stays under the file.
+        guard concealedForMissionControl || !canvas.holdsFileDrop else {
+            // Asked again at the next check rather than a slow probe interval
+            // later, so the island leaves as soon as the file does.
+            lastMissionControlProbe = -.infinity
+            return
+        }
         missionControlFrameProbeCount += 1
         let probe = frameProbe ?? NotchFrameProbe(collectionBehavior: panel.collectionBehavior)
         frameProbe = probe
@@ -877,6 +908,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             desktopReadings = 0
             guard !concealedForMissionControl else { panel.ignoresMouseEvents = true; return }
             concealedForMissionControl = true
+            overviewWatch.concealed(at: ProcessInfo.processInfo.systemUptime)
             // Reopened during the fade back in, the panel is still on its way
             // to the alpha kept from the first entry.
             if !restoringFromMissionControl { missionControlAlpha = panel.alphaValue }
@@ -906,6 +938,10 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             syncMissionControlMonitoring()
         }
         missionControlDidRestore?()
+        // Last: this looks for an overview at once, and one that is already
+        // back has to find the island with its own clicks and opacity. Taken
+        // half way, it would keep the ones of a concealed island for good.
+        if overviewWatch.endedUnannounced() { NotchOverviewEvents.shared.distrust() }
     }
 
     private func fadeMissionControl(to alpha: CGFloat, completion: (() -> Void)? = nil) {
@@ -1041,6 +1077,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     func close() {
+        overviewEvents = nil
         missionControlTimer?.invalidate()
         missionControlTimer = nil
         panel.visibilityDidChange = nil
@@ -1079,6 +1116,29 @@ enum NotchStage {
     /// A stage of `stage` size centred on the top of `bounds`.
     static func frame(_ stage: CGSize, in bounds: CGRect) -> CGRect {
         CGRect(x: bounds.midX - stage.width / 2, y: bounds.minY, width: stage.width, height: stage.height)
+    }
+}
+
+/// Whether a dropped file keeps the island in place while Mission Control
+/// opens around it.
+struct NotchFileDropHold {
+    /// The hold outlasts the file by a moment: the overview arriving, or a
+    /// frame change ordering the panel out and back in, can make AppKit
+    /// report an exit under a file that never left.
+    static let grace: TimeInterval = 0.5
+
+    private(set) var accepted = false
+    private var heldUntil: TimeInterval = -.infinity
+
+    mutating func setAccepted(_ value: Bool, now: TimeInterval) {
+        if accepted, !value { heldUntil = now + Self.grace }
+        accepted = value
+    }
+
+    /// A drag whose end went unreported leaves the acceptance behind, never
+    /// the pressed button.
+    func holds(pressedButtons: Int, now: TimeInterval) -> Bool {
+        accepted && pressedButtons & 1 != 0 || now < heldUntil
     }
 }
 
@@ -1426,7 +1486,15 @@ private final class NotchCanvas: NSView {
     private var coverBridgeSpot: NotchCoverSpot?
     private var coverBridgeGeneration = 0
     private var dropActions: NotchFileDropActions?
-    private var acceptingDrag = false
+    private var dropHold = NotchFileDropHold()
+    private var acceptingDrag: Bool {
+        get { dropHold.accepted }
+        set { dropHold.setAccepted(newValue, now: ProcessInfo.processInfo.systemUptime) }
+    }
+    /// A file the island said yes to is over it, or was a moment ago.
+    var holdsFileDrop: Bool {
+        dropHold.holds(pressedButtons: NSEvent.pressedMouseButtons, now: ProcessInfo.processInfo.systemUptime)
+    }
     private var contentSize: CGSize
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
@@ -1620,6 +1688,14 @@ private final class NotchCanvas: NSView {
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
+        acceptingDrag = false
+        dropActions?.exit()
+    }
+
+    /// A release the island refused, or a drag cancelled over it, can end
+    /// with no exit of its own.
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        guard acceptingDrag else { return }
         acceptingDrag = false
         dropActions?.exit()
     }

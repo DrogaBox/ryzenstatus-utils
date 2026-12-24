@@ -85,6 +85,12 @@ SMC_RESULT FanSpeedValue::readAccess() {
     return SmcSuccess;
 }
 
+SMC_RESULT BoardTempValue::readAccess() {
+    if (!provider) return SmcError;
+    *reinterpret_cast<uint16_t *>(data) = VirtualSMCAPI::encodeSp(type, (double)provider->boardTemperature());
+    return SmcSuccess;
+}
+
 SMC_RESULT RGPUPowerValue::readAccess() {
     if (!provider) return SmcError;
     // Cached read — see RGPUTempValue::readAccess() above for

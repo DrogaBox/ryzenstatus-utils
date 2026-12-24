@@ -5,7 +5,8 @@
 #   gpucontrol        the command for the power limit control (0.5.0)
 #
 #   sensors/build.sh            the kext and the commands
-#   sensors/build.sh tests      also the test programs (sensors/build/tests/pmlogtest, controltest)
+#   sensors/build.sh tests      also the test programs (sensors/build/tests/pmlogtest, controltest,
+#                               holdtest, tooltest)
 #
 # The kext needs the Command Line Tools, Lilu.kext (DEBUG build) and MacKernelSDK:
 # tools/bootstrap.sh fetches pinned copies into deps/; to use your own, export LILU_KEXT
@@ -44,6 +45,26 @@ if [[ ${1:-} == tests ]]; then
     -fno-sanitize-recover=undefined -I$HERE/kext $HERE/tests/pmlogtest.cpp -o $B/tests/pmlogtest
   xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -fno-sanitize-recover=undefined -I$HERE/kext $HERE/tests/controltest.cpp -o $B/tests/controltest
+  # tooltest is gpucontrol itself with a pretend kext in place of IOKit.
+  xcrun clang++ -std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -I$HERE/kext $HERE/tests/tooltest.cpp \
+    -framework CoreFoundation -o $B/tests/tooltest
+  # holdtest runs kern_control.cpp itself. The kernel headers it asks for are one line each that
+  # includes the simulated kernel, and its code is a library of its own so a check can start it again.
+  H=$OBJ/hold
+  for h in $(sed -n -E 's/^#include <([^>]*\/[^>]*)>.*/\1/p' $HERE/kext/kern_control.cpp \
+             $HERE/kext/kern_control.hpp $HERE/kext/kern_pmlog.hpp); do
+    mkdir -p $H/include/${h:h}
+    print '#include "simkernel.hpp"' > $H/include/$h
+  done
+  HFLAGS=(-std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter
+          -fsanitize=address,undefined -fno-sanitize-recover=undefined -I$HERE/kext -I$HERE/tests)
+  xcrun clang++ $HFLAGS -I$H/include -dynamiclib -undefined dynamic_lookup \
+    -install_name @executable_path/libkextundertest.dylib $HERE/kext/kern_control.cpp \
+    -o $B/tests/libkextundertest.dylib
+  xcrun clang++ $HFLAGS -c $HERE/tests/simkernel.cpp -o $H/simkernel.o
+  xcrun clang++ $HFLAGS -I$H/include $HERE/tests/holdtest.cpp $HERE/tests/cardmodel.cpp \
+    $H/simkernel.o $B/tests/libkextundertest.dylib -o $B/tests/holdtest
 fi
 
 KFLAGS=(-std=c++17 -target x86_64-apple-macos10.15 -fapple-kext -mkernel -nostdlib -nostdinc++

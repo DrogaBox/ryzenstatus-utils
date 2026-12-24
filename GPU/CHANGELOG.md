@@ -2,6 +2,16 @@
 
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
+## GPU sensors 0.10.0
+
+One program can now hold a power limit and a fan, clock or voltage change at the same time. Until 0.9.6 the second of the two got "busy", so anyone who keeps an undervolt all day could not move the power limit. The kext keeps one record of what is held, and whatever ends it (the program quits or dies, 30 s of silence, a sleep, the watchdog, a call that fails or reads back wrong) takes back all of it, a raised limit first and a lowered one last. `gpucontrol hold power 230 volt 1050 -- <command>` asks for both. The ranges are the same as before.
+
+Writing the test for that turned up four older faults, all fixed. One error answer while the fan curve or the undervolt went back left it on the card until the next restart; now it is tried again, as the README always said. When writing went off for another reason, only the fan and clocks were put back and a changed limit stayed. If the driver started its power management again, the kext kept sending to the old object and never noticed that the card had lost what it held. And at power off a way back that was still running was cut short; it now gets 1 s to finish.
+
+`WriteState` has a new number, `NotBack`, that names what could not be put back when writing went off. `VersionInfo` reads `REL-0100-` and the date. RyzenStatus only sends values to kexts it knows, so an older app says the GPU package is out of date and leaves GPU control off with this kext; the readings go on. The app still holds one kind at a time.
+
+The faults and both kinds at once were tested against a model of the card, not on a card. On an RX 6800 XT with macOS 26.7.4 the kext gives its readings, holds the app's undervolt and gives it back at a sleep.
+
 ## Decoders 0.3.16, loader 1.1.4 and GPU sensors 0.9.6
 
 The MPEG-2, VC-1 and MPEG-4 decoders accept the video driver of macOS 15.8.2 (24H232) and 15.8.3 (24H241), which is one binary. It was compared in IDA with the driver of 26.7.3, where the three codecs ran on a GPU: 288 of its 318 decode functions are identical, and the changed ones these decoders go through read the same offsets and write the same values. The feedback buffer, the message sizes, the ring command, the virtual tables and the video engine firmware are the same, so nothing is handled per build. The earlier note that both versions differ on the decode path was true of 14.8.9 only, which stays off. Both builds are listed as `untested-on-gpu`: wh0ami7 reports the three codecs decoding in hardware on an RX 6900 XT with 15.8.3, with his own build, and this one has not run there. AV1 and VP9 did not change. The loader 1.1.4 lists the new plug-ins.
