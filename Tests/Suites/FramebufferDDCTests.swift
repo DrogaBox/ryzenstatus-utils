@@ -14,6 +14,7 @@ enum FramebufferDDCTests {
         order(suite)
         patience(suite)
         writing(suite)
+        lowestContrast(suite)
         quitting(suite)
         refusals(suite)
         traffic(suite)
@@ -180,21 +181,21 @@ enum FramebufferDDCTests {
         let monitor = Monitor(1, on: wire)
         var allowed = false
         let ddc = FramebufferDDC(bus: monitor, traffic: wire.traffic, isOn: { allowed })
-        suite.expect(!ddc.write(.brightness, 50) && !ddc.write(.contrast, 50) && wire.events.isEmpty,
+        suite.expect(!ddc.write(.brightness, 50, of: 100) && !ddc.write(.contrast, 50, of: 100) && wire.events.isEmpty,
                      "with the option off nothing is written, and no interface is even opened")
         allowed = true
-        suite.expect(ddc.write(.brightness, 50)
+        suite.expect(ddc.write(.brightness, 50, of: 100)
                         && wire.events == [.open(1), .send(1, FramebufferDDC.setting(.brightness, 50)), .close(1)],
                      "with it on a setting is one message")
-        suite.expect(!ddc.write(.brightness, 60, while: { false }) && wire.sent.count == 1,
+        suite.expect(!ddc.write(.brightness, 60, of: 100, while: { false }) && wire.sent.count == 1,
                      "a setting that no longer counts is not sent")
 
         monitor.sendResults = [kIOReturnIOError]
-        suite.expect(ddc.write(.contrast, 10) && wire.sent.count == 3, "one that got lost is sent once more")
+        suite.expect(ddc.write(.contrast, 10, of: 100) && wire.sent.count == 3, "one that got lost is sent once more")
         monitor.sendResults = Array(repeating: kIOReturnIOError, count: 5)
-        suite.expect(!ddc.write(.contrast, 10) && wire.sent.count == 5, "and not a third time")
+        suite.expect(!ddc.write(.contrast, 10, of: 100) && wire.sent.count == 5, "and not a third time")
         wire.onPause = { allowed = false }
-        suite.expect(!ddc.write(.contrast, 10) && wire.sent.count == 5,
+        suite.expect(!ddc.write(.contrast, 10, of: 100) && wire.sent.count == 5,
                      "switching the option off reaches a setting that is waiting for its turn")
         suite.expect(!monitor.misuse, "every message had the interface open")
 
@@ -207,6 +208,33 @@ enum FramebufferDDCTests {
         suite.expect(asking.read(.contrast) == .gone && late.sent.count == 1 && late.opens == 1,
                      "switching the option off stops the questions too")
         suite.expect(asking.read(.brightness) == .gone && late.opens == 1, "and with it off not one is asked")
+    }
+
+    /// Some monitors go black without contrast, and remember it.
+    private static func lowestContrast(_ suite: TestSuite) {
+        for (maximum, lowest) in [(100, 10), (255, 26), (50, 5), (63, 7), (70, 7), (1, 1), (0, 10), (65_535, 6_554)] as [(UInt16, UInt16)] {
+            let wire = Wire()
+            let monitor = Monitor(1, on: wire)
+            let ddc = FramebufferDDC(bus: monitor, traffic: wire.traffic, isOn: { true })
+            for value in [0, lowest - 1, lowest, maximum] { _ = ddc.write(.contrast, value, of: maximum) }
+            suite.expect(wire.sent == [lowest, lowest, lowest, max(maximum, lowest)].map { FramebufferDDC.setting(.contrast, $0) },
+                         "contrast never goes under a tenth of \(maximum), whoever asks")
+            suite.expect(ddc.write(.brightness, 0, of: maximum) && wire.sent.last == FramebufferDDC.setting(.brightness, 0),
+                         "brightness still goes to its end")
+        }
+        suite.expect(BrightnessSupport.deviceValue(for: FramebufferDDC.Control.lowestContrast, maximum: 100) == 10,
+                     "the lowest step of the slider is that tenth")
+        suite.expect(FramebufferDDC.contrastRange(showing: 0.75) == 0.1...1 && FramebufferDDC.contrastRange(showing: 0.1) == 0.1...1,
+                     "and it goes no lower")
+        suite.expect(FramebufferDDC.contrastRange(showing: 0.04) == 0.04...1 && FramebufferDDC.contrastRange(showing: 0) == 0...1,
+                     "a monitor that is lower already shows where it is")
+
+        let dark = Wire()
+        let monitor = Monitor(1, on: dark)
+        monitor.replies = [reply(0x12, current: 4, maximum: 100)]
+        let ddc = FramebufferDDC(bus: monitor, traffic: dark.traffic, isOn: { true })
+        suite.expect(ddc.read(.contrast) == .value(current: 4, maximum: 100) && dark.sent == [askContrast],
+                     "and reading it does not raise it")
     }
 
     /// A transfer that does not come back must not keep the app from quitting.
@@ -240,7 +268,7 @@ enum FramebufferDDCTests {
                              "\(answer) at step \(stage) is told apart from silence, and not insisted on")
                 guard stage < 2 else { continue }
                 if stage == 1 { monitor.sendResults = [result] }
-                suite.expect(!ddc.write(.brightness, 10) && wire.opens == 2 && !monitor.isOpen, "nor for a setting")
+                suite.expect(!ddc.write(.brightness, 10, of: 100) && wire.opens == 2 && !monitor.isOpen, "nor for a setting")
             }
         }
         let later: [FramebufferDDC.Answer] = [.busy, .asleep, .gone, .silent, .unsupported, .value(current: 1, maximum: 2)]
@@ -292,7 +320,7 @@ enum FramebufferDDCTests {
         suite.expect(ddc.read(.brightness) == .gone && slow.sent.count == 1 && !stuck.isOpen && slow.traffic.isStopped,
                      "a transfer that holds the screen up is the last one")
         let events = slow.events.count
-        suite.expect(ddc.read(.contrast) == .gone && !ddc.write(.brightness, 1)
+        suite.expect(ddc.read(.contrast) == .gone && !ddc.write(.brightness, 1, of: 100)
                         && slow.events.dropFirst(events).allSatisfy { $0 == .pause(50_000) },
                      "for every monitor, until the app starts again")
         let quick = Wire()

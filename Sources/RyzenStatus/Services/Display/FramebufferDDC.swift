@@ -19,6 +19,25 @@ final class FramebufferDDC {
     enum Control: UInt8, CaseIterable {
         case brightness = 0x10
         case contrast = 0x12
+
+        /// The least that is ever sent, of the monitor's own `maximum`. With
+        /// no contrast some monitors show a black picture, their own menu
+        /// included, and keep it after they are switched off.
+        func lowest(of maximum: UInt16) -> UInt16 {
+            switch self {
+            case .brightness: return 0
+            case .contrast: return UInt16((Int(BrightnessSupport.sanitizedMaximum(maximum)) + 9) / 10)
+            }
+        }
+
+        /// The same as a share of the maximum, which is what a slider has.
+        static let lowestContrast = 0.1
+    }
+
+    /// Where a slider for a contrast can go. A monitor that was set lower in
+    /// its own menu shows as it is, and is not raised until someone moves it.
+    static func contrastRange(showing contrast: Double) -> ClosedRange<Double> {
+        min(Control.lowestContrast, max(contrast, 0))...1
     }
 
     enum Answer: Equatable {
@@ -60,8 +79,11 @@ final class FramebufferDDC {
         return .silent
     }
 
-    /// Sets one control, and answers whether the message went through.
-    func write(_ control: Control, _ value: UInt16, while isCurrent: () -> Bool = { true }) -> Bool {
+    /// Sets one control of a monitor that goes up to `maximum`, and answers
+    /// whether the message went through. Whoever asks, a value under the lowest
+    /// one leaves as the lowest one.
+    func write(_ control: Control, _ value: UInt16, of maximum: UInt16, while isCurrent: () -> Bool = { true }) -> Bool {
+        let value = max(value, control.lowest(of: maximum))
         for _ in 0..<Self.writeTries {
             guard isCurrent(), isOn() else { return false }
             let refusal = traffic.exchange {

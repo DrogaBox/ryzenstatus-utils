@@ -2991,7 +2991,7 @@ final class BrightnessService: ObservableObject {
             return !self.forcedSoftwarePaths().contains(path)
         }
         if let monitor = service as? FramebufferDDC {
-            return CGDisplayIsAsleep(id) == 0 && monitor.write(.brightness, value, while: isWanted)
+            return CGDisplayIsAsleep(id) == 0 && monitor.write(.brightness, value, of: route.maximum, while: isWanted)
         }
         let packet = BrightnessSupport.writePacket(code: BrightnessSupport.luminanceCode, value: value)
         return ddcSend(to: id, service: service, chip: route.chipAddress, packet: packet, whileCurrent: isWanted)
@@ -3017,7 +3017,7 @@ final class BrightnessService: ObservableObject {
     func setContrast(_ value: Double, for id: CGDirectDisplayID) {
         guard value.isFinite, let index = displays.firstIndex(where: { $0.id == id }),
               displays[index].contrast != nil else { return }
-        let level = min(max(value, 0), 1)
+        let level = min(max(value, FramebufferDDC.Control.lowestContrast), 1)
         displays[index].contrast = level
         let schedule = stateLock.withLock {
             let idle = pendingContrast.isEmpty
@@ -3035,7 +3035,7 @@ final class BrightnessService: ObservableObject {
             var written = false
             if let route, let maximum = route.contrastMaximum, let monitor = route.service as? FramebufferDDC,
                CGDisplayIsAsleep(id) == 0 {
-                written = monitor.write(.contrast, BrightnessSupport.deviceValue(for: level, maximum: maximum))
+                written = monitor.write(.contrast, BrightnessSupport.deviceValue(for: level, maximum: maximum), of: maximum)
             }
             Self.log.log("wrote contrast display \(id) level \(level) ok \(written)")
             // A value set meanwhile is still to be written.

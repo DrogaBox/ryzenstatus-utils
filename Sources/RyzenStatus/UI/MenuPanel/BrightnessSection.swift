@@ -248,7 +248,7 @@ struct MonitorContrastRow: View {
                 .help(title)
             Slider(value: Binding(get: { contrast },
                                   set: { BrightnessService.shared.setContrast($0, for: display.id) }),
-                   in: 0...1)
+                   in: FramebufferDDC.contrastRange(showing: contrast))
                 .accessibilityLabel("\(display.label) \(title)")
             Text("\(Int((contrast * 100).rounded()))%")
                 .font(.body.monospacedDigit())
