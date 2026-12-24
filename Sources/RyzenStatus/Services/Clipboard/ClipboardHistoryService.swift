@@ -930,8 +930,7 @@ final class ClipboardHistoryService: ObservableObject {
         case .text(let text, _):
             return entries.first(where: { $0.kind == .text && $0.text == text })
         case .image(let image, _):
-            let hash = Self.sha256Hex(image.data)
-            return entries.first(where: { $0.kind == .image && $0.imageHash == hash })
+            return storedEntry(for: image)
         case .files(let paths):
             return entries.first(where: { $0.kind == .files && $0.filePaths == paths })
         }
@@ -995,10 +994,14 @@ final class ClipboardHistoryService: ObservableObject {
         return urls.map { $0.standardizedFileURL.path }
     }
 
+    private func storedEntry(for image: ClipboardImageCopy) -> ClipboardHistoryEntry? {
+        let hashes = image.identities.map(Self.sha256Hex)
+        return entries.first { entry in entry.kind == .image && entry.imageHash.map(hashes.contains) == true }
+    }
+
     private func promoteImage(_ image: ClipboardImageCopy, source: String?,
                               keepsSource: Bool) {
-        let hash = Self.sha256Hex(image.data)
-        if let existing = entries.first(where: { $0.kind == .image && $0.imageHash == hash }) {
+        if let existing = storedEntry(for: image) {
             if let svg = image.svg, let name = existing.imageFile {
                 ClipboardImageStore.storeVector(svg, besides: name)
             }
@@ -1009,7 +1012,7 @@ final class ClipboardHistoryService: ObservableObject {
                                                  pinnedAt: existing.pinnedAt,
                                                  kind: .image,
                                                  imageFile: existing.imageFile,
-                                                 imageHash: hash,
+                                                 imageHash: existing.imageHash,
                                                  imageWidth: existing.imageWidth,
                                                  imageHeight: existing.imageHeight,
                                                  note: existing.note),
@@ -1019,7 +1022,7 @@ final class ClipboardHistoryService: ObservableObject {
             insertPromoted(ClipboardHistoryEntry(text: "",
                                                  kind: .image,
                                                  imageFile: name,
-                                                 imageHash: hash,
+                                                 imageHash: image.identities.first.map(Self.sha256Hex),
                                                  imageWidth: image.width,
                                                  imageHeight: image.height), source: source)
         }
@@ -2099,7 +2102,11 @@ enum ClipboardImageStore {
 
     static func storeVector(_ svg: Data, besides name: String, in directory: URL? = directory) {
         guard let directory else { return }
-        _ = PrivateFileStore.write(svg, to: directory.appendingPathComponent(vectorName(besides: name)))
+        let url = directory.appendingPathComponent(vectorName(besides: name))
+        // The same drawing copied again is already there.
+        if (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize == svg.count,
+           (try? Data(contentsOf: url)) == svg { return }
+        _ = PrivateFileStore.write(svg, to: url)
     }
 
     static func vectorData(besides name: String, in directory: URL? = directory) -> Data? {
