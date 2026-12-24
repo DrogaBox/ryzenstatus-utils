@@ -14865,6 +14865,7 @@ struct MetricsTests {
                 ("SwitcherWindowRulesTests", SwitcherWindowRulesTests.run),
                 ("AutoQuitWindowTests", AutoQuitWindowTests.run),
                 ("DockPreviewMenuTests", DockPreviewMenuTests.run),
+                ("ClosedWindowTests", ClosedWindowTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
