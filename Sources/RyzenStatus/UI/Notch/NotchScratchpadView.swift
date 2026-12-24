@@ -54,6 +54,7 @@ struct NotchScratchpadView: View {
                                         continuesLists: true,
                                         onCommandReturn: { pad.togglePreview() },
                                         isActive: !pad.isPreviewing) { view in
+                            PlainTextEditor.trackDocument(in: view, text: pad.$text) { [pad] in pad.selectedPadID }
                             view.insertionPointColor = .white
                             editor.view = view
                             DispatchQueue.main.async { focusEditor() }
@@ -62,10 +63,14 @@ struct NotchScratchpadView: View {
                         .allowsHitTesting(!pad.isPreviewing)
                         .accessibilityHidden(pad.isPreviewing)
                         if pad.isPreviewing {
-                            MarkdownPreview(blocks: ScratchpadSupport.markdownPreview(pad.text),
+                            MarkdownPreview(source: pad.text,
                                             baseSize: textSize,
                                             taskStates: (done: text.taskDone, notDone: text.taskNotDone),
                                             completedLabel: text.completedTasks,
+                                            document: { [pad, editor] in (pad.text, editor.view) },
+                                            isCurrent: { [pad, id = pad.selectedPadID] in
+                                                pad.isPreviewing && pad.selectedPadID == id
+                                            },
                                             onToggleTask: { pad.toggleTask(box: $0, through: editor.view) })
                         } else if pad.text.isEmpty {
                             Text(text.placeholder)

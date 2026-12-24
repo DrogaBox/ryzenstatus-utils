@@ -297,7 +297,10 @@ struct ScratchpadView: View {
                             continuesLists: true,
                             onCommandReturn: { service.togglePreview() },
                             isActive: !service.isPreviewing,
-                            onCreate: { ScratchpadService.shared.registerTextView($0) })
+                            onCreate: { view in
+                                PlainTextEditor.trackDocument(in: view, text: service.$text) { [service] in service.selectedPadID }
+                                service.registerTextView(view)
+                            })
                 .opacity(service.isPreviewing ? 0 : 1)
                 .allowsHitTesting(!service.isPreviewing)
                 .accessibilityHidden(service.isPreviewing)
@@ -316,10 +319,14 @@ struct ScratchpadView: View {
                 }
 
             if service.isPreviewing {
-                MarkdownPreview(blocks: ScratchpadSupport.markdownPreview(service.text),
+                MarkdownPreview(source: service.text,
                                 baseSize: textSize,
                                 taskStates: (done: text.taskDone, notDone: text.taskNotDone),
                                 completedLabel: text.completedTasks,
+                                document: { [service] in service.previewDocument },
+                                isCurrent: { [service, id = service.selectedPadID] in
+                                    service.isPreviewing && service.selectedPadID == id
+                                },
                                 onToggleTask: { service.toggleTask(box: $0) })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
