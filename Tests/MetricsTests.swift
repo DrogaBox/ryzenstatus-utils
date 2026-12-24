@@ -14904,9 +14904,8 @@ struct MetricsTests {
                 ("ScratchpadUndoTests", ScratchpadUndoTests.run),
                 ("AppUpdatePackagesTests", AppUpdatePackagesTests.run),
                 ("ShelfImageDropTests", ShelfImageDropTests.run),
-        ("PermissionPromptTests", PermissionPromptTests.run),
-        ("NetworkAppsReadingTests", NetworkAppsReadingTests.run),
-        ("CleaningModeResumeTests", CleaningModeResumeTests.run),
+                ("PermissionPromptTests", PermissionPromptTests.run),
+                ("NetworkAppsReadingTests", NetworkAppsReadingTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks

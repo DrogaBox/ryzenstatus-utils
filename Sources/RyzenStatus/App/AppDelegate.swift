@@ -245,8 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { _ in
-                let locked = AppFeature.cleaningMode.isAvailable && CleaningModeManager.shared.isActive
-                FeatureRuntime.shared.sync(CleaningModeManager.featuresToSync([
+                FeatureRuntime.shared.sync([
                     .scrollInverter, .scrollZoom, .scrollSpeed, .smoothScroll, .mouseNavigation, .switcher,
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
                     .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
@@ -256,7 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                     // The island reads the menu bar through Accessibility to
                     // fit beside it on a Mac without a notch.
                     .notch,
-                ], whileLocked: locked))
+                ])
             }
             .store(in: &cancellables)
 
