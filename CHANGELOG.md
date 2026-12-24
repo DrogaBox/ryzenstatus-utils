@@ -24,6 +24,8 @@ This version comes with new kexts, so the ones on your EFI need an update too: 3
 
 The rest is a long list of small fixes.
 
+The GPU installer no longer replaces a part of your Mac with an older one. If what you have is newer than what comes with the app, it says so and leaves it alone.
+
 Moving files to another disk with cut and paste in Finder is safer. The original goes away only after the copy was compared with it, you can cut something else while the move is still running, and quitting doesn't break it. The clipboard history keeps an SVG drawing as a drawing. In the scratchpad, undo stays in its own note and a checkbox marks its own task.
 
 The panel opens over full-screen apps without taking you to a desktop, and opening RyzenStatus again shows it even with the island on. Steam and other apps like it can now be moved, resized and snapped, and so can Quick Look windows. The green button works in apps that draw their own title bar, and a window you just closed no longer comes back when focus follows the pointer. In the Dock previews you can use a window's menu without the preview closing on you.
