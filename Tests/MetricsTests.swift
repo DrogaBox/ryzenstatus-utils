@@ -14879,6 +14879,7 @@ struct MetricsTests {
                 ("ShortcutFieldTabTests", ShortcutFieldTabTests.run),
                 ("FinderQuitTests", FinderQuitTests.run),
                 ("StartupDiskTests", StartupDiskTests.run),
+                ("StageManagerStripTests", StageManagerStripTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
