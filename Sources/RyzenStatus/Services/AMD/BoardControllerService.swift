@@ -78,7 +78,7 @@ final class BoardControllerService: ObservableObject {
         let questions = questions
         queue.async { [weak self] in
             let answer = questions.recentAnswer()
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.probing = false
                 // Nobody watches, so only the names are kept.
@@ -154,7 +154,7 @@ final class BoardControllerService: ObservableObject {
 
     private func observe() {
         guard observers.isEmpty else { return }
-        func on(_ name: Notification.Name, _ change: @escaping @MainActor (BoardControllerService) -> Void) {
+        func on(_ name: Notification.Name, _ change: @escaping @MainActor @Sendable (BoardControllerService) -> Void) {
             observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }

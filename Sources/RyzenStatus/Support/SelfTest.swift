@@ -133,7 +133,7 @@ enum SelfTest {
                 glyphsValid = false
                 continue
             }
-            if image.size != NSSize(width: 20, height: 14) {
+            if image.size != BlackHoleGlyph.pointSize {
                 failures.append("Keep Awake icon size \(style.rawValue)")
                 glyphsValid = false
             }
