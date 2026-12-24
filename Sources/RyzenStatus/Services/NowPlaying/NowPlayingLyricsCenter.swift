@@ -32,6 +32,8 @@ final class NowPlayingLyricsCenter: ObservableObject {
     @Published private(set) var offset = 0.0
     /// Main-thread key of the track the offset belongs to.
     private var offsetKey = ""
+    /// Main thread.
+    private var length = NowPlayingLyricsLength()
 
     private let queue = DispatchQueue(label: "com.ryzenstatus.utils.now-playing-lyrics", qos: .utility)
     private let maxCacheEntries = 64
@@ -59,14 +61,18 @@ final class NowPlayingLyricsCenter: ObservableObject {
     /// `allowNetwork: false` (the island before its online opt-in) skips
     /// lrclib.net and only reads the Music app's own lyrics; a miss then is
     /// not cached, so a later online lookup still runs. `forceRefresh`
-    /// drops a cached result first (the island's retry).
+    /// drops a cached result first (the island's retry). `position` is where
+    /// the song is now, nil when the player does not say.
     func ensureLyrics(title: String,
                       artist: String,
                       album: String,
                       duration: TimeInterval?,
                       bundleID: String?,
+                      position: TimeInterval?,
                       allowNetwork: Bool = true,
                       forceRefresh: Bool = false) {
+        let duration = length.resolve(title: title, artist: artist, album: album, duration: duration,
+                                      bundleID: bundleID, position: position)
         let key = NowPlayingLyricsCacheKey.make(title: title, artist: artist,
                                                 album: album, duration: duration)
         selectOffsetTrack(key)
@@ -111,7 +117,11 @@ final class NowPlayingLyricsCenter: ObservableObject {
                       title: String,
                       artist: String,
                       album: String,
-                      duration: TimeInterval?) {
+                      duration: TimeInterval?,
+                      bundleID: String?,
+                      position: TimeInterval?) {
+        let duration = length.resolve(title: title, artist: artist, album: album, duration: duration,
+                                      bundleID: bundleID, position: position)
         let key = NowPlayingLyricsCacheKey.make(title: title, artist: artist,
                                                 album: album, duration: duration)
         selectOffsetTrack(key)
