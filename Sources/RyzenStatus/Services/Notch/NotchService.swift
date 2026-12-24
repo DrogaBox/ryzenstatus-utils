@@ -197,6 +197,8 @@ final class NotchService: ObservableObject {
     /// size only then.
     private(set) var running = false
     private var session = NotchSessionState()
+    /// Brings the island back when a logout, restart or shutdown is cancelled.
+    private var powerOffRecovery: DispatchWorkItem?
     private var suspended: Bool { !session.canPresent }
     @Published private(set) var hiddenInFullscreen = false {
         didSet {
@@ -1585,6 +1587,7 @@ final class NotchService: ObservableObject {
             InputSourceBorrow.stopObservingSwitches(token)
             ownSwitchObserver = nil
         }
+        powerOffRecovery?.cancel(); powerOffRecovery = nil
         session = NotchSessionState()
         if AppFeature.brightness.isAvailable { BrightnessService.shared.syncWithPreferences() }
         if AppFeature.shelf.isAvailable { ShelfService.shared.syncWithPreferences() }
@@ -4925,6 +4928,16 @@ final class NotchService: ObservableObject {
             self?.updateSession { $0.onConsole = true }
         }
         let distributed = DistributedNotificationCenter.default()
+        // loginwindow announces a logout, restart or shutdown when it is
+        // confirmed, seconds before the other apps have quit and this one is
+        // told. The menu bar starts to leave at that first moment.
+        for name in ["com.apple.logoutInitiated", "com.apple.restartInitiated", "com.apple.shutdownInitiated"] {
+            observe(distributed, Notification.Name(name)) { [weak self] in self?.hideForPowerOff() }
+        }
+        observe(workspace, NSWorkspace.willPowerOffNotification) { [weak self] in self?.hideForPowerOff() }
+        observe(distributed, Notification.Name("com.apple.logoutCancelled")) { [weak self] in
+            self?.returnFromPowerOff()
+        }
         observe(distributed, Notification.Name("com.apple.screenIsLocked")) { [weak self] in
             self?.updateSession { $0.locked = true }
         }
@@ -4980,6 +4993,24 @@ final class NotchService: ObservableObject {
                          action: @escaping () -> Void) {
         let token = center.addObserver(forName: name, object: nil, queue: .main) { _ in action() }
         observers.append((center, token))
+    }
+
+    /// The island leaves before macOS takes the menu bar away.
+    private func hideForPowerOff() {
+        // Off screen first: the teardown takes a moment, with it still drawn.
+        panel?.orderOut(nil)
+        updateSession { $0.poweringOff = true }
+        // An app that refuses to quit can cancel the shutdown without any
+        // announcement, so the island also comes back by itself after a while.
+        powerOffRecovery?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.returnFromPowerOff() }
+        powerOffRecovery = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: work)
+    }
+
+    private func returnFromPowerOff() {
+        powerOffRecovery?.cancel(); powerOffRecovery = nil
+        updateSession { $0.poweringOff = false }
     }
 
     private func updateSession(_ change: (inout NotchSessionState) -> Void) {
