@@ -1,0 +1,60 @@
+name: CI retry
+
+# GitHub cancels a job that got no Mac within 15 minutes, and the whole run ends
+# red although nothing in the code failed. This runs those jobs again. A run
+# with any other kind of failure or cancellation in it is left as it is.
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    name: Run again the jobs that got no Mac
+    if: >-
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion) &&
+      github.event.workflow_run.run_attempt < 6
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Look at the jobs that did not succeed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          api() { gh api "repos/$GITHUB_REPOSITORY/actions/$1" --jq "$2"; }
+          leave() { echo "Left as it is: $1"; exit 0; }
+
+          # Somebody may have run it again by hand since.
+          now="$(api "runs/$RUN" '"\(.status) \(.run_attempt)"')"
+          [[ "$now" == "completed $ATTEMPT" ]] || leave "the run has moved on ($now)"
+
+          # A Release run that got no Mac published nothing: its only job never
+          # started. A skipped job is no failure.
+          jobs="$(api "runs/$RUN/jobs?filter=latest&per_page=100" \
+            '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.id) \(.conclusion) \(.name)"')"
+          [[ -n "$jobs" ]] || leave "no job failed"
+          while read -r id conclusion name; do
+            [[ "$conclusion" == cancelled ]] || leave "$name: $conclusion"
+            why="$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message')"
+            [[ "$why" == *"The job was not acquired by Runner"* ]] || leave "$name was cancelled for another reason"
+            echo "$name got no runner"
+          done <<< "$jobs"
+
+          # An older run of a pull request, started again, would cancel the
+          # newer one: they share a concurrency group.
+          newest="$(api "runs/$RUN" 'select(.event == "pull_request") |
+            "workflows/\(.workflow_id)/runs?event=pull_request&per_page=20&branch=\(.head_branch | @uri) \(.head_repository.id)"')"
+          if [[ -n "$newest" ]]; then
+            latest="$(api "${newest% *}" "[.workflow_runs[] | select(.head_repository.id == ${newest##* }) | .id] | max")"
+            [[ "$latest" == "$RUN" ]] || leave "a newer run of the pull request exists"
+          fi
+
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs" --silent
+          echo "Attempt $((ATTEMPT + 1)) of 6 asked for"
