@@ -195,37 +195,48 @@ final class RecorderWriter {
     /// the first frame (-12902 on some Intel Macs for small frames), which
     /// fails the whole file. Encoding one blank frame is the only reliable test.
     static func hevcEncodes(width: Int, height: Int, softwareOnly: Bool = false) -> Bool {
-        var session: VTCompressionSession?
-        guard VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),
-                                         codecType: kCMVideoCodecType_HEVC,
-                                         encoderSpecification: softwareOnly
-                                             ? RecorderVideoEncoding.softwareSpecification as CFDictionary : nil,
-                                         imageBufferAttributes: nil, compressedDataAllocator: nil,
-                                         outputCallback: nil, refcon: nil,
-                                         compressionSessionOut: &session) == noErr,
-              let session else { return false }
-        defer { VTCompressionSessionInvalidate(session) }
-        var frame: CVPixelBuffer?
-        guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &frame) == noErr,
-              let frame else { return false }
-        let produced = Locked(false)
-        var flags = VTEncodeInfoFlags()
-        guard VTCompressionSessionEncodeFrame(session, imageBuffer: frame, presentationTimeStamp: .zero,
-                                              duration: .invalid, frameProperties: nil,
-                                              infoFlagsOut: &flags, outputHandler: { status, _, sample in
-            produced.set(status == noErr && sample != nil)
-        }) == noErr else { return false }
-        guard VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid) == noErr
-        else { return false }
-        return produced.value
+        (softwareOnly ? softwareHEVC : hardwareHEVC).passes {
+            HEVCSession(width: width, height: height, softwareOnly: softwareOnly)
+        }
     }
 
-    private final class Locked: @unchecked Sendable {
-        private let lock = NSLock()
-        private var stored: Bool
-        init(_ value: Bool) { stored = value }
-        var value: Bool { lock.lock(); defer { lock.unlock() }; return stored }
-        func set(_ value: Bool) { lock.lock(); stored = value; lock.unlock() }
+    private static let hardwareHEVC = BlankFrameTest()
+    private static let softwareHEVC = BlankFrameTest()
+
+    private struct HEVCSession: BlankFrameEncoder {
+        private let session: VTCompressionSession
+        private let frame: CVPixelBuffer
+
+        init?(width: Int, height: Int, softwareOnly: Bool) {
+            var frame: CVPixelBuffer?
+            guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &frame) == noErr,
+                  let frame else { return nil }
+            var session: VTCompressionSession?
+            guard VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),
+                                             codecType: kCMVideoCodecType_HEVC,
+                                             encoderSpecification: softwareOnly
+                                                 ? RecorderVideoEncoding.softwareSpecification as CFDictionary : nil,
+                                             imageBufferAttributes: nil, compressedDataAllocator: nil,
+                                             outputCallback: nil, refcon: nil,
+                                             compressionSessionOut: &session) == noErr,
+                  let session else { return nil }
+            self.session = session
+            self.frame = frame
+        }
+
+        func encode(_ result: @escaping @Sendable (Bool) -> Void) -> Bool {
+            VTCompressionSessionEncodeFrame(session, imageBuffer: frame, presentationTimeStamp: .zero,
+                                            duration: .invalid, frameProperties: nil,
+                                            infoFlagsOut: nil, outputHandler: { status, _, sample in
+                result(status == noErr && sample != nil)
+            }) == noErr
+        }
+
+        func finish() -> Bool {
+            VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid) == noErr
+        }
+
+        func close() { VTCompressionSessionInvalidate(session) }
     }
 
     static func videoSettings(width: Int,
