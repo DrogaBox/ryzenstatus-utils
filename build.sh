@@ -224,6 +224,8 @@ fi
 printf 'APPL????' > "$STAGE/Contents/PkgInfo"
 # The finished artwork: the app icon, the menu bar glyph (1x and 2x) and the mark.
 cp Resources/Brand/* "$STAGE/Contents/Resources/"
+# And beside the plain binary, which looks for them there: build/RyzenStatus --selftest.
+cp Resources/Brand/MenuBarIcon.png Resources/Brand/MenuBarIcon@2x.png Resources/Brand/BrandMark.png build/
 if [[ -f Resources/Gifs/dockPreview.gif ]]; then
     mkdir -p "$STAGE/Contents/Resources/Gifs"
     cp Resources/Gifs/dockPreview.gif "$STAGE/Contents/Resources/Gifs/"
