@@ -416,7 +416,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             os_log("reopen ignored from %{public}s", ReopenRequestSupport.logName(requester))
             return false
         }
-        guard !flag else { return true }
+        // `flag` counts the island and every other panel that floats on screen,
+        // so with the island on, opening the app again did nothing at all.
+        guard !ReopenRequestSupport.staysPut(
+            hasVisibleWindows: flag, panelIsShown: popover.isShown,
+            showsAWindow: { sender.windows.contains { $0.isVisible && $0.canBecomeMain } })
+        else { return true }
         // Gaming Mode hides the status icon by design — a relaunch is the
         // guaranteed way back in, so skip the icon-recovery dance and open
         // Settings directly instead of racing the next refresh tick.
