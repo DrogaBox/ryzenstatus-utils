@@ -14874,6 +14874,7 @@ struct MetricsTests {
                 ("WindowLayoutOwnerTests", WindowLayoutOwnerTests.run),
                 ("FullScreenVideoTests", FullScreenVideoTests.run),
                 ("MouseReconnectTests", MouseReconnectTests.run),
+                ("MiddleClickRepeatTests", MiddleClickRepeatTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
