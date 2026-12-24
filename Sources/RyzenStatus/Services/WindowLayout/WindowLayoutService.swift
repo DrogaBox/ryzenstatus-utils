@@ -1746,6 +1746,8 @@ final class WindowLayoutService: ObservableObject {
                 guard let app = NSRunningApplication(processIdentifier: $0) else { return false }
                 return !app.isTerminated && WindowLayoutOwner.app(of: app) != nil
             }),
+            WindowServerSupport.mayPlace(
+                candidate, bundleIdentifier: NSRunningApplication(processIdentifier: candidate.pid)?.bundleIdentifier),
             !WindowEdgeSnapSupport.startsAtResizeHandle(location, frame: candidate.frame)
             else {
                 suppressEdgeSnapPress()
@@ -2022,9 +2024,8 @@ final class WindowLayoutService: ObservableObject {
         AXUIElementSetMessagingTimeout(window, 0.25)
         // Keep the exact hit on a floating window so that rejecting it here
         // cannot start a snap on a normal window behind it.
-        guard !pressCandidate.isFloating
-                || (app.bundleIdentifier == "com.apple.finder"
-                    && stringAttribute(window, kAXSubroleAttribute as String) == "Quick Look")
+        guard WindowServerSupport.mayPlace(pressCandidate, bundleIdentifier: app.bundleIdentifier,
+                                           subrole: stringAttribute(window, kAXSubroleAttribute as String))
         else { return nil }
         guard let onScreenWindowIDs,
               let target = target(from: window,

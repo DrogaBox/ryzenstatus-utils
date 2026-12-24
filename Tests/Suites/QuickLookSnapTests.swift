@@ -25,8 +25,24 @@ enum QuickLookSnapTests {
                      "a normal window is found as before")
         suite.expect(hit([window(30, 3, layer: 25)]) == nil, "menus and overlays are never placed")
 
-        let service = SourceText.service("WindowLayout/WindowLayoutService.swift")
-        suite.expect(service.contains("guard !pressCandidate.isFloating\n                || (app.bundleIdentifier == \"com.apple.finder\""),
-                     "of the floating windows only Quick Look's is placed")
+        func candidate(floating: Bool) -> WindowServerWindowCandidate {
+            WindowServerWindowCandidate(pid: 10, windowID: 1, frame: frame, isFloating: floating)
+        }
+        let finder = Defaults.finderBundleIdentifier, other = "com.example.player"
+        func atThePress(_ bundle: String, floating: Bool) -> Bool {
+            WindowServerSupport.mayPlace(candidate(floating: floating), bundleIdentifier: bundle)
+        }
+        suite.expect(atThePress(other, floating: false) && atThePress(finder, floating: true),
+                     "a normal window and Finder's floating ones are followed")
+        suite.expect(!atThePress(other, floating: true),
+                     "another app's palette is let go of at the press, before its app is asked anything")
+        func byItsWindow(_ bundle: String, _ subrole: String?, floating: Bool = true) -> Bool {
+            WindowServerSupport.mayPlace(candidate(floating: floating), bundleIdentifier: bundle, subrole: subrole)
+        }
+        suite.expect(byItsWindow(finder, "Quick Look") && byItsWindow(other, nil, floating: false),
+                     "Quick Look's window is placed, and so is a normal one whatever it says")
+        suite.expect(!byItsWindow(finder, "AXFloatingWindow") && !byItsWindow(finder, nil)
+                     && !byItsWindow(other, "Quick Look"),
+                     "no other floating window is")
     }
 }
