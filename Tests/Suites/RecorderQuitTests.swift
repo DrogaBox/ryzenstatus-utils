@@ -144,10 +144,11 @@ enum RecorderQuitTests {
             (try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)) ?? ""
         }
         let delegate = source("App/AppDelegate.swift")
-        let quit = delegate.range(of: "func applicationShouldTerminate(").map { delegate[$0.lowerBound...].prefix(2600) } ?? ""
+        let quit = delegate.range(of: "func applicationShouldTerminate(").map { delegate[$0.lowerBound...].prefix(3800) } ?? ""
         suite.expect(quit.contains("ScreenRecorderService.shared.beginTermination()")
-                     && quit.contains("ScreenRecorderService.shared.finishBeforeTermination(restoreAndReply)")
-                     && quit.contains("return .terminateLater"), "a quit waits for the recorder")
+                     && quit.contains("ScreenRecorderService.shared.finishBeforeTermination(replyAfterMoves)")
+                     && quit.contains("whenDone(FinderCutPaste.underWay.group")
+                     && quit.contains("return .terminateLater"), "a quit waits for the recorder and for files on their way")
         let service = source("Services/Recorder/ScreenRecorderService.swift")
         suite.expect(!service.isEmpty && !service.contains("MainActor.run"),
                      "closing a recording never asks the main queue, which a quit can hold")
