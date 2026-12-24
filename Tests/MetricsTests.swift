@@ -14792,6 +14792,7 @@ struct MetricsTests {
                 ("NotchAgentTests", NotchAgentTests.run),
                 ("NotchMascotCheatsTests", NotchMascotCheatsTests.run),
                 ("HardwareLayerTests", HardwareLayerTests.run),
+                ("BrandArtTests", BrandArtTests.run),
                 ("DashboardMetricsTests", DashboardMetricsTests.run),
                 ("NotchMascotRuntimeTests", NotchMascotRuntimeTests.run),
                 ("LeakHistoryTests", LeakHistoryTests.run),
