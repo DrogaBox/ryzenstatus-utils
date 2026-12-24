@@ -470,7 +470,9 @@ enum SettingsDirectory {
                                                  "layout-id", "pmset", "wake",
                                                  FeatureStrings.systemChecks(language).usbTitle,
                                                  FeatureStrings.systemChecks(language).audioTitle,
-                                                 FeatureStrings.systemChecks(language).sleepTitle]),
+                                                 FeatureStrings.systemChecks(language).sleepTitle,
+                                                 "restart", "kernel panic",
+                                                 FeatureStrings.systemChecks(language).restartTitle]),
             ]),
             (categories.windowsControls, [
                 SettingsDirectoryItem(page: .mouse, title: s.tabMouse, icon: "computermouse",

@@ -4,7 +4,7 @@
 import Combine
 import Foundation
 
-/// Runs the USB, audio and sleep checks for the Hardware Validation page.
+/// Runs the USB, audio, sleep and restart checks for the Hardware Validation page.
 /// Nothing runs at launch or on a timer: the page starts a read when it comes
 /// on screen, results are reused for a while, and leaving the page stops the
 /// power-log read (the one that costs seconds of CPU).
@@ -15,6 +15,7 @@ final class SystemChecksModel: ObservableObject {
     @Published private(set) var usb: USBMapDiagnostics.Report?
     @Published private(set) var audio: AudioPathDiagnostics.Report?
     @Published private(set) var sleep: SleepWakeDiagnostics.Summary?
+    @Published private(set) var restart: RestartDiagnostics.Report?
     @Published private(set) var readingHardware = false
     @Published private(set) var readingSleep = false
 
@@ -33,11 +34,13 @@ final class SystemChecksModel: ObservableObject {
 
     /// A model that shows the given results and never reads the system,
     /// for previews and offscreen renders of the sections.
-    init(usb: USBMapDiagnostics.Report?, audio: AudioPathDiagnostics.Report?, sleep: SleepWakeDiagnostics.Summary?) {
+    init(usb: USBMapDiagnostics.Report?, audio: AudioPathDiagnostics.Report?, sleep: SleepWakeDiagnostics.Summary?,
+         restart: RestartDiagnostics.Report? = nil) {
         fixed = true
         self.usb = usb
         self.audio = audio
         self.sleep = sleep
+        self.restart = restart
     }
 
     func pageAppeared() {
@@ -56,10 +59,12 @@ final class SystemChecksModel: ObservableObject {
         Task.detached(priority: .utility) { [weak self] in
             let usb = SystemDiagnosticsReader.usbReport()
             let audio = SystemDiagnosticsReader.audioReport()
+            let restart = SystemDiagnosticsReader.restartReport()
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.usb = usb
                 self.audio = audio
+                self.restart = restart
                 self.hardwareReadAt = Date()
                 self.readingHardware = false
             }

@@ -7,9 +7,9 @@ import Foundation
 import IOKit
 import IOKit.kext
 
-/// The live reads behind the USB, audio and sleep diagnostics. Read-only and
-/// unprivileged: IORegistry properties, the loaded-kext list, CoreAudio's
-/// device list and `pmset -g`. Every function blocks, so callers run them off
+/// The live reads behind the USB, audio, sleep and restart diagnostics.
+/// Read-only and unprivileged: IORegistry properties, the loaded-kext list,
+/// CoreAudio's device list, `pmset -g` and the system's start records. Every function blocks, so callers run them off
 /// the main thread. Nodes are built in the shape `ioreg -a` prints, which is
 /// what the pure diagnostics and the recorded test fixtures expect.
 enum SystemDiagnosticsReader {
@@ -236,6 +236,57 @@ enum SystemDiagnosticsReader {
                                               assertions: String(decoding: assertions.output, as: UTF8.self),
                                               settings: String(decoding: settings.output, as: UTF8.self),
                                               now: now)
+    }
+
+    // MARK: - Restart
+
+    /// About 40 ms on a Mac with two months of start records: macOS goes
+    /// through all of them to hand out the newest. The rest takes 1 ms.
+    static func restartReport() -> RestartDiagnostics.Report {
+        let startedAt = SystemInfo.wallClockUptimeSeconds().map { Date().addingTimeInterval(-Double($0)) }
+        return RestartDiagnostics.evaluate(RestartDiagnostics.Evidence(
+            endedInOrder: endedInOrder(),
+            panicReport: startedAt.flatMap { RestartDiagnostics.panicReport(in: panicReports(), startedAt: $0) },
+            chipset: nil,
+            startedAt: startedAt))
+    }
+
+    private static func endedInOrder() -> Bool? {
+        var startedAt: Int?
+        setutxent()
+        while startedAt == nil, let entry = getutxent() {
+            if entry.pointee.ut_type == Int16(BOOT_TIME) { startedAt = entry.pointee.ut_tv.tv_sec }
+        }
+        endutxent()
+
+        setutxent_wtmp(0)
+        defer { endutxent_wtmp() }
+        let newestFirst = AnyIterator<(record: RestartDiagnostics.Record, seconds: Int)> {
+            while let entry = getutxent_wtmp() {
+                switch Int32(entry.pointee.ut_type) {
+                case BOOT_TIME: return (.start, entry.pointee.ut_tv.tv_sec)
+                case SHUTDOWN_TIME: return (.shutdown, entry.pointee.ut_tv.tv_sec)
+                default: continue
+                }
+            }
+            return nil
+        }
+        return RestartDiagnostics.endedInOrder(newestFirst, startedAt: startedAt)
+    }
+
+    /// Empty when the folder cannot be read, as with a user who is not an
+    /// administrator. macOS moves the older reports to "Retired".
+    static func panicReports(in folder: String = "/Library/Logs/DiagnosticReports") -> [(name: String, modified: Date)] {
+        [folder, folder + "/Retired"].flatMap { folder -> [(name: String, modified: Date)] in
+            let files = (try? FileManager.default.contentsOfDirectory(
+                at: URL(fileURLWithPath: folder), includingPropertiesForKeys: [.contentModificationDateKey],
+                options: .skipsHiddenFiles)) ?? []
+            return files.compactMap { file in
+                guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey])
+                    .contentModificationDate else { return nil }
+                return (file.lastPathComponent, modified)
+            }
+        }
     }
 
     // MARK: - IORegistry helpers

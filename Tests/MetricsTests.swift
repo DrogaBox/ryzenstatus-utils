@@ -14893,6 +14893,7 @@ struct MetricsTests {
                 ("SystemWideAudioProcessorsTests", SystemWideAudioProcessorsTests.run),
                 ("IntelOnlyCodeTests", IntelOnlyCodeTests.run),
                 ("SystemChecksTests", SystemChecksTests.run),
+                ("RestartDiagnosticsTests", RestartDiagnosticsTests.run),
                 ("UIRefreshCostTests", UIRefreshCostTests.run),
                 ("SmoothScrollGlideTests", SmoothScrollGlideTests.run),
                 ("SingleInstanceTests", SingleInstanceTests.run),
