@@ -1,5 +1,4 @@
-// Regenerate AppIcon.icns: swift installer/assets/render.swift /tmp/ic && mkdir -p /tmp/ic/AppIcon.iconset && for s in 16 32 128 256 512; do sips -z $s $s /tmp/ic/icon-1024.png --out /tmp/ic/AppIcon.iconset/icon_${s}x${s}.png; sips -z $((s*2)) $((s*2)) /tmp/ic/icon-1024.png --out /tmp/ic/AppIcon.iconset/icon_${s}x${s}@2x.png; done && iconutil -c icns /tmp/ic/AppIcon.iconset -o installer/assets/AppIcon.icns
-// Renders the app icon master and the DMG window background.
+// Renders the DMG window background.
 // Usage: render <output-dir>
 import AppKit
 
@@ -21,18 +20,6 @@ func text(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ weight: NS
 }
 
 let out = CommandLine.arguments[1]
-
-// Icon: same pink/purple bolt as the app's header, on the 824/1024 macOS icon grid.
-png(1024, 1024, out + "/icon-1024.png") { _ in
-    let r = NSRect(x: 100, y: 100, width: 824, height: 824)
-    let path = NSBezierPath(roundedRect: r, xRadius: 185, yRadius: 185)
-    NSGradient(starting: .systemPink, ending: .systemPurple)!.draw(in: path, angle: -45)
-    let cfg = NSImage.SymbolConfiguration(pointSize: 460, weight: .bold)
-        .applying(.init(paletteColors: [.white]))
-    let bolt = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: nil)!.withSymbolConfiguration(cfg)!
-    let s = bolt.size
-    bolt.draw(in: NSRect(x: 512 - s.width / 2, y: 512 - s.height / 2, width: s.width, height: s.height))
-}
 
 // DMG background, 640x420 points, drawn at 1x and 2x.
 for (scale, name) in [(1, "dmg-bg.png"), (2, "dmg-bg@2x.png")] {

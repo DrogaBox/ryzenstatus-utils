@@ -14,7 +14,7 @@ zsh installer/build.sh
 The app is written to `installer/build/RyzenStatus GPU.app` and ad-hoc signed. It runs on
 macOS 14 or newer (x86_64); on macOS 14 only the encoding fix is validated
 (`install/validated-builds.json`), so the other parts stay off there.
-The app icon is `installer/assets/AppIcon.icns`, rendered from `installer/assets/render.swift`.
+The app icon is `installer/assets/AppIcon.icns`, a finished drawing: Tosh with a bolt.
 
 ## Where it finds the parts
 
