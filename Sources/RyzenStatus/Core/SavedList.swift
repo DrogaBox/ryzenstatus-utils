@@ -79,7 +79,15 @@ enum SavedList {
             start = next.map { $0.lowerBound + 2 } ?? data.endIndex
         }
         guard !reading.items.isEmpty || !reading.unreadable.isEmpty else { return nil }
-        if !damaged.isEmpty { reading.damaged = Data("[".utf8) + damaged.joined(separator: Data(",".utf8)) + Data("]".utf8) }
+        if !damaged.isEmpty {
+            var list = Data("[".utf8)
+            for (index, piece) in damaged.enumerated() {
+                if index > 0 { list.append(Data(",".utf8)) }
+                list.append(piece)
+            }
+            list.append(Data("]".utf8))
+            reading.damaged = list
+        }
         return reading
     }
 
