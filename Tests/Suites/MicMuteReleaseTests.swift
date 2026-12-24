@@ -50,5 +50,18 @@ enum MicMuteReleaseTests {
                      "without a level to go back to, nothing is touched")
         suite.expect(start([desk, Device(id: 30, uid: "desk")]).retry(in: nil, claims: ["desk"], controls: saved) == nil,
                      "two microphones with the same name cannot be told apart, so neither is touched")
+
+        // What is said about a headset that is still owed its level.
+        suite.expect(!MicMuteService.mayHideOwedInput(unresolved([], listed: [desk]), owed: ["headset"])
+                        && MicMuteService.releaseWarning(manual: false, exhausted: false, failed: false) == nil,
+                     "a headset that is away waits for its return without an error")
+        suite.expect(MicMuteService.mayHideOwedInput(nil, owed: ["headset"])
+                        && MicMuteService.mayHideOwedInput(unresolved([20], listed: [desk]), owed: ["headset"]),
+                     "a list that could not be read whole does not prove that it is away")
+        suite.expect(!MicMuteService.mayHideOwedInput(nil, owed: []), "with nothing owed there is nothing to warn about")
+        suite.expect(MicMuteService.releaseWarning(manual: false, exhausted: false, failed: true) == .restoreUnconfirmed
+                        && MicMuteService.releaseWarning(manual: false, exhausted: true, failed: true) == .restoreExhausted
+                        && MicMuteService.releaseWarning(manual: true, exhausted: true, failed: true) == .manualRestore,
+                     "a real failure is still told, the one that needs the person first")
     }
 }

@@ -14895,6 +14895,11 @@ struct MetricsTests {
                 ("CommandBarOpeningTests", CommandBarOpeningTests.run),
                 ("SavedListTests", SavedListTests.run),
                 ("ClipboardHistoryPanelTests", ClipboardHistoryPanelTests.run),
+                ("KeepAwakeSessionTests", KeepAwakeSessionTests.run),
+                ("VolumeKeyOwnerTests", VolumeKeyOwnerTests.run),
+                ("IslandAwayTests", IslandAwayTests.run),
+                ("MonitorSpeakerTests", MonitorSpeakerTests.run),
+                ("BluetoothWakeTests", BluetoothWakeTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks

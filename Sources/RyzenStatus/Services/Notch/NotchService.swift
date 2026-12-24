@@ -197,6 +197,8 @@ final class NotchService: ObservableObject {
     /// size only then.
     private(set) var running = false
     private var session = NotchSessionState()
+    /// Brings the island back when a logout, restart or shutdown is cancelled.
+    private var powerOffRecovery: DispatchWorkItem?
     private var suspended: Bool { !session.canPresent }
     @Published private(set) var hiddenInFullscreen = false {
         didSet {
@@ -215,15 +217,7 @@ final class NotchService: ObservableObject {
     private var volumeDeviceUID: String?
     /// System uptime until which an output change counts as the island's own.
     private var ownVolumeAdjustmentUntil: TimeInterval = 0
-    private struct NativeVolumeKey {
-        let key: PreciseVolumeMediaKey
-        let volume: Double
-        let muted: Bool?
-        let lifetime: UUID
-        let generation: Int
-        let expiresAt: TimeInterval
-    }
-    private var pendingNativeVolumeKey: NativeVolumeKey?
+    private var pendingNativeVolumeKey: NotchNativeVolumeKey?
     /// When the output last moved its own level, so the rest of that ramp
     /// stays quiet with it.
     private var lastVolumeRide: TimeInterval = -.infinity
@@ -1593,6 +1587,7 @@ final class NotchService: ObservableObject {
             InputSourceBorrow.stopObservingSwitches(token)
             ownSwitchObserver = nil
         }
+        powerOffRecovery?.cancel(); powerOffRecovery = nil
         session = NotchSessionState()
         if AppFeature.brightness.isAvailable { BrightnessService.shared.syncWithPreferences() }
         if AppFeature.shelf.isAvailable { ShelfService.shared.syncWithPreferences() }
@@ -1871,6 +1866,10 @@ final class NotchService: ObservableObject {
         hoverWork?.cancel(); hoverWork = nil
         if noticeExpanded { noticeWork?.cancel(); noticeWork = nil }
         let mascotFrom = mascotBridgeStart(opening: false)
+        // The keyboard goes first: AppKit lays the window out again as it stops
+        // being the key one, which cut a closing motion that had just begun.
+        panel?.acceptsKeyFocus = false
+        resignPanelKey()
         mutatePresentation(transitionContent: expanded || peeking || noticeExpanded ? .dismiss : .none) {
             if noticeExpanded { notice = nil; noticeExpanded = false }
             expanded = false
@@ -1885,8 +1884,6 @@ final class NotchService: ObservableObject {
             sectionRow = 0
         }
         if let mascotFrom { bridgeMascot(from: mascotFrom, opening: false) }
-        panel?.acceptsKeyFocus = false
-        resignPanelKey()
         if closesCommandBar { commandBarDidClose() }
         removeEventMonitors()
         syncVisibleConsumers()
@@ -4931,6 +4928,16 @@ final class NotchService: ObservableObject {
             self?.updateSession { $0.onConsole = true }
         }
         let distributed = DistributedNotificationCenter.default()
+        // loginwindow announces a logout, restart or shutdown when it is
+        // confirmed, seconds before the other apps have quit and this one is
+        // told. The menu bar starts to leave at that first moment.
+        for name in ["com.apple.logoutInitiated", "com.apple.restartInitiated", "com.apple.shutdownInitiated"] {
+            observe(distributed, Notification.Name(name)) { [weak self] in self?.hideForPowerOff() }
+        }
+        observe(workspace, NSWorkspace.willPowerOffNotification) { [weak self] in self?.hideForPowerOff() }
+        observe(distributed, Notification.Name("com.apple.logoutCancelled")) { [weak self] in
+            self?.returnFromPowerOff()
+        }
         observe(distributed, Notification.Name("com.apple.screenIsLocked")) { [weak self] in
             self?.updateSession { $0.locked = true }
         }
@@ -4986,6 +4993,24 @@ final class NotchService: ObservableObject {
                          action: @escaping () -> Void) {
         let token = center.addObserver(forName: name, object: nil, queue: .main) { _ in action() }
         observers.append((center, token))
+    }
+
+    /// The island leaves before macOS takes the menu bar away.
+    private func hideForPowerOff() {
+        // Off screen first: the teardown takes a moment, with it still drawn.
+        panel?.orderOut(nil)
+        updateSession { $0.poweringOff = true }
+        // An app that refuses to quit can cancel the shutdown without any
+        // announcement, so the island also comes back by itself after a while.
+        powerOffRecovery?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.returnFromPowerOff() }
+        powerOffRecovery = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: work)
+    }
+
+    private func returnFromPowerOff() {
+        powerOffRecovery?.cancel(); powerOffRecovery = nil
+        updateSession { $0.poweringOff = false }
     }
 
     private func updateSession(_ change: (inout NotchSessionState) -> Void) {
@@ -5652,40 +5677,30 @@ final class NotchService: ObservableObject {
             .store(in: &subscriptions)
     }
 
-    /// A native press has no level to show yet. Allow its next matching
-    /// change to announce even when the hardware reports less than a fine step.
+    /// A press handed to macOS is answered by macOS's own volume HUD, so the
+    /// island stays out of the levels it moves. A held key, quick presses and
+    /// an output that reports one step in parts publish after the key, and
+    /// not once for each press. Every reading therefore counts as the key's
+    /// until a moment after the last press.
     func noteNativeVolumeKey(_ key: PreciseVolumeMediaKey) {
         pendingNativeVolumeKey = nil
         let mixer = AppVolumeMixer.shared
         guard key != .play, volumeBaseline != nil, let device = volumeDeviceUID,
-              device == mixer.currentOutputDeviceUID, let volume = mixer.systemOutputVolume, volume.isFinite else { return }
-        pendingNativeVolumeKey = NativeVolumeKey(key: key, volume: volume, muted: mixer.systemOutputMuted,
-                                                lifetime: mixer.currentOutputControlLifetime,
-                                                generation: mixer.currentOutputKeyGeneration,
-                                                expiresAt: ProcessInfo.processInfo.systemUptime + 1)
+              device == mixer.currentOutputDeviceUID, mixer.systemOutputVolume?.isFinite == true else { return }
+        pendingNativeVolumeKey = NotchNativeVolumeKey(lifetime: mixer.currentOutputControlLifetime,
+                                                      generation: mixer.currentOutputKeyGeneration,
+                                                      pressedAt: ProcessInfo.processInfo.systemUptime)
     }
 
-    private func confirmsNativeVolumeKey(volume: Double, muted: Bool?) -> Bool {
+    private func followsNativeVolumeKey() -> Bool {
         guard let press = pendingNativeVolumeKey else { return false }
         let mixer = AppVolumeMixer.shared
-        guard mixer.currentOutputControlLifetime == press.lifetime,
-              mixer.currentOutputKeyGeneration == press.generation,
-              ProcessInfo.processInfo.systemUptime < press.expiresAt else {
+        guard press.moved(lifetime: mixer.currentOutputControlLifetime, generation: mixer.currentOutputKeyGeneration,
+                          at: ProcessInfo.processInfo.systemUptime) else {
             pendingNativeVolumeKey = nil
             return false
         }
-        // A publication already queued when the key arrived can repeat the
-        // starting level. It says nothing about the effect of this press.
-        guard volume != press.volume || muted != press.muted else { return false }
-        pendingNativeVolumeKey = nil
-        let before = press.muted == true ? 0 : press.volume
-        let after = muted == true ? 0 : volume
-        switch press.key {
-        case .volumeUp: return after > before
-        case .volumeDown: return after < before
-        case .mute: return muted != nil && press.muted != nil && muted != press.muted
-        case .play: return false
-        }
+        return true
     }
 
     private func volumeChanged(_ volume: Double?, muted: Bool?) {
@@ -5694,9 +5709,14 @@ final class NotchService: ObservableObject {
             pendingNativeVolumeKey = nil
             return
         }
-        let nativeKey = confirmsNativeVolumeKey(volume: volume, muted: muted)
-        guard nativeKey || volume != baseline || (muteBaseline != nil && muted != muteBaseline) else { return }
-        guard nativeKey || !ownsVolumeAdjustment() else { return }
+        guard volume != baseline || (muteBaseline != nil && muted != muteBaseline) else { return }
+        // The level this press moved is already on screen in macOS's own HUD,
+        // and a level the island was showing before it is now out of date.
+        if followsNativeVolumeKey() {
+            if notice?.event == .volume { dismissNotice() }
+            return
+        }
+        guard !ownsVolumeAdjustment() else { return }
         // A level the output set on its own carries no news: adaptive volume
         // rides the level for as long as the room is noisy, and each step
         // used to reschedule the indicator's dismissal, so it never left the
@@ -5704,7 +5724,7 @@ final class NotchService: ObservableObject {
         // brightness change raises no notice of its own. Muting always
         // reports, and so does a key step.
         let muteChanged = muteBaseline != nil && muted != muteBaseline
-        if !nativeKey && !muteChanged {
+        if !muteChanged {
             let origin = NotchSupport.volumeChangeOrigin(
                 from: baseline, to: volume,
                 sinceRide: ProcessInfo.processInfo.systemUptime - lastVolumeRide)
@@ -5713,7 +5733,7 @@ final class NotchService: ObservableObject {
                 return
             }
         }
-        if !nativeKey { lastVolumeRide = -.infinity }
+        lastVolumeRide = -.infinity
         showVolume(volume, muted: muted)
     }
 

@@ -880,7 +880,7 @@ struct NotchCapsuleKeepAwakeStrip: View {
         let strings = Strings.localized(language)
         if let end { return "\(strings.keepAwakeEndsIn) \(KeepAwakeCard.remainingText(until: end))" }
         let awake = KeepAwakeManager.shared
-        if awake.sessionTrigger == .automation {
+        if awake.sessionTrigger == .automation || awake.waitingForPower {
             return FeatureStrings.keepAwakeAutomation(language).activeStatus(
                 for: awake.activeAutomationConditions, waitingForPower: awake.waitingForPower)
         }
