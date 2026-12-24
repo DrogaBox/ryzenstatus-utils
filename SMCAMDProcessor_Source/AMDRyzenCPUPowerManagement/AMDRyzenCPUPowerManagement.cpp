@@ -659,6 +659,10 @@ bool AMDRyzenCPUPowerManagement::start(IOService *provider){
     cpuSupportedByCurrentVersion = (cpuFamily == 0x17 || cpuFamily == 0x19 || cpuFamily == 0x1A)? 1 : 0;
     IOLog("AMDRyzenCPUPowerManagement::start Family %02Xh, Model %02Xh\n", cpuFamily, cpuModel);
 
+    resetStatusRead = readResetStatus(cpuFamily, cpuid_ecx, resetStatus);
+    if (resetStatusRead)
+        IOLog("AMDRyzenCPUPowerManagement: the chipset's reset status is 0x%08X\n", resetStatus);
+
     // Resolve capability profile for detected CPU from all known profiles.
     // Each profile defines whether the kext registers PM dispatch + legacy P-states
     // (Zen 1/2: macOS has no native AMD PM) or stays telemetry-only (Zen 3+).
@@ -1048,6 +1052,28 @@ void AMDRyzenCPUPowerManagement::systemWillShutdown(IOOptionBits specifier) {
     suspendBoardEC();
     suspendFans("shutdown");
     IOService::systemWillShutdown(specifier);
+}
+
+// Why the chipset last reset the machine or cut its power: S5_RESET_STATUS,
+// one 32-bit register of the FCH's power management block, which sits at this
+// address on every processor from family 17h on. It is only read, and only
+// once at start. Writing it would clear it for whoever reads it next, so a bit
+// can be left from an earlier restart; all ones is a bus error, not an answer.
+// `features` is ECX of CPUID 1: under a hypervisor (bit 31) the address
+// belongs to somebody else.
+bool AMDRyzenCPUPowerManagement::readResetStatus(uint8_t family, uint32_t features, uint32_t &status) {
+    static constexpr uint64_t kS5_RESET_STATUS = 0xFED80300 + 0xC0;
+    if (family < 0x17 || features >> 31) return false;
+    IOMemoryDescriptor *md = IOMemoryDescriptor::withPhysicalAddress((IOPhysicalAddress)kS5_RESET_STATUS,
+                                                                     sizeof(uint32_t), kIODirectionIn);
+    IOMemoryMap *map = md ? md->createMappingInTask(kernel_task, 0, kIOMapAnywhere | kIOMapInhibitCache | kIOMapReadOnly)
+                          : nullptr;
+    const uint32_t value = map ? *(const volatile uint32_t *)map->getVirtualAddress() : 0xFFFFFFFF;
+    OSSafeReleaseNULL(map);
+    OSSafeReleaseNULL(md);
+    if (value == 0xFFFFFFFF) return false;
+    status = value;
+    return true;
 }
 
 // OpenCore with UpdateSMBIOSMode=Custom puts its Mac tables beside the
