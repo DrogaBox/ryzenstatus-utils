@@ -38,3 +38,18 @@ struct NotchVolumeKeyGate {
         shift && !option ? !setting : setting
     }
 }
+
+/// A volume key that went to macOS, which shows its own indicator for it.
+struct NotchNativeVolumeKey {
+    let lifetime: UUID
+    let generation: Int
+    let pressedAt: TimeInterval
+
+    /// Whether a reading that arrives now is this press's work. Outputs report
+    /// a held key, or one step in parts, in several readings, so all of them
+    /// count for a second. A slider moved meanwhile, or a reconnected output,
+    /// ends that at once.
+    func moved(lifetime: UUID, generation: Int, at time: TimeInterval) -> Bool {
+        self.lifetime == lifetime && self.generation == generation && time < pressedAt + 1
+    }
+}

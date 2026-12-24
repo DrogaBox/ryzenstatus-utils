@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// Who a volume key belongs to while the output changes.
+/// Who a volume key belongs to while the output changes, and while macOS answers it.
 enum VolumeKeyOwnerTests {
     static func run(_ suite: TestSuite) {
         let speakers = UUID(), headphones = UUID()
@@ -36,5 +36,13 @@ enum VolumeKeyOwnerTests {
         suite.expect(key(up, down, on: speakers, volume: false) == .passThrough
                         && key(up, down, repeats: true, on: speakers) == .passThrough,
                      "a press that began with macOS stays there")
+
+        // A key that macOS answers, with its own indicator.
+        let press = NotchNativeVolumeKey(lifetime: speakers, generation: 4, pressedAt: 100)
+        suite.expect([100, 100.02, 100.4, 100.99].allSatisfy { press.moved(lifetime: speakers, generation: 4, at: $0) },
+                     "every reading in the second after the key is that key's, not only the first")
+        suite.expect(!press.moved(lifetime: speakers, generation: 4, at: 101), "a later change is news again")
+        suite.expect(!press.moved(lifetime: speakers, generation: 5, at: 100.1), "a slider moved meanwhile is not the key's")
+        suite.expect(!press.moved(lifetime: headphones, generation: 4, at: 100.1), "nor is another output's level")
     }
 }
