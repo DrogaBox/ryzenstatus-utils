@@ -315,6 +315,8 @@ final class BrightnessService: ObservableObject {
     /// is in here its live curve is ours, not its own, so it is never read
     /// back as a baseline. Touched only on the work queue.
     private var dimmedDisplays = Set<CGDirectDisplayID>()
+    /// The dim last written to each of those.
+    private var dimLevels: [CGDirectDisplayID: Double] = [:]
 
     private struct GammaTable {
         var red: [CGGammaValue]
@@ -787,7 +789,7 @@ final class BrightnessService: ObservableObject {
         }
         workQueue.async { [weak self] in
             self?.rebuild(generation: generation, previousDisplays: previousDisplays,
-                          screenNames: screenNames)
+                          screenNames: screenNames, onlyReads: !force)
         }
     }
 
@@ -1257,6 +1259,7 @@ final class BrightnessService: ObservableObject {
         }
         gammaBaselines = [:]
         dimmedDisplays = []
+        dimLevels = [:]
     }
 
     // MARK: - Displays switched off by this app
@@ -2267,7 +2270,7 @@ final class BrightnessService: ObservableObject {
     // MARK: - Rebuild (work queue)
 
     private func rebuild(generation: Int, previousDisplays: [BrightnessDisplay],
-                         screenNames: [CGDirectDisplayID: String]) {
+                         screenNames: [CGDirectDisplayID: String], onlyReads: Bool) {
         confirmedZeroUnmutes = confirmedZeroUnmutes.filter { Self.speakerEndpointIsConnected($0.value.entryID) }
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
         var count: UInt32 = 0
@@ -2537,7 +2540,8 @@ final class BrightnessService: ObservableObject {
                             level = BrightnessSupport.reconnectedDimLevel(level)
                         }
                         let picture = BrightnessSupport.extendedDimmingComponents(for: level).picture
-                        if picture < 0.999 || dimmedDisplays.contains(id) {
+                        if picture < 0.999 || dimmedDisplays.contains(id),
+                           !(onlyReads && !topologyChanged && keepsCurve(id, value: picture)) {
                             _ = applySoftwareDim(id, value: picture)
                         }
                     }
@@ -2648,7 +2652,8 @@ final class BrightnessService: ObservableObject {
             newRoutes[id] = Route(method: .software, service: nil, maximum: 100,
                                   ddcPathKey: softwarePathKeys[id],
                                   chipAddress: BrightnessSupport.chipAddress)
-            if value < 0.999 || dimmedDisplays.contains(id) {
+            if value < 0.999 || dimmedDisplays.contains(id),
+               !(onlyReads && !topologyChanged && keepsCurve(id, value: value)) {
                 _ = applySoftwareDim(id, value: value)
             }
         }
@@ -2940,6 +2945,22 @@ final class BrightnessService: ObservableObject {
         Self.log.log("captured gamma baseline for display \(id) [\(fingerprint, privacy: .public)], peak \(red[count - 1])")
     }
 
+    /// Whether the curve on screen is to be left as it is when the panel only
+    /// came to read the levels: the dim is the one already written and nothing
+    /// took it away.
+    private func keepsCurve(_ id: CGDirectDisplayID, value: Double) -> Bool {
+        guard dimmedDisplays.contains(id), let written = dimLevels[id], let baseline = gammaBaselines[id],
+              baseline.fingerprint == Self.displayFingerprint(id) else { return false }
+        var red = [CGGammaValue](repeating: 0, count: Int(baseline.count))
+        var green = red, blue = red
+        var count: UInt32 = 0
+        guard CGGetDisplayTransferByTable(id, baseline.count, &red, &green, &blue, &count) == .success,
+              count == baseline.count else { return false }
+        return BrightnessSupport.keepsCurve(written: written, wanted: value,
+                                            live: red + green + blue,
+                                            clean: baseline.red + baseline.green + baseline.blue)
+    }
+
     @discardableResult
     private func applySoftwareDim(_ id: CGDirectDisplayID, value: Double) -> Bool {
         guard let baseline = gammaBaselines[id],
@@ -2947,7 +2968,10 @@ final class BrightnessService: ObservableObject {
         if value >= 0.999 {
             let restored = CGSetDisplayTransferByTable(id, baseline.count, baseline.red,
                                                        baseline.green, baseline.blue) == .success
-            if restored { dimmedDisplays.remove(id) }
+            if restored {
+                dimmedDisplays.remove(id)
+                dimLevels[id] = nil
+            }
             return restored
         }
         let factor = BrightnessSupport.softwareDimFactor(for: value)
@@ -2955,7 +2979,10 @@ final class BrightnessService: ObservableObject {
         let green = BrightnessSupport.scaledGammaTable(baseline.green, factor: factor)
         let blue = BrightnessSupport.scaledGammaTable(baseline.blue, factor: factor)
         let applied = CGSetDisplayTransferByTable(id, baseline.count, red, green, blue) == .success
-        if applied { dimmedDisplays.insert(id) }
+        if applied {
+            dimmedDisplays.insert(id)
+            dimLevels[id] = value
+        }
         return applied
     }
 

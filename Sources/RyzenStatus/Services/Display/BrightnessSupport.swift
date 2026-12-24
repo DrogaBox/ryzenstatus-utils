@@ -508,6 +508,14 @@ enum BrightnessSupport {
         return table.map { $0 * factor }
     }
 
+    /// Whether a dimmed display keeps the curve it has. Another app's evening
+    /// tint goes over ours, and writing the same dim again would wipe it. Only
+    /// a display back on its own clean curve lost the dim and needs it again.
+    static func keepsCurve(written: Double, wanted: Double, live: [Float], clean: [Float]) -> Bool {
+        guard abs(written - wanted) < 0.001, live.count == clean.count else { return false }
+        return zip(live, clean).contains { abs($0 - $1) > 0.01 }
+    }
+
     /// The gamma scale to put back on a software-dimmed display when the
     /// routes are rebuilt. Only a dim this app applied itself is ours to
     /// restore: the session's remembered level is also filled in from a
