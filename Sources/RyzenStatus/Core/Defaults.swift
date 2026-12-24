@@ -1259,6 +1259,17 @@ enum Defaults {
 
     private static let currentMigrationVersion = 7
 
+    /// The values of the choices nobody has made. They live in this process
+    /// alone: nothing is saved, moved or removed.
+    static func registerValues(in defaults: UserDefaults = .standard) {
+        var defaultValues = registeredDefaults
+#if DEBUG
+        defaultValues[DefaultsKey.screenshotSharingDeveloperEndpoint] = ""
+#endif
+        defaults.register(defaults: defaultValues)
+        defaults.register(defaults: AppFeature.availabilityDefaults)
+    }
+
     static func register() {
         let defaults = UserDefaults.standard
         // These run before registering, so `object(forKey:)` still tells a
@@ -1266,12 +1277,7 @@ enum Defaults {
         migrateClipboardSensitiveTextOptIn(in: defaults)
         migrateBatteryTemperatureVisibility(in: defaults)
         MenuBarStyleMigration.runIfNeeded(in: defaults)
-        var defaultValues = registeredDefaults
-#if DEBUG
-        defaultValues[DefaultsKey.screenshotSharingDeveloperEndpoint] = ""
-#endif
-        defaults.register(defaults: defaultValues)
-        defaults.register(defaults: AppFeature.availabilityDefaults)
+        registerValues(in: defaults)
         // Idempotent repairs, run on every launch.
         migrateSilentHeadphonesDisconnectVolume(in: defaults)
         migrateAppVolumesToPositions(in: defaults)

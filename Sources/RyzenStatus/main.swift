@@ -12,6 +12,11 @@ if let command = SettingsBackupSupport.command(in: CommandLine.arguments) {
 // The child Super Key leaves behind takes its key mapping back out if the app
 // dies without quitting, then exits.
 SuperKeyMappingGuard.runIfRequestedAndExit()
+// So does the child of mouse acceleration, with the pointer settings.
+MouseAccelerationGuard.runIfRequestedAndExit()
+// The commands that only look leave here, before anything of the app that may
+// be running is written: its preferences, its pointer settings.
+DiagnosticCommand.runIfRequestedAndExit()
 // A second copy shows the one that runs and leaves here, before it writes a
 // preference or touches the pointer, the fans or the power limits.
 SingleInstance.claimOrExit()
@@ -21,18 +26,10 @@ let configuredFeatureKeys = SettingsBackup.applyConfigFileAtLaunch()
 // keyboard backlight the system client can actually drive.
 NotchControlItem.keyboardLightIsSupported = { BrightnessService.keyboardLightIsSupported }
 
-// The child the mouse acceleration feature leaves behind puts the pointer
-// settings back if the app dies without quitting, then exits.
-MouseAccelerationGuard.runIfRequestedAndExit()
+// What a copy that died without quitting left of the pointer settings.
 MouseAccelerationService.recoverPendingAtLaunch()
 
-if CommandLine.arguments.contains("--selftest") {
-    SelfTest.runAndExit()
-}
-if CommandLine.arguments.contains("--sensors") {
-    SensorDump.runAndExit()
-}
-if CommandLine.arguments.contains("--uninstall") {
+if CommandLine.arguments.contains(Uninstaller.argument) {
     Uninstaller.runAndExit()
 }
 

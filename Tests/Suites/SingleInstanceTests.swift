@@ -19,9 +19,13 @@ enum SingleInstanceTests {
         suite.expect(SingleInstance.applies(to: ["RyzenStatus"]), "a plain launch takes the lock")
         suite.expect(SingleInstance.applies(to: ["RyzenStatus", "-gpuControlReal", "YES"]),
                      "a launch with preference arguments is a plain launch")
-        for flag in ["--selftest", "--sensors", "--uninstall", SuperKeyMappingGuard.cleanupArgument,
-                     MouseAccelerationGuard.cleanupArgument] {
+        for flag in ["--selftest", "--sensors", "--uninstall", "--export-settings", "--import-settings",
+                     SuperKeyMappingGuard.cleanupArgument, MouseAccelerationGuard.cleanupArgument] {
             suite.expect(!SingleInstance.applies(to: ["RyzenStatus", flag]), "\(flag) runs beside the app")
+        }
+        for mistyped in ["--sensor", "--self-test", "--help"] {
+            suite.expect(SingleInstance.applies(to: ["RyzenStatus", mistyped]),
+                         "\(mistyped) is no command, so it never starts a second app beside the first")
         }
     }
 
@@ -115,6 +119,9 @@ enum SingleInstanceTests {
         func position(_ text: String) -> String.Index? { source.range(of: text)?.lowerBound }
         guard let claim = position("SingleInstance.claimOrExit()"),
               let mapping = position("SuperKeyMappingGuard.runIfRequestedAndExit()"),
+              let pointerChild = position("MouseAccelerationGuard.runIfRequestedAndExit()"),
+              let looking = position("DiagnosticCommand.runIfRequestedAndExit()"),
+              let uninstall = position("Uninstaller.runAndExit()"),
               let defaults = position("Defaults.register()"),
               let config = position("applyConfigFileAtLaunch()"),
               let pointer = position("MouseAccelerationService.recoverPendingAtLaunch()"),
@@ -122,7 +129,13 @@ enum SingleInstanceTests {
             suite.expect(false, "main.swift has the launch steps this check names")
             return
         }
-        suite.expect(mapping < claim, "the Super Key child does its work without the lock")
+        suite.expect(mapping < claim && pointerChild < claim,
+                     "the children that clean up do their work without the lock")
+        // The app may be running with the pointer settings changed. A look
+        // from the Terminal that got as far as the recovery took them back.
+        suite.expect(looking < claim && looking < defaults && looking < config && looking < pointer,
+                     "--selftest and --sensors leave before anything of the running app is written")
+        suite.expect(pointer < uninstall, "an uninstall gives the pointer settings back first")
         suite.expect(claim < defaults && claim < config && claim < pointer && claim < run,
                      "a second copy leaves before preferences, the pointer and the app itself")
     }
