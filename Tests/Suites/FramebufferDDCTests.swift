@@ -21,6 +21,7 @@ enum FramebufferDDCTests {
         requests(suite)
         matching(suite)
         preference(suite)
+        sliderCaptions(suite)
     }
 
     /// What crosses the wire and how long is waited, in the order it happens.
@@ -392,4 +393,41 @@ enum FramebufferDDCTests {
                          "\(language.rawValue): the option explains itself")
         }
     }
+
+    /// Under each display in Settings: whether its slider moves light or only
+    /// darkens the picture. It follows the route, so it changes with the option.
+    private static func sliderCaptions(_ suite: TestSuite) {
+        func monitor(_ method: BrightnessDisplay.Method?, active: Bool = true) -> BrightnessDisplay {
+            BrightnessDisplay(id: 7, name: "Monitor", isBuiltIn: false, method: method, isActive: active,
+                              brightness: 1, readable: true)
+        }
+        var seen = Set<String>()
+        for language in AppLanguage.allCases {
+            let strings = MonitorControlStrings.localized(language)
+            let texts = [strings.movesLight, strings.darkensPicture, strings.movesLightThenDarkens]
+            suite.expect(Set(texts).count == 3 && texts.allSatisfy { !$0.isEmpty }
+                            && (language == .enUS || Set(texts).isDisjoint(with: englishCaptions)),
+                         "\(language.rawValue): the three captions tell the sliders apart")
+            suite.expect(strings.slider(of: monitor(.software), darkensFurther: false) == strings.darkensPicture
+                            && strings.slider(of: monitor(.ddc), darkensFurther: false) == strings.movesLight,
+                         "\(language.rawValue): the caption changes when the monitor itself is adjusted")
+            seen.formUnion(texts)
+        }
+        let strings = MonitorControlStrings.localized(.enUS)
+        suite.expect(strings.slider(of: monitor(.system), darkensFurther: false) == strings.movesLight,
+                     "a panel macOS adjusts moves its own light")
+        suite.expect(strings.slider(of: monitor(.ddc), darkensFurther: true) == strings.movesLightThenDarkens,
+                     "a slider that goes on below the lowest light says so")
+        suite.expect(strings.slider(of: monitor(.software), darkensFurther: true) == strings.darkensPicture,
+                     "but never promises light that does not move")
+        suite.expect(strings.slider(of: monitor(nil), darkensFurther: false) == nil
+                        && strings.slider(of: monitor(.ddc, active: false), darkensFurther: false) == nil,
+                     "no slider, no caption")
+        suite.expect(seen.count >= 3 * (AppLanguage.allCases.count - 1), "each language has words of its own (\(seen.count))")
+    }
+
+    private static let englishCaptions: Set<String> = {
+        let strings = MonitorControlStrings.localized(.enUS)
+        return [strings.movesLight, strings.darkensPicture, strings.movesLightThenDarkens]
+    }()
 }

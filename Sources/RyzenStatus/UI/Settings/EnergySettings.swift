@@ -324,6 +324,15 @@ struct EnergySettings: View {
                     ForEach(brightness.displays) { display in
                         VStack(alignment: .leading, spacing: 6) {
                             displayRow(display)
+                            if let explanation = MonitorControlStrings.localized(l10n.language).slider(
+                                of: display,
+                                darkensFurther: brightness.extendedDimmingPreferred.contains(display.id)) {
+                                Text(explanation)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.leading, 38)
+                            }
                             if display.isActive, let contrast = display.contrast {
                                 MonitorContrastRow(display: display, contrast: contrast)
                                     .padding(.leading, 38)
