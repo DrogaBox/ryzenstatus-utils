@@ -3709,7 +3709,6 @@ struct MetricsTests {
             .appendingPathComponent("ryzenstatus-media-visibility-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: mediaVisibilityDir,
                                                  withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: mediaVisibilityDir) }
         let visibleMediaOutput = mediaVisibilityDir.appendingPathComponent("Visible.gif")
         FileManager.default.createFile(atPath: visibleMediaOutput.path,
                                        contents: Data([0x47, 0x49, 0x46, 0x38]),
@@ -3749,6 +3748,8 @@ struct MetricsTests {
         }
         expect((UInt32(intentionallyHiddenMediaOutputStat.st_flags) & UInt32(UF_HIDDEN)) != 0,
                "Media output visibility respects dot-prefixed manual filenames")
+        // Not in a defer: this function ends in an exit, which runs none.
+        try? FileManager.default.removeItem(at: mediaVisibilityDir)
         expect(MediaSupport.recognitionLanguages(for: "pt-BR") == ["pt-BR", "en-US"],
                "Media OCR language defaults include the app language and English")
         expect(MediaSupport.recognitionLanguages(for: "tr") == ["tr-TR", "en-US"],
@@ -14906,6 +14907,7 @@ struct MetricsTests {
                 ("ShelfImageDropTests", ShelfImageDropTests.run),
                 ("PermissionPromptTests", PermissionPromptTests.run),
                 ("NetworkAppsReadingTests", NetworkAppsReadingTests.run),
+                ("CaptureAgeTests", CaptureAgeTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks
