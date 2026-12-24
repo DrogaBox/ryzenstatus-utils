@@ -14,6 +14,20 @@ private func requestDockPreviewApplicationQuit(_ item: SwitcherItem) -> Bool {
     return app.terminate()
 }
 
+/// A SwiftUI context click can open its menu inside sendEvent even when
+/// NSApp.currentEvent has no window. Only the hover panel owns this fallback.
+private final class DockPreviewHoverPanel: OverlayPanel {
+    private(set) var isDispatchingContextClick = false
+
+    override func sendEvent(_ event: NSEvent) {
+        let previous = isDispatchingContextClick
+        isDispatchingContextClick = event.type == .rightMouseDown
+            || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+        defer { isDispatchingContextClick = previous }
+        super.sendEvent(event)
+    }
+}
+
 final class DockPreviewService: ObservableObject {
     static let shared = DockPreviewService()
 
@@ -29,6 +43,10 @@ final class DockPreviewService: ObservableObject {
     /// Which edge the Dock is on, so the panel can run its cards along it.
     @Published private(set) var orientation: DockPreviewOrientation = .bottom
     private var isDraggingWindow = false
+    private lazy var menuWatch = DockPreviewMenuWatch(
+        ownsMenu: { [weak self] in self?.opensFromPanel($0) == true },
+        onBegin: { [weak self] in self?.previewMenuDidOpen() },
+        onEnd: { [weak self] in self?.previewMenuDidClose() })
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -47,7 +65,7 @@ final class DockPreviewService: ObservableObject {
     private var pointerEventGeneration = 0
     private var lastAXMousePoint: CGPoint?
     private var lastAppKitMousePoint: CGPoint?
-    private var panel: NSPanel?
+    private var panel: DockPreviewHoverPanel?
     /// The app of the currently shown panel. `nil` means no session.
     private var currentSessionPID: pid_t?
     /// True once the cursor has reached the panel. Before this, the icon and
@@ -187,6 +205,8 @@ final class DockPreviewService: ObservableObject {
     /// their card clicks must stay theirs. Main-thread only, like all panel
     /// state here.
     func panelCovers(axPoint: CGPoint) -> Bool {
+        // AppKit owns the click while tracking, even above a Dock icon.
+        if menuWatch.isTracking { return true }
         let point = appKitPoint(fromAX: axPoint)
         if isVisible, activePanelFrame?.contains(point) == true { return true }
         return pinnedPanelWindows.values.contains { $0.isVisible && $0.frame.contains(point) }
@@ -197,6 +217,7 @@ final class DockPreviewService: ObservableObject {
     /// Dock click does to the session so the panel cannot stay open with stale
     /// window state.
     func dockClickWasHandled() {
+        guard !menuWatch.isTracking else { return }
         cancelPendingHover()
         guard isVisible else { return }
         let decision = DockPreviewSupport.mouseDownDecision(isVisible: isVisible,
@@ -298,7 +319,7 @@ final class DockPreviewService: ObservableObject {
     /// on-screen position to aim at, and a fullscreen one owns its Space and
     /// ignores the position it is given.
     func beginWindowDrag(_ item: SwitcherItem) {
-        guard isVisible,
+        guard isVisible, !menuWatch.isTracking,
               windows.contains(item),
               DockPreviewSupport.canDragToPlace(hasWindowID: item.windowID != nil,
                                                 isFullscreen: item.isFullscreen),
@@ -509,7 +530,7 @@ final class DockPreviewService: ObservableObject {
     }
 
     private func handleOnMain(type: CGEventType, axPoint: CGPoint) {
-        guard isRunning else { return }
+        guard isRunning, !menuWatch.isTracking else { return }
         switch type {
         case .mouseMoved:
             handleMouseMoved(axPoint)
@@ -845,6 +866,7 @@ final class DockPreviewService: ObservableObject {
     /// Clears all per-app panel state while leaving the panel window available
     /// so the same session can be re-pointed during a Dock switch.
     private func tearDownVisuals() {
+        stopMenuWatch()
         cancelPendingMinimizeConfirmations()
 
         windows = []
@@ -1006,6 +1028,45 @@ final class DockPreviewService: ObservableObject {
         panel.setFrame(frame, display: true, animate: false)
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
         panel.orderFrontRegardless()
+        menuWatch.start()
+    }
+
+    private func opensFromPanel(_ menu: NSMenu) -> Bool {
+        guard isRunning, let panel, panel.isVisible, !isDraggingWindow else { return false }
+        return DockPreviewMenuWatch.opensFromPanel(
+            eventWindowIsPanel: NSApp.currentEvent?.window.map { $0 === panel },
+            panelIsDispatchingContextClick: panel.isDispatchingContextClick,
+            isPanelMenu: panel.menu === menu || panel.contentView?.menu === menu,
+            belongsElsewhere: menu === NSApp.mainMenu || NSApp.windows.contains {
+                $0 !== panel && ($0.menu === menu || $0.contentView?.menu === menu)
+            })
+    }
+
+    private func previewMenuDidOpen() {
+        hasEnteredPanel = true
+        cancelPendingHide()
+        cancelPendingHover()
+        cancelPendingMove()
+    }
+
+    private func previewMenuDidClose() {
+        // Discard the queued selection click. AppKit can end tracking before
+        // it sends the action, so let that action use its session before
+        // looking up the icon under the now stationary pointer.
+        pointerEventGeneration &+= 1
+        cancelPendingMove()
+        let generation = pointerEventGeneration
+        RunLoop.main.perform(inModes: [.default]) { [weak self] in
+            guard let self, self.pointerEventGeneration == generation,
+                  self.isRunning, self.isVisible, !self.menuWatch.isTracking else { return }
+            self.handleMouseMoved(self.axPoint(fromAppKit: NSEvent.mouseLocation))
+        }
+    }
+
+    private func stopMenuWatch() {
+        guard menuWatch.stop() else { return }
+        pointerEventGeneration &+= 1
+        cancelPendingMove()
     }
 
     private func resizePanelForCurrentWindows() {
@@ -1095,6 +1156,12 @@ final class DockPreviewService: ObservableObject {
 
     private func endDockHoldForInput() {
         guard dockAutohideHold.isHolding else { return }
+        if menuWatch.isTracking {
+            // Restore before a possible system shortcut, but let the menu
+            // handle navigation, cancellation and selection on its own.
+            releaseDockAutohideHold()
+            return
+        }
         // Discard a sampled mouse move that predates the key, so it cannot
         // reopen the hover immediately after keyboard use ended it.
         pointerEventGeneration &+= 1
@@ -1140,10 +1207,10 @@ final class DockPreviewService: ObservableObject {
     private func ensurePanel() -> NSPanel {
         if let panel { return panel }
 
-        let panel = OverlayPanel(contentRect: .zero,
-                                 styleMask: [.borderless, .nonactivatingPanel],
-                                 backing: .buffered,
-                                 defer: false)
+        let panel = DockPreviewHoverPanel(contentRect: .zero,
+                                          styleMask: [.borderless, .nonactivatingPanel],
+                                          backing: .buffered,
+                                          defer: false)
         panel.level = .statusBar
         panel.isOpaque = false
         panel.backgroundColor = .clear
