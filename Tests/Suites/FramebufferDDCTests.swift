@@ -294,8 +294,11 @@ enum FramebufferDDCTests {
         let shared = Wire()
         let monitors = (1...2).map { Monitor($0, on: shared) }
         monitors.forEach { $0.replies = Array(repeating: null, count: 60) }
+        // Made before the threads start: two that make a lazy value at the same
+        // time can each get one of their own. The app's is made only once.
+        let door = shared.traffic
         DispatchQueue.concurrentPerform(iterations: 2) { index in
-            let ddc = FramebufferDDC(bus: monitors[index], traffic: shared.traffic, isOn: { true })
+            let ddc = FramebufferDDC(bus: monitors[index], traffic: door, isOn: { true })
             for _ in 0..<20 { _ = ddc.read(.brightness) }
         }
         var open: Int?
