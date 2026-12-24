@@ -27,10 +27,23 @@ enum SpaceHopSupport {
     /// An accepted Accessibility raise gets a chance to travel directly to the
     /// target Space. Arrival still has to be verified; success is only an
     /// acknowledgement of the request.
+    /// Safari accepts the raise of a full-screen video and never travels, so
+    /// waiting for it only shows the window it left on the desktop.
     static func firstStage(appHasWindowOnVisibleSpace: Bool,
-                           directRaiseSucceeded: Bool = false) -> FirstStage {
-        if directRaiseSucceeded { return .waitForActivationTravel }
+                           directRaiseSucceeded: Bool = false,
+                           isFullscreenVideo: Bool = false) -> FirstStage {
+        if directRaiseSucceeded, !isFullscreenVideo { return .waitForActivationTravel }
         return appHasWindowOnVisibleSpace ? .moveASpace : .waitForActivationTravel
+    }
+
+    enum LeftoverTravel: Equatable { case stillSliding, hidesTarget, harmless }
+
+    /// Where a slide left over from a replaced switch stands. Until it lands
+    /// the window server reports the Spaces it began with.
+    static func leftoverTravel(visibleBefore: Set<UInt64>, visibleNow: Set<UInt64>,
+                               targetIsHidden: () -> Bool) -> LeftoverTravel {
+        if visibleNow == visibleBefore { return .stillSliding }
+        return targetIsHidden() ? .hidesTarget : .harmless
     }
 
     /// Whether the user went to a third app while the hop was still looking
@@ -106,6 +119,24 @@ enum SpaceHopSupport {
     static func isMinimized(windowTags: UInt64) -> Bool {
         let minimizedTag: UInt64 = 1 << 60
         return windowTags & minimizedTag != 0
+    }
+
+    /// Whether a window its app no longer lists was closed and kept by the
+    /// app. A window on another Space or in full screen stays ordered in.
+    /// Ordering out has three causes and only the last is a close: the app
+    /// was hidden, the window was minimized, or the window was closed
+    /// (measured on macOS 27.2). The hidden tag counts only while the app is
+    /// hidden, because a window closed in the meantime keeps it. A missing
+    /// answer never counts as a close, so callers keep their earlier
+    /// behavior. The minimized state is asked last and only when everything
+    /// else already points at a close.
+    static func unlistedWindowWasClosed(isOrderedIn: Bool?,
+                                        appIsHidden: Bool,
+                                        isHiddenWithApp: Bool?,
+                                        isMinimized: () -> Bool?) -> Bool {
+        guard isOrderedIn == false else { return false }
+        if appIsHidden, isHiddenWithApp != false { return false }
+        return isMinimized() == false
     }
 
     /// The windows a window query's answer tags as hidden with their app. A

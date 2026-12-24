@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// stays open, so a plain dismissal can hand activation back to it.
     private var panelActivationSource: NSRunningApplication?
     private var panelActivationObservers: [NSObjectProtocol] = []
+    private var panelFront = PanelFront()
     /// Why the panel is closing, decided by whoever asked for the close.
     private var popoverCloseReason: PanelCloseReason?
     private var popoverDismissMonitor: Any?
@@ -244,7 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { _ in
-                FeatureRuntime.shared.sync([
+                FeatureRuntime.shared.sync(CleaningModeManager.featuresToSync([
                     .scrollInverter, .scrollZoom, .scrollSpeed, .smoothScroll, .mouseNavigation, .switcher,
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
                     .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
@@ -254,7 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                     // The island reads the menu bar through Accessibility to
                     // fit beside it on a Mac without a notch.
                     .notch,
-                ])
+                ]))
             }
             .store(in: &cancellables)
 
@@ -416,7 +417,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             os_log("reopen ignored from %{public}s", ReopenRequestSupport.logName(requester))
             return false
         }
-        guard !flag else { return true }
+        // `flag` counts the island and every other panel that floats on screen,
+        // so with the island on, opening the app again did nothing at all.
+        guard !ReopenRequestSupport.staysPut(
+            hasVisibleWindows: flag, panelIsShown: popover.isShown,
+            showsAWindow: { sender.windows.contains { $0.isVisible && $0.canBecomeMain } })
+        else { return true }
         // Gaming Mode hides the status icon by design — a relaunch is the
         // guaranteed way back in, so skip the icon-recovery dance and open
         // Settings directly instead of racing the next refresh tick.
@@ -801,12 +807,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         if activate {
             beginPanelActivationTracking()
-            NSApp.activate(ignoringOtherApps: true)
+            if panelFront.panelOpened(isShown: popover.isShown, appIsActive: NSApp.isActive,
+                                      overFullScreen: isOnFullScreenSpace(statusScreen(for: button))) {
+                NSApp.activate(ignoringOtherApps: true)
+            }
         }
         // Only arm the dismiss monitor if the popover actually presented — otherwise
         // popoverDidClose never fires and the global monitor would leak indefinitely.
         guard popover.isShown else { return }
         installPopoverDismissMonitor()
+    }
+
+    /// Whether this screen shows another app's full-screen Space. One question
+    /// to the window server, when the panel opens.
+    private func isOnFullScreenSpace(_ screen: NSScreen?) -> Bool {
+        guard let displayID = screen?.displayID ?? NSScreen.main?.displayID,
+              let topology = SpaceWindowBridge.topology() else { return false }
+        return topology.isFullscreen(on: displayID, separateSpaces: NSScreen.screensHaveSeparateSpaces)
     }
 
     /// The popover's share of `PanelMonitorFeed`, as an edge: a switch between
@@ -945,6 +962,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     @objc private func appBecameActive() {
+        panelFront.ended()
         // Coming back to the app is a good moment to surface a fresh release.
         // (Menu bar icon recovery happens on a deliberate reopen, not here: this
         // fires on every activation, so rebuilding here would cause churn/flicker.)
@@ -1459,6 +1477,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private func updatePanelActivationSource(_ change: PanelActivationChange<NSRunningApplication>) {
         let ownPID = NSRunningApplication.current.processIdentifier
+        // With the front left alone there is no resigning to close the panel by.
+        let leaves: Bool
+        if case .appActivated(let app) = change {
+            leaves = panelFront.closesPanel(activated: app.processIdentifier, own: ownPID,
+                                            source: panelActivationSource?.processIdentifier)
+        } else {
+            leaves = false
+        }
+        defer { if leaves { appResignedActive() } }
         panelActivationSource = StatusItemAnchorSupport.panelActivationSource(
             after: change, current: panelActivationSource,
             isOwnApp: { $0.processIdentifier == ownPID })
@@ -1470,6 +1497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let center = NSWorkspace.shared.notificationCenter
         panelActivationObservers.forEach { center.removeObserver($0) }
         panelActivationObservers.removeAll()
+        panelFront.ended()
         let source = panelActivationSource
         panelActivationSource = nil
         return source

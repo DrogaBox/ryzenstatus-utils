@@ -66,13 +66,24 @@ final class QuitProtectionService: ObservableObject {
 
     /// Puts a confirmed press back in the event stream.
     private let post: (CGEvent) -> Void
+    private let frontmostApp: () -> FrontmostApp
 
-    /// The app uses `shared`. A tap and a stream of its own let the whole path
-    /// of a key be exercised without either.
+    struct FrontmostApp {
+        var bundleIdentifier: String?
+        var processIdentifier: pid_t?
+    }
+
+    /// The app uses `shared`. A tap, a stream and an app in front of its own
+    /// let the whole path of a key be exercised without any of them.
     init(tapCreation: EventTap.Creation = .live,
-         post: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }) {
+         post: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
+         frontmostApp: @escaping () -> FrontmostApp = {
+             let app = NSWorkspace.shared.frontmostApplication
+             return FrontmostApp(bundleIdentifier: app?.bundleIdentifier, processIdentifier: app?.processIdentifier)
+         }) {
         self.tapCreation = tapCreation
         self.post = post
+        self.frontmostApp = frontmostApp
         SessionActivity.shared.onChange { [weak self] _ in
             self?.syncWithPreferences()
         }
@@ -133,9 +144,9 @@ final class QuitProtectionService: ObservableObject {
         _ = switcherOwnership
         guard installTap() else { return }
         isRunning = true
-        let frontmost = NSWorkspace.shared.frontmostApplication
-        frontmostBundleIdentifier = frontmost?.bundleIdentifier
-        frontmostProcessIdentifier = frontmost?.processIdentifier
+        let frontmost = frontmostApp()
+        frontmostBundleIdentifier = frontmost.bundleIdentifier
+        frontmostProcessIdentifier = frontmost.processIdentifier
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
@@ -384,15 +395,38 @@ final class QuitProtectionService: ObservableObject {
 
         let flags = event.flags
         let command = flags.contains(.maskCommand)
-        if isRepeat, command {
-            return nil
-        }
-
         let control = flags.contains(.maskControl)
         let option = flags.contains(.maskAlternate)
         let shift = flags.contains(.maskShift)
         let character = NSEvent(cgEvent: event)?.charactersIgnoringModifiers?.lowercased()
         let commandLabel = QuitProtectionKeyLabel.commandLabel(for: keyCode)
+
+        guard QuitProtectionSupport.protects(shortcut: shortcut,
+                                             scope: configuration.scope,
+                                             bundleIdentifier: frontmostBundleIdentifier,
+                                             exceptions: configuration.exceptions)
+        else {
+            guard configuration.mode == .extraModifier,
+                  QuitProtectionSupport.isExtraShortcut(
+                      keyCharacter: character,
+                      keyCode: keyCode,
+                      commandLabel: commandLabel,
+                      command: command,
+                      control: control,
+                      option: option,
+                      shift: shift,
+                      shortcut: shortcut,
+                      extraModifier: configuration.extraModifier)
+            else { return Unmanaged.passUnretained(event) }
+            // The person pressed the combination that quits an app here. For
+            // macOS it is another one, that logs out or locks the screen, so
+            // with nothing to quit it ends here, down to its release.
+            swallowShortcut = shortcut
+            return nil
+        }
+        if isRepeat, command {
+            return nil
+        }
 
         switch configuration.mode {
         case .hold:
@@ -681,9 +715,10 @@ final class QuitProtectionService: ObservableObject {
         guard AppFeature.quitWindowProtection.isAvailable else { return nil }
         let configuration = configuration(for: shortcut)
         guard configuration.enabled,
-              QuitProtectionSupport.scopeAllows(configuration.scope,
-                                                bundleIdentifier: bundleIdentifier,
-                                                exceptions: configuration.exceptions)
+              QuitProtectionSupport.protects(shortcut: shortcut,
+                                             scope: configuration.scope,
+                                             bundleIdentifier: bundleIdentifier,
+                                             exceptions: configuration.exceptions)
         else { return nil }
         return SelectionConfirmation(
             intervalMilliseconds: QuitProtectionSupport.sanitizedDoublePressInterval(
@@ -761,7 +796,8 @@ final class QuitProtectionService: ObservableObject {
     @discardableResult
     private func requestQuit(targetProcessIdentifier: pid_t?) -> Bool {
         guard let targetProcessIdentifier,
-              let app = NSRunningApplication(processIdentifier: targetProcessIdentifier)
+              let app = NSRunningApplication(processIdentifier: targetProcessIdentifier),
+              app.bundleIdentifier != Defaults.finderBundleIdentifier
         else { return false }
         return app.terminate()
     }
