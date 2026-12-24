@@ -14876,6 +14876,7 @@ struct MetricsTests {
                 ("MouseReconnectTests", MouseReconnectTests.run),
                 ("MiddleClickRepeatTests", MiddleClickRepeatTests.run),
                 ("WheelDirectionMarkTests", WheelDirectionMarkTests.run),
+                ("ShortcutFieldTabTests", ShortcutFieldTabTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
