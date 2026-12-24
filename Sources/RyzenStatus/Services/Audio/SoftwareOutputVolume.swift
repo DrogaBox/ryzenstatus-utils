@@ -102,20 +102,42 @@ enum SoftwareOutputLevels {
     }
 
     /// The level of the output in use, for the sounds this app makes itself.
-    /// They cannot go through the tap that lowers everybody else's.
+    /// They cannot go through the tap that lowers everybody else's. Set on
+    /// the main thread, with `ownSoundsDidChange` for what is already playing.
     static var ownSounds: Float {
         get { own.value }
-        set { own.value = newValue }
+        set {
+            guard newValue != own.value else { return }
+            own.value = newValue
+            NotificationCenter.default.post(name: ownSoundsDidChange, object: nil)
+        }
     }
+    static let ownSoundsDidChange = Notification.Name("SoftwareOutputLevels.ownSoundsDidChange")
 }
 
-extension NSSound {
+/// What the app needs of a sound of its own.
+protocol OwnSound: AnyObject {
+    var volume: Float { get set }
+    var isPlaying: Bool { get }
+    @discardableResult func play() -> Bool
+}
+
+extension NSSound: OwnSound {}
+
+extension OwnSound {
     /// Plays at the level of an output whose volume this app makes, and as
     /// always on every other.
     @discardableResult
     func playAtOutputLevel() -> Bool {
         volume = SoftwareOutputLevels.ownSounds
         return play()
+    }
+
+    /// One more ring of a sound that can still be in the last one. That one
+    /// goes on, at the level of now.
+    func ringAtOutputLevel() {
+        volume = SoftwareOutputLevels.ownSounds
+        if !isPlaying { play() }
     }
 }
 

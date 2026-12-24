@@ -13,6 +13,7 @@ enum SoftwareOutputVolumeTests {
         claims(suite)
         claimsInOrder(suite)
         claimsOnceHeard(suite)
+        ownSounds(suite)
         rest(suite)
         lowering(suite)
         permission(suite)
@@ -167,6 +168,54 @@ enum SoftwareOutputVolumeTests {
         let waited = ProcessInfo.processInfo.systemUptime - started
         suite.expect(claims.current == [1, 2, 3] && waited >= SoftwareOutputClaims.firstBlockLimit && waited < 10,
                      "an engine that never plays is not waited for without end")
+    }
+
+    // MARK: - This app's own sounds
+
+    /// A sound that is only told to play.
+    private final class SilentSound: OwnSound {
+        var plays = 0
+        var volume: Float = 1
+        var isPlaying = false
+        func play() -> Bool { plays += 1; isPlaying = true; return true }
+    }
+
+    private static func ownSounds(_ suite: TestSuite) {
+        let before = SoftwareOutputLevels.ownSounds
+        defer { SoftwareOutputLevels.ownSounds = before }
+        SoftwareOutputLevels.ownSounds = 0.5
+
+        var clock = 100.0
+        var steps: [[Double]] = []
+        var alarm: NotchMascotAlarmRise? = NotchMascotAlarmRise(now: { clock }) { volume, goal, rest in
+            steps.append([Double(volume), Double(goal), rest])
+        }
+        func last(_ expected: [Double]) -> Bool {
+            zip(steps.last ?? [], expected).allSatisfy { abs($0 - $1) < 0.0001 }
+        }
+        suite.expect(steps.count == 1 && last([0.09, 0.5, 30]), "an alarm starts soft and rises to the level of the output")
+        clock += 15
+        SoftwareOutputLevels.ownSounds = 0
+        suite.expect(steps.count == 2 && last([0, 0, 15]), "muting the output silences an alarm that is ringing")
+        clock += 5
+        SoftwareOutputLevels.ownSounds = 0.1
+        suite.expect(steps.count == 3 && last([0.0726667, 0.1, 10]), "and it is heard again, as far up as it would have been")
+        clock += 60
+        SoftwareOutputLevels.ownSounds = 0.2
+        suite.expect(steps.count == 4 && last([0.2, 0.2, 0]), "one that is at the top goes straight to the new level")
+        SoftwareOutputLevels.ownSounds = 0.2
+        alarm = nil
+        SoftwareOutputLevels.ownSounds = 0.3
+        suite.expect(steps.count == 4 && alarm == nil, "a level that stays and an alarm that stopped change nothing")
+
+        let sound = SilentSound()
+        sound.ringAtOutputLevel()
+        SoftwareOutputLevels.ownSounds = 0
+        sound.ringAtOutputLevel()
+        suite.expect(sound.plays == 1 && sound.volume == 0, "a timer's sound in the middle of a ring takes the new level too")
+        sound.isPlaying = false
+        sound.ringAtOutputLevel()
+        suite.expect(sound.plays == 2, "and rings again once it ended")
     }
 
     // MARK: - The controller

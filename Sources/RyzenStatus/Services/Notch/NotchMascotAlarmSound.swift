@@ -222,6 +222,37 @@ enum NotchMascotAlarmSounds {
     }
 }
 
+/// The way of an alarm from soft to full, at the level of an output whose
+/// volume this app makes. An alarm rings for minutes, so a level that changes
+/// meanwhile reaches it at once, with the rest of the way still to go.
+final class NotchMascotAlarmRise {
+    static let seconds: TimeInterval = 30
+    private static let first: Float = 0.18
+    private let started: TimeInterval
+    private let now: () -> TimeInterval
+    private let play: (_ volume: Float, _ goal: Float, _ rest: TimeInterval) -> Void
+    private var observer: NSObjectProtocol?
+
+    /// `play` sets a volume, and the one to reach in the time that is left.
+    init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         play: @escaping (_ volume: Float, _ goal: Float, _ rest: TimeInterval) -> Void) {
+        started = now()
+        self.now = now
+        self.play = play
+        observer = NotificationCenter.default.addObserver(
+            forName: SoftwareOutputLevels.ownSoundsDidChange, object: nil, queue: nil) { [weak self] _ in self?.update() }
+        update()
+    }
+
+    private func update() {
+        let level = SoftwareOutputLevels.ownSounds
+        let done = min(1, max(0, (now() - started) / Self.seconds))
+        play(level * (Self.first + (1 - Self.first) * Float(done)), level, Self.seconds * (1 - done))
+    }
+
+    deinit { observer.map(NotificationCenter.default.removeObserver) }
+}
+
 /// Plays an alarm: the sound over and over, from soft to full over its
 /// first half minute, until stopped, put off or rung for too long; or a
 /// sample of one, once, as it is picked.
@@ -232,9 +263,9 @@ final class NotchMascotAlarmPlayer {
         let parts = NotchTimerAlert.maximumDuration.components
         return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
     }()
-    private static let ramp: TimeInterval = 30
 
     private var ringing: AVAudioPlayer?
+    private var rise: NotchMascotAlarmRise?
     private var sample: AVAudioPlayer?
     private var limit: DispatchWorkItem?
     /// Runs when the alarm stops by itself, having rung as long as it may.
@@ -249,11 +280,13 @@ final class NotchMascotAlarmPlayer {
         sample?.stop(); sample = nil
         guard let player = NotchMascotAlarmSounds.player(for: id) else { NSSound.beep(); return }
         player.numberOfLoops = -1
-        let level = SoftwareOutputLevels.ownSounds
-        player.volume = 0.18 * level
+        player.volume = 0
         player.prepareToPlay()
         player.play()
-        player.setVolume(level, fadeDuration: Self.ramp)
+        rise = NotchMascotAlarmRise { volume, goal, rest in
+            player.volume = volume
+            if rest > 0 { player.setVolume(goal, fadeDuration: rest) }
+        }
         ringing = player
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.ringing != nil else { return }
@@ -266,6 +299,7 @@ final class NotchMascotAlarmPlayer {
 
     func stop() {
         limit?.cancel(); limit = nil
+        rise = nil
         ringing?.stop(); ringing = nil
     }
 
