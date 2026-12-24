@@ -532,6 +532,7 @@ extension SystemChecksStrings {
         case .powerLoss: return restartPowerLossNote
         case .unknown:
             if report.endedInOrder == nil { return restartNoRecordNote }
+            if !report.panicReportsRead { return restartNoReportsNote }
             return report.candidates.isEmpty ? restartAbruptNote : restartSeveralNote
         }
     }
