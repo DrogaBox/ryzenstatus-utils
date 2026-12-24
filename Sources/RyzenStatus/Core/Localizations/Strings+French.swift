@@ -699,7 +699,7 @@ extension Strings {
         obStatusRecheck: "Vérifier à nouveau",
         obStepDoneTitle: "Tout est prêt !",
         obStepDoneBody: "RyzenStatus veille déjà sur votre Mac.",
-        obDoneHint: "Cherchez le trou noir dans la barre des menus, en haut à droite de l’écran.",
+        obDoneHint: "Cherchez le capybara dans la barre des menus, en haut à droite de l’écran.",
         obWhatsNewTitle: "Nouveautés de cette version",
         obWhatsNewFallback: "Cette mise à jour inclut les derniers correctifs et améliorations.",
         obLanguageUpdateTitle: "Maintenant dans votre langue",

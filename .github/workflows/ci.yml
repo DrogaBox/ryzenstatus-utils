@@ -46,7 +46,6 @@ jobs:
               filename.startsWith('Config/') ||
               filename === 'Package.swift' ||
               filename === 'build.sh' ||
-              filename === 'Tools/MakeIcon.swift' ||
               filename === '.github/workflows/ci.yml');
             core.setOutput('code', code ? 'true' : 'false');
 

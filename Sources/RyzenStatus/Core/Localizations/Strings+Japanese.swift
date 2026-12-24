@@ -699,7 +699,7 @@ extension Strings {
         obStatusRecheck: "もう一度確認",
         obStepDoneTitle: "準備完了！",
         obStepDoneBody: "RyzenStatus はすでにあなたの Mac を見守っています。",
-        obDoneHint: "画面右上のメニューバーで、ブラックホールを探してください。",
+        obDoneHint: "画面右上のメニューバーで、カピバラを探してください。",
         obWhatsNewTitle: "このバージョンの新機能",
         obWhatsNewFallback: "このアップデートには最新の修正と改善が含まれています。",
         obLanguageUpdateTitle: "あなたの言語に対応",

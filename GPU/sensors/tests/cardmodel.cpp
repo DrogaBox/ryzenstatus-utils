@@ -6,6 +6,8 @@
 using namespace gpuctl;
 
 Card card;
+const CardModel kOwnersCard{"RX 6800 XT", 0xC1, 240, -6, 9, 230, 260};
+const CardModel kOtherCard{"RX 6900 XT", 0xC0, 272, -12, 12, 250, 290};
 
 namespace {
 constexpr uint32_t kBusy = 0xE00002BC;
@@ -17,7 +19,11 @@ uint64_t ppInitialize(void* self, void*) {
   card.object = static_cast<int*>(self);
   card.hwmgr = &card.hwmgrs[card.object - card.objects];
   sim::sleepMs(20);
-  card.toStock();
+  if (card.od8KeptInRestart)
+    card.limitW = card.tableW;
+  else
+    card.toStock();
+  card.look("a new start of the driver");
   return 0;
 }
 uint64_t workLoadPolicy(void*, uint32_t) { return 1; }
@@ -27,6 +33,7 @@ uint64_t getPowerLimit(void*, uint32_t* watts) {
 }
 uint64_t setPowerLimit(void*, const SetLimit* r) {
   card.limitW = r->watts;
+  card.look("a limit sent");
   return 0;
 }
 uint64_t refusePowerLimit(void*, const SetLimit*) { return 2; }
@@ -36,6 +43,7 @@ uint64_t setPowerLimitEntry(void* smu, const SetLimit* r) {
 }
 uint64_t ppSleep(void*) {
   card.asleep = true;
+  card.look("a sleep");
   sim::sleepMs(5);
   return 0;
 }
@@ -59,8 +67,25 @@ std::vector<uint8_t> bytes(const uint8_t (&b)[N]) {
 }
 }  // namespace
 
+void Card::look(const char* why) {
+  if (limitW == tableW && od8Stock()) heldW = 0;  // nobody holds anything
+  bool on = !asleep && !stopping && !od8Stock() && limitW > mayHaveW();
+  bool was = !above.empty() && above.back().toMs == ~0ULL;
+  if (was && !on) {
+    above.back().toMs = ms();
+    sim::log("the card: no longer above the held limit, after %llu ms",
+             above.back().ms());
+  }
+  if (on && !was) {
+    above.push_back({ms(), ~0ULL, limitW, mayHaveW(), why});
+    sim::log("the card: %u W with an OD8 state held at %u W: %s", limitW,
+             mayHaveW(), why);
+  }
+}
+
 // The OD8 data the owner's card gave on 2026-11-19.
 void Card::init() {
+  tableW = model->tableW;
   object = &objects[0];
   hwmgr = &hwmgrs[0];
   table = Od8InitialOut{};
@@ -70,7 +95,7 @@ void Card::init() {
   e[0] = Od8Entry{0x1, 500, 2800, 2354, 0, 0};
   e[1] = Od8Entry{0x1, 500, 2800, 500, 0, 0};
   e[8] = Od8Entry{0x4, 2000, 2150, 2000, 0, 0};
-  e[9] = Od8Entry{0x8, -6, 9, 0, 0, 0};
+  e[9] = Od8Entry{0x8, model->down, model->up, 0, 0, 0};
   e[10] = Od8Entry{0, 1200, 3500, 700, 0, 0};
   e[11] = Od8Entry{0, 1200, 3500, 3500, 0, 0};
   e[12] = Od8Entry{0, 25, 100, 70, 0, 0};
@@ -92,7 +117,7 @@ void Card::init() {
   sim::gpu = new IOService;
   sim::gpu->setProperty("vendor-id", kVendorAMD, 32);
   sim::gpu->setProperty("device-id", 0x73BF, 32);
-  sim::gpu->setProperty("revision-id", 0xC1, 32);
+  sim::gpu->setProperty("revision-id", model->revision, 32);
   auto* replay = new OSData;
   replay->bytes = {0x0c, 0, 0, 0, 0, 0, 0, 0, 0x02, 0, 0, 0};
   sim::gpu->table.setObject("PP_CNEscapeInput", replay);
@@ -121,8 +146,19 @@ uint32_t Card::cwdde(void* self, const void* in, uint32_t inSize, void* out,
   if (asleep) breaks("a call between sleep and wake");
   if (ms() < readyAtMs) breaks("a call before the driver finished its wake");
   Call c{ms(), escape, 0, false, limitW, od8Stock(), Fault::None};
-  if (escape == kEscapeSetPackagePowerLimit)
+  if (escape == kEscapeSetPackagePowerLimit) {
     c.watts = static_cast<const SetLimitIn*>(in)->watts;
+    if (!od8Stock() && c.watts > mayHaveW())
+      breaks("a limit above the held one, with an OD8 state on the card");
+    // Even if the kext only thinks that the lower one was not taken.
+    if (!od8Stock() && c.watts == tableW && limitW < tableW &&
+        mayHaveW() == tableW && asked.count(tableW) == 0)
+      breaks("a lower limit taken off with an OD8 state on the card");
+    if (asked.count(c.watts) != 0)
+      runningW = c.watts;
+    else if (runningW != c.watts)
+      runningW = 0;
+  }
   if (escape == kEscapeOd8Set) {
     Od8SetIn want;
     memcpy(&want, in, sizeof(want));
@@ -136,6 +172,7 @@ uint32_t Card::cwdde(void* self, const void* in, uint32_t inSize, void* out,
   }
   Fault f = fault ? fault(c) : Fault::None;
   c.fault = f;
+  if (f != Fault::None && f != Fault::SendsLimit) faults++;
   calls.push_back(c);
   sim::sleepMs(f == Fault::Hang ? 6000 : 1);
   if (f == Fault::Hang) f = Fault::None;
@@ -153,7 +190,9 @@ uint32_t Card::cwdde(void* self, const void* in, uint32_t inSize, void* out,
     case kEscapeSetPackagePowerLimit: {
       if (inSize != sizeof(SetLimitIn) || out != nullptr || *outSize != 0)
         breaks("0x6e sizes");
-      if (c.watts < 225 || c.watts > 261) breaks("a limit out of the range");
+      if (c.watts < tableW * static_cast<uint32_t>(100 + model->down) / 100 ||
+          c.watts > tableW * static_cast<uint32_t>(100 + model->up) / 100)
+        breaks("a limit out of the range");
       ret = kRetOK;
       if (f == Fault::Ignored || f == Fault::NoData) break;
       gRefuseNextLimit = f == Fault::Refused;
@@ -207,7 +246,11 @@ uint32_t Card::od8Set(const void* in, uint32_t inSize, void* out,
     cur[i] = want.e[i].reset == 1 ? table.e[i].def : want.e[i].value;
   }
   if (f == Fault::Wrong) cur[kOd8GfxMax] -= 300;
+  if (!od8Stock() && limitW > mayHaveW())
+    breaks("an OD8 state over a limit above the held one");
+  dropsLimit |= uploadDropsLimit || f == Fault::SendsLimit;
   if (uploadDropsLimit) limitW = tableW;
+  look("the OD8 call dropped the limit");
   if (f == Fault::SendsLimit) sendLimit(tableW);
   Od8CurrentOut o;
   memcpy(&o, out, sizeof(o));
@@ -228,6 +271,12 @@ void Card::sleepAndWake(uint64_t asleepMs) {
     reinterpret_cast<uint64_t (*)(void*)>(sim::entryPoint(symbol))(object);
   };
   if (stopping || asleep) return;
+  if (announced) {
+    sim::log("-- the system will sleep --");
+    sim::systemMessage(kIOMessageSystemWillSleep);
+    if (announcedMs != 0) sim::sleepMs(announcedMs);
+    if (stopping || asleep) return;
+  }
   sim::log("-- sleep --");
   event(kSleepSymbol);
   sim::sleepMs(asleepMs);
@@ -239,6 +288,7 @@ void Card::sleepAndWake(uint64_t asleepMs) {
   sim::sleepMs(50);
   readyAtMs = ~0ULL;
   asleep = false;
+  look("the driver's own limit after a sleep");
   event(kWakeSymbol);
   sim::log("-- awake --");
   sim::sleepMs(300);

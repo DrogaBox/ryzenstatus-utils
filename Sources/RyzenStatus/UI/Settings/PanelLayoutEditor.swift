@@ -275,7 +275,7 @@ private struct MenuBarPanelMiniature: View {
 
     private var panel: some View {
         VStack(spacing: 8) {
-            BrandMark(width: 32, tint: colorScheme == .light ? Color(white: 0.03) : .white)
+            BrandMark(height: 16, tint: colorScheme == .light ? Color(white: 0.03) : .white)
                 .frame(height: 18)
                 .accessibilityHidden(true)
             tabStrip

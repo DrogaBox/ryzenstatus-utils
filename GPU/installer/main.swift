@@ -1252,16 +1252,22 @@ struct ContentView: View {
 
     // MARK: - Header, Banners, Output, Footer
 
+    /// The workspace's icon has every size; NSApp.applicationIconImage only one of 128 pixels.
+    private var appIcon: NSImage {
+        let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        icon.size = NSSize(width: 70, height: 70)
+        return icon
+    }
+
     var header: some View {
         HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .fill(LinearGradient(colors: [.pink, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 56, height: 56)
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(.white)
-            }
+            // The app's own icon. Its shape is 824 of the 1024 points of the picture.
+            Image(nsImage: appIcon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 70, height: 70)
+                .frame(width: 56, height: 56)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("RyzenStatus GPU").font(.system(size: 18, weight: .bold))
                 Text("AMD RX 6000 decoders, encoding fix & GPU sensors")
@@ -1759,6 +1765,24 @@ enum Launcher {
     }
 }
 
+/// The standard About window (icon, name and version come from Info.plist), signed by Tosh, DrogaBox's mascot.
+enum AboutPanel {
+    static func show() {
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits()])
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// His name only: he is already on the icon above it.
+    static func credits() -> NSAttributedString {
+        let centered = NSMutableParagraphStyle()
+        centered.alignment = .center
+        return NSAttributedString(string: "Carpintosh, Tosh for friends",
+                                  attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                                               .foregroundColor: NSColor.secondaryLabelColor,
+                                               .paragraphStyle: centered])
+    }
+}
+
 struct RyzenStatusGPUApp: App {
     init() { NSApplication.shared.setActivationPolicy(.regular) }
     var body: some Scene {
@@ -1766,5 +1790,8 @@ struct RyzenStatusGPUApp: App {
             ContentView()
         }
         .windowResizability(.contentSize)
+        .commands {
+            CommandGroup(replacing: .appInfo) { Button("About RyzenStatus GPU") { AboutPanel.show() } }
+        }
     }
 }

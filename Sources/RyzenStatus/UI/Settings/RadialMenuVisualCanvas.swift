@@ -334,7 +334,7 @@ struct RadialMenuVisualCanvas: View {
                     .foregroundStyle(.white.opacity(0.7))
             }
         } else {
-            BrandMark(width: 28, tint: Color.white.opacity(0.85))
+            BrandMark(height: 24, tint: Color.white.opacity(0.85))
         }
     }
 

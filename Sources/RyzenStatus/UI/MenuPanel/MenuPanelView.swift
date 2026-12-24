@@ -675,7 +675,7 @@ private struct MenuPanelHeader: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        BrandMark(width: 32, tint: markTint)
+        BrandMark(height: 16, tint: markTint)
             .frame(height: 16)
             .padding(.vertical, 1)
             .accessibilityHidden(true)

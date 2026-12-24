@@ -79,6 +79,7 @@ constexpr uint32_t kMillisecondScale = 1000 * 1000;
 constexpr UInt32 kIOMessageServiceIsTerminated = 0xe0000010;
 constexpr UInt32 kIOMessageSystemWillPowerOff = 0xe0000250;
 constexpr UInt32 kIOMessageSystemWillRestart = 0xe0000310;
+constexpr UInt32 kIOMessageSystemWillSleep = 0xe0000280;
 extern task_t kernel_task;
 
 struct IOLock;
