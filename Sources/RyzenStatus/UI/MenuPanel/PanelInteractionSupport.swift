@@ -31,4 +31,12 @@ enum PanelInteractionSupport {
     static func closesWhenAppLeavesFront(blocked: Bool, viewStartsOtherApps: Bool) -> Bool {
         !blocked && !viewStartsOtherApps
     }
+
+    /// Over a full-screen app the panel opens without taking the front, so
+    /// this app never hears that it lost it. The app behind coming forward
+    /// again is not a leave: it never went away.
+    static func anotherAppTookTheFront(leftFrontAlone: Bool, activated: Int32,
+                                       own: Int32, source: Int32?) -> Bool {
+        leftFrontAlone && activated != own && activated != source
+    }
 }
