@@ -7001,7 +7001,7 @@ struct MetricsTests {
         expect(bundleLocalizations.contains("tr"), "Info.plist declares Turkish as a bundle localization")
         expect(bundleLocalizations.contains("ko"), "Info.plist declares Korean as a bundle localization")
         let baseAudioPrompt = infoPlist?["NSAudioCaptureUsageDescription"] as? String ?? ""
-        expect(baseAudioPrompt.contains("RyzenStatus taps individual app audio"),
+        expect(baseAudioPrompt.contains("RyzenStatus uses each app's audio"),
                "base audio permission prompt is an English fallback")
         let baseMicPrompt = infoPlist?["NSMicrophoneUsageDescription"] as? String ?? ""
         expect(baseMicPrompt.contains("microphone"),
@@ -7009,14 +7009,14 @@ struct MetricsTests {
         let turkishInfoPlistStrings = (try? String(contentsOfFile: "Resources/tr.lproj/InfoPlist.strings",
                                                    encoding: .utf8)) ?? ""
         expect(turkishInfoPlistStrings.contains("NSAudioCaptureUsageDescription")
-               && turkishInfoPlistStrings.contains("Hiçbir şey kaydedilmez"),
+               && turkishInfoPlistStrings.contains("ses mikseri"),
                "Turkish InfoPlist.strings localizes the audio permission prompt")
         expect(turkishInfoPlistStrings.contains("NSMicrophoneUsageDescription"),
                "Turkish InfoPlist.strings localizes the microphone permission prompt")
         let koreanInfoPlistStrings = (try? String(contentsOfFile: "Resources/ko.lproj/InfoPlist.strings",
                                                    encoding: .utf8)) ?? ""
         expect(koreanInfoPlistStrings.contains("NSAudioCaptureUsageDescription")
-               && koreanInfoPlistStrings.contains("어떤 오디오도 녹음되거나"),
+               && koreanInfoPlistStrings.contains("각 앱의 오디오를 사용해"),
                "Korean InfoPlist.strings localizes the audio permission prompt")
         expect(koreanInfoPlistStrings.contains("NSMicrophoneUsageDescription"),
                "Korean InfoPlist.strings localizes the microphone permission prompt")
@@ -14904,6 +14904,7 @@ struct MetricsTests {
                 ("ScratchpadUndoTests", ScratchpadUndoTests.run),
                 ("AppUpdatePackagesTests", AppUpdatePackagesTests.run),
                 ("ShelfImageDropTests", ShelfImageDropTests.run),
+        ("CleaningModeResumeTests", CleaningModeResumeTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks

@@ -210,6 +210,16 @@ final class CleaningModeManager: ObservableObject {
         resumeSuspendedFeatures()
     }
 
+    /// The features that step aside while the keyboard is locked. A permission
+    /// that changes meanwhile must not start them again: they come back, with
+    /// the permission of that moment, when the lock ends.
+    static let suspendedFeatures: Set<AppFeature> = [.keyboardDebounce, .mouseClickDebounce,
+                                                     .middleClick, .mouseNavigation]
+
+    static func featuresToSync(_ features: [AppFeature], whileLocked: Bool) -> [AppFeature] {
+        whileLocked ? features.filter { !suspendedFeatures.contains($0) } : features
+    }
+
     private func resumeSuspendedFeatures() {
         // Each owner reads its current availability, preference and permission,
         // so a feature changed while Cleaning Mode was active stays changed.
