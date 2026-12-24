@@ -14899,6 +14899,7 @@ struct MetricsTests {
                 ("ClipboardDrawingTests", ClipboardDrawingTests.run),
                 ("UninstallerTrashOfferTests", UninstallerTrashOfferTests.run),
                 ("PasteTargetTests", PasteTargetTests.run),
+                ("MediaConversionTests", MediaConversionTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks
