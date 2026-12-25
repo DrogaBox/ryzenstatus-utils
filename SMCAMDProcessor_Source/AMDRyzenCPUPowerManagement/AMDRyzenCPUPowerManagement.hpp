@@ -497,6 +497,8 @@ public:
     /// firmware may still take it. The sensor tick looks once the channel is
     /// free again.
     bool cppcLate {false};
+    /// The last request was to switch CPPC off: it counts for a late one too.
+    bool cppcOffAsked {false};
     void settleLateCppc();
     // CPPC performance range the user asked for (selector 69), the
     // scaling_min_freq / scaling_max_freq of Linux amd-pstate in CPPC perf

@@ -249,6 +249,22 @@ int main() {
         CHECK(status(k) == 0x40 && running() == 0x40, "then it is known: %d", status(k));
     }
 
+    // Switched off while the firmware still works on it: off is the last word,
+    // which for a CPU that runs on CPPC is full performance.
+    for (bool again : { false, true }) {
+        Kext &k = *boot();
+        gLateWrites = 1; gLateNs = 2000000000ull;
+        CHECK(!k.setCppcMode(true, 0x40), "no answer");
+        CHECK(k.setCppcMode(false, 0x40), "off is taken");
+        if (again) CHECK(!k.setCppcMode(true, 0x80), "and on once more, no answer");
+        for (int i = 0; i < 4 + 2 * Kext::kCppcRetryTicks; i++) tick(k);
+        CHECK(status(k) == (again ? 0x40 : -1) && k.cppcActiveMode == again, "the last word counts: %d", status(k));
+        CHECK(running() == (again ? 0x40 : 0), "the CPU runs on %d", running());
+        const int before = commands();
+        for (int i = 0; i < 100; i++) tick(k);
+        CHECK(commands() == before, "and that is the end of it");
+    }
+
     // The channel gets slow for good: one read, and no more.
     {
         Kext &k = *boot();
