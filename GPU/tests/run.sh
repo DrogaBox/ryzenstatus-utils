@@ -303,6 +303,11 @@ code_check() {
     { grep -v '^ok' decode/build/tests/codecheck.txt; return 1; }
 }
 check "the code check of VCNJpeg and VCNEncodeFloor on a made-up driver, moved and damaged" code_check
+table_rule() {
+  /usr/bin/python3 -I kextcheck/tests/gen_table_test.py > decode/build/tests/gentable.txt ||
+    { grep -v '^ok' decode/build/tests/gentable.txt; return 1; }
+}
+check "its table does not take a function that Lilu cannot route" table_rule
 if [[ -f $SKC && -x kextcheck/build/check_build ]]; then
   if kextcheck/build/check_build $SKC > decode/build/tests/thisdriver.txt; then
     check "both kexts know this Mac's driver by its code, with symbols and without" \

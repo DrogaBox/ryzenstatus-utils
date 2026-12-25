@@ -159,12 +159,23 @@ def form(code, lines, addr):
     return code, holes
 
 
-def movable(lines, holes):
+def movable(code, lines, holes):
     """Whether Lilu can route a function: it runs a copy, somewhere else, of the whole
-    instructions that its longest jump covers, so none of them may hold a relative address."""
+    instructions that its longest jump covers, so none of them may hold a relative address,
+    and nothing after them may jump back into them."""
     end = next((off + size for off, size, _ in lines if off + size >= max(JUMPS)), None)
-    return end is not None and all(at >= end for at, _, _ in holes) and not any(
-        re.match(r"(call|jmp|j[a-z]+|loop)", text) for off, _, text in lines if off < end)
+    if end is None or any(at < end for at, _, _ in holes):
+        return False
+    for off, size, text in lines:
+        if not re.match(r"(call|jmp|j[a-z]+|loop)", text):
+            continue
+        if off < end:
+            return False
+        width = 1 if size < 5 else 4
+        to = off + size + int.from_bytes(code[off + size - width:off + size], "little", signed=True)
+        if "*" not in text and 0 < to < end:
+            return False
+    return True
 
 
 def blank(code, holes):
@@ -258,7 +269,7 @@ def build_image(spec, builds):
         codes = [img.read(a, n) for a, n in zip(addrs, rooms)]
         for i, lines in enumerate(disassemble(codes)):
             code, holes = form(codes[i], lines, addrs[i])
-            if fns[i][0] in spec["routes"] and not movable(lines, holes):
+            if fns[i][0] in spec["routes"] and not movable(code, lines, holes):
                 raise SystemExit("%s: Lilu cannot route %s" % (name, fns[i][1]))
             where = {a: k for k, a in enumerate(addrs)}
             links = [where.get(to, ELSEWHERE) if last else ELSEWHERE for _, to, last in holes]
