@@ -1794,6 +1794,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if(arguments->scalarInputCount != 1)
                 return kIOReturnBadArgument;
 
+            // Range-check before narrowing: a truncating cast would turn
+            // register 0x10000 into register 0.
+            if (arguments->scalarInput[0] > UINT16_MAX)
+                return kIOReturnBadArgument;
             uint16_t reg = (uint16_t)arguments->scalarInput[0];
             uint64_t *dataOut = (uint64_t*) arguments->structureOutput;
             uint32_t maxLen = arguments->structureOutputSize;
@@ -1825,6 +1829,9 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if(arguments->scalarInputCount != 2)
                 return kIOReturnBadArgument;
 
+            // Range-check before narrowing, as in case 98.
+            if (arguments->scalarInput[0] > UINT16_MAX || arguments->scalarInput[1] > UINT8_MAX)
+                return kIOReturnBadArgument;
             uint16_t reg = (uint16_t)arguments->scalarInput[0];
             uint8_t val = (uint8_t)arguments->scalarInput[1];
 
@@ -1865,15 +1872,15 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
 
             const FanCurveInput *input = (const FanCurveInput*) arguments->structureInput;
             uint32_t idx = input->curveIndex;
-            if (idx >= MAX_FAN_CURVES) {
+            // Range-check before narrowing: a truncating cast would turn
+            // sensor 257 into the GPU, a hysteresis of 256 into none and a
+            // ramp rate of 257 into the slowest one.
+            if (idx >= MAX_FAN_CURVES || input->sourceSensor > 1) {
                 return kIOReturnBadArgument;
             }
 
-            uint8_t hyst = (uint8_t)input->hysteresis;
-            if (hyst > 10) hyst = 10;
-            uint8_t ramp = (uint8_t)input->rampRate;
-            if (ramp < 1) ramp = 1;
-            if (ramp > 100) ramp = 100;
+            const uint8_t hyst = input->hysteresis > 10 ? 10 : (uint8_t)input->hysteresis;
+            const uint8_t ramp = input->rampRate < 1 ? 1 : input->rampRate > 100 ? 100 : (uint8_t)input->rampRate;
 
             IOLockLock(provider->superIOLock);
             provider->fanCurves[idx].sourceSensor = (uint8_t)input->sourceSensor;

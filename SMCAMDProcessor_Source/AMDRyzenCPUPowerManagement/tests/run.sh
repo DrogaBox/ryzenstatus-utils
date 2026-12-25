@@ -117,6 +117,11 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     -I"$OUT" fan_mapping_test.cpp -o "$OUT/fan_mapping_test"
 "$OUT/fan_mapping_test"
 
+cut_out ../AMDRyzenCPUPMUserClient.cpp "        case 98: {" "        // Map physical fan to curve" > "$OUT/selector_range.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" selector_range_test.cpp -o "$OUT/selector_range_test"
+"$OUT/selector_range_test"
+
 # IOLog has no floating point: a "%.1f" loses its number.
 if grep -rnE '"[^"]*%[-+ #0-9.]*l?[aefgAEFG]' ../.. --include='*.cpp' --include='*.hpp' --include='*.c' \
     --exclude-dir=tests --exclude-dir=Tools; then
