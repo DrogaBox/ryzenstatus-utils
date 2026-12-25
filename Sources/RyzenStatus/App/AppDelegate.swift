@@ -203,6 +203,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // Puts the Space arrangement back when a previous run held it and
         // the feature has since been uninstalled.
         SpacesOrderHold.recoverIfNeeded()
+        // Undoes a hidden macOS option that restarted the Dock or the Finder
+        // when a previous run closed before anyone said to keep it.
+        HiddenSettingsService.recoverAtLaunch()
         // Before the monitor starts, so its first ticks already know whether
         // GPUSensors.kext is there. Without the kext this is one IOKit
         // registration and nothing after it.
@@ -355,6 +358,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
         InputSourceBorrow.restoreAll()
+        // A hidden macOS option nobody said to keep goes back.
+        HiddenSettingsService.finishBeforeTermination()
         // Plugin settings changed in the last two seconds are still waiting.
         MixerEffects.shared.saveAll()
         // Takes the island down without replaying a capture it was holding:

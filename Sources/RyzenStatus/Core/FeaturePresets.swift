@@ -131,6 +131,9 @@ extension AppFeature {
         // Works only while a dropped file is transcribed; nothing at rest.
         case .fileTranscription:
             return .idle
+        // Reads when its page opens and writes on a click.
+        case .hiddenSettings:
+            return .idle
         // The tap only watches Command-Q and Command-W.
         case .quitWindowProtection:
             return .keyboard

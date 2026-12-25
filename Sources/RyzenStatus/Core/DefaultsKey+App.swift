@@ -461,6 +461,7 @@ extension DefaultsKey {
     static let spacesOrderEnabled = "spacesOrderEnabled" // keeps macOS from rearranging Spaces by recent use (Dock mru-spaces)
     static let spacesOrderRestore = "spacesOrderRestore" // local recovery; never backed up: "absent" or "on", the mru-spaces state to put back, or "off" when there was nothing to put back
     static let spacesOrderRestartPending = "spacesOrderRestartPending" // local recovery; never backed up: "<Dock pid> <fixed|rearranging> <absent|on|off>…"
+    static let hiddenSettingsJournal = "hiddenSettingsJournal" // local recovery; never backed up: how each hidden macOS option was before it was changed, and the change still waiting to be kept
     static let panelControlFocusFollowsMouse = "panelControlFocusFollowsMouse"
     static let panelControlLinearScroll = "panelControlLinearScroll"
     static let panelControlMouseAcceleration = "panelControlMouseAcceleration"

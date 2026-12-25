@@ -7269,7 +7269,7 @@ struct MetricsTests {
 
         // MARK: Features hub catalog
 
-        expect(AppFeature.allCases.count == 87, "feature catalog has 87 features")
+        expect(AppFeature.allCases.count == 88, "feature catalog has 88 features")
         expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         expect(AppFeature.allCases.map(\.rawValue) == [
@@ -7288,7 +7288,7 @@ struct MetricsTests {
             "quickLauncher", "quickToggles", "quitApps", "colorPicker", "screenOCR", "cleaningMode", "mediaTools",
             "cleaner", "uninstaller", "homebrew", "appUpdates", "whatsAppDownloads", "screenshot", "screenRecorder", "cameraPreview", "radialMenu",
             "scratchpad", "killProcess", "commandBar",
-            "wallpaper", "portManager", "worldClock", "fileTranscription",
+            "wallpaper", "portManager", "worldClock", "fileTranscription", "hiddenSettings",
             "notch", "notchCalendar", "notchNotifications", "notchGestures", "notchTimer", "notchAccessories", "notchLyrics",
             "notchLiveEqualizer", "notchQueue", "notchDownloads", "notchAgents", "notchWatch", "notchMascot",
             "monitorCPU", "monitorGPU", "monitorMemory", "monitorNetwork", "monitorDisk", "monitorPower",
@@ -14901,6 +14901,7 @@ struct MetricsTests {
                 ("SmoothScrollGlideTests", SmoothScrollGlideTests.run),
                 ("SingleInstanceTests", SingleInstanceTests.run),
                 ("SpacesOrderTests", SpacesOrderTests.run),
+                ("HiddenSettingsTests", HiddenSettingsTests.run),
                 ("DiagnosticCommandTests", DiagnosticCommandTests.run),
                 ("IdleCostTests", IdleCostTests.run),
                 ("PanelReopenTests", PanelReopenTests.run),

@@ -268,6 +268,8 @@ final class FeatureRuntime: ObservableObject {
         .wallpaper: { WallpaperService.shared.syncWithPreferences() },
         // Restores the list at launch; uninstalling stops the running job.
         .fileTranscription: { FileTranscriptionQueue.shared.syncWithPreferences() },
+        // Uninstalling puts everything back; a launch touches nothing.
+        .hiddenSettings: { HiddenSettingsService.syncWithAvailability() },
         .clipboardHistory: {
             ClipboardHistoryService.shared.syncWithPreferences()
             ClipboardAutoClearService.shared.syncWithPreferences()

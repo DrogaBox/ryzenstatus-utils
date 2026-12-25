@@ -733,6 +733,11 @@ enum SettingsDirectory {
                                       keywords: ["transcribe", "transcription", "speech to text", "subtitles",
                                                  "srt", "Parakeet",
                                                  FeatureStrings.fileTranscription(language).barTranscribe]),
+                SettingsDirectoryItem(page: .hiddenSettings,
+                                      title: FeatureStrings.hiddenSettings(language).title,
+                                      icon: "gearshape.2",
+                                      keywords: HiddenSetting.allCases.map(FeatureStrings.hiddenSettings(language).name(of:))
+                                        + ["defaults write", "Dock", "Finder"]),
             ]),
             (categories.app, [
                 SettingsDirectoryItem(page: .shortcuts, title: s.shortcutsPageTitle, icon: "command"),

@@ -17,6 +17,7 @@ enum SettingsPage: Hashable, CaseIterable {
     case portManager
     case quitProtection
     case fileTranscription
+    case hiddenSettings
 }
 
 /// Stable, non-localized identities for destinations inside shared Settings
@@ -283,6 +284,7 @@ extension AppFeature {
         case .killProcess: return FeatureSettingsDestination(.killProcess)
         case .portManager: return FeatureSettingsDestination(.portManager)
         case .fileTranscription: return FeatureSettingsDestination(.fileTranscription)
+        case .hiddenSettings: return FeatureSettingsDestination(.hiddenSettings)
         case .homebrew: return FeatureSettingsDestination(.homebrew)
         case .appUpdates: return FeatureSettingsDestination(.appUpdates)
         case .whatsAppDownloads: return FeatureSettingsDestination(.whatsAppDownloads)
@@ -363,6 +365,7 @@ enum FeatureVisibilitySupport {
         case .killProcess: return [.killProcess]
         case .portManager: return [.portManager]
         case .fileTranscription: return [.fileTranscription]
+        case .hiddenSettings: return [.hiddenSettings]
         case .quitProtection: return [.quitWindowProtection]
         case .commandBar: return [.commandBar]
         case .notch: return [.notch]
@@ -431,6 +434,7 @@ extension AppFeature {
         case .killProcess: return .killProcess
         case .portManager: return .portManager
         case .fileTranscription: return .fileTranscription
+        case .hiddenSettings: return .hiddenSettings
         case .commandBar: return .commandBar
         case .screenshot, .screenRecorder: return .screenshot
         case .radialMenu: return .radialMenu
