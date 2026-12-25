@@ -1228,7 +1228,11 @@ static void powerChecks(Driver& apple, const std::string& name) {
     jobs(w, 1, 13);
     w.stop(1);
     wr<uint32_t>(w.card.shared, kSharedRead, 5 * kFrameBytes / 4);
-    w.openEncoder();
+    w.start(3);
+    CHECK(w.card.reg[kDecodeRptr] == 0 && w.card.reg[kDecodeWptr] == 0 &&
+              rd<uint64_t>(w.card.shared, kSharedRead) == 0,
+          "is emptied, with the ring, before anything runs");
+    w.start(4);
     jobs(w, 4, 3);
     CHECK(
         gTally.uneven == 1 && w.card.faults == 0 && w.allDone() && w.cleanRun(),
@@ -1274,6 +1278,7 @@ static void powerChecks(Driver& apple, const std::string& name) {
     w.closeEncoder();
     int waited = w.card.waitedMs, cuts = w.card.powerCuts;
     bool left = w.up();
+    CHECK((w.engine[0] & kEngineForced) == 0, "is not left as forced");
     w.openEncoder();
     jobs(w, 4, 2);
     if (with)
@@ -1284,6 +1289,33 @@ static void powerChecks(Driver& apple, const std::string& name) {
     else
       CHECK(left && waited == 5000 && !w.allDone(),
             "stays on, and the next job is lost");
+    withoutHooks();
+  }
+  // ---- it rests with something left in the decode ring ----
+  {
+    about = name + ", an engine that rests with its decode ring uneven";
+    Driver d = withHooks(apple);
+    World w(d);
+    w.start(1);
+    w.card.reg[kDecodeWptr] = kFrameBytes / 4;
+    Seen s;
+    turnOff(gPower, w.ctx, s);
+    CHECK(s.forced && w.card.waitedMs == static_cast<int>(kRestMs),
+          "is turned off after a second");
+    withoutHooks();
+  }
+  // ---- it does not load ----
+  {
+    about = name + ", an engine that does not load";
+    Driver d = withHooks(apple);
+    World w(d);
+    w.card.dead = true;
+    CHECK(w.start(3) != 0 && gTally.refused == 1 && !w.up() &&
+              w.started() == 0 && !w.running(3),
+          "is refused with nothing left started");
+    CHECK(w.card.waitedMs == 0, "and is not asked for the pause");
+    w.card.dead = false;
+    CHECK(w.openEncoder(), "and later it can be opened");
     withoutHooks();
   }
   // ---- it does not give the pause ----
@@ -1353,6 +1385,8 @@ static void powerChecks(Driver& apple, const std::string& name) {
     CHECK(w.start(3) != 0 && !w.running(3) && w.running(1) && w.up() &&
               w.started() == 1 && w.card.powerCuts == cuts,
           "is refused when the engine does not listen, and the player goes on");
+    CHECK((w.card.reg[kPause] & (kPauseAsked | kPauseGiven)) == 0,
+          "without a pause that nobody would take back");
     jobs(w, 1, 5);
     CHECK(w.openEncoder(), "and opens when it does");
     for (int i = 0; i < 20; i++) {
