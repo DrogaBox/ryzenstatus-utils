@@ -101,12 +101,12 @@ kext_source_fingerprint() {
         | xargs -0 shasum -a 256 | shasum -a 256 | awk '{print $1}'
 }
 KEXT_PAIR_SOURCES=(SMCAMDProcessor_Source/AMDRyzenCPUPowerManagement SMCAMDProcessor_Source/SMCAMDProcessor SMCAMDProcessor_Source/Config)
-KEXT_PAIR_SOURCE_SHA="2e86aa6c0467a4c0fb6d785f46398dae2eae89acd8f4331756afb56ee45d1839"
+KEXT_PAIR_SOURCE_SHA="fb434fbf8216370fd7dcf17e18f37181c9d9295e84d4521eaa5c223df1259a2b"
 KEXT_CCD_SOURCES=(SMCAMDProcessor_Source/AMDCCDScheduler/AMDCCDScheduler.cpp SMCAMDProcessor_Source/AMDCCDScheduler/Info.plist SMCAMDProcessor_Source/AMDCCDScheduler/build.sh)
 KEXT_CCD_SOURCE_SHA="e4f5de2c32eb62a2a01c6ccdb41837ed5dd7dae4dea6ceea7da1f85331fde987"
-KEXT_PIN_DRIVER_MACHO="43c3c571d6248a02a9e61108a87dd816fd3b5113224d343b4098383f82d5e5df"
+KEXT_PIN_DRIVER_MACHO="87e85d7a537945da2b347ed341beedcdedb9b47f1d94bc3363d185b6439d2e19"
 KEXT_PIN_DRIVER_PLIST="a76c01e5c813b886d0b9d70ce91aff5c4193ed2642d9b25c0b457acc706181ae"
-KEXT_PIN_PLUGIN_MACHO="2312a09f9a6dce18f655ba14559571deb6c598ed9a25edf6cf5b2f281f03e1b7"
+KEXT_PIN_PLUGIN_MACHO="43a0e44811aa0495a3ff7cf6917087dd471d696447c472b028691f5c2b3ed269"
 KEXT_PIN_PLUGIN_PLIST="2fad5ac33656dcfa9cf028ac17c5d686d291975be5f5fc6ed0227d45da28a8d8"
 if [[ ! -d "$KEXT_DRIVER" || ! -d "$KEXT_PLUGIN" ]] && [[ -f "ReleaseAssets/AMDRyzenCPUPowerManagement-Kexts.zip" ]]; then
     # Structural pre-check: assert the archive's top level is exactly the two
