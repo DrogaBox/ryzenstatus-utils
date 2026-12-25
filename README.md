@@ -61,7 +61,7 @@ RyzenStatus has no Dock icon: look for it in the menu bar. Once installed, it up
 
 The disk image's **Kexts** folder holds the pair for this release. Copy both into `EFI/OC/Kexts`, add them to `config.plist` under `Kernel › Add` after Lilu and VirtualSMC (`AMDRyzenCPUPowerManagement.kext` first, then `SMCAMDProcessor.kext`), and restart.
 
-- Always install the two kexts together, from the same release as the app. Since 3.42.0 a mixed pair reads wrong values.
+- Always install the two kexts together, from the same release as the app. Since 3.50.0, with only one of them replaced, `SMCAMDProcessor.kext` stays off until both are the same version; older ones read wrong values.
 - Each changelog entry names the kext version in its title, for example "kexts 3.42.0 (No kext changes)", so you can tell when your EFI needs an update.
 - They replace the original SMCAMDProcessor project's kexts (same bundle identifiers): take any older copy out of your EFI.
 - Keep a copy of the EFI that boots today. [Installing and updating the AMD kexts](docs/KEXTS.md) has the `config.plist` entries, the check after the restart, and the way back if the Mac does not boot.
@@ -263,7 +263,7 @@ By default, any local process may read telemetry from the kext, while hardware *
 - **`-amdpdbg`**: verbose driver logging, for troubleshooting.
 - **`-ccdoff`**, **`ccdmode=0`**: keep `AMDCCDScheduler.kext` from loading, or load it switched off.
 - **`ccdrank=1`**, **`ccdrest=1000`**: switch on its two optional rules from the start (0.4.0, both off by default).
-- **`-vcnhevc10`**, **`vcnfloor=N`**, **`vcnjpegpool=<MiB>`**: GPU options for 10-bit HEVC, the video clock floor on cards outside Navi 21 and Navi 23, and the JPEG decoder's buffer pool (8 to 128 MiB, default 128). See [GPU/README.md](GPU/README.md).
+- **`-vcnhevc10`**, **`vcnfloor=N`**, **`vcnjpegpool=<MiB>`**: GPU options for 10-bit HEVC, the video clock floor on cards outside Navi 21 and Navi 23, and the JPEG decoder's buffer pool (8 to 128 MiB, default 48). See [GPU/README.md](GPU/README.md).
 
 ## Build it yourself
 

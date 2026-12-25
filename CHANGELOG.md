@@ -1,12 +1,12 @@
 # Changelog
 
-## [1.98.0] — 2026-12-24 — kexts 3.49.0
+## [1.98.0] — 2026-12-25 — kexts 3.50.0
 
 Monitors and TVs connected by HDMI or DisplayPort now have a volume. With the volume mixer on, the slider and the volume keys work on them, and nothing runs in the background while they are at full volume.
 
 On a Mac with a Radeon you can change the brightness and contrast of the monitor itself instead of darkening the picture. It is off until you turn on "Adjust the monitor itself" in Settings › Displays, and a monitor that doesn't answer works as before. Under each display, that page now says whether its slider moves the light or only darkens the picture.
 
-Screen recordings can use HEVC on Radeon cards, which makes smaller files. It is off until you turn on Record in HEVC in the recorder's options, and H.264 is still used for the sizes the card doesn't handle well.
+Screen recordings can use HEVC on Radeon cards, which makes smaller files. It is off until you turn on Record in HEVC in the recorder's options, and H.264 is still used for the sizes the card doesn't handle well. Recording in HEVC on a Radeon now needs the new Encoding fix from the GPU package, and if the card's video encoder has failed since the Mac started, videos are made with the processor instead.
 
 GPU control can now keep a power limit and an undervolt, a fan curve or a clock change at the same time. With the new GPUSensors, the undervolt never gets more power than the limit you chose with it, also around a sleep.
 
@@ -14,13 +14,21 @@ Hardware Validation tells you how the Mac's last session ended: a normal restart
 
 On the ASUS ROG Crosshair VII Hero, Settings › Sensors shows the pump of the water cooler, the VRM, the chipset and the current of the processor. You can keep the pump, the VRM and the chipset in the menu bar.
 
-The island says the processor is at its PPT limit only when it really is. Before, it said so as soon as the power passed the mark you set in Alerts.
+The island no longer warns about the processor's power. It still speaks up when the processor is too hot or a fan stops.
 
 Cleaning the logs used to throw away the folder where macOS keeps crash reports, and after that no new report was saved. Now only the reports inside go. If an earlier version took that folder, the app puts it back when it opens. The cleaner and the uninstaller also leave the other folders that belong to macOS where they are.
 
 Tosh, the capybara, is now the face of the app: its icon, the menu bar, the welcome window and the installer.
 
-This version comes with new kexts, so the ones on your EFI need an update too: 3.49.0 for the AMD processor kexts and 0.10.1 for GPUSensors. The two processor kexts go together, so replace both. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
+This version comes with new kexts, so the ones on your EFI need an update too: 3.50.0 for the AMD processor kexts and 0.10.2 for GPUSensors. If you use the video parts of the GPU package, those are new too: 1.5.8 for the Encoding fix, 1.0.4 for the JPEG decoder and 1.1.5 for the decoder loader. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
+
+The two processor kexts go together, so replace both. If only one of them is new, SMCAMDProcessor now stays off instead of reading wrong values. The app keeps working, but iStat Menus and other apps like it lose the processor's temperature and power until both are the same version.
+
+If you have a fan curve that follows the temperature of the graphics card and the app hangs, the fans no longer stay at the last temperature it sent. After 15 seconds the curve uses the processor's temperature. The fans also go back to the BIOS when the Mac sleeps or shuts down right after waking, where they could be left at a fixed speed. And if you set a fixed clock and the processor gets too hot, all its cores slow down now, not only some of them.
+
+If the video engine of a Radeon hangs, the new Encoding fix starts it again, so the desktop no longer freezes with it. If it keeps hanging, video on the card stays off until you restart and the rest goes on. It is also made to avoid what hung mine in December. I tried this with Apple's driver code on a simulated card and never on a real hang, so if yours hangs, please tell me what happened.
+
+The Encoding fix can also let the card decode HEVC videos wider than 4096, like 5K, 6K and 8K, which macOS leaves to the processor. It is off unless you turn it on from the command line, and I only ran it on an RX 6800 XT. The Encoding fix and the JPEG decoder also keep working after a macOS update that leaves the parts of Apple's driver they use as they were, and the JPEG decoder takes 48 MB of memory instead of 128.
 
 The rest is a long list of small fixes.
 
