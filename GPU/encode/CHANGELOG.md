@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.8: the video engine is not handed over half way
+
+The hang of 2026-12-23 started before the job that hung. An encoder closed, the video engine did not turn off, and Apple's driver waited five seconds, gave up and left it marked as ready. The next encoder got it like that, waited five more seconds, and its work went to an engine that was not listening.
+
+The kext now turns off an engine that does not rest in a second, so the next program gets it freshly loaded, and a program only gets the engine when the engine said yes. If it does not after being loaded twice, the program is told that there is no hardware encoder and can use the processor. The kext also empties what a player left in the decode queue when an encoder is open, and puts a new encoder at the start of its queue beside a player that stays open. Older cards with another video engine are left to Apple's driver.
+
+`-vcnpoweroff` turns off only this, and `doctor.sh` shows what it did. It has run with Apple's own driver functions on a made-up card, never on a real one.
+
 ## 1.5.7: a hung video engine no longer takes the desktop with it
 
 When a video job hangs, Apple's driver resets the queue and sends the job again marked as empty. Its video channels throw an empty job away without saying that it is done, and nobody starts the queue again, so the same job hangs every seven seconds while the desktop waits, until macOS restarts the Mac. The kext now finishes the empty job, cuts the power of the engine, starts it again and lets the other programs go on.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Encoding fix 1.5.8
+
+The encoding fix's kext keeps the video engine of a Radeon from being handed to a program when it is not listening, which is how the hang of 2026-12-23 began. An engine that does not turn off when its last program closes is turned off anyway and loaded again for the next one, and a program that cannot have it is told so. `-vcnpoweroff` in boot-args leaves this part to Apple's driver. It has not run on a card yet; `encode/CHANGELOG.md` has the details.
+
 ## Encoding fix 1.5.7, VCNJpeg 1.0.4 and loader 1.1.5
 
 A video job that hangs the card no longer takes the desktop with it. On an RX 6800 XT, on 2026-12-23, one encoder job hung and Apple's driver sent it again 51 times in six minutes, until macOS restarted the Mac. The driver marks the job as empty before sending it again, and its video part throws an empty job away without saying that it is done. The encoding fix's kext now says so, starts the video engine again with the other programs' work, and if the engine keeps hanging or does not come back it switches video off until the next restart, while the rest of the card goes on. It is on by default and `-vcnrecoveroff` turns it off. It was checked with Apple's own driver functions on a made-up card, with that same hang, and never on a real one. If your video engine hangs, `encode/doctor.sh` tells what happened, and I would like to see it.

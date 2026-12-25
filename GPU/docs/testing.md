@@ -72,8 +72,8 @@ them, when, on which card and macOS build, and add the result to `docs/status.md
   FFmpeg within 2; `ioreg -rd1 -c IOResources | grep VCNJpeg` must show `Powered` = Yes
   while it decodes and No two seconds later, and `Jobs` going up.
 - Turning the video engine on and off: `encode/build/obj/power_gpu_test --gpu STEP [ROUNDS]`,
-  the steps in the order its head gives, one round before many. It stops by itself at the
-  first thing that is not right.
+  the steps in the order its head gives, one round before many. At the first call that takes a
+  second, or the first thing the kext counts, it opens and sends nothing else and stops.
 - Encoding: `test.sh` (two short encodes with reference numbers, three with `--wide`) and
   `doctor.sh`, run from the built package folder `encode/dist/VCNEncodeFix-<version>`
   (the copies in `encode/scripts` look for `bin/vtenc` next to themselves). Close any video
