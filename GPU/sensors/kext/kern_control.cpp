@@ -1477,12 +1477,19 @@ gpuctl::TryResult limitAgain(uint32_t watts) {
   return r;
 }
 
-// The same for whatever is held, the start-up one included.
+// The answer to a higher limit from somebody else: whatever is held, the
+// start-up one included, once more. Not if a later one of theirs is not above
+// it. That one is on the card, it may be macOS cooling it, and there is nothing
+// left to answer.
 gpuctl::TryResult heldAgain() {
   IOLockLock(gStateLock);
   uint32_t watts = gHeld.top(bootW());
+  uint64_t last = __atomic_load_n(&gOthersLimit, __ATOMIC_SEQ_CST);
+  bool lowered =
+      last != 0 && last != gOthersSeen && static_cast<uint32_t>(last) <= watts;
+  if (lowered) gHeld.unsureW = 0;
   IOLockUnlock(gStateLock);
-  return limitAgain(watts);
+  return lowered ? gpuctl::TryResult::Confirmed : limitAgain(watts);
 }
 
 // Somebody else put a limit above the one held with the OD8 state on the card

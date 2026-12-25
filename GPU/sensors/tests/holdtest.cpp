@@ -1150,6 +1150,29 @@ void driversLimit() {
             check(card.limitW == low, "the lower limit is there again");
             check(notBack() == (kPartPower | kPartOd8), "and both are left");
           });
+    // The driver thinks again before the kext got its answer through: a limit
+    // that is not above the held one is macOS cooling the card, and it stays.
+    for (uint32_t then : {low - 50, low})
+      add("the driver sends a higher limit, and " + watts(then) +
+              " while the card is busy" + on,
+          [=] {
+            begin();
+            Client c;
+            holdBoth(c);
+            card.fault = failing(kEscapeIsGPUAccessible, Fault::Busy, 3);
+            size_t from = card.calls.size();
+            card.driverSends(stock);
+            wait(30, &c);
+            card.driverSends(then);
+            wait(3000, &c);
+            check(writes(from).empty(), "nothing is sent over it");
+            check(card.limitW == then, "the card has the driver's last one");
+            check(c.status().flag(kFlagMine) && !c.status().flag(kFlagOff),
+                  "all is held as before");
+            card.driverSends(high);
+            wait(100, &c);
+            check(holdsBoth(c, low), "a higher one is answered as always");
+          });
     // The put-back itself meets a card that is busy for a while, for good, or
     // that does not take it.
     for (uint32_t times : {1u, 5u, 24u, 28u})
