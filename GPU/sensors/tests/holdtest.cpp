@@ -663,6 +663,16 @@ void order() {
 Fault od8Fails(const Card::Call& c) {
   return c.escape == kEscapeOd8Set ? Fault::Refused : Fault::None;
 }
+// The next `times` calls of `escape` fail.
+std::function<Fault(const Card::Call&)> failing(uint32_t escape, Fault f,
+                                                uint32_t times) {
+  auto left = std::make_shared<uint32_t>(times);
+  return [=](const Card::Call& c) {
+    if (c.escape != escape || *left == 0) return Fault::None;
+    --*left;
+    return f;
+  };
+}
 std::string watts(uint32_t w) { return std::to_string(w) + " W"; }
 void neverAbove() {
   for (const CardModel* model : {&kOwnersCard, &kOtherCard}) {
@@ -837,6 +847,39 @@ void neverAbove() {
             check(longestAbove() <= kUploadMs,
                   "right after each call: " + std::to_string(longestAbove()) +
                       " ms");
+          });
+    // The lower limit is lost and its first call finds the card busy. OD8 is
+    // tried all the same; its call fails, so the limit is still what matters
+    // and gets another try right then, not half a second later.
+    for (uint32_t busy : {kEscapeIsGPUAccessible, kEscapeSetPackagePowerLimit})
+      add("the lower limit is lost, busy once, and OD8 does not go back (" +
+              std::string(busy == kEscapeIsGPUAccessible ? "the GPU check"
+                                                         : "the limit") +
+              ")" + on,
+          [=] {
+            begin();
+            card.od8KeptInRestart = true;
+            Client c;
+            holdBoth(c);
+            size_t from = card.calls.size();
+            auto once = failing(busy, Fault::Busy, 1);
+            card.fault = [once](const Card::Call& k) {
+              return od8Fails(k) != Fault::None ? Fault::Refused : once(k);
+            };
+            card.restartDriver(true);
+            wait(10000);
+            uint64_t failed = 0, again = 0;
+            for (auto& w : writes(from)) {
+              if (!isLimit(w) && failed == 0) failed = w.atMs;
+              if (isLimit(w) && w.fault == Fault::None && failed != 0 &&
+                  again == 0)
+                again = w.atMs;
+            }
+            check(failed != 0 && again != 0 && again - failed < 50,
+                  "the limit goes out right after the OD8 call: " +
+                      std::to_string(again - failed) + " ms");
+            check(card.limitW == model->lowW && !card.od8Stock(),
+                  "the lower limit is there again");
           });
     // Asked for by the program: allowed, and the way back then knows it.
     add("the program itself asks for the start-up limit under an OD8 state" +
@@ -1048,16 +1091,6 @@ void anyMoment(const std::string& name, const std::string& words) {
           });
 }
 
-// The next `times` calls of `escape` fail.
-std::function<Fault(const Card::Call&)> failing(uint32_t escape, Fault f,
-                                                uint32_t times) {
-  auto left = std::make_shared<uint32_t>(times);
-  return [=](const Card::Call& c) {
-    if (c.escape != escape || *left == 0) return Fault::None;
-    --*left;
-    return f;
-  };
-}
 void faults() {
   const Fault kinds[] = {Fault::Busy,    Fault::NoData, Fault::Refused,
                          Fault::Ignored, Fault::Wrong,  Fault::Hang};
