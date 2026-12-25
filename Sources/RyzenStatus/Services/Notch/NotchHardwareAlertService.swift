@@ -13,20 +13,16 @@ enum NotchHardwareAlertSupport {
         return value < release ? 0 : streak
     }
 
-    /// The island's hot-CPU and high-power marks are the ones set in Monitor > Alerts (the CPU
-    /// temperature and CPU power limits), so one number means "too hot" everywhere in the
-    /// app, whether or not the Monitor notification itself is on. The alert clears 7 °C or
-    /// 10 W below its mark.
+    /// The island's hot-CPU mark is the one set in Monitor > Alerts, so one number means "too
+    /// hot" everywhere in the app, whether or not the Monitor notification itself is on. The
+    /// alert clears 7 °C below it.
+    ///
+    /// Power has no notice here: a processor at its power limit with a good temperature is
+    /// doing its work, and the app itself lets people raise that limit or go past it.
     static func thermalMarks(_ defaults: UserDefaults) -> (trigger: Double, release: Double) {
         let limit = Defaults.sanitizedPercent(defaults.integer(forKey: DefaultsKey.monitorAlertCPUTemperatureThreshold),
                                               fallback: 90, range: 70...105)
         return (Double(limit), Double(limit) - 7)
-    }
-
-    static func powerMarks(_ defaults: UserDefaults) -> (trigger: Double, release: Double) {
-        let limit = Defaults.sanitizedMonitorAlertCPUPowerThreshold(
-            defaults.integer(forKey: DefaultsKey.monitorAlertCPUPowerThreshold))
-        return (Double(limit), Double(limit) - 10)
     }
 
     static func cooledDown(_ last: Date?, now: Date, cooldown: TimeInterval) -> Bool {
@@ -39,10 +35,9 @@ enum NotchHardwareAlertSupport {
     /// job later in the day speaks again.
     static let quietAfter: TimeInterval = 180
 
-    /// What was already said in the current stretch: a temperature, or a
-    /// `PowerLevel`. Nil once it is over.
-    struct Stretch<Level: Equatable>: Equatable {
-        var spoken: Level?
+    struct Stretch: Equatable {
+        /// The temperature last told in this stretch. Nil once it is over.
+        var spoken: Double?
         var calmSince: Date?
 
         /// The stretch after one reading, over once calm has lasted `quietAfter`.
@@ -58,7 +53,7 @@ enum NotchHardwareAlertSupport {
 
     struct HeatTrack: Equatable {
         var streak = 0
-        var stretch = Stretch<Double>()
+        var stretch = Stretch()
         /// Three hot readings in a row that were not told yet.
         var due: Bool { streak >= 3 }
 
@@ -79,59 +74,6 @@ enum NotchHardwareAlertSupport {
         } else {
             next.streak = nextStreak(track.streak, value: temperature, trigger: marks.trigger, release: marks.release)
         }
-        return next
-    }
-
-    enum PowerLevel: Equatable {
-        /// At the person's own mark, below the PPT limit or with it unknown.
-        case high
-        /// At the person's own mark and at the processor's PPT limit too.
-        case atLimit
-    }
-
-    /// From this share of the PPT limit up, the power is at the limit.
-    static let limitShare: Double = 0.97
-
-    /// A power and the PPT limit it is compared with.
-    struct LimitReading: Equatable {
-        let watts: Double
-        let limit: Double
-        var isAtLimit: Bool { watts >= limit * limitShare }
-    }
-
-    /// The table's own PPT value against its limit, both from one reading.
-    /// Without the value the socket power takes its place, and without a limit
-    /// in the table the last one known does. Nil while no limit was ever read.
-    static func limitReading(value: Double?, limit: Double?, socket: Double, lastLimit: Double?) -> LimitReading? {
-        func valid(_ watts: Double?) -> Double? { watts.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } }
-        if let limit = valid(limit) { return LimitReading(watts: valid(value) ?? socket, limit: limit) }
-        return lastLimit.map { LimitReading(watts: socket, limit: $0) }
-    }
-
-    struct PowerTrack: Equatable {
-        var markStreak = 0
-        var limitStreak = 0
-        var stretch = Stretch<PowerLevel>()
-
-        /// What to say now, if anything. "High" waits while readings at the
-        /// limit are being counted, so a quick rise speaks once, and the limit
-        /// speaks once more after "high", never the other way round.
-        var due: PowerLevel? {
-            if limitStreak >= 3 { return stretch.spoken == .atLimit ? nil : .atLimit }
-            return markStreak >= 3 && limitStreak == 0 && stretch.spoken == nil ? .high : nil
-        }
-
-        mutating func spoke(_ level: PowerLevel) { stretch = Stretch(spoken: level) }
-    }
-
-    /// The mark decides when to speak, on the socket power; the limit only
-    /// decides what to call it, so below the mark nothing is ever said.
-    static func track(_ track: PowerTrack, power: Double, marks: (trigger: Double, release: Double),
-                      reading: LimitReading?, now: Date) -> PowerTrack {
-        var next = track
-        next.markStreak = nextStreak(track.markStreak, value: power, trigger: marks.trigger, release: marks.release)
-        next.limitStreak = power >= marks.trigger && reading?.isAtLimit == true ? track.limitStreak + 1 : 0
-        next.stretch = track.stretch.after(calm: power < marks.release, now: now)
         return next
     }
 
@@ -173,23 +115,33 @@ enum NotchHardwareAlertSupport {
     }
 }
 
-/// Thermal, PPT power and fan stall alerts through the Dynamic Island.
+/// Heat and fan stall alerts through the Dynamic Island.
 /// Runs only while the island can show: the island stops it on suspend.
 final class NotchHardwareAlertService {
     static let shared = NotchHardwareAlertService()
 
     private var subscription: AnyCancellable?
     private var heat = NotchHardwareAlertSupport.HeatTrack()
-    private var power = NotchHardwareAlertSupport.PowerTrack()
-    private var lastPowerLimit: Double?
     private var lastThermalAlert: Date?
-    private var lastPowerAlert: Date?
     private var lastFanAlert: Date?
     private var fanTracks: [Int: NotchHardwareAlertSupport.FanTrack] = [:]
     /// The least time between two notices of the same kind.
     private let cooldown: TimeInterval = 35
 
-    private init() {}
+    private let show: (NotchNotice) -> Bool
+    private let play: (NotchSoundCue) -> Void
+    private let liveFans: () -> LiveFans?
+
+    typealias LiveFans = (fans: [FanState], packageTemp: Double)
+
+    /// The tests hear the notices instead of the island and the speakers.
+    init(show: @escaping (NotchNotice) -> Bool = { NotchService.shared.show($0) },
+         play: @escaping (NotchSoundCue) -> Void = { NotchSoundCueService.shared.play($0) },
+         liveFans: @escaping () -> LiveFans? = NotchHardwareAlertService.controllerFans) {
+        self.show = show
+        self.play = play
+        self.liveFans = liveFans
+    }
 
     func start() {
         guard subscription == nil else { return }
@@ -206,17 +158,13 @@ final class NotchHardwareAlertService {
         // What was said stays said: unlocking the screen does not repeat it.
         heat.streak = 0
         heat.stretch.calmSince = nil
-        power.markStreak = 0
-        power.limitStreak = 0
-        power.stretch.calmSince = nil
         fanTracks = [:]
     }
 
     /// Each alert stamps its cooldown and plays its sound only once the
     /// island has taken it: a refused alert stays silent and can fire again.
-    private func evaluate(_ snapshot: SystemSnapshot) {
+    func evaluate(_ snapshot: SystemSnapshot, now: Date = Date()) {
         guard UserDefaults.standard.bool(forKey: DefaultsKey.notchHardwareAlertsEnabled) else { return }
-        let now = Date()
         let text = FeatureStrings.notchIslandExtras(L10n.shared.language)
 
         if let temp = snapshot.cpuTemperature {
@@ -226,37 +174,12 @@ final class NotchHardwareAlertService {
                 ?? .celsius
             if heat.due,
                NotchHardwareAlertSupport.cooledDown(lastThermalAlert, now: now, cooldown: cooldown),
-               NotchService.shared.show(NotchNotice(event: .hardwareAlert, title: text.thermalAlert,
-                                                    detail: MetricFormat.temperature(temp, unit: unit),
-                                                    symbol: "flame.fill", mascot: .surprised)) {
+               show(NotchNotice(event: .hardwareAlert, title: text.thermalAlert,
+                                detail: MetricFormat.temperature(temp, unit: unit),
+                                symbol: "flame.fill", mascot: .surprised)) {
                 lastThermalAlert = now
                 heat.spoke(temp)
-                NotchSoundCueService.shared.play(.error)
-            }
-        }
-
-        if let watts = snapshot.cpuPower {
-            // The read that brought this power decoded the table too: nothing
-            // is asked of the kext here.
-            let box = ProcessorModel.shared.pmTableBox
-            let summary = box.decoded?.summary
-            let fresh = box.ageMs().map { AMDSmuPMTable.isFresh(ageMs: $0) } ?? false
-            let reading = NotchHardwareAlertSupport.limitReading(value: fresh ? summary?.pptValueW.map { Double($0) } : nil,
-                                                                 limit: summary?.pptLimitW.map { Double($0) },
-                                                                 socket: watts, lastLimit: lastPowerLimit)
-            lastPowerLimit = reading?.limit
-            power = NotchHardwareAlertSupport.track(power, power: watts,
-                                                    marks: NotchHardwareAlertSupport.powerMarks(.standard),
-                                                    reading: reading, now: now)
-            if let level = power.due,
-               NotchHardwareAlertSupport.cooledDown(lastPowerAlert, now: now, cooldown: cooldown),
-               NotchService.shared.show(NotchNotice(event: .hardwareAlert,
-                                                    title: level == .atLimit ? text.powerLimitAlert : text.powerHighAlert,
-                                                    detail: text.powerDetail(level, watts: watts, reading: reading),
-                                                    symbol: "bolt.fill", mascot: .surprised)) {
-                lastPowerAlert = now
-                power.spoke(level)
-                NotchSoundCueService.shared.play(.context)
+                play(.error)
             }
         }
 
@@ -268,13 +191,7 @@ final class NotchHardwareAlertService {
     /// only while its poll runs (a fan view open, a manual fan): a stale list
     /// is never trusted. Hidden fans are left out.
     private func evaluateFans(snapshot: SystemSnapshot, now: Date, text: NotchIslandExtrasStrings) {
-        // The sink delivers on the main queue, where the controller lives.
-        let live: (fans: [FanState], packageTemp: Double)? = MainActor.assumeIsolated {
-            let controller = FanCurveController.shared
-            guard let packageTemp = controller.lastPackageTempC, packageTemp > 0 else { return nil }
-            return (controller.fans.filter { !$0.isHidden && $0.rpmValid }, packageTemp)
-        }
-        guard let live else { return }
+        guard let live = liveFans() else { return }
         let fans = live.fans
         for fan in fans {
             fanTracks[fan.id] = NotchHardwareAlertSupport.track(fanTracks[fan.id] ?? .init(), rpm: fan.rpm,
@@ -285,11 +202,20 @@ final class NotchHardwareAlertService {
               let fan = fans.first(where: { fanTracks[$0.id].map { NotchHardwareAlertSupport.stalls($0, now: now) } ?? false }),
               NotchHardwareAlertSupport.cooledDown(lastFanAlert, now: now, cooldown: cooldown * 1.5) else { return }
         let name = fan.customName.flatMap { $0.isEmpty ? nil : $0 } ?? fan.name
-        if NotchService.shared.show(NotchNotice(event: .hardwareAlert, title: text.fanAlert,
-                                                detail: name + " · 0 RPM",
-                                                symbol: "fanblades.slash", mascot: .confused)) {
+        if show(NotchNotice(event: .hardwareAlert, title: text.fanAlert,
+                            detail: name + " · 0 RPM",
+                            symbol: "fanblades.slash", mascot: .confused)) {
             lastFanAlert = now
-            NotchSoundCueService.shared.play(.error)
+            play(.error)
+        }
+    }
+
+    static func controllerFans() -> LiveFans? {
+        // The sink delivers on the main queue, where the controller lives.
+        MainActor.assumeIsolated {
+            let controller = FanCurveController.shared
+            guard let packageTemp = controller.lastPackageTempC, packageTemp > 0 else { return nil }
+            return (controller.fans.filter { !$0.isHidden && $0.rpmValid }, packageTemp)
         }
     }
 }
