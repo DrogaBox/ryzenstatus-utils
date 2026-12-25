@@ -71,6 +71,18 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     -I"$OUT" -I../SuperIO/tests/stub board_ec_worker_test.cpp -o "$OUT/board_ec_worker_test"
 "$OUT/board_ec_worker_test"
 
+cut_out $DRIVER.cpp "bool AMDRyzenCPUPowerManagement::matchPropertyTable(" "#pragma mark - PCI & Board Info Helpers" > "$OUT/kext_pair.inc"
+VERSION="$(sed -n 's/^MARKETING_VERSION = //p' ../../Config/Version.xcconfig)"
+plist() { plutil -extract "$2" raw -o - "../../$1/Info.plist" | sed "s/\$(MARKETING_VERSION)/$VERSION/"; }
+grep -q '<string>$(CURRENT_PROJECT_VERSION)</string>' ../../AMDRyzenCPUPowerManagement/Info.plist
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" kext_pair_test.cpp -o "$OUT/kext_pair_test"
+"$OUT/kext_pair_test" "$(sed -n 's/^CURRENT_PROJECT_VERSION = //p' ../../Config/Version.xcconfig)" \
+    "$(plist AMDRyzenCPUPowerManagement OSBundleCompatibleVersion)" \
+    "$(plist SMCAMDProcessor CFBundleShortVersionString)" \
+    "$(plist SMCAMDProcessor 'OSBundleLibraries.wtf\.spinach\.AMDRyzenCPUPowerManagement')" \
+    "$(plist SMCAMDProcessor 'IOKitPersonalities.wtf\.spinach\.SMCAMDProcessor.AMDRyzenDriverVersion')"
+
 # IOLog has no floating point: a "%.1f" loses its number.
 if grep -rnE '"[^"]*%[-+ #0-9.]*l?[aefgAEFG]' ../.. --include='*.cpp' --include='*.hpp' --include='*.c' \
     --exclude-dir=tests --exclude-dir=Tools; then

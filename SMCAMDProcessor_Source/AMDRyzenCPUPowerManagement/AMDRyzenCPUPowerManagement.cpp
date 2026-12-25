@@ -164,6 +164,23 @@ void AMDRyzenCPUPowerManagement::free(){
     IOService::free();
 }
 
+// Asked for every personality and every matching dictionary that names this
+// driver as its provider, before the kext behind it is loaded. Holds no lock.
+bool AMDRyzenCPUPowerManagement::matchPropertyTable(OSDictionary *table) {
+    if (!IOService::matchPropertyTable(table)) return false;
+    const auto text = [table](const char *key) -> const char * {
+        OSString *value = OSDynamicCast(OSString, table->getObject(key));
+        return value ? value->getCStringNoCopy() : nullptr;
+    };
+    const char *builtWith = text(KextPair::kDRIVER_VERSION_KEY);
+    if (KextPair::mayAttach(text("IOClass"), builtWith, xStringify(MODULE_VERSION))) return true;
+    if (OSCompareAndSwap(0, 1, &pluginRefused)) {
+        IOLog("AMDRyzenCPUPowerManagement: SMCAMDProcessor belongs to version %s of this driver and this is %s. "
+              "It stays off; install both kexts from the same release.\n",
+              builtWith ? builtWith : "3.49.0 or older", xStringify(MODULE_VERSION));
+    }
+    return false;
+}
 
 #pragma mark - PCI & Board Info Helpers
 

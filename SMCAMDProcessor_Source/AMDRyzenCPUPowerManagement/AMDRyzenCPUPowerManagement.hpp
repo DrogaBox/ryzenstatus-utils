@@ -34,6 +34,7 @@
 #include "SuperIO/AsusEC.hpp"
 #include "AMDGPU.hpp"
 #include "FirmwareBoard.hpp"
+#include "KextPair.hpp"
 
 #include "Headers/pmRyzenSymbolTable.h"
 
@@ -224,6 +225,10 @@ public:
 
     virtual bool init(OSDictionary *dictionary = 0) override;
     virtual void free(void) override;
+
+    // Keeps an SMCAMDProcessor of another version away (KextPair.hpp).
+    using IOService::matchPropertyTable;
+    virtual bool matchPropertyTable(OSDictionary *table) override;
 
     virtual bool start(IOService *provider) override;
     virtual void stop(IOService *provider) override;
@@ -834,6 +839,7 @@ public:
     /// Ensures kunc_alert modal is shown at most once until the user dismisses/clears it.
     /// SInt32 for OSCompareAndSwap.
     SInt32 kextAlertDisplayed = 0;
+    UInt32 pluginRefused = 0;      // said once in the log
 
     kern_return_t (*kunc_alert)(int,unsigned,const char*,const char*,const char*,
                                 const char*,const char*,const char*,const char*,const char*,unsigned*) {nullptr};
