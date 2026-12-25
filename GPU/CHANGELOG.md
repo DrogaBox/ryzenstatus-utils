@@ -10,7 +10,9 @@ An install no longer puts an older part over a newer one. It used to replace wha
 
 The driver can send a power limit of its own at any moment: macOS changes the power of the GPU, the driver starts again, another program uses the same call. If that limit was above the one held together with an undervolt, the undervolt kept running with the extra power and the kext only wrote the number down. Now it answers within a few milliseconds and sends the held limit again. If the driver insists, more than three times with less than a minute in between, the kext gives in and takes back the undervolt and the limit, and the program has to ask again. Two programs that overrule each other would never stop, and the undervolt is the part that needs the limit.
 
-A lower limit from the driver is left alone, because that can be macOS cooling the card. That also holds when the lower one arrives while the kext still waits to answer a higher one. With no fan, clock or voltage change held, nothing is done at all.
+A lower limit from the driver is left alone, because that can be macOS cooling the card. That also holds when the lower one arrives while the kext still waits to answer a higher one. The kext also remembers it: while the driver wants less than what a program holds, the driver's number is the one that goes to the card, after a new fan curve or undervolt, on a retry, when a program asks for a new limit and on the way back. Once the driver asks for more again, the held limit counts again. A sleep or a new start of the driver clears what it remembers.
+
+There is one case the kext cannot read. When the driver asks for its normal limit, that can mean "as usual" or "not the raised one any more". It takes the cooler meaning, so a raised limit does not come back by itself after that; asking for it again does it.
 
 One read of the fan and clock settings that failed used to close them until the next sleep or restart: the kext took "no data right now" for "not available on this card". Now the next request simply reads again.
 

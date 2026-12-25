@@ -2,6 +2,7 @@
 //  cardmodel.cpp - see cardmodel.hpp.
 //
 #include "cardmodel.hpp"
+#include "kern_control.hpp"
 
 using namespace gpuctl;
 
@@ -17,6 +18,7 @@ constexpr uint32_t kBusy = 0xE00002BC;
 uint64_t ppInitialize(void* self, void*) {
   card.readyAtMs = ~0ULL;
   card.object = static_cast<int*>(self);
+  card.wantsW = 0;
   card.hwmgr = &card.hwmgrs[card.object - card.objects];
   sim::sleepMs(20);
   if (card.od8KeptInRestart)
@@ -37,7 +39,7 @@ uint64_t setPowerLimit(void*, const SetLimit* r) {
   card.look("a limit sent");
   if (card.duringW != 0 && card.inCall) {
     sim::spawn("driver", [w = card.duringW] {
-      card.driversW = w;
+      card.driversW = card.wantsW = w;
       card.driverLimits++;
       sendLimit(w);
     });
@@ -53,6 +55,7 @@ uint64_t setPowerLimitEntry(void* smu, const SetLimit* r) {
 }
 uint64_t ppSleep(void*) {
   card.asleep = true;
+  card.wantsW = 0;
   card.look("a sleep");
   sim::sleepMs(5);
   return 0;
@@ -77,8 +80,17 @@ std::vector<uint8_t> bytes(const uint8_t (&b)[N]) {
 }
 }  // namespace
 
+// Nobody holds anything on a card at stock. If the driver sent the limit there
+// itself, one may still be held: the kext knows.
+void Card::forgetHeld() {
+  if (!od8Stock() || (limitW != tableW && limitW != driversW)) return;
+  GPUControl::WriteState w;
+  if (limitW == driversW && GPUControl::writeState(&w) && w.heldW != tableW)
+    return;
+  heldW = 0;
+}
 void Card::look(const char* why) {
-  if (limitW == tableW && od8Stock()) heldW = 0;  // nobody holds anything
+  forgetHeld();
   bool on = !asleep && !stopping && !od8Stock() && limitW > mayHaveW();
   bool was = !above.empty() && above.back().toMs == ~0ULL;
   if (was && !on) {
@@ -90,6 +102,14 @@ void Card::look(const char* why) {
     above.push_back({ms(), ~0ULL, limitW, mayHaveW(), why});
     sim::log("the card: %u W with an OD8 state held at %u W: %s", limitW,
              mayHaveW(), why);
+  }
+  on = !asleep && !stopping && wantsW < tableW && wantsW != 0 && limitW > wantsW;
+  was = !hotter.empty() && hotter.back().toMs == ~0ULL;
+  if (was && !on) hotter.back().toMs = ms();
+  if (on && !was) {
+    hotter.push_back({ms(), ~0ULL, limitW, wantsW, why});
+    sim::log("the card: %u W and the driver wants %u W: %s", limitW, wantsW,
+             why);
   }
 }
 
@@ -151,6 +171,7 @@ uint32_t Card::cwdde(void* self, const void* in, uint32_t inSize, void* out,
   EscapeHeader h;
   memcpy(&h, in, sizeof(h));
   uint32_t escape = h.code & 0xffff;
+  forgetHeld();
   if (self != object) breaks("a call on an object that is gone");
   if (stopping) breaks("a call while the GPU goes away");
   if (asleep) breaks("a call between sleep and wake");
@@ -205,8 +226,10 @@ uint32_t Card::cwdde(void* self, const void* in, uint32_t inSize, void* out,
     case kEscapeSetPackagePowerLimit: {
       if (inSize != sizeof(SetLimitIn) || out != nullptr || *outSize != 0)
         breaks("0x6e sizes");
-      if (c.watts < tableW * static_cast<uint32_t>(100 + model->down) / 100 ||
-          c.watts > tableW * static_cast<uint32_t>(100 + model->up) / 100)
+      // Only the driver's own limit may be outside of the card's range.
+      if (c.watts != wantsW &&
+          (c.watts < tableW * static_cast<uint32_t>(100 + model->down) / 100 ||
+           c.watts > tableW * static_cast<uint32_t>(100 + model->up) / 100))
         breaks("a limit out of the range");
       ret = kRetOK;
       if (f == Fault::Ignored || f == Fault::NoData) break;
@@ -215,7 +238,7 @@ uint32_t Card::cwdde(void* self, const void* in, uint32_t inSize, void* out,
       gRefuseNextLimit = false;
       if (f == Fault::Refused)
         ret = kBusy;
-      else if (limitW == c.watts)
+      else if (limitW == c.watts && c.watts != wantsW)
         driversW = 0;
       if (insistsW != 0)
         sim::spawn("driver", [] {
@@ -277,7 +300,10 @@ uint32_t Card::od8Set(const void* in, uint32_t inSize, void* out,
   dropsLimit |= uploadDropsLimit || f == Fault::SendsLimit;
   if (uploadDropsLimit) limitW = tableW;
   look("the OD8 call dropped the limit");
-  if (f == Fault::SendsLimit) sendLimit(tableW);
+  if (f == Fault::SendsLimit) {
+    wantsW = tableW;
+    sendLimit(tableW);
+  }
   Od8CurrentOut o;
   memcpy(&o, out, sizeof(o));
   memcpy(o.cur, cur, sizeof(cur));
@@ -290,7 +316,7 @@ void Card::driverSends(uint32_t watts) {
   while (inCall) sim::sleepMs(1);
   if (asleep || stopping || ms() < readyAtMs) return;
   driverLimits++;
-  driversW = watts;
+  driversW = wantsW = watts;
   driversAtMs = ms();
   lockedUntilMs = ms() + 5;
   sim::log("-- the driver sends %u W --", watts);

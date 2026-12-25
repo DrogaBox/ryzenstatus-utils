@@ -94,6 +94,10 @@ struct Card {
   std::vector<Call> calls;
   std::vector<std::string> broken;
   std::vector<Above> above;
+  // The driver's own last limit since the card started over, 0 = none, and the
+  // times the card had more than that when it was below the start-up one.
+  uint32_t wantsW{0};
+  std::vector<Above> hotter;
   uint32_t faults{0};  // calls that were made to fail
   // Limits the driver sends by itself (driverSends): each holds the PowerPlay
   // lock a little longer than it takes, so the kext's next call waits.
@@ -144,6 +148,7 @@ struct Card {
     asked.erase(asked.find(w));
     look("the kext's answer");
   }
+  void forgetHeld();
   // After every change of the card.
   void look(const char* why);
 

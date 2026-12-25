@@ -1743,7 +1743,8 @@ inline Part nextBack(const Held& h, uint32_t bootW, uint32_t skip) {
 //    stock, then the limit. The driver may have a reason, two that overrule
 //    each other are a loop, and the undervolt is the part that needs the limit.
 // A limit at or below the held one is left alone: that may be macOS cooling
-// the card, and an undervolt is stable with less.
+// the card, and an undervolt is stable with less. It also counts for what the
+// kext sends afterwards (driverTop).
 constexpr uint32_t kOutdoneTimes = 3;
 constexpr uint64_t kOutdoneCalmMs = 60000;
 // A card that cannot be called at that moment is asked again soon, for this
@@ -1768,6 +1769,17 @@ class Outdone {
   uint32_t times_{0};
   uint64_t lastMs_{0};
 };
+
+// The most the driver wants the card to have, ~0 = it said nothing: the kext
+// never sends more. `last` is its last limit (1 << 63 | a number | watts, 0 =
+// none since the card started over). The start-up limit says two things that
+// look the same, "as usual" and "not the raised one any more". One that was
+// there when a program asked for its raise (`known`) is the first; one that came
+// later counts as the second, the cooler side, until a program asks again.
+inline uint32_t driverTop(uint64_t last, uint64_t known, uint32_t bootW) {
+  uint32_t w = static_cast<uint32_t>(last);
+  return last == 0 || (w == bootW && last == known) ? ~0U : w;
+}
 
 // ----------------------------------------------------------------- channel --
 //

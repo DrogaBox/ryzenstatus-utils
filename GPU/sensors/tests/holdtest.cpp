@@ -200,6 +200,14 @@ void noRuleBroken() {
                                             : 0;
     check(a.ms() <= may, "for " + std::to_string(a.ms()) + " ms " + what);
   }
+  for (auto& a : card.hotter) {
+    std::string what = std::to_string(a.watts) + " W, the driver wants " +
+                       std::to_string(a.heldW) + " W: " + a.why;
+    if (card.faults != 0) continue;
+    check(a.toMs != ~0ULL, "at the end: " + what);
+    check(a.ms() <= kAnswerLaterMs,
+          "for " + std::to_string(a.ms()) + " ms " + what);
+  }
 }
 
 // The Mac has started: the kext, the driver, the framebuffer's first read, the
@@ -1235,6 +1243,145 @@ void driversLimit() {
               wait(kGap);
               check(c.od8(onlyVolt()) == Reply::Ok, "the next one is");
             });
+    // The driver wants less than what is held: macOS keeps the card cooler, so
+    // that is what goes out until it asks for more again.
+    for (bool drops : {false, true})
+      for (const char* words : {"P", "R", "U", "PU", "UP", "RU", "UR"})
+        for (uint32_t cool : {low - 53, low - 30}) {
+          std::string name = std::string("the driver wants ") + watts(cool) +
+                             (drops ? ", the OD8 call drops the limit: " : ": ") +
+                             words + on;
+          auto hold = [=](Client& c, Rules& rules) {
+            card.uploadDropsLimit = drops;
+            for (const char* w = words; *w != 0; w++) {
+              check(sayTo(c, *w) == Reply::Ok, "taken");
+              rules.say(*w);
+              wait(kGap, &c);
+            }
+          };
+          auto cooler = [=](const std::string& when) {
+            check(card.limitW == cool,
+                  when + ": the card has " + watts(card.limitW));
+          };
+          add(name + ", then changes", [=] {
+            begin();
+            Client c;
+            Rules rules;
+            hold(c, rules);
+            card.driverSends(cool);
+            wait(kGap, &c);
+            cooler("at once");
+            for (char w : {'V', 'P', 'U', 'R', 'V', 'p', 'u', 'P', 'R'}) {
+              check(sayTo(c, w) == Reply::Ok, std::string("taken: ") + w);
+              rules.say(w);
+              wait(kGap, &c);
+              cooler(std::string("after ") + w);
+            }
+            c.release();
+            wait(5000);
+            cooler("after the release");
+            check(card.od8Stock() && !c.status().flag(kFlagChanged),
+                  "the kext has nothing on the card");
+            card.driverSends(stock);
+            wait(1000);
+            backAtStock("the driver took it back");
+          });
+          add(name + ", then raises it again", [=] {
+            begin();
+            Client c;
+            Rules rules;
+            hold(c, rules);
+            card.driverSends(cool);
+            wait(kGap, &c);
+            check(sayTo(c, words[0]) == Reply::Ok, "the same again");
+            wait(kGap, &c);
+            cooler("the same again");
+            card.driverSends(cool + 10);
+            wait(kGap, &c);
+            check(card.limitW == cool + 10, "a little more is left alone");
+            card.driverSends(high + 10);
+            wait(kGap, &c);
+            // Without an OD8 state nobody minds a higher one, as always.
+            if (rules.volt == 0) {
+              check(card.limitW == high + 10, "a higher one is left alone");
+              check(sayTo(c, 'V') == Reply::Ok, "an OD8 state");
+              rules.say('V');
+              wait(kGap, &c);
+            }
+            check(rules.hold(c),
+                  "what is held counts again: " + watts(card.limitW));
+            size_t calls = card.calls.size();
+            wait(60000, &c);
+            check(card.calls.size() == calls, "and nothing more is sent");
+          });
+          // The start-up limit is the driver's "as usual", or it does not want
+          // the raised one: the cooler side, until a program asks again.
+          add(name + ", then sends the start-up one", [=] {
+            begin();
+            Client c;
+            Rules rules;
+            hold(c, rules);
+            card.driverSends(cool);
+            wait(kGap, &c);
+            card.driverSends(stock);
+            wait(kGap, &c);
+            uint32_t want = rules.watts == low ? low : stock;
+            if (rules.volt != 0)
+              check(card.limitW == want, "the card has " + watts(card.limitW));
+            check(sayTo(c, 'V') == Reply::Ok, "an OD8 state");
+            wait(kGap, &c);
+            check(card.limitW == want, "OD8 brings no raise back");
+            check(sayTo(c, 'R') == Reply::Ok, "a raise");
+            wait(kGap, &c);
+            check(card.limitW == high, "asked for again it is there");
+            check(sayTo(c, 'U') == Reply::Ok, "another OD8 state");
+            wait(kGap, &c);
+            check(card.limitW == high, "and it stays");
+          });
+          for (int how = 0; how < 3; how++)
+            add(name + ", then " +
+                    (how == 0   ? "a sleep"
+                     : how == 1 ? "a new start of the driver"
+                                : "a reset nobody told of"),
+                [=] {
+                  begin();
+                  Client c;
+                  Rules rules;
+                  hold(c, rules);
+                  card.driverSends(cool);
+                  wait(kGap, &c);
+                  if (how == 0) card.sleepAndWake(60000);
+                  if (how == 1) card.restartDriver(true);
+                  if (how == 2) {
+                    card.toStock();
+                    card.wantsW = 0;
+                    card.framebufferReads();
+                  }
+                  wait(8000);
+                  if (how != 2) backAtStock("after it");
+                  c.release();
+                  wait(8000);
+                  backAtStock("after the release");
+                  Client again;
+                  check(sayTo(again, 'P') == Reply::Ok, "the lower limit");
+                  wait(kGap);
+                  check(card.limitW == low, "the old one is forgotten");
+                  check(sayTo(again, 'R') == Reply::Ok, "a raise");
+                  wait(kGap);
+                  check(card.limitW == high, "the raise too");
+                });
+          // Its limit while the kext's own is on its way.
+          add(name + ", during a limit of the kext", [=] {
+            begin();
+            Client c;
+            Rules rules;
+            hold(c, rules);
+            card.duringW = cool;
+            check(sayTo(c, 'P') == Reply::Ok, "a lower limit");
+            wait(kGap, &c);
+            cooler("both at once");
+          });
+        }
     add("the driver sends a higher limit while a sleep comes" + on, [=] {
       begin();
       Client c;
@@ -1826,7 +1973,9 @@ void randomised() {
           for (Client* p : c) p->alive();
         }
         if (driver && dice(4) == 0)
-          card.driverSends(dice(3) == 0 ? card.model->highW : card.tableW);
+          card.driverSends(dice(3) == 0   ? card.model->highW
+                           : dice(3) == 0 ? 120 + dice(110)
+                                          : card.tableW);
         sim::sleepMs(dice(3) == 0 ? dice(4000) : dice(30));
         if (dice(4) == 0) {
           for (auto* t : talking) sim::join(t);
