@@ -105,6 +105,13 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     -I"$OUT" oc_heat_test.cpp -o "$OUT/oc_heat_test"
 "$OUT/oc_heat_test"
 
+cut_out $DRIVER.hpp "#define MAX_FAN_CURVES" "static IOPMPowerState powerStates" > "$OUT/fan_curve_constants.inc"
+cut_out $DRIVER.hpp "    // GPU temperature of the fan curves" "    // The client that last set gpuTempC" > "$OUT/fan_curve_gpu.inc"
+cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::evaluateFanCurves(" "#pragma mark - GPU Public Accessors" > "$OUT/fan_curve.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" fan_curve_test.cpp -o "$OUT/fan_curve_test"
+"$OUT/fan_curve_test"
+
 # IOLog has no floating point: a "%.1f" loses its number.
 if grep -rnE '"[^"]*%[-+ #0-9.]*l?[aefgAEFG]' ../.. --include='*.cpp' --include='*.hpp' --include='*.c' \
     --exclude-dir=tests --exclude-dir=Tools; then

@@ -1959,11 +1959,11 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (t > 120.0f) t = 120.0f;
             if (provider->controlLock) {
                 IOLockLock(provider->controlLock);
-                provider->gpuTempC = t;
+                provider->setGPUTemp(t);
                 provider->gpuTempOwner = (const void *)this;
                 IOLockUnlock(provider->controlLock);
             } else {
-                provider->gpuTempC = t;
+                provider->setGPUTemp(t);
                 provider->gpuTempOwner = (const void *)this;
             }
 

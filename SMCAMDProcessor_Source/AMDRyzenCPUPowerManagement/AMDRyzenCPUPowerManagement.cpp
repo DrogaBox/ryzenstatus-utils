@@ -526,7 +526,7 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
             if (fanGpu >= 0) {
                 float gpuT = (float)provider->gpuTemperatures[fanGpu];
                 if (gpuT > 0.0f && isTempValid(gpuT)) {
-                    provider->gpuTempC = gpuT;
+                    provider->setGPUTemp(gpuT);
                 }
             }
         }
@@ -4258,9 +4258,8 @@ void AMDRyzenCPUPowerManagement::evaluateFanCurves() {
 
     // 1. Get raw current temperatures
     float cpuTemp = getPackageTemp();
-    float gpuTemp = gpuTempC;
-
     uint64_t now = getCurrentTimeNs();
+    float gpuTemp = freshGPUTemp(now / 1000000);
 
     feedFirmwareCPUTemp(cpuTemp, now / 1000000);
 

@@ -914,7 +914,22 @@ public:
     static_assert(sizeof(fanToCurveMap) / sizeof(fanToCurveMap[0]) == kMAX_FANS, "fan array size mismatch");
     static_assert(sizeof(lastAppliedPWM) / sizeof(lastAppliedPWM[0]) == kMAX_FANS, "fan array size mismatch");
     static_assert(sizeof(lastPWMUpdateTime) / sizeof(lastPWMUpdateTime[0]) == kMAX_FANS, "fan array size mismatch");
+    // GPU temperature of the fan curves: the driver's own reading or what a
+    // client sent (selector 103), and when it came. A client that hangs keeps
+    // its connection, so clientClose() never clears its last value; after
+    // kGPU_TEMP_STALE_MS without a new one it counts as no reading and the
+    // curves use the CPU's. The app sends it every 3 s at least.
+    static constexpr uint64_t kGPU_TEMP_STALE_MS = 15000;
     float gpuTempC {0};
+    volatile uint64_t gpuTempMs {0};
+    void setGPUTemp(float celsius) {
+        gpuTempMs = getCurrentTimeNs() / 1000000;
+        gpuTempC = celsius;
+    }
+    float freshGPUTemp(uint64_t nowMs) const {
+        const uint64_t at = gpuTempMs;
+        return nowMs > at && nowMs - at >= kGPU_TEMP_STALE_MS ? 0.0f : gpuTempC;
+    }
     // The client that last set gpuTempC through selector 103. Under controlLock.
     const void *gpuTempOwner {nullptr};
     float curveSmoothedTemp[MAX_FAN_CURVES] {};
