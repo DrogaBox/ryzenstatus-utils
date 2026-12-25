@@ -14900,6 +14900,7 @@ struct MetricsTests {
                 ("UIRefreshCostTests", UIRefreshCostTests.run),
                 ("SmoothScrollGlideTests", SmoothScrollGlideTests.run),
                 ("SingleInstanceTests", SingleInstanceTests.run),
+                ("SpacesOrderTests", SpacesOrderTests.run),
                 ("DiagnosticCommandTests", DiagnosticCommandTests.run),
                 ("IdleCostTests", IdleCostTests.run),
                 ("PanelReopenTests", PanelReopenTests.run),
