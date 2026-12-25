@@ -34,7 +34,7 @@ func loader(_ newer: String?, _ entry: String, _ kext: String, _ result: String,
     return line(c.installTitle, c.offersInstall, c.keepsNewer)
 }
 func sensors(_ newer: String, _ entry: String, _ kext: String, running: String = "0.11.0") -> String {
-    let c: SensorsCheck = read(#"{"canInstall":true,"version":"0.10.1","newer":"\#(newer)","running":"loaded \#(running), active","result":"working: x","tools":"newer","toolsOnly":false,"efis":[\#(efi(entry, kext))],"checks":[]}"#)
+    let c: SensorsCheck = read(#"{"canInstall":true,"version":"0.10.2","newer":"\#(newer)","running":"loaded \#(running), active","result":"working: x","tools":"newer","toolsOnly":false,"efis":[\#(efi(entry, kext))],"checks":[]}"#)
     return line(c.installTitle, c.offersInstall, c.keepsNewer) + (OptionalSuggestion(encoder: nil, sensors: c).sensors ? ", ticked" : "")
 }
 func encoder(_ service: String, _ newer: String, _ entry: String, _ kext: String, loaded: String, runs: String = "running") -> String {

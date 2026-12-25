@@ -1,6 +1,6 @@
 # Installing and updating the AMD kexts
 
-RyzenStatus ships the two kexts it needs in the `Kexts` folder of the disk image: `AMDRyzenCPUPowerManagement.kext` and `SMCAMDProcessor.kext`. Always replace them as a pair, from the same release as the app, and never mix versions: `SMCAMDProcessor.kext` reads data straight out of `AMDRyzenCPUPowerManagement.kext`, and 3.42.0 changed its layout, so a 3.42.0 kext next to an older one reads wrong values. The app also runs with an older pair, but then Hardware Validation reports the driver version, and features that need the newer kext stay off (the idle clock limit needs 3.41.0 or later).
+RyzenStatus ships the two kexts it needs in the `Kexts` folder of the disk image: `AMDRyzenCPUPowerManagement.kext` and `SMCAMDProcessor.kext`. Always replace them as a pair, from the same release as the app, and never mix versions: `SMCAMDProcessor.kext` reads data straight out of `AMDRyzenCPUPowerManagement.kext`, and that data moves between versions. Up to 3.49.0 a mixed pair loaded and could read wrong values. Since 3.50.0, if only one of the two was replaced, `SMCAMDProcessor.kext` stays off: the app keeps working, but the processor sensors it gives to VirtualSMC are missing until both are the same version. The app also runs with an older pair, but then Hardware Validation reports the driver version, and features that need the newer kext stay off (the idle clock limit needs 3.41.0 or later).
 
 Most releases do not change the kexts. Each [changelog](../CHANGELOG.md) entry names the kext version in its title, for example "kexts 3.42.0 (No kext changes)": when it says no kext changes, your EFI needs nothing. `AMDCCDScheduler.kext` has its own version and is updated only when its changelog line says so.
 
@@ -41,7 +41,7 @@ Keep the folder names as they are. OpenCore loads only the kexts listed under `K
 kmutil showloaded | grep -E 'AMDRyzen|SMCAMD'
 ```
 
-Both lines should show the same, new version, for example `(3.42.0)`. If they differ, one kext is still the old one: replace it too before using the app. In RyzenStatus, Hardware Validation's kext version row should pass. With 3.42.0, two programs talking to the CPU kext also coordinate fan writes so they no longer undo each other. If it still shows the old version, the old kext is the one OpenCore loaded: check that you copied into the EFI you boot from.
+Both lines should show the same, new version, for example `(3.42.0)`. If they differ, or the SMCAMDProcessor line is missing, one kext is still the old one: replace it too before using the app. In RyzenStatus, Hardware Validation's kext version row should pass. With 3.42.0, two programs talking to the CPU kext also coordinate fan writes so they no longer undo each other. If it still shows the old version, the old kext is the one OpenCore loaded: check that you copied into the EFI you boot from.
 
 ## 4. If the Mac does not boot
 

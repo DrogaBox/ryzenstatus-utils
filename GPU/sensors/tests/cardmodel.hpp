@@ -94,7 +94,18 @@ struct Card {
   std::vector<Call> calls;
   std::vector<std::string> broken;
   std::vector<Above> above;
-  uint32_t faults{0};      // calls that were made to fail
+  // The driver's own last limit since the card started over, 0 = none, and the
+  // times the card had more than that when it was below the start-up one.
+  uint32_t wantsW{0};
+  std::vector<Above> hotter;
+  uint32_t faults{0};  // calls that were made to fail
+  // Limits the driver sends by itself (driverSends): each holds the PowerPlay
+  // lock a little longer than it takes, so the kext's next call waits.
+  uint32_t driverLimits{0};
+  uint64_t lockedUntilMs{0};
+  bool inCall{false};
+  uint32_t duringW{0};   // sent once, without that lock, during the kext's own
+  uint32_t insistsW{0};  // the driver answers every limit of the kext with this
   bool dropsLimit{false};  // an 0xa1 put the driver's own limit back
 
   static uint64_t ms() { return sim::now() / 1000000; }
@@ -137,6 +148,7 @@ struct Card {
     asked.erase(asked.find(w));
     look("the kext's answer");
   }
+  void forgetHeld();
   // After every change of the card.
   void look(const char* why);
 
@@ -149,6 +161,17 @@ struct Card {
   void framebufferReads();
   // A whole sleep of `asleepMs`, on the calling thread.
   void sleepAndWake(uint64_t asleepMs);
+  uint32_t driversW{0};  // its last one, when the kext sent none after it
+  uint64_t driversAtMs{0};
+  // The driver's own limit is on the card and hurts nobody: no OD8 state, or
+  // not more than it may have.
+  bool driversOwn() const {
+    return driversW != 0 && limitW == driversW &&
+           (od8Stock() || limitW <= mayHaveW());
+  }
+  // The driver sends a limit of its own, on the calling thread. Never while the
+  // Mac sleeps or the driver still wakes up.
+  void driverSends(uint32_t watts);
   // The driver starts its power management again, on the same object or a new
   // one; the old one is gone then. `up`: the framebuffer reads the limit after.
   void restartDriver(bool sameObject, bool up = true);

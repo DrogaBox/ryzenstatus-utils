@@ -1678,6 +1678,8 @@ struct Held {
   bool power() const { return watts != 0 || unsureW != 0; }
   bool any() const { return power() || od8; }
   bool both() const { return power() && od8; }
+  // The most an OD8 state may have: the limit that is held with it.
+  uint32_t top(uint32_t bootW) const { return watts != 0 ? watts : bootW; }
   // A confirmed limit below the start-up one.
   bool lower(uint32_t bootW) const { return watts != 0 && watts < bootW; }
   // An OD8 state that is held, or may be, under a limit below the start-up
@@ -1727,6 +1729,56 @@ inline Part nextBack(const Held& h, uint32_t bootW, uint32_t skip) {
     return kPartPower;
   }
   return may(kPartOd8) ? kPartOd8 : kPartNone;
+}
+
+// ------------------------------------------- a limit that is not the kext's --
+//
+// The driver can send a limit of its own at any time: macOS lowers the GPU's
+// power and gives it back (ppAdjustPowerTune), the BIOS has a word, another
+// program uses the same escape. While an OD8 state is on the card and that
+// limit is above the one held with it, the kext answers (0.10.2):
+//  - The held limit goes out again. It is one message, it breaks nothing the
+//    program asked for, and a limit that came once is over with that.
+//  - When the driver does it again each time, the hold is let go: OD8 to
+//    stock, then the limit. The driver may have a reason, two that overrule
+//    each other are a loop, and the undervolt is the part that needs the limit.
+// A limit at or below the held one is left alone: that may be macOS cooling
+// the card, and an undervolt is stable with less. It also counts for what the
+// kext sends afterwards (driverTop).
+constexpr uint32_t kOutdoneTimes = 3;
+constexpr uint64_t kOutdoneCalmMs = 60000;
+// A card that cannot be called at that moment is asked again soon, for this
+// many tries; then the way back takes over.
+constexpr uint32_t kOutdoneTries = 25;
+constexpr uint64_t kOutdoneRetryMs = 20;
+class Outdone {
+ public:
+  // The driver put a higher limit. True: send the held one again. False: it
+  // did so more than kOutdoneTimes, never kOutdoneCalmMs apart.
+  bool again(uint64_t nowMs) {
+    if (times_ == 0 || nowMs < lastMs_ || nowMs - lastMs_ >= kOutdoneCalmMs)
+      times_ = 0;
+    lastMs_ = nowMs;
+    if (times_ < kOutdoneTimes + 2) times_++;
+    return times_ <= kOutdoneTimes;
+  }
+  // Said once already that it does not stop.
+  bool known() const { return times_ > kOutdoneTimes + 1; }
+
+ private:
+  uint32_t times_{0};
+  uint64_t lastMs_{0};
+};
+
+// The most the driver wants the card to have, ~0 = it said nothing: the kext
+// never sends more. `last` is its last limit (1 << 63 | a number | watts, 0 =
+// none since the card started over). The start-up limit says two things that
+// look the same, "as usual" and "not the raised one any more". One that was
+// there when a program asked for its raise (`known`) is the first; one that came
+// later counts as the second, the cooler side, until a program asks again.
+inline uint32_t driverTop(uint64_t last, uint64_t known, uint32_t bootW) {
+  uint32_t w = static_cast<uint32_t>(last);
+  return last == 0 || (w == bootW && last == known) ? ~0U : w;
 }
 
 // ----------------------------------------------------------------- channel --

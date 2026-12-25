@@ -71,6 +71,64 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     -I"$OUT" -I../SuperIO/tests/stub board_ec_worker_test.cpp -o "$OUT/board_ec_worker_test"
 "$OUT/board_ec_worker_test"
 
+cut_out $DRIVER.cpp "bool AMDRyzenCPUPowerManagement::matchPropertyTable(" "#pragma mark - PCI & Board Info Helpers" > "$OUT/kext_pair.inc"
+VERSION="$(sed -n 's/^MARKETING_VERSION = //p' ../../Config/Version.xcconfig)"
+plist() { plutil -extract "$2" raw -o - "../../$1/Info.plist" | sed "s/\$(MARKETING_VERSION)/$VERSION/"; }
+grep -q '<string>$(CURRENT_PROJECT_VERSION)</string>' ../../AMDRyzenCPUPowerManagement/Info.plist
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" kext_pair_test.cpp -o "$OUT/kext_pair_test"
+"$OUT/kext_pair_test" "$(sed -n 's/^CURRENT_PROJECT_VERSION = //p' ../../Config/Version.xcconfig)" \
+    "$(plist AMDRyzenCPUPowerManagement OSBundleCompatibleVersion)" \
+    "$(plist SMCAMDProcessor CFBundleShortVersionString)" \
+    "$(plist SMCAMDProcessor 'OSBundleLibraries.wtf\.spinach\.AMDRyzenCPUPowerManagement')" \
+    "$(plist SMCAMDProcessor 'IOKitPersonalities.wtf\.spinach\.SMCAMDProcessor.AMDRyzenDriverVersion')"
+
+{
+    cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::stopWorkLoop(" "// The thread holds a reference"
+    cut_out $DRIVER.cpp "IOReturn AMDRyzenCPUPowerManagement::setPowerState(" "// Why the chipset last reset"
+} > "$OUT/sleep.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined \
+    -I"$OUT" sleep_test.cpp -o "$OUT/sleep_test"
+"$OUT/sleep_test"
+
+cut_out $DRIVER.cpp "bool AMDRyzenCPUPowerManagement::applyEPPControl(" "#pragma mark - ACPI CPPC" > "$OUT/cppc_mode.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" cppc_mode_test.cpp -o "$OUT/cppc_mode_test"
+"$OUT/cppc_mode_test"
+
+cut_out $DRIVER.cpp "bool AMDRyzenCPUPowerManagement::pccCommand(" "void AMDRyzenCPUPowerManagement::setCPBState(" > "$OUT/cppc_acpi.inc"
+cut_out $DRIVER.cpp "    // Firmware (boot) or S3 (wake) left CPPC_ENABLE" "    // -amdcppcactive engages CPPC" \
+    > "$OUT/cppc_reset.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" cppc_late_test.cpp -o "$OUT/cppc_late_test"
+"$OUT/cppc_late_test"
+
+cut_out $DRIVER.cpp "static constexpr float    kOC_THERMAL_LIMIT_DEFAULT_C" "bool ADDPR(debugEnabled)" > "$OUT/oc_heat_constants.inc"
+{
+    cut_out $DRIVER.cpp "int AMDRyzenCPUPowerManagement::setOverclockFreqAllCores(" "// Program the cHTC thermal limit"
+    cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::updatePackageTemp(" "#pragma mark - P-State & Debug"
+} > "$OUT/oc_heat.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" oc_heat_test.cpp -o "$OUT/oc_heat_test"
+"$OUT/oc_heat_test"
+
+cut_out $DRIVER.hpp "#define MAX_FAN_CURVES" "static IOPMPowerState powerStates" > "$OUT/fan_curve_constants.inc"
+cut_out $DRIVER.hpp "    // GPU temperature of the fan curves" "    // The client that last set gpuTempC" > "$OUT/fan_curve_gpu.inc"
+cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::evaluateFanCurves(" "#pragma mark - GPU Public Accessors" > "$OUT/fan_curve.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" fan_curve_test.cpp -o "$OUT/fan_curve_test"
+"$OUT/fan_curve_test"
+
+cut_out ../AMDRyzenCPUPMUserClient.cpp "        case 102: {" "        // Set GPU temperature (used by the app" > "$OUT/fan_mapping_selector.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" fan_mapping_test.cpp -o "$OUT/fan_mapping_test"
+"$OUT/fan_mapping_test"
+
+cut_out ../AMDRyzenCPUPMUserClient.cpp "        case 98: {" "        // Map physical fan to curve" > "$OUT/selector_range.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" selector_range_test.cpp -o "$OUT/selector_range_test"
+"$OUT/selector_range_test"
+
 # IOLog has no floating point: a "%.1f" loses its number.
 if grep -rnE '"[^"]*%[-+ #0-9.]*l?[aefgAEFG]' ../.. --include='*.cpp' --include='*.hpp' --include='*.c' \
     --exclude-dir=tests --exclude-dir=Tools; then

@@ -6,6 +6,18 @@ The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
 An install no longer puts an older part over a newer one. It used to replace whatever was not the same build, so a package with VCNEncodeFloor 1.5.5 would have taken 1.5.7 off the EFI, and the window offered that as an update. Now the kexts on the EFI, the encoding service, the decoder plug-ins and the Resolve library stay when their version is higher, the checks and the window call them newer than the package, and a kext that stays still gets its `config.plist` entry repaired. `--allow-older` in the Terminal goes back on purpose. The binaries in the package did not change.
 
+## GPU sensors 0.10.2
+
+The driver can send a power limit of its own at any moment: macOS changes the power of the GPU, the driver starts again, another program uses the same call. If that limit was above the one held together with an undervolt, the undervolt kept running with the extra power and the kext only wrote the number down. Now it answers within a few milliseconds and sends the held limit again. If the driver insists, more than three times with less than a minute in between, the kext gives in and takes back the undervolt and the limit, and the program has to ask again. Two programs that overrule each other would never stop, and the undervolt is the part that needs the limit.
+
+A lower limit from the driver is left alone, because that can be macOS cooling the card. That also holds when the lower one arrives while the kext still waits to answer a higher one. The kext also remembers it: while the driver wants less than what a program holds, the driver's number is the one that goes to the card, after a new fan curve or undervolt, on a retry, when a program asks for a new limit and on the way back. Once the driver asks for more again, the held limit counts again. A sleep or a new start of the driver clears what it remembers.
+
+There is one case the kext cannot read. When the driver asks for its normal limit, that can mean "as usual" or "not the raised one any more". It takes the cooler meaning, so a raised limit does not come back by itself after that; asking for it again does it.
+
+One read of the fan and clock settings that failed used to close them until the next sleep or restart: the kext took "no data right now" for "not available on this card". Now the next request simply reads again.
+
+Tested against the model of the card, not on a card.
+
 ## GPU sensors 0.10.1
 
 An undervolt held together with a lower power limit no longer gets more power than that limit. The two behave differently over a sleep: the driver wakes up with its own limit and the undervolt still on the card, and nothing may be sent to it for the first seconds. So with 0.10.0 the undervolt could run at full power for about 5 s after a wake, longer if a call failed. Now both go back to stock before the Mac sleeps, in the moment macOS announces the sleep, and the program asks for them again after the wake as it always did. Every other hold works over a sleep as before.
