@@ -14907,6 +14907,7 @@ struct MetricsTests {
                 ("SingleInstanceHandOverTests", SingleInstanceHandOverTests.run),
                 ("SingleInstanceTakeoverTests", SingleInstanceTakeoverTests.run),
                 ("RecorderQuitTests", RecorderQuitTests.run),
+                ("RecorderEncoderCareTests", RecorderEncoderCareTests.run),
                 ("RecorderEncodingTests", RecorderEncodingTests.run),
                 ("RecorderEndingTests", RecorderEndingTests.run),
                 ("RecorderDiskSpaceTests", RecorderDiskSpaceTests.run),

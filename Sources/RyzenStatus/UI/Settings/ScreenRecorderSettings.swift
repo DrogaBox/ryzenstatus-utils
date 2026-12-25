@@ -23,6 +23,7 @@ struct ScreenRecordingCaptureSettings: View {
     @AppStorage(DefaultsKey.recorderAutomaticZoom) private var automaticZoom = true
     @AppStorage(DefaultsKey.recorderGIFFrameRate) private var gifFrameRate = 12
     @AppStorage(DefaultsKey.recorderSharingEnabled) private var sharingEnabled = true
+    @State private var radeonEngine = RadeonVideoEngine.HEVC.ready
     @State private var showsMoreOptions = false
     @State private var showingSharedLinks = false
     @State private var showingSharePrivacy = false
@@ -164,10 +165,18 @@ struct ScreenRecordingCaptureSettings: View {
                         if RadeonVideoEncoding.isOffered {
                             let hevc = RecorderHEVCStrings.localized(l10n.language)
                             VStack(alignment: .leading, spacing: 4) {
-                                Toggle(hevc.toggle, isOn: $radeonHEVC)
-                                Text(hevc.caption)
+                                // Dimmed it is off, whatever was chosen: that is how it
+                                // records. The choice is kept for when it can be used.
+                                Toggle(hevc.toggle, isOn: radeonEngine == .ready ? $radeonHEVC : .constant(false))
+                                    .disabled(radeonEngine != .ready)
+                                Text(hevc.caption(for: radeonEngine))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                            }
+                            // Again when a recording starts or ends, which is
+                            // when the engine may have something new to say.
+                            .task(id: service.hasActiveCapture) {
+                                radeonEngine = await Task.detached { RadeonVideoEngine.now().hevc }.value
                             }
                         }
                         Picker(strings.frameRateLabel, selection: $frameRate) {

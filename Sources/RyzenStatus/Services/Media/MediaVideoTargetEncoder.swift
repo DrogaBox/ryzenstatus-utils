@@ -108,8 +108,10 @@ enum MediaVideoTargetEncoder {
             }
         }
 
-        guard let settings = VideoKeyFrameLimit.accepted(videoSettings(plan: plan, frameRate: source.frameRate),
-            canApply: { writer.canApply(outputSettings: $0, forMediaType: .video) }) else {
+        // The recorder's H.264: from the processor once the card's encoder has failed.
+        guard let settings = RecorderVideoEncoding(codec: .h264).settings(for: writer, make: { _ in
+            videoSettings(plan: plan, frameRate: source.frameRate)
+        }) else {
             throw EncodeError.unsupported
         }
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
