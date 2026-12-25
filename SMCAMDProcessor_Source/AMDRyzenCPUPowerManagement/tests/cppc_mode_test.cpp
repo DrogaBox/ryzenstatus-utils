@@ -73,6 +73,8 @@ bool Kext::applyEPPAcpi(uint8_t epp, uint8_t, uint8_t) {
     return true;
 }
 
+void Kext::settleLateCppc() {}   // cppc_late_test.cpp
+
 static int gChecks, gFailed;
 #define CHECK(condition, ...) do { \
     gChecks++; \

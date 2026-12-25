@@ -1793,7 +1793,9 @@ bool AMDRyzenCPUPowerManagement::setCppcPerfLimits(uint8_t minLimit, uint8_t max
 // A mode or an EPP the CPU did not take is not kept. The caller gets an error,
 // so it must not come into force later, at the next wake or heat throttle, and
 // the status must not call CPPC off while the CPU still runs on it. The old
-// one is written again for the CPUs that did take the new one.
+// one is written again for the CPUs that did take the new one. With CPPC never
+// on there is no old one to write, so an ACPI request that ran out of time has
+// to be looked at later (settleLateCppc).
 bool AMDRyzenCPUPowerManagement::setCppcMode(bool active, uint8_t epp) {
     IOLockLock(rendezvousLock);
     const bool oldActive = cppcActiveMode;
@@ -1802,9 +1804,12 @@ bool AMDRyzenCPUPowerManagement::setCppcMode(bool active, uint8_t epp) {
     cppcEPPValue = epp;
     const bool applied = applyEPPControlLocked();
     if (!applied) {
+        if (!cppcMsrSupported && !oldActive && !cppcEngaged && acpiCppc.lastResult == -1) cppcLate = true;
         cppcActiveMode = oldActive;
         cppcEPPValue = oldEPP;
         (void)applyEPPControlLocked();
+    } else if (cppcEngaged) {
+        cppcLate = false;
     }
     IOLockUnlock(rendezvousLock);
     return applied;
@@ -1816,6 +1821,7 @@ bool AMDRyzenCPUPowerManagement::setCppcMode(bool active, uint8_t epp) {
 // a few times; it used to stay undone until the temperature crossed the other
 // limit.
 void AMDRyzenCPUPowerManagement::updateCppcThrottle(float currentTemp) {
+    if (cppcLate) settleLateCppc();
     const bool start = cppcActiveMode && !cppcThrottled && currentTemp > kTHERMAL_THROTTLE_TEMP_C;
     const bool end = cppcActiveMode && cppcThrottled && currentTemp < kTHERMAL_THROTTLE_CLEAR_C;
     if (start || end) {
@@ -2389,6 +2395,37 @@ bool AMDRyzenCPUPowerManagement::applyEPPAcpi(uint8_t epp, uint8_t minLimit, uin
     }
     cppcEngaged = true;
     return true;
+}
+
+// Sensor tick, no lock held, once after a request to switch CPPC on that got no
+// answer in time. If the firmware took it all the same, the CPU runs on CPPC:
+// then the driver says so, throttles it like any other, and can switch it off.
+// It only reads. While the channel is still busy it costs one look at memory.
+void AMDRyzenCPUPowerManagement::settleLateCppc() {
+    IOLockLock(rendezvousLock);
+    bool refused = false;
+    for (uint32_t id = 0; id < kPccMaxSubspaces; id++) {
+        const PccSubspace &p = acpiCppc.pcc[id];
+        if (!p.present || !p.shm) continue;
+        const uint16_t status = *(volatile uint16_t *)(p.shm->getVirtualAddress() + 6);
+        if (!(status & 0x1)) {
+            IOLockUnlock(rendezvousLock);
+            return;
+        }
+        // Not taken; the registers in memory may still be the ones written here.
+        if (status & 0x4) refused = true;
+    }
+    cppcLate = false;
+    const CpcValue *c = cpcForCpu(0);
+    uint64_t enable = 0, autoSel = 0, epp = 0;
+    if (!refused && c && readAcpiCapabilities()
+        && cpcRead(c[kSlotEnable], enable) && cpcRead(c[kSlotAutoSel], autoSel) && cpcRead(c[kSlotEpp], epp)
+        && (enable || !c[kSlotEnable].isRegister) && (autoSel || !c[kSlotAutoSel].isRegister)) {
+        cppcActiveMode = cppcEngaged = true;
+        cppcEPPValue = cppcAppliedEPP = (uint8_t)epp;
+        IOLog("AMDRyzenCPUPowerManagement: the firmware took a late CPPC request, EPP 0x%02X\n", cppcAppliedEPP);
+    }
+    IOLockUnlock(rendezvousLock);
 }
 
 void AMDRyzenCPUPowerManagement::setCPBState(bool enabled){
@@ -3911,6 +3948,7 @@ void AMDRyzenCPUPowerManagement::reinitHwState() {
     // Firmware (boot) or S3 (wake) left CPPC_ENABLE in its reset state, so
     // the next applyEPPControl() must write it again.
     cppcEngaged = false;
+    cppcLate = false;
     cppcRetriesLeft = kCppcRetries;
 
     // -amdcppcactive engages CPPC autonomous mode from boot, before the app

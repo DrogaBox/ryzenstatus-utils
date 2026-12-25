@@ -493,6 +493,11 @@ public:
     bool cppcPending {false};
     uint8_t cppcRetriesLeft {kCppcRetries};
     uint8_t cppcRetryTicks {0};
+    /// ACPI only: the request to switch CPPC on got no answer in time, so the
+    /// firmware may still take it. The sensor tick looks once the channel is
+    /// free again.
+    bool cppcLate {false};
+    void settleLateCppc();
     // CPPC performance range the user asked for (selector 69), the
     // scaling_min_freq / scaling_max_freq of Linux amd-pstate in CPPC perf
     // units. 0 = the CPU's own bound (LowestPerf / HighestPerf). Each core

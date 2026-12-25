@@ -96,6 +96,13 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     -I"$OUT" cppc_mode_test.cpp -o "$OUT/cppc_mode_test"
 "$OUT/cppc_mode_test"
 
+cut_out $DRIVER.cpp "bool AMDRyzenCPUPowerManagement::pccCommand(" "void AMDRyzenCPUPowerManagement::setCPBState(" > "$OUT/cppc_acpi.inc"
+cut_out $DRIVER.cpp "    // Firmware (boot) or S3 (wake) left CPPC_ENABLE" "    // -amdcppcactive engages CPPC" \
+    > "$OUT/cppc_reset.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" cppc_late_test.cpp -o "$OUT/cppc_late_test"
+"$OUT/cppc_late_test"
+
 cut_out $DRIVER.cpp "static constexpr float    kOC_THERMAL_LIMIT_DEFAULT_C" "bool ADDPR(debugEnabled)" > "$OUT/oc_heat_constants.inc"
 {
     cut_out $DRIVER.cpp "int AMDRyzenCPUPowerManagement::setOverclockFreqAllCores(" "// Program the cHTC thermal limit"
