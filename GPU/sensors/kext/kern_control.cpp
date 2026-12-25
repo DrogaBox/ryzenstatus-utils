@@ -155,6 +155,9 @@
 //     The driver's word is forgotten when the card starts over: at its sleep, at
 //     a new start of the power management, and when the framebuffer reads a
 //     limit above it (it reads one each time it powers the card up).
+//     When the power source changes, the driver reads the limit and sends the
+//     same again. That is the kext's own number coming back (gOwnW), and no
+//     wish of the driver.
 //
 //  Only on an RX 6800 XT (73BF revision C1) or, read only, an RX 6900 XT (C0),
 //  and only when each function starts with the bytes in control_logic.hpp.
@@ -278,6 +281,8 @@ uint32_t gOd8Top{~0U};
 // did not since the card started over. Unlike gOthersLimit the kext's own sends
 // do not touch it.
 uint64_t gDriver{0};
+// The kext's own limit while it is the last one that was sent, else 0.
+uint32_t gOwnW{0};
 
 semaphore_t gSem{nullptr};  // wakes the worker; signalled lock-free
 // 1 while a token is in the semaphore (or being taken): signals coalesce, so
@@ -404,6 +409,7 @@ bool pauseCalls(const char* why, bool sleep, uint64_t* gen = nullptr) {
   }
   // The card starts over. Not before: the way back above still went by it.
   __atomic_store_n(&gDriver, 0, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&gOwnW, 0, __ATOMIC_SEQ_CST);
   signalWorker();
   logSleepBack(back, "at the driver's sleep");
   if (late)
@@ -541,7 +547,11 @@ uint64_t wrapSetLimit(void* smu, const gpuctl::SetLimit* request) {
     last = 1ULL << 63 | n << 32 | w;
     // Before the send: sendLimit looks at it again after each of its own, so
     // one that crosses that either is seen there or reaches the card later.
-    if (w != 0) __atomic_store_n(&gDriver, last, __ATOMIC_SEQ_CST);
+    // Not the kext's own limit sent once more (a change of the power source).
+    if (w != 0 && w != __atomic_load_n(&gOwnW, __ATOMIC_SEQ_CST)) {
+      __atomic_store_n(&gOwnW, 0, __ATOMIC_SEQ_CST);
+      __atomic_store_n(&gDriver, last, __ATOMIC_SEQ_CST);
+    }
   }
   uint64_t result = reinterpret_cast<t_setlimit>(orgSetLimit)(smu, request);
   if (have) {
@@ -557,6 +567,7 @@ uint64_t wrapSetLimit(void* smu, const gpuctl::SetLimit* request) {
       // it reads this: one of the two always sees the other.
       if (w > __atomic_load_n(&gOd8Top, __ATOMIC_SEQ_CST)) signalWorker();
     } else if (static_cast<uint32_t>(result) == 0) {
+      __atomic_store_n(&gOwnW, w, __ATOMIC_SEQ_CST);
       // Only what was there before this send. The driver's own way here
       // (setPowerTuneLimit) does not take the PowerPlay lock, so one that came
       // during the send may be the one the card has: it stays.
@@ -824,6 +835,9 @@ gpuctl::Access askAccess() {
     return gpuctl::Access::No;
   return gpuctl::classifyAccess(ret, outSize, out);
 }
+// Worker-only: whether a limit of the last sendLimit is on the card, also when
+// a later try of it was not taken.
+bool wLimitOut{false};
 // Worker-only: the driver's last limit when a program asked for a raise.
 uint64_t wDriverAtRaise{0};
 // The most the driver wants the card to have now, ~0 = it said nothing.
@@ -859,6 +873,7 @@ gpuctl::Sent sendOnce(gpuctl::SetLimitIn in) {
 // its mind during the send, again.
 gpuctl::Sent sendLimit(uint32_t boot, uint32_t floor, uint32_t watts,
                        uint32_t ceil = 0) {
+  wLimitOut = false;
   if (gReadOnlyCard) return gpuctl::Sent::NotSent;  // never on a read-only card
   gpuctl::SetLimitIn in;
   if (!gpuctl::makeSetLimit(boot, floor, watts, &in, ceil, gCardKind,
@@ -868,6 +883,7 @@ gpuctl::Sent sendLimit(uint32_t boot, uint32_t floor, uint32_t watts,
     uint32_t top = driverTop();
     in.watts = top < watts ? top : watts;
     gpuctl::Sent sent = sendOnce(in);
+    wLimitOut |= sent == gpuctl::Sent::Confirmed;
     top = driverTop();
     bool still = in.watts == (top < watts ? top : watts);
     if (sent != gpuctl::Sent::Confirmed || still || tryNo == 3) return sent;
@@ -1199,13 +1215,14 @@ void runSet() {
     (back ? gReverts : gChanges)++;
     if (!gHeld.any()) dropLocked(client);
     reply = gpuctl::Reply::Ok;
-  } else if (gHeld.od8) {
+  } else if (gHeld.od8 && !wLimitOut) {
     // Busy or not ready: nothing reached the firmware, so the card still has
     // what it had, and the program keeps it (0.10.0).
     gHeld.unsureW = 0;
     reply = gpuctl::Reply::Busy;
   } else {
-    // The same with nothing else held: the change Owner counted goes back
+    // The same with nothing else held, or a limit went out and the next one,
+    // for a driver that changed its mind meanwhile, did not: all goes back
     // (always safe); the program hears "busy".
     dropLocked(client);
     reply = gpuctl::Reply::Busy;
