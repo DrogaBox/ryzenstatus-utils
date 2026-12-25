@@ -16,7 +16,7 @@ The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
 ## Installer
 
-An install no longer puts an older part over a newer one. It used to replace whatever was not the same build, so a package with VCNEncodeFloor 1.5.5 would have taken 1.5.7 off the EFI, and the window offered that as an update. Now the kexts on the EFI, the encoding service, the decoder plug-ins and the Resolve library stay when their version is higher, the checks and the window call them newer than the package, and a kext that stays still gets its `config.plist` entry repaired. `--allow-older` in the Terminal goes back on purpose. The binaries in the package did not change.
+An install no longer puts an older part over a newer one. It used to replace whatever was not the same build, so a package with VCNEncodeFloor 1.5.5 would have taken 1.5.7 off the EFI, and the window offered that as an update. Now the kexts on the EFI, the encoding service, the decoder plug-ins and the Resolve library stay when their version is higher, the checks and the window call them newer than the package, and a kext that stays still gets its `config.plist` entry repaired. `--allow-older` in the Terminal goes back on purpose.
 
 ## GPU sensors 0.10.2
 

@@ -30,7 +30,7 @@ func line(_ title: String, _ offers: Bool, _ newer: Bool) -> String {
 }
 func loader(_ newer: String?, _ entry: String, _ kext: String, _ result: String, pending: Bool = false) -> String {
     let n = newer.map { #""newer":"\#($0)","# } ?? ""
-    let c: LoaderCheck = read(#"{"canInstall":true,"version":"1.1.4",\#(n)"running":"loaded 1.1.5","accepted":"yes","acceptedDetail":"","result":"\#(result)","pendingReboot":\#(pending),"efis":[\#(efi(entry, kext))],"checks":[]}"#)
+    let c: LoaderCheck = read(#"{"canInstall":true,"version":"1.1.5",\#(n)"running":"loaded 1.1.6","accepted":"yes","acceptedDetail":"","result":"\#(result)","pendingReboot":\#(pending),"efis":[\#(efi(entry, kext))],"checks":[]}"#)
     return line(c.installTitle, c.offersInstall, c.keepsNewer)
 }
 func sensors(_ newer: String, _ entry: String, _ kext: String, running: String = "0.11.0") -> String {
@@ -38,7 +38,7 @@ func sensors(_ newer: String, _ entry: String, _ kext: String, running: String =
     return line(c.installTitle, c.offersInstall, c.keepsNewer) + (OptionalSuggestion(encoder: nil, sensors: c).sensors ? ", ticked" : "")
 }
 func encoder(_ service: String, _ newer: String, _ entry: String, _ kext: String, loaded: String, runs: String = "running") -> String {
-    let c: EncoderCheck = read(#"{"canInstall":true,"version":"1.5.5","installed":"\#(service)","service":"\#(runs)","newer":"\#(newer)","kext":"\#(loaded)","pendingReboot":false,"efis":[\#(efi(entry, kext))],"checks":[]}"#)
+    let c: EncoderCheck = read(#"{"canInstall":true,"version":"1.5.8","installed":"\#(service)","service":"\#(runs)","newer":"\#(newer)","kext":"\#(loaded)","pendingReboot":false,"efis":[\#(efi(entry, kext))],"checks":[]}"#)
     return line(c.installTitle, c.offersInstall, c.keepsNewer) + (OptionalSuggestion(encoder: c, sensors: nil).encoder ? ", ticked" : "")
 }
 func decoders(_ installed: String, _ pending: String) -> Bool {
@@ -47,11 +47,11 @@ func decoders(_ installed: String, _ pending: String) -> Bool {
 }
 
 print("the loader")
-expect("newer on the EFI", loader("1.1.5", "ok", "newer", "working: x"), "Installed, disabled, newer")
-expect("newer, the EFI not mounted", loader("1.1.5", "unknown", "unknown", "working: x"), "Installed, disabled, newer")
-expect("newer, made for other plug-ins", loader("1.1.5", "ok", "newer", "VCNVTLoader 1.1.5 is newer"), "Installed, disabled, newer")
-expect("newer, starts at the next boot", loader("1.1.5", "ok", "newer", "installed on x", pending: true), "Installed, disabled, newer")
-expect("newer, its entry switched off", loader("1.1.5", "differs", "newer", "working: x"), "Repair, enabled")
+expect("newer on the EFI", loader("1.1.6", "ok", "newer", "working: x"), "Installed, disabled, newer")
+expect("newer, the EFI not mounted", loader("1.1.6", "unknown", "unknown", "working: x"), "Installed, disabled, newer")
+expect("newer, made for other plug-ins", loader("1.1.6", "ok", "newer", "VCNVTLoader 1.1.6 is newer"), "Installed, disabled, newer")
+expect("newer, starts at the next boot", loader("1.1.6", "ok", "newer", "installed on x", pending: true), "Installed, disabled, newer")
+expect("newer, its entry switched off", loader("1.1.6", "differs", "newer", "working: x"), "Repair, enabled")
 expect("this build", loader("", "ok", "current", "working: x"), "Installed, disabled")
 expect("an older one", loader("", "ok", "outdated", "working: x"), "Update, enabled")
 expect("an answer from before \"newer\"", loader(nil, "ok", "outdated", "working: x"), "Update, enabled")
@@ -63,15 +63,15 @@ expect("newer, without its entry", sensors("0.11.0", "none", "newer"), "Repair, 
 expect("an older one", sensors("", "ok", "outdated", running: "0.9.0"), "Update, enabled, ticked")
 
 print("the encoding fix")
-expect("both newer, the EFI not mounted", encoder("newer", "1.5.7", "unknown", "unknown", loaded: "loaded 1.5.7, active"), "Installed, disabled, newer")
-expect("both newer, on the EFI", encoder("newer", "1.5.7", "yes", "newer", loaded: "loaded 1.5.7, active"), "Installed, disabled, newer")
-expect("newer, an older one runs until the reboot", encoder("newer", "1.5.7", "yes", "newer", loaded: "loaded 1.5.4, active"), "Installed, disabled, newer")
-expect("a newer kext with an old entry", encoder("newer", "1.5.7", "old", "newer", loaded: "loaded 1.5.7, active"), "Repair, enabled, newer, ticked")
+expect("both newer, the EFI not mounted", encoder("newer", "1.5.9", "unknown", "unknown", loaded: "loaded 1.5.9, active"), "Installed, disabled, newer")
+expect("both newer, on the EFI", encoder("newer", "1.5.9", "yes", "newer", loaded: "loaded 1.5.9, active"), "Installed, disabled, newer")
+expect("newer, an older one runs until the reboot", encoder("newer", "1.5.9", "yes", "newer", loaded: "loaded 1.5.4, active"), "Installed, disabled, newer")
+expect("a newer kext with an old entry", encoder("newer", "1.5.9", "old", "newer", loaded: "loaded 1.5.9, active"), "Repair, enabled, newer, ticked")
 expect("a newer service, an older kext", encoder("newer", "", "yes", "outdated", loaded: "loaded 1.5.4, active"), "Update, enabled, newer, ticked")
-expect("an older service, a newer kext", encoder("outdated", "1.5.7", "yes", "newer", loaded: "loaded 1.5.7, active"), "Update, enabled, newer, ticked")
-expect("a newer service that is stopped", encoder("newer", "1.5.7", "yes", "newer", loaded: "loaded 1.5.7, active", runs: "stopped"), "Reinstall, enabled, newer")
+expect("an older service, a newer kext", encoder("outdated", "1.5.9", "yes", "newer", loaded: "loaded 1.5.9, active"), "Update, enabled, newer, ticked")
+expect("a newer service that is stopped", encoder("newer", "1.5.9", "yes", "newer", loaded: "loaded 1.5.9, active", runs: "stopped"), "Reinstall, enabled, newer")
 expect("a newer service, no kext", encoder("newer", "", "no", "missing", loaded: "not loaded"), "Reinstall, enabled, newer")
-expect("both of this package", encoder("current", "", "yes", "current", loaded: "loaded 1.5.5, active"), "Reinstall, enabled")
+expect("both of this package", encoder("current", "", "yes", "current", loaded: "loaded 1.5.8, active"), "Reinstall, enabled")
 expect("both older", encoder("outdated", "", "yes", "outdated", loaded: "loaded 1.5.4, active"), "Update, enabled, ticked")
 
 print("the decoders")
@@ -82,9 +82,9 @@ expect("older ones", "\(decoders("outdated", "none"))", "false")
 print("the plan in plain words")
 let plan = PlanResult(output: """
 Plan:
-  check the entry of VCNJpeg.kext on the EFI: the version on this Mac (1.0.4) is newer than this package's and stays
+  check the entry of VCNJpeg.kext on the EFI: the version on this Mac (1.0.5) is newer than this package's and stays
   skip decoders: the plug-ins installed are newer than this package's and stay
-  skip loader kext: the one on this Mac (1.1.5) is newer than this package's and stays
+  skip loader kext: the one on this Mac (1.1.6) is newer than this package's and stays
   skip encoder: already installed and running; what is newer than this package's stays
   skip sensors: this version is on the EFI already; it loads at the next boot
 """, exitCode: 0, withEncoder: true, withSensors: true, withJpeg: true, withLegacy: false)
