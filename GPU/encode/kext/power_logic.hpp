@@ -75,11 +75,12 @@ constexpr uint64_t kDrainMs = 100;
 constexpr uint64_t kAppleGaveUpMs = 4000;  // its waits last 5 s
 
 struct PowerLayout {
-  size_t paused;  // what the driver believes, in the engine
-  size_t shared;  // the memory shared with the firmware
+  size_t paused;    // what the driver believes, in the engine
+  size_t shared;    // the memory shared with the firmware
+  size_t pauseDpg;  // the function that pauses it
 };
-constexpr PowerLayout kPowerIn6000{860, 904};
-constexpr PowerLayout kPowerIn6800{780, 824};
+constexpr PowerLayout kPowerIn6000{860, 904, kIn6000.pauseDpg};
+constexpr PowerLayout kPowerIn6800{780, 824, kIn6800.pauseDpg};
 
 using Fn = uint32_t (*)(void* object);
 struct Power {
@@ -89,9 +90,10 @@ struct Power {
   PowerLayout at;
   Fn off;    // Apple's engine_3_0_dpg_uninitialize, of a context, not the hook
   Fn pause;  // Apple's engine_3_0_pause_dpg, of a context, not the hook
-  Library::Call start;  // Apple's vcn_start_queue, not the hook
-  Library::Call reset;  // vcn_queue_reset
-  Fn decodeInitRing;    // queue_decode_3_0_hw_init_ring, of a queue
+  const void* pauseDpg;  // the same, as an engine of this version has it
+  Library::Call start;   // Apple's vcn_start_queue, not the hook
+  Library::Call reset;   // vcn_queue_reset
+  Fn decodeInitRing;     // queue_decode_3_0_hw_init_ring, of a queue
   const void* encodeInitRing;
   Read read;
   Write write;
@@ -248,12 +250,15 @@ inline uint32_t pause(const Power& p, void* ctx, Seen& s) {
 }
 
 // The hook of vcn_start_queue. Apple's marks the queue as started whatever
-// happens, so one that did not start is stopped again here.
+// happens, so one that did not start is stopped again here. The library uses
+// the same function for older engines (the RX 5000 have VCN 2): not those.
 inline uint32_t startQueue(const Power& p, void* ctx, void* queue, Seen& s) {
   if (ctx == nullptr || queue == nullptr ||
       rd<uint8_t>(ctx, kCtxScheduled) != 0 || started(queue))
     return p.start(ctx, queue);
   void* engine = engineOf(ctx);
+  if (rd<const void*>(engine, p.at.pauseDpg) != p.pauseDpg)
+    return p.start(ctx, queue);
   auto isUp = [&] { return (rd<uint32_t>(engine, 0) & kEngineUp) != 0; };
   for (bool again = false;; again = true) {
     uint32_t r = p.start(ctx, queue);

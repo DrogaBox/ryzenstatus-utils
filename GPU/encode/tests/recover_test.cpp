@@ -1098,6 +1098,7 @@ static Driver withHooks(const Driver& d) {
   h.lib.start = hookStart;
   h.lib.uninitialize = reinterpret_cast<const void*>(hookOff);
   h.lib.pauseDpg = reinterpret_cast<const void*>(hookPause);
+  gPower.pauseDpg = h.lib.pauseDpg;
   if (d.madeUp) {
     model::off = hookOff;
     model::pauseNow = hookPause;
@@ -1425,6 +1426,29 @@ static void powerChecks(Driver& apple, const std::string& name) {
           "is switched off");
     withoutHooks();
   }
+  // ---- an engine of another version: vcn_start_queue is for all of them ----
+  {
+    about = name + ", an engine that is not VCN 3.0 and does not start";
+    static int starts, others;
+    starts = others = 0;
+    Power p = apple.power;
+    p.start = [](void*, void*) -> uint32_t { return ++starts, 7; };
+    p.reset = [](void*, void*) -> uint32_t {
+      others++;
+      return 0;
+    };
+    p.read = [](void*, uint32_t, uint32_t) -> uint32_t {
+      others++;
+      return 0;
+    };
+    World w(apple);
+    w.engine[0] &= static_cast<uint8_t>(~kEngineUp);
+    wr<const void*>(w.engine, apple.lib.at.pauseDpg, &starts);
+    Seen s;
+    CHECK(startQueue(p, w.ctx, w.queue[3], s) == 7 && starts == 1 &&
+              others == 0 && !s.any(),
+          "is left to Apple's driver");
+  }
   // ---- queues that the card's firmware runs (virtual machines) ----
   {
     about = name + ", an engine run by the card's firmware";
@@ -1466,6 +1490,7 @@ static Driver madeUp(const Layout& at) {
   d.power.at = at.perEngine == kIn6000.perEngine ? kPowerIn6000 : kPowerIn6800;
   d.power.off = model::uninitialize;
   d.power.pause = model::pauseDpg;
+  d.power.pauseDpg = d.lib.pauseDpg;
   d.power.start = model::startQueue;
   d.power.reset = model::queueReset;
   d.power.decodeInitRing = model::decodeInitRing;
@@ -1506,6 +1531,7 @@ static Driver apples(const Image& hw, const Image& accel, const Layout& at) {
   d.power.at = at.perEngine == kIn6000.perEngine ? kPowerIn6000 : kPowerIn6800;
   d.power.off = hw.fn<Fn>("_engine_3_0_dpg_uninitialize");
   d.power.pause = hw.fn<Fn>("_engine_3_0_pause_dpg");
+  d.power.pauseDpg = d.lib.pauseDpg;
   d.power.start = d.lib.start;
   d.power.reset = d.lib.reset;
   d.power.decodeInitRing = hw.fn<Fn>("_queue_decode_3_0_hw_init_ring");

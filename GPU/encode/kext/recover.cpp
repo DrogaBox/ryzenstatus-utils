@@ -387,6 +387,7 @@ void library(size_t k, KernelPatcher& patcher, size_t index,
   if (!gPowerOn) return;
   vr::Power& power = gPower[k];
   power.at = kPowerLayout[k];
+  power.pauseDpg = lib.pauseDpg;
   power.reset = lib.reset;
   power.decodeInitRing = reinterpret_cast<vr::Fn>(to(rc::kDecodeInitRing));
   power.encodeInitRing = lib.encodeInitRing;
