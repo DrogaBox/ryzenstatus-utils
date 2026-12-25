@@ -91,6 +91,11 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -fsa
     -I"$OUT" sleep_test.cpp -o "$OUT/sleep_test"
 "$OUT/sleep_test"
 
+cut_out $DRIVER.cpp "bool AMDRyzenCPUPowerManagement::applyEPPControl(" "#pragma mark - ACPI CPPC" > "$OUT/cppc_mode.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" cppc_mode_test.cpp -o "$OUT/cppc_mode_test"
+"$OUT/cppc_mode_test"
+
 # IOLog has no floating point: a "%.1f" loses its number.
 if grep -rnE '"[^"]*%[-+ #0-9.]*l?[aefgAEFG]' ../.. --include='*.cpp' --include='*.hpp' --include='*.c' \
     --exclude-dir=tests --exclude-dir=Tools; then

@@ -195,6 +195,21 @@ int main() {
               && block[Kext::kSlotEnable] == 1 && block[Kext::kSlotAutoSel] == 1, "CPU %u: request as before", cpu);
     }
 
+    // A firmware may give "autonomous" and "enabled" as plain numbers instead
+    // of registers (Linux b400642c5e93). There is nothing to write then, and
+    // it is no failure.
+    kext = boot(32);
+    rankCores();
+    for (uint32_t cpu = 0; cpu < 32; cpu++) {
+        for (uint32_t slot : { (uint32_t)Kext::kSlotEnable, (uint32_t)Kext::kSlotAutoSel }) kext->acpiCppc.cpc[cpu][slot] = { false, 1, {} };
+    }
+    CHECK(kext->applyEPPAcpi(0x80, 0, 0) && gWrites == 1, "EPP applied");
+    for (uint32_t cpu = 0; cpu < 32; cpu++) {
+        const uint8_t *block = gChannel + 8 + cpu * kStride;
+        CHECK(block[Kext::kSlotEpp] == 0x80 && block[Kext::kSlotEnable] == 0 && block[Kext::kSlotAutoSel] == 0,
+              "CPU %u: the EPP, and no write for a number", cpu);
+    }
+
     // ACPI lists the processors in another order: the APIC id decides.
     kext = boot(32);
     for (uint32_t cpu = 0; cpu < 32; cpu++) {

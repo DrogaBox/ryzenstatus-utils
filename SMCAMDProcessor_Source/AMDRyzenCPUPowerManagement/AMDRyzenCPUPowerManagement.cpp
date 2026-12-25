@@ -1741,7 +1741,10 @@ bool AMDRyzenCPUPowerManagement::applyEPPControl() {
 bool AMDRyzenCPUPowerManagement::applyEPPControlLocked() {
     if (!cppcEppSupported()) return false;
     // Nothing engaged and nothing wanted: leave the firmware's state alone.
-    if (!cppcActiveMode && !cppcEngaged) return true;
+    if (!cppcActiveMode && !cppcEngaged) {
+        cppcPending = false;
+        return true;
+    }
 
     // Off after being on: CPPC_ENABLE cannot be cleared before a reset, so
     // ask for full performance, the closest match to running without CPPC.
@@ -1756,7 +1759,9 @@ bool AMDRyzenCPUPowerManagement::applyEPPControlLocked() {
 
     const bool ok = cppcMsrSupported ? applyEPPMsr(epp, minLimit, maxLimit)
                                      : applyEPPAcpi(epp, minLimit, maxLimit);
+    cppcPending = !ok;
     if (ok) {
+        cppcRetriesLeft = kCppcRetries;
         cppcAppliedEPP = epp;
         IOLog("AMDRyzenCPUPowerManagement::applyEPPControl: CPPC %s, EPP 0x%02X, perf limits %u..%u on every CPU (%s)\n",
               cppcActiveMode ? "autonomous" : "performance", epp, minLimit, maxLimit,
@@ -1768,13 +1773,67 @@ bool AMDRyzenCPUPowerManagement::applyEPPControlLocked() {
 // The limits change under rendezvousLock, the lock the timer and the
 // post-wake tick hold around applyEPPControlLocked(), so no apply reads a
 // torn pair. Lock order controlLock -> rendezvousLock, as everywhere.
+// Limits the CPU did not take are not kept, as in setCppcMode(). Lifting them
+// is: whoever asks for that may be gone, and the timer tries again.
 bool AMDRyzenCPUPowerManagement::setCppcPerfLimits(uint8_t minLimit, uint8_t maxLimit) {
     IOLockLock(rendezvousLock);
+    const uint8_t oldMin = cppcMinPerfLimit, oldMax = cppcMaxPerfLimit;
     cppcMinPerfLimit = minLimit;
     cppcMaxPerfLimit = maxLimit;
     const bool applied = !cppcActiveMode || applyEPPControlLocked();
+    if (!applied && (minLimit != 0 || maxLimit != 0)) {
+        cppcMinPerfLimit = oldMin;
+        cppcMaxPerfLimit = oldMax;
+        (void)applyEPPControlLocked();
+    }
     IOLockUnlock(rendezvousLock);
     return applied;
+}
+
+// A mode or an EPP the CPU did not take is not kept. The caller gets an error,
+// so it must not come into force later, at the next wake or heat throttle, and
+// the status must not call CPPC off while the CPU still runs on it. The old
+// one is written again for the CPUs that did take the new one.
+bool AMDRyzenCPUPowerManagement::setCppcMode(bool active, uint8_t epp) {
+    IOLockLock(rendezvousLock);
+    const bool oldActive = cppcActiveMode;
+    const uint8_t oldEPP = cppcEPPValue;
+    cppcActiveMode = active;
+    cppcEPPValue = epp;
+    const bool applied = applyEPPControlLocked();
+    if (!applied) {
+        cppcActiveMode = oldActive;
+        cppcEPPValue = oldEPP;
+        (void)applyEPPControlLocked();
+    }
+    IOLockUnlock(rendezvousLock);
+    return applied;
+}
+
+// Sensor tick, no lock held. Over the limit CPPC goes to full power saving,
+// and back once the package has cooled down. A change the firmware did not take
+// (the ACPI channel can be busy, most likely right after a wake) is tried again
+// a few times; it used to stay undone until the temperature crossed the other
+// limit.
+void AMDRyzenCPUPowerManagement::updateCppcThrottle(float currentTemp) {
+    const bool start = cppcActiveMode && !cppcThrottled && currentTemp > kTHERMAL_THROTTLE_TEMP_C;
+    const bool end = cppcActiveMode && cppcThrottled && currentTemp < kTHERMAL_THROTTLE_CLEAR_C;
+    if (start || end) {
+        cppcThrottled = start;
+        IOLog(start ? "AMDRyzenCPUPowerManagement: Thermal limit reached (%d.%d C). Throttling CPPC EPP to Power Save.\n"
+                    : "AMDRyzenCPUPowerManagement: Thermal condition cleared (%d.%d C). Restoring CPPC EPP.\n",
+              LogTemp(currentTemp).whole, LogTemp(currentTemp).tenth);
+        cppcRetriesLeft = kCppcRetries;
+    } else if (!cppcPending || cppcRetriesLeft == 0) {
+        cppcRetryTicks = 0;
+        return;
+    } else if (++cppcRetryTicks < kCppcRetryTicks) {
+        return;
+    } else {
+        cppcRetriesLeft--;
+    }
+    cppcRetryTicks = 0;
+    applyEPPControl();
 }
 
 // Linux amd-pstate clamps scaling_min_freq/scaling_max_freq the same way:
@@ -3510,20 +3569,7 @@ void AMDRyzenCPUPowerManagement::updatePackageTemp(){
     PACKAGE_TEMPERATURE_perPackage[0] = currentTemp;
     __sync_synchronize();
 
-    // Dynamic CPPC Throttling Logic
-    if (cppcActiveMode) {
-        if (!cppcThrottled && currentTemp > kTHERMAL_THROTTLE_TEMP_C) {
-            cppcThrottled = true;
-            IOLog("AMDRyzenCPUPowerManagement: Thermal limit reached (%d.%d C). Throttling CPPC EPP to Power Save.\n",
-                  LogTemp(currentTemp).whole, LogTemp(currentTemp).tenth);
-            applyEPPControl();
-        } else if (cppcThrottled && currentTemp < kTHERMAL_THROTTLE_CLEAR_C) {
-            cppcThrottled = false;
-            IOLog("AMDRyzenCPUPowerManagement: Thermal condition cleared (%d.%d C). Restoring CPPC EPP.\n",
-                  LogTemp(currentTemp).whole, LogTemp(currentTemp).tenth);
-            applyEPPControl();
-        }
-    }
+    updateCppcThrottle(currentTemp);
 
     // OC mode heat throttle (why: the kOC_THERMAL_* comment at the top of
     // this file). Runs on the workloop thread that owns this timer and holds
@@ -3853,6 +3899,7 @@ void AMDRyzenCPUPowerManagement::reinitHwState() {
     // Firmware (boot) or S3 (wake) left CPPC_ENABLE in its reset state, so
     // the next applyEPPControl() must write it again.
     cppcEngaged = false;
+    cppcRetriesLeft = kCppcRetries;
 
     // -amdcppcactive engages CPPC autonomous mode from boot, before the app
     // runs; the app then sends the EPP it wants. The first tick applies it.

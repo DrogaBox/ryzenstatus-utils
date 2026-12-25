@@ -480,6 +480,19 @@ public:
     /// From CAP1 on MSR CPPC, from each _CPC on ACPI CPPC. 0 until known.
     uint8_t cppcHighestPerf_perCore[CPUInfo::MaxCpus] {};
     bool cppcThrottled {false};
+    /// Selectors 24 and 25. The caller holds controlLock; takes
+    /// rendezvousLock. False when the CPU did not take it: the mode and the
+    /// EPP from before stay then.
+    bool setCppcMode(bool active, uint8_t epp);
+    void updateCppcThrottle(float currentTemp);
+    /// The last apply failed. The sensor tick tries again, every
+    /// kCppcRetryTicks and kCppcRetries times at most: a channel that does
+    /// not answer costs up to 20 ms of a CPU each time.
+    static constexpr uint8_t kCppcRetries = 5;
+    static constexpr uint8_t kCppcRetryTicks = 4;
+    bool cppcPending {false};
+    uint8_t cppcRetriesLeft {kCppcRetries};
+    uint8_t cppcRetryTicks {0};
     // CPPC performance range the user asked for (selector 69), the
     // scaling_min_freq / scaling_max_freq of Linux amd-pstate in CPPC perf
     // units. 0 = the CPU's own bound (LowestPerf / HighestPerf). Each core

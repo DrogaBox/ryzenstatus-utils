@@ -1079,12 +1079,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (!provider->cppcEppSupported())
                 return kIOReturnUnsupported;
 
-            // controlLock protects cppcActiveMode + applyEPPControl as an atomic
-            // Critical section against concurrent UserClient calls. Turning
-            // it off writes EPP 0 (CPPC cannot be disabled before a reset).
+            // Turning it off writes EPP 0 (CPPC cannot be disabled before a
+            // reset).
             if (provider->controlLock) IOLockLock(provider->controlLock);
-            provider->cppcActiveMode = (arguments->scalarInput[0] == 1);
-            bool applied = provider->applyEPPControl();
+            bool applied = provider->setCppcMode(arguments->scalarInput[0] == 1, provider->cppcEPPValue);
             if (provider->controlLock) IOLockUnlock(provider->controlLock);
 
             if (!applied) return kIOReturnError;
@@ -1104,13 +1102,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (arguments->scalarInput[0] > 0xFF)
                 return kIOReturnBadArgument;
 
-            // controlLock protects cppcEPPValue + applyEPPControl as an atomic
-            // Critical section against concurrent UserClient calls. Asking
-            // for an EPP means wanting it applied, so it engages CPPC too.
+            // Asking for an EPP means wanting it applied, so it engages CPPC
+            // too.
             if (provider->controlLock) IOLockLock(provider->controlLock);
-            provider->cppcEPPValue = (uint8_t)arguments->scalarInput[0];
-            provider->cppcActiveMode = true;
-            bool applied = provider->applyEPPControl();
+            bool applied = provider->setCppcMode(true, (uint8_t)arguments->scalarInput[0]);
             if (provider->controlLock) IOLockUnlock(provider->controlLock);
 
             if (!applied) return kIOReturnError;
@@ -1171,9 +1166,11 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (minPerf != 0 && maxPerf != 0 && minPerf > maxPerf) return kIOReturnBadArgument;
 
             // This client now owns the limits: its clientClose() lifts them.
+            // Limits the CPU did not take leave the old ones and their owner.
             if (provider->controlLock) IOLockLock(provider->controlLock);
             bool applied = provider->setCppcPerfLimits((uint8_t)minPerf, (uint8_t)maxPerf);
-            provider->cppcLimitsOwner = (minPerf != 0 || maxPerf != 0) ? (const void *)this : nullptr;
+            const bool lifting = minPerf == 0 && maxPerf == 0;
+            if (applied || lifting) provider->cppcLimitsOwner = lifting ? nullptr : (const void *)this;
             if (provider->controlLock) IOLockUnlock(provider->controlLock);
 
             if (!applied) return kIOReturnError;
