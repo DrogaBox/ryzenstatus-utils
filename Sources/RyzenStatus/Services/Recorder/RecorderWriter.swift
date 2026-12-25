@@ -137,11 +137,7 @@ final class RecorderWriter {
         if !audioOnly {
             let width = Int(pixelSize.width)
             let height = Int(pixelSize.height)
-            guard let resolved = encoding.settings(canApply: {
-                writer.canApply(outputSettings: $0, forMediaType: .video)
-            }, hevcEncodes: {
-                Self.hevcEncodes(width: width, height: height, within: $0, softwareOnly: encoding.softwareOnly)
-            }, for: {
+            guard let resolved = encoding.settings(for: writer, make: {
                 Self.videoSettings(width: width, height: height, frameRate: frameRate, codec: $0)
             }) else { return nil }
 
@@ -194,27 +190,28 @@ final class RecorderWriter {
     /// `canApply` accepts HEVC for sizes the machine's encoder then rejects on
     /// the first frame (-12902 on some Intel Macs for small frames), which
     /// fails the whole file. Encoding one blank frame is the only reliable test.
-    static func hevcEncodes(width: Int, height: Int, within seconds: Double?, softwareOnly: Bool = false) -> Bool {
-        (softwareOnly ? softwareHEVC : hardwareHEVC).passes(within: seconds) {
-            HEVCSession(width: width, height: height, softwareOnly: softwareOnly)
+    static func encodes(_ codec: AVVideoCodecType, width: Int, height: Int, within seconds: Double?,
+                        onProcessor: Bool) -> Bool {
+        (onProcessor ? processorTest : hardwareTest).passes(within: seconds) {
+            EncoderSession(codec: codec, width: width, height: height, onProcessor: onProcessor)
         }
     }
 
-    private static let hardwareHEVC = BlankFrameTest()
-    private static let softwareHEVC = BlankFrameTest()
+    private static let hardwareTest = BlankFrameTest()
+    private static let processorTest = BlankFrameTest()
 
-    private struct HEVCSession: BlankFrameEncoder {
+    private struct EncoderSession: BlankFrameEncoder {
         private let session: VTCompressionSession
         private let frame: CVPixelBuffer
 
-        init?(width: Int, height: Int, softwareOnly: Bool) {
+        init?(codec: AVVideoCodecType, width: Int, height: Int, onProcessor: Bool) {
             var frame: CVPixelBuffer?
             guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &frame) == noErr,
                   let frame else { return nil }
             var session: VTCompressionSession?
             guard VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),
-                                             codecType: kCMVideoCodecType_HEVC,
-                                             encoderSpecification: softwareOnly
+                                             codecType: codec == .hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264,
+                                             encoderSpecification: onProcessor
                                                  ? RecorderVideoEncoding.softwareSpecification as CFDictionary : nil,
                                              imageBufferAttributes: nil, compressedDataAllocator: nil,
                                              outputCallback: nil, refcon: nil,

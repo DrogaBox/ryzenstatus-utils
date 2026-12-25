@@ -9,14 +9,7 @@ import Foundation
 /// encoder counts them in frames and not in seconds.
 enum RecorderEncodingTests {
     static func run(_ suite: TestSuite) {
-        limitInFrames(suite)
-        choice(suite)
-        switchedOff(suite)
-        radeonSwitch(suite)
-        radeonChoice(suite)
-        radeonCoverage(suite)
-        radeonRecovery(suite)
-        blankFrame(suite)
+        rules(suite)
         for codec in [AVVideoCodecType.hevc, .h264] {
             for rate in [60, 144] {
                 RecorderFixtures.wait(suite, "\(codec.rawValue) at \(rate)") {
@@ -24,6 +17,17 @@ enum RecorderEncodingTests {
                 }
             }
         }
+    }
+
+    /// The part that opens no encoder.
+    static func rules(_ suite: TestSuite) {
+        limitInFrames(suite)
+        choice(suite)
+        switchedOff(suite)
+        radeonSwitch(suite)
+        radeonChoice(suite)
+        radeonCoverage(suite)
+        blankFrame(suite)
     }
 
     private static let size = CGSize(width: 160, height: 96)
@@ -81,10 +85,8 @@ enum RecorderEncodingTests {
         codec(settings) != .hevc || seconds(settings) == nil
     }
 
-    /// What the driver extension that recovers the encoder publishes when all is well.
-    private static let recovering: [String: Any] = [
-        "State": "on", "Hangs": 0, "Restarts": 0, "Refused": 0, "SwitchedOff": 0,
-    ]
+    /// A Radeon whose engine is looked after and has had nothing wrong.
+    private static let healthy = RecorderEncoderCareTests.healthy
 
     private static func screen(_ codec: AVVideoCodecType, _ width: Int = 1920, _ height: Int = 1080,
                                rate: Int = 60) -> [String: Any] {
@@ -122,15 +124,17 @@ enum RecorderEncodingTests {
         }
         for graphic in graphics {
             for video in videos {
-                for encodes in [true, false] {
+                for (encodes, engine) in [(true, healthy), (false, healthy), (true, .init()), (false, .init())] {
                     var before: [String] = [], now: [String] = []
                     let expected = earlier(canApply: { before.append(note($0)); return graphic.canApply($0) },
                                            hevcEncodes: { before.append("frame"); return encodes }, for: video.make)
                     // The switch itself is not given: it is what the app has.
                     let got = RecorderVideoEncoding.automatic.settings(
                         canApply: { now.append(note($0)); return graphic.canApply($0) },
-                        hevcEncodes: { now.append($0 == nil ? "frame" : "frame with a limit"); return encodes },
-                        radeonRecovery: { now.append("recovery"); return recovering }, for: video.make)
+                        encodes: { codec, seconds, onProcessor in
+                            now.append(codec == .hevc && seconds == nil && !onProcessor ? "frame" : "another frame")
+                            return encodes
+                        }, radeonEngine: { engine }, for: video.make)
                     let same = expected.map { expected in got.map { ($0 as NSDictionary).isEqual(to: expected) } ?? false }
                         ?? (got == nil)
                     suite.expect(same && now == before,
@@ -173,42 +177,37 @@ enum RecorderEncodingTests {
     }
 
     private static func radeonChoice(_ suite: TestSuite) {
-        var asked = (encoder: 0, recovery: 0)
+        var frames = 0
         var limit: Double?
-        func pick(_ encoding: RecorderVideoEncoding = .automatic, encodes: Bool = true,
-                  recovery: [String: Any]? = recovering, canApply: @escaping ([String: Any]) -> Bool = { radeon($0) },
+        func pick(_ encoding: RecorderVideoEncoding = .automatic, encodes: Bool = true, isOn: Bool = true,
+                  canApply: @escaping ([String: Any]) -> Bool = { radeon($0) },
                   for make: (AVVideoCodecType) -> [String: Any]) -> [String: Any]? {
-            asked = (0, 0)
-            return encoding.settings(canApply: canApply,
-                                     hevcEncodes: { asked.encoder += 1; limit = $0; return encodes }, radeonIsOn: { true },
-                                     radeonRecovery: { asked.recovery += 1; return recovery }, for: make)
+            frames = 0
+            return encoding.settings(canApply: canApply, encodes: { _, seconds, _ in
+                frames += 1
+                limit = seconds
+                return encodes
+            }, radeonIsOn: { isOn }, radeonEngine: { healthy }, for: make)
         }
         let recorded = pick { screen($0) }
-        suite.expect(codec(recorded) == .hevc && seconds(recorded) == nil && frames(recorded) == 120
-                     && asked == (1, 1),
+        suite.expect(codec(recorded) == .hevc && seconds(recorded) == nil && Self.frames(recorded) == 120
+                     && frames == 1,
                      "a full screen is recorded in HEVC on a Radeon, with the limit in frames")
         suite.expect(limit == 10, "and the frame that is tried first has ten seconds")
         let exported = pick {
             RecorderExporter.videoSettings(size: CGSize(width: 3840, height: 2160), frameRate: 30, quality: .high, codec: $0)
         }
-        suite.expect(codec(exported) == .hevc && seconds(exported) == nil && frames(exported) == 60,
+        suite.expect(codec(exported) == .hevc && seconds(exported) == nil && Self.frames(exported) == 60,
                      "and saved in HEVC too")
         let refused = pick(encodes: false) { screen($0) }
-        suite.expect(refused.map { ($0 as NSDictionary).isEqual(to: screen(.h264)) } == true && asked.encoder == 1,
+        suite.expect(refused.map { ($0 as NSDictionary).isEqual(to: screen(.h264)) } == true && frames == 1,
                      "H.264 as it always was when the card refuses the frame")
-        for (state, recovery) in [("nothing to recover the encoder", nil),
-                                  ("the recovery switched off", ["State": "off: -vcnrecoveroff", "Hangs": 0, "SwitchedOff": 0]),
-                                  ("a hang since the Mac started", ["State": "on", "Hangs": 1, "SwitchedOff": 0])]
-            as [(String, [String: Any]?)] {
-            suite.expect(codec(pick(recovery: recovery) { screen($0) }) == .h264 && asked == (0, 1),
-                         "H.264 with \(state), and the HEVC encoder is not touched")
-        }
-        suite.expect(codec(pick { recording($0) }) == .h264 && asked == (0, 0),
-                     "a video the encoder has not been run with is H.264 without a single question")
-        suite.expect(codec(pick(canApply: { codec($0) != .hevc }) { screen($0) }) == .h264 && asked.encoder == 0,
+        suite.expect(codec(pick { recording($0) }) == .h264 && frames == 0,
+                     "a video the encoder has not been run with is H.264 without trying a frame")
+        suite.expect(codec(pick(canApply: { codec($0) != .hevc }) { screen($0) }) == .h264 && frames == 0,
                      "a card that takes neither limit gets H.264")
-        suite.expect(codec(pick(canApply: { _ in true }) { screen($0) }) == .hevc && asked == (1, 0) && limit == nil,
-                     "an encoder that takes seconds is not asked about any recovery")
+        suite.expect(codec(pick(isOn: false, canApply: { _ in true }) { screen($0) }) == .hevc && frames == 1 && limit == nil,
+                     "an encoder that is not a Radeon's gets the limit in seconds and all the time it needs")
     }
 
     private static func radeonCoverage(_ suite: TestSuite) {
@@ -228,22 +227,6 @@ enum RecorderEncodingTests {
         suite.expect(!covers(1920, 1080, 0) && !RadeonVideoEncoding.covers([:])
                      && !RadeonVideoEncoding.covers([AVVideoWidthKey: 1920, AVVideoHeightKey: 1080]),
                      "nor settings that do not say what they are")
-    }
-
-    private static func radeonRecovery(_ suite: TestSuite) {
-        func with(_ key: String, _ value: Any?) -> [String: Any] {
-            var changed = recovering
-            changed[key] = value
-            return changed
-        }
-        suite.expect(RadeonVideoEncoding.recovers(recovering), "a recovery that is on and idle counts")
-        suite.expect(!RadeonVideoEncoding.recovers(nil) && !RadeonVideoEncoding.recovers([:]), "no recovery does not")
-        suite.expect(!RadeonVideoEncoding.recovers(with("State", "off: Apple's AMD driver could not be hooked"))
-                     && !RadeonVideoEncoding.recovers(with("State", "")) && !RadeonVideoEncoding.recovers(with("State", nil)),
-                     "nor one that is not on")
-        suite.expect(!RadeonVideoEncoding.recovers(with("Hangs", 1)) && !RadeonVideoEncoding.recovers(with("SwitchedOff", 1))
-                     && !RadeonVideoEncoding.recovers(with("Hangs", nil)) && !RadeonVideoEncoding.recovers(with("SwitchedOff", nil)),
-                     "nor one that has had a hang, gave the card up, or does not say")
     }
 
     /// An encoder that does as it is told, in the place of the real one.
@@ -301,8 +284,8 @@ enum RecorderEncodingTests {
                   canApply: @escaping ([String: Any]) -> Bool,
                   for make: (AVVideoCodecType) -> [String: Any]) -> [String: Any]? {
             probes = 0
-            return encoding.settings(canApply: canApply, hevcEncodes: { _ in probes += 1; return encodes },
-                                     radeonIsOn: { true }, radeonRecovery: { recovering }, for: make)
+            return encoding.settings(canApply: canApply, encodes: { _, _, _ in probes += 1; return encodes },
+                                     radeonIsOn: { true }, radeonEngine: { healthy }, for: make)
         }
         let chosen = RecorderVideoEncoding(codec: .hevc)
         for (name, make) in [("recording", { recording($0) }), ("saving", { saved($0) })]

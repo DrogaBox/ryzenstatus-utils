@@ -24,33 +24,111 @@ struct RecorderVideoEncoding {
     /// The encoder of Radeon cards refuses the key frame limit in seconds,
     /// which is how it is told apart, and takes it in frames
     /// (`VideoKeyFrameLimit`). There the recorder picks HEVC only when it is
-    /// switched on and under `RadeonVideoEncoding`; anything else stays on
-    /// H.264, and not even the one frame of `hevcEncodes` is tried.
+    /// switched on, under `RadeonVideoEncoding` and with the card's engine
+    /// looked after (`RadeonVideoEngine`); anything else stays on H.264, and
+    /// not even the one frame of `encodes` is tried. An engine that has failed
+    /// since the Mac started gets no work at all: H.264 then comes from the
+    /// processor, or there are no settings.
     ///
-    /// `hevcEncodes` gets the seconds that frame may take. Nil is as long as it
-    /// needs, for the encoders that take the limit in seconds.
+    /// Every `canApply` opens the encoder, and so does the frame, which on a
+    /// Radeon turns the whole engine on and off again. Both stay the first
+    /// time: settings that the encoder refuses raise an exception when the
+    /// input is made, and only the frame tells that the size works. What was
+    /// taken is kept in `memory`, and the next video of the same kind asks
+    /// nothing.
+    ///
+    /// `encodes` gets the codec, the seconds its frame may take and whether the
+    /// processor encodes it. Nil seconds are as long as it needs, for the
+    /// encoders that take the limit in seconds.
     func settings(canApply: ([String: Any]) -> Bool,
-                  hevcEncodes: (_ seconds: Double?) -> Bool,
-                  radeonIsOn: () -> Bool = { RadeonVideoEncoding.isOn() },
-                  radeonRecovery: () -> [String: Any]? = RadeonVideoEncoding.recovery,
+                  encodes: (_ codec: AVVideoCodecType, _ seconds: Double?, _ onProcessor: Bool) -> Bool,
+                  radeonIsOn: () -> Bool = { RadeonVideoEncoding.isOffered && RadeonVideoEncoding.isOn() },
+                  radeonEngine: () -> RadeonVideoEngine = RadeonVideoEngine.now,
+                  memory: RecorderEncodingMemory? = nil,
+                  container: AVFileType = .mov,
                   for make: (AVVideoCodecType) -> [String: Any]) -> [String: Any]? {
-        func wanted(_ codec: AVVideoCodecType) -> [String: Any] {
-            var settings = make(codec)
-            if softwareOnly { settings[AVVideoEncoderSpecificationKey] = Self.softwareSpecification }
+        guard !softwareOnly else {
+            let hevc = codec == .h264 ? nil : self.hevc(Self.onProcessor(make(.hevc)), canApply: canApply,
+                                                        encodes: { encodes(.hevc, $0, true) },
+                                                        radeonIsAsked: false, takesFrames: codec == .hevc)
+            return hevc?.settings ?? VideoKeyFrameLimit.accepted(Self.onProcessor(make(.h264)), canApply: canApply)
+        }
+        func fromProcessor() -> [String: Any]? {
+            guard let settings = VideoKeyFrameLimit.accepted(Self.onProcessor(make(.h264)), canApply: canApply),
+                  encodes(.h264, nil, true) else { return nil }
             return settings
         }
+
+        var engine = radeonEngine()
+        guard !engine.hasFailed else { return fromProcessor() }
+        let radeon = codec != .h264 && radeonIsOn()
+        let question = RecorderEncodingMemory.Question(container: container, codec: codec, radeonHEVC: radeon,
+                                                       hevc: make(.hevc), h264: make(.h264))
+        let moment = memory?.moment(engine)
+        if let memory, let moment, let known = memory.answer(to: question, at: moment) { return known }
+
+        var taken: [String: Any]?
+        var hevcFell = false
         if codec != .h264 {
-            let hevc = wanted(.hevc)
-            if canApply(hevc) {
-                if hevcEncodes(nil) { return hevc }
-            } else if codec == .hevc || radeonIsOn() && RadeonVideoEncoding.covers(hevc)
-                        && RadeonVideoEncoding.recovers(radeonRecovery()),
-                      let inFrames = VideoKeyFrameLimit.inFrames(hevc), canApply(inFrames),
-                      hevcEncodes(RadeonVideoEncoding.frameSeconds) {
-                return inFrames
-            }
+            let settings = make(.hevc)
+            let answer = hevc(settings, canApply: canApply, encodes: { encodes(.hevc, $0, false) },
+                              radeonIsAsked: codec == nil && radeon && engine.hevc == .ready
+                                  && RadeonVideoEncoding.covers(settings),
+                              takesFrames: codec == .hevc && engine.hevc == .ready)
+            // Those questions went through the engine: it is looked at again
+            // before anything else does, the recording first of all.
+            engine = radeonEngine()
+            guard !engine.hasFailed else { return fromProcessor() }
+            hevcFell = answer.fell
+            if !answer.onRadeon || engine.hevc == .ready { taken = answer.settings }
         }
-        return VideoKeyFrameLimit.accepted(wanted(.h264), canApply: canApply)
+        if taken == nil {
+            taken = VideoKeyFrameLimit.accepted(make(.h264), canApply: canApply)
+            engine = radeonEngine()
+            guard !engine.hasFailed else { return fromProcessor() }
+        }
+        // Only what worked is kept, and only when nothing changed meanwhile.
+        if let memory, let moment, let taken, !hevcFell {
+            memory.keep(taken, for: question, asked: moment, now: memory.moment(engine))
+        }
+        return taken
+    }
+
+    /// The same for a file that `writer` is about to write.
+    func settings(for writer: AVAssetWriter,
+                  make: (AVVideoCodecType) -> [String: Any]) -> [String: Any]? {
+        settings(canApply: {
+            writer.canApply(outputSettings: $0, forMediaType: .video)
+        }, encodes: { codec, seconds, onProcessor in
+            let settings = make(codec)
+            guard let width = settings[AVVideoWidthKey] as? Int,
+                  let height = settings[AVVideoHeightKey] as? Int else { return false }
+            return RecorderWriter.encodes(codec, width: width, height: height, within: seconds, onProcessor: onProcessor)
+        }, memory: .shared, container: writer.outputFileType, for: make)
+    }
+
+    private static func onProcessor(_ settings: [String: Any]) -> [String: Any] {
+        var settings = settings
+        settings[AVVideoEncoderSpecificationKey] = softwareSpecification
+        return settings
+    }
+
+    /// The HEVC settings that work, if any. `fell` when HEVC was meant to be
+    /// used and did not work, which another try may change.
+    private func hevc(_ settings: [String: Any], canApply: ([String: Any]) -> Bool, encodes: (Double?) -> Bool,
+                      radeonIsAsked: Bool, takesFrames: Bool)
+        -> (settings: [String: Any]?, onRadeon: Bool, fell: Bool) {
+        // The encoder is the Radeon's: whether it takes seconds is known, and
+        // asking would open it once more for nothing.
+        if radeonIsAsked, let inFrames = VideoKeyFrameLimit.inFrames(settings), canApply(inFrames) {
+            return encodes(RadeonVideoEncoding.frameSeconds) ? (inFrames, true, false) : (nil, true, true)
+        }
+        if canApply(settings) { return encodes(nil) ? (settings, false, false) : (nil, false, true) }
+        if takesFrames, let inFrames = VideoKeyFrameLimit.inFrames(settings), canApply(inFrames),
+           encodes(RadeonVideoEncoding.frameSeconds) {
+            return (inFrames, true, false)
+        }
+        return (nil, false, radeonIsAsked || takesFrames)
     }
 }
 
@@ -59,9 +137,9 @@ struct RecorderVideoEncoding {
 ///
 /// An HEVC encode of tiny pictures has hung the encoder block of such a card:
 /// the driver restarted it over and over and the whole Mac went down with it.
-/// So two things have to hold. Something must be there to bring the block back
-/// if it stops, and the video must be of the kind the encoder has been run
-/// with. H.264 serves every other video.
+/// So two things have to hold. The block must be looked after
+/// (`RadeonVideoEngine`), and the video must be of the kind the encoder has
+/// been run with. H.264 serves every other video.
 enum RadeonVideoEncoding {
     /// How long the card may take for the one frame that is tried first.
     static let frameSeconds = 10.0
@@ -92,23 +170,74 @@ enum RadeonVideoEncoding {
             && rate > 0 && rate <= 60
             && Double(width * height) * rate <= Double(5120 * 2880 * 60)
     }
+}
 
-    /// Whether the driver extension that brings a stopped encoder back is in
-    /// charge and has had nothing to do since the Mac started. A card that has
-    /// hung once is left in peace until the next start.
-    static func recovers(_ recovery: [String: Any]?) -> Bool {
-        guard let recovery, recovery["State"] as? String == "on" else { return false }
-        return ["Hangs", "SwitchedOff"].allSatisfy { (recovery[$0] as? NSNumber)?.intValue == 0 }
+/// What the driver extension of the GPU package says about the video engine of
+/// a Radeon, which encodes H.264 and HEVC alike.
+///
+/// It publishes two things. `VCNRecovery` brings an engine that hung back, and
+/// `VCNPower`, since 1.5.8, keeps Apple's driver from handing work to an engine
+/// that is not listening, which is how the encoder hung in December 2026. Both
+/// count what went wrong since the Mac started.
+struct RadeonVideoEngine {
+    var recovery: [String: Any]?
+    var power: [String: Any]?
+
+    enum HEVC: Equatable, Sendable {
+        case ready
+        /// No extension, or one from before `VCNPower`.
+        case missing
+        /// It is there and is not doing its work, or it is on trial.
+        case notActive
+        case failed
     }
 
-    /// What that extension says of itself, or nil on a Mac without it. One
-    /// read of one property, asked for when a video is about to be encoded.
-    static func recovery() -> [String: Any]? {
+    private static let recoveryTroubles = ["Hangs", "SwitchedOff"]
+    private static let powerTroubles = ["Forced", "Retried", "Refused"]
+
+    /// Whether HEVC may use the engine: both parts in charge, with nothing to
+    /// do since the Mac started. `VCNPower` also has a trial mode, whose state
+    /// begins the same way and leaves part of the fault in.
+    var hevc: HEVC {
+        guard !hasFailed else { return .failed }
+        guard let recovery, let power else { return .missing }
+        guard recovery["State"] as? String == "on", power["State"] as? String == "on",
+              Self.recoveryTroubles.allSatisfy({ Self.count($0, in: recovery) == 0 }),
+              Self.powerTroubles.allSatisfy({ Self.count($0, in: power) == 0 }) else { return .notActive }
+        return .ready
+    }
+
+    /// Whether the engine has let someone down since the Mac started. Such an
+    /// engine is left in peace until the next start. `Pauses` goes up with
+    /// every video, and `Uneven` counts what was put right before it could do
+    /// any harm: neither is a failure.
+    var hasFailed: Bool {
+        (Self.recoveryTroubles + ["Restarts", "Refused"]).contains { (Self.count($0, in: recovery) ?? 0) != 0 }
+            || Self.powerTroubles.contains { (Self.count($0, in: power) ?? 0) != 0 }
+    }
+
+    /// All that both say, without what goes up with every video.
+    var standing: NSDictionary {
+        var power = power
+        power?["Pauses"] = nil
+        return ["recovery": recovery ?? [:], "power": power ?? [:]] as NSDictionary
+    }
+
+    private static func count(_ key: String, in properties: [String: Any]?) -> Int64? {
+        (properties?[key] as? NSNumber)?.int64Value
+    }
+
+    /// Two reads of the registry, asked for when a video is about to be
+    /// encoded. Nothing of it reaches the card.
+    static func now() -> RadeonVideoEngine {
         let entry = IORegistryEntryFromPath(kIOMainPortDefault, "IOService:/IOResources")
-        guard entry != MACH_PORT_NULL else { return nil }
+        guard entry != MACH_PORT_NULL else { return RadeonVideoEngine() }
         defer { IOObjectRelease(entry) }
-        return IORegistryEntryCreateCFProperty(entry, "VCNRecovery" as CFString, kCFAllocatorDefault, 0)?
-            .takeRetainedValue() as? [String: Any]
+        func read(_ name: String) -> [String: Any]? {
+            IORegistryEntryCreateCFProperty(entry, name as CFString, kCFAllocatorDefault, 0)?
+                .takeRetainedValue() as? [String: Any]
+        }
+        return RadeonVideoEngine(recovery: read("VCNRecovery"), power: read("VCNPower"))
     }
 }
 
