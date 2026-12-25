@@ -1902,12 +1902,15 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 return kIOReturnBadArgument;
             }
 
-            int fanIdx = (int)arguments->scalarInput[0];
-            int curveIdx = (int)arguments->scalarInput[1];
-
-            if (fanIdx < 0 || fanIdx >= 16 || curveIdx < -1 || curveIdx >= MAX_FAN_CURVES) {
+            // Range-check before narrowing: a truncating cast would turn
+            // fan 2^32 + 3 into fan 3. Auto is -1 in all 64 bits.
+            const uint64_t fan = arguments->scalarInput[0];
+            const int64_t curve = (int64_t)arguments->scalarInput[1];
+            if (fan >= AMDRyzenCPUPowerManagement::kMAX_FANS || curve < -1 || curve >= MAX_FAN_CURVES) {
                 return kIOReturnBadArgument;
             }
+            const int fanIdx = (int)fan;
+            const int curveIdx = (int)curve;
             if (!provider->superIOLock) {
                 return kIOReturnNoDevice;
             }
