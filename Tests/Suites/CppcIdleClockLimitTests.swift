@@ -187,14 +187,15 @@ enum CppcIdleClockLimitTests {
         suite.expect(uc.contains("if (minPerf != 0 && maxPerf != 0 && minPerf > maxPerf) return kIOReturnBadArgument;"),
                      "selector 69 refuses an inverted range")
         suite.expect(!uc.contains("hasPrivilege(68)"), "selector 68 is a read for everyone")
-        suite.expect(uc.contains("provider->cppcLimitsOwner = (minPerf != 0 || maxPerf != 0) ? (const void *)this : nullptr;"),
+        suite.expect(uc.contains("if (applied || lifting) provider->cppcLimitsOwner = lifting ? nullptr : (const void *)this;"),
                      "selector 69 records which client set the limits")
         suite.expect(uc.contains("if (provider->cppcLimitsOwner == (const void *)this) {")
                      && uc.contains("const bool lifted = provider->setCppcPerfLimits(0, 0);"),
                      "clientClose of the client that set them lifts the limits")
         suite.expect(!uc.contains("provider->cppcMinPerfLimit = ") && !uc.contains("provider->cppcMaxPerfLimit = "),
                      "the user client never stores the limits outside setCppcPerfLimits")
-        suite.expect(pm.contains("IOLockLock(rendezvousLock);\n    cppcMinPerfLimit = minLimit;\n    cppcMaxPerfLimit = maxLimit;"),
+        suite.expect(pm.contains("const uint8_t oldMin = cppcMinPerfLimit, oldMax = cppcMaxPerfLimit;\n"
+                                 + "    cppcMinPerfLimit = minLimit;\n    cppcMaxPerfLimit = maxLimit;"),
                      "the limits change under rendezvousLock, the lock the timer's apply holds")
         suite.expect(hpp.contains("const void *fanOwner[kMAX_FANS]") && hpp.contains("const void *gpuTempOwner")
                      && uc.contains("provider->fanOwner[fanSel] = (const void *)this;")

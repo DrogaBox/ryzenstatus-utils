@@ -11462,7 +11462,7 @@ struct MetricsTests {
         expect(userClientCpp.range(of: "case 58:\\s*\\{[\\s\\S]*?rendezvousLock\\) IOLockLock", options: .regularExpression) != nil,
                "selector 58 must serialize the probe run under rendezvousLock")
         // 3.39.0: EPP selectors apply for real and say so.
-        expect(userClientCpp.range(of: "case 25:\\s*\\{[\\s\\S]*?hasPrivilege\\(25\\)[\\s\\S]*?cppcActiveMode = true;[\\s\\S]*?applyEPPControl\\(\\)", options: .regularExpression) != nil,
+        expect(userClientCpp.range(of: "case 25:\\s*\\{[\\s\\S]*?hasPrivilege\\(25\\)[\\s\\S]*?provider->setCppcMode\\(true, \\(uint8_t\\)arguments->scalarInput\\[0\\]\\)", options: .regularExpression) != nil,
                "selector 25 engages CPPC and applies the EPP it stores")
         expect(userClientCpp.range(of: "case 24:\\s*\\{[\\s\\S]*?if \\(!applied\\) return kIOReturnError;", options: .regularExpression) != nil,
                "selector 24 reports a CPPC write that did not land")
@@ -15031,7 +15031,7 @@ struct MetricsTests {
                        "the first rendezvous after a pause only seeds; no published window spans the pause")
                 expect(driverSrc.contains("instructionDelta_perCore[cpu_num] = (insCount - last) & kIRPERF_MASK;"),
                        "the 48-bit instructions-retired counter wraps without freezing its delta")
-                expect(driverSrc.contains("mainSamplingIdle = false;\n    seedNextSample = false;\n    if (timerEvent_main) timerEvent_main->cancelTimeout();"),
+                expect(driverSrc.contains("driver->mainSamplingIdle = false;\n        driver->seedNextSample = false;\n        driver->serviceInitialized = false;"),
                        "sleep clears the idle state so nothing restarts the sampler before the post-wake tick")
                 expect(driverSrc.contains("IOLockLock(provider->rendezvousLock);\n            provider->reinitHwState();"),
                        "the post-wake reinit holds rendezvousLock like writePstate")
