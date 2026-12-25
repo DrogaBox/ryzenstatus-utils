@@ -22,7 +22,7 @@ Some things hold for all of it:
   settings (fan, clocks, voltage) at the same time, and so does
   `gpucontrol hold power 230 volt 1050 -- <command>` in Terminal. Since 0.10.1 an undervolt never
   gets more power than the limit held with it, not even for a moment on the way back or over a
-  sleep. An older kext holds one of the two: choosing the other gives the first one back.
+  sleep, and since 0.10.2 also when the driver sends a higher limit by itself. An older kext holds one of the two: choosing the other gives the first one back.
 - Whatever raises a clock or the power limit, and the fan curve, are held under a watchdog
   that reads the hotspot temperature every second. At 95 °C, or when the readings stop for
   10 seconds, it puts stock back and closes changes until restart. While any setting is held,

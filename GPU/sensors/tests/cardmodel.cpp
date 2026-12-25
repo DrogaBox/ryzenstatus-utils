@@ -31,9 +31,19 @@ uint64_t getPowerLimit(void*, uint32_t* watts) {
   *watts = card.limitW;
   return kPPResultOK;
 }
+void sendLimit(uint32_t watts);
 uint64_t setPowerLimit(void*, const SetLimit* r) {
   card.limitW = r->watts;
   card.look("a limit sent");
+  if (card.duringW != 0 && card.inCall) {
+    sim::spawn("driver", [w = card.duringW] {
+      card.driversW = w;
+      card.driverLimits++;
+      sendLimit(w);
+    });
+    card.duringW = 0;
+    sim::sleepMs(1);
+  }
   return 0;
 }
 uint64_t refusePowerLimit(void*, const SetLimit*) { return 2; }
@@ -172,11 +182,16 @@ uint32_t Card::cwdde(void* self, const void* in, uint32_t inSize, void* out,
   }
   Fault f = fault ? fault(c) : Fault::None;
   c.fault = f;
+  while (ms() < lockedUntilMs) sim::sleepMs(1);
+  inCall = true;
   if (f != Fault::None && f != Fault::SendsLimit) faults++;
   calls.push_back(c);
   sim::sleepMs(f == Fault::Hang ? 6000 : 1);
   if (f == Fault::Hang) f = Fault::None;
-  if (f == Fault::Busy) return kBusy;
+  if (f == Fault::Busy) {
+    inCall = false;
+    return kBusy;
+  }
 
   uint32_t ret = kRetUnsupported;
   switch (escape) {
@@ -198,14 +213,22 @@ uint32_t Card::cwdde(void* self, const void* in, uint32_t inSize, void* out,
       gRefuseNextLimit = f == Fault::Refused;
       sendLimit(f == Fault::Wrong ? c.watts - 5 : c.watts);
       gRefuseNextLimit = false;
-      if (f == Fault::Refused) ret = kBusy;
+      if (f == Fault::Refused)
+        ret = kBusy;
+      else if (limitW == c.watts)
+        driversW = 0;
+      if (insistsW != 0)
+        sim::spawn("driver", [] {
+          sim::sleepMs(10);
+          card.driverSends(card.insistsW);
+        });
       break;
     }
     case kEscapeOd8Initial:
       if (inSize != 16 || *outSize != sizeof(Od8InitialOut))
         breaks("0x9f sizes");
       if (f == Fault::None) memcpy(out, &table, sizeof(table));
-      ret = kRetOK;
+      ret = f == Fault::Refused ? kBusy : kRetOK;
       break;
     case kEscapeOd8Current: {
       if (inSize != 16 || *outSize != sizeof(Od8CurrentOut))
@@ -217,7 +240,7 @@ uint32_t Card::cwdde(void* self, const void* in, uint32_t inSize, void* out,
         o.notAllowed = notAllowed;
         memcpy(out, &o, sizeof(o));
       }
-      ret = kRetOK;
+      ret = f == Fault::Refused ? kBusy : kRetOK;
       break;
     }
     case kEscapeOd8Set:
@@ -226,6 +249,7 @@ uint32_t Card::cwdde(void* self, const void* in, uint32_t inSize, void* out,
     default:
       breaks("an escape the kext never sends");
   }
+  inCall = false;
   sim::step("call over");
   return ret;
 }
@@ -246,7 +270,9 @@ uint32_t Card::od8Set(const void* in, uint32_t inSize, void* out,
     cur[i] = want.e[i].reset == 1 ? table.e[i].def : want.e[i].value;
   }
   if (f == Fault::Wrong) cur[kOd8GfxMax] -= 300;
-  if (!od8Stock() && limitW > mayHaveW())
+  // The driver's own limit can come between the kext's last look and this call.
+  bool justNow = driversW != 0 && ms() - driversAtMs <= 7;
+  if (!od8Stock() && limitW > mayHaveW() && !justNow)
     breaks("an OD8 state over a limit above the held one");
   dropsLimit |= uploadDropsLimit || f == Fault::SendsLimit;
   if (uploadDropsLimit) limitW = tableW;
@@ -260,6 +286,16 @@ uint32_t Card::od8Set(const void* in, uint32_t inSize, void* out,
   return kRetOK;
 }
 
+void Card::driverSends(uint32_t watts) {
+  while (inCall) sim::sleepMs(1);
+  if (asleep || stopping || ms() < readyAtMs) return;
+  driverLimits++;
+  driversW = watts;
+  driversAtMs = ms();
+  lockedUntilMs = ms() + 5;
+  sim::log("-- the driver sends %u W --", watts);
+  sendLimit(watts);
+}
 void Card::framebufferReads() {
   uint32_t w = 0;
   reinterpret_cast<uint64_t (*)(void*, uint32_t*)>(
