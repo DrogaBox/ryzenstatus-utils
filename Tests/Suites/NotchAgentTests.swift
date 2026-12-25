@@ -34,6 +34,7 @@ enum NotchAgentTests {
         AgentCodexResetTests.run(suite)
         preferences(suite)
         agentDefaults(suite)
+        archiveAfterStop(suite)
         formatting(suite)
         NotchAgentAnimationTests.run { suite.expect($0, $1) }
     }
@@ -2739,6 +2740,38 @@ enum NotchAgentTests {
                      "with the section off, nothing reads the agents' logs")
         suite.expect(!SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchAgentsOptInMigrated),
                      "the local migration marker never travels in settings backups")
+    }
+
+    /// Reading every log again takes minutes with months of history, so only
+    /// the section itself going away takes the saved reading with it.
+    private static func archiveAfterStop(_ suite: TestSuite) {
+        let defaults = ScratchDefaults.make("notch-agents-archive")
+        for feature in [AppFeature.notch, .notchAgents] { defaults.set(true, forKey: feature.availabilityKey) }
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        defaults.set(true, forKey: DefaultsKey.notchAgentsEnabled)
+        suite.expect(AgentUsageService.keepsArchive(in: defaults), "quitting with the section on keeps the reading")
+        suite.expect(!AgentUsageService.keepsArchive(false, in: defaults),
+                     "a different set of agents or another Claude account starts over")
+
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
+        suite.expect(!NotchAgentSupport.isEnabled(in: defaults) && AgentUsageService.keepsArchive(in: defaults),
+                     "turning the island off stops reading and keeps what was read")
+        defaults.set(false, forKey: AppFeature.notch.availabilityKey)
+        suite.expect(AgentUsageService.keepsArchive(in: defaults), "so does uninstalling the island alone")
+        defaults.set(true, forKey: AppFeature.notch.availabilityKey)
+
+        for island in [false, true] {
+            defaults.set(island, forKey: DefaultsKey.notchEnabled)
+            defaults.set(false, forKey: DefaultsKey.notchAgentsEnabled)
+            suite.expect(!AgentUsageService.keepsArchive(in: defaults), "turning the section off removes it (island on: \(island))")
+            defaults.set(true, forKey: DefaultsKey.notchAgentsEnabled)
+            defaults.set(NotchModule.agents.rawValue, forKey: DefaultsKey.notchHiddenModules)
+            suite.expect(!AgentUsageService.keepsArchive(in: defaults), "hiding the section removes it (island on: \(island))")
+            defaults.removeObject(forKey: DefaultsKey.notchHiddenModules)
+            defaults.set(false, forKey: AppFeature.notchAgents.availabilityKey)
+            suite.expect(!AgentUsageService.keepsArchive(in: defaults), "uninstalling the section removes it (island on: \(island))")
+            defaults.set(true, forKey: AppFeature.notchAgents.availabilityKey)
+        }
     }
 
     private static func preferences(_ suite: TestSuite) {

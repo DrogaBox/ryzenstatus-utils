@@ -192,9 +192,7 @@ final class AgentUsageService: ObservableObject {
         // A first read still going stops at its next chunk, so the wait
         // below is short.
         if running { cancellation.cancel() }
-        // The section, not the island: hiding the island keeps what was read,
-        // since the next time it shows would read every log from the start.
-        settleArchive(keeping: keeps && NotchAgentSupport.sectionShows())
+        settleArchive(keeping: Self.keepsArchive(keeps))
         guard running else { return }
         running = false
         cancelClaudeLimits()
@@ -378,6 +376,13 @@ final class AgentUsageService: ObservableObject {
             publish()
             saveProgress()
         }
+    }
+
+    /// Whether a stop leaves what was read on disk. The section decides, not
+    /// the island: hiding the island keeps it, since the next time it shows
+    /// would read every log from its start.
+    static func keepsArchive(_ keeps: Bool = true, in defaults: UserDefaults = .standard) -> Bool {
+        keeps && NotchAgentSupport.sectionShows(in: defaults)
     }
 
     /// Saves progress, or removes it once the section is off, even what an
