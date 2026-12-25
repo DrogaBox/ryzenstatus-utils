@@ -1,4 +1,4 @@
-# The functions of Apple's driver behind the recovery of a hung video engine: the two that
+# The functions of Apple's driver behind the recovery of a hung video engine: the ones that
 # VCNEncodeFloor hooks, the ones it calls, and the ones whose order and objects it relies on
 # (recover_logic.hpp). They are apart from the clock floor's, so an update that touches one of
 # these only turns the recovery off. kextcheck/gen_table.py makes recover_code.hpp from this list.
@@ -8,11 +8,14 @@ image Vcn6000 com.apple.kext.AMDRadeonX6000HWLibs
 # hooked. The next one down, _vcn_queue_reset, cannot be: it calls another function in the
 # bytes that a jump would cover, and Lilu does not move calls.
 fn kResetEngine _TtlRtsResetEngine routed
-# called: from the card to its video module, and to stop and start a queue
+# hooked, and called to start a queue again (power_logic.hpp)
+fn kStartQueue _vcn_start_queue routed
+fn kUninitialize _engine_3_0_dpg_uninitialize routed
+fn kPauseDpg _engine_3_0_pause_dpg routed
+# called: from the card to its video module, and to stop a queue
 fn kIpiOf _ttlGetIpi
 fn kVcnOf _IpiGetVcnContext
 fn kQueueReset _vcn_queue_reset
-fn kStartQueue _vcn_start_queue
 # what those go through
 fn kClientOf _IpiGetClientIdFromEngineHandle
 fn kIpiResetQueue _ipi_vcn_reset_queue
@@ -23,8 +26,6 @@ fn kEngineUninitialize _engine_uninitialize
 # the engine of VCN 3.0 and its two rings: a context is only touched when its own function
 # pointers lead here
 fn kSecureInitialize _engine_3_0_dpg_secure_initialize
-fn kUninitialize _engine_3_0_dpg_uninitialize
-fn kPauseDpg _engine_3_0_pause_dpg
 fn kPowerGate _engine_3_0_enable_power_gating
 fn kSecureSram _engine_3_0_decode_sram_secure_initialize
 fn kDecodeInitRing _queue_decode_3_0_hw_init_ring
@@ -33,6 +34,9 @@ fn kDecodeResetRing _queue_decode_3_0_hw_reset_ring
 fn kEncodeResetRing _queue_encode_3_0_hw_reset_ring
 fn kDecodeResetQueue _queue_decode_3_0_reset_queue
 fn kEncodeResetQueue _queue_encode_3_0_reset_queue
+# called: the engine's registers
+fn kReadRegister _internal_cgs_read_register
+fn kWriteRegister _internal_cgs_write_register
 # where the next frame goes
 fn kDecodeSubmit _queue_decode_3_0_submit_frame
 

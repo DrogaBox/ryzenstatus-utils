@@ -43,6 +43,15 @@ if [[ -n $kv ]]; then
       [[ $refused == <1-> ]] && say "    programs told that there is no video on the card: $refused"
     fi
   fi
+  # what keeps it from hanging: how the engine is turned on and off
+  power() {
+    ioreg -a -rd1 -c IOResources -k VCNPower 2>/dev/null | plutil -extract 0.VCNPower.$1 raw -o - - 2>/dev/null
+  }
+  if rec=$(power State); then
+    say "  Turning the video engine on and off: $rec"
+    say "    encoders opened alone: $(power Pauses); old decode work left behind: $(power Uneven); turned off by force:" \
+      "$(power Forced); loaded twice: $(power Retried); refused: $(power Refused)"
+  fi
 else
   say "  VCNEncodeFloor: not loaded (not in the OpenCore config, disabled, or not rebooted yet)"
   if (( $(uname -r | cut -d. -f1) < 25 )); then

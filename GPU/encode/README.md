@@ -165,7 +165,7 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
 - `sudo ./install.sh --widedec`: also hardware decode of HEVC wider than 4096 (off by default; see
   [its section](#hardware-decode-of-wide-hevc-widedec)).
 - Boot arguments for the kext: `-vcnflooroff` turns it off; `-vcnrecoveroff` leaves a hung video engine to Apple's
-  driver (see [the next section](#when-the-video-engine-hangs)); `-vcnfloorall` also applies the floor to hardware
+  driver and `-vcnpoweroff` how it is turned on and off (see [the next section](#when-the-video-engine-hangs)); `-vcnfloorall` also applies the floor to hardware
   *decoding* (not tested); `vcnfloor=N` replaces the floor value the kext requests (default 132297; 0 is ignored;
   only the default was measured); `-vcnhevc10` (off by default; with the service's `hevc10` fix it gives a correct 10-bit picture, measured on 26.7.3, see `hevc10` below) prepares
   `IOGVAHEVCEncode` = `"2"` and profile 2 (HEVC Main10) in `IOGVAHEVCEncodeCapabilities` on supported AMD
@@ -190,7 +190,16 @@ Mac started, the kext switches video off until the Mac restarts. Jobs on that en
 card, so nothing waits for them, and a program that asks for hardware video is told that there is none. Many of them go on
 with the processor. The rest of the card keeps working.
 
-It is on by itself and does nothing until Apple's driver reports a hang. `-vcnrecoveroff` in boot-args turns off only this.
+It is on by itself and does nothing until Apple's driver reports a hang. `-vcnrecoveroff` in boot-args turns this off, and
+what the next paragraphs describe with it.
+
+The kext also keeps that hang from starting. On that day the video engine did not turn off when an encoder closed. Apple's
+driver waited five seconds, gave up and left it marked as ready, and the next encoder sent its work to an engine that was
+not listening. Now an engine that does not turn off in a second is turned off anyway and loaded again for the next
+program, and a program only gets the engine when the engine said yes. Before an encoder opens, and when a player closes
+under one, the kext also empties what players left in the decode queue, because Apple's driver can make the engine run
+that old work again. `-vcnpoweroff` turns off only this part. The `VCNPower` property of `IOResources` counts what it did,
+and `./doctor.sh` shows it.
 
 It has not been tried on a real hang, because that would mean hanging a card on purpose. What was run is its code on a
 made-up video engine with Apple's own driver functions, with that same hang: Apple's driver alone goes on for ever, and

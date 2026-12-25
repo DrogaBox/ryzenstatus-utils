@@ -263,7 +263,10 @@ inline uint32_t reset(const Library& lib, void* ctx, void* queue, Limits& l,
     void* q = run.queue[i];
     if ((rd<uint32_t>(q, 0) & kQueueStarted) != 0) continue;
     lib.start(ctx, q);
-    up = (rd<uint32_t>(engine, 0) & kEngineUp) != 0;
+    // With the hooks of power_logic.hpp a queue whose engine does not listen
+    // is not left started.
+    up = (rd<uint32_t>(engine, 0) & kEngineUp) != 0 &&
+         (rd<uint32_t>(q, 0) & kQueueStarted) != 0;
     if (up) {
       wr<uint32_t>(q, kQueueFrame, 0);
       report.queues++;

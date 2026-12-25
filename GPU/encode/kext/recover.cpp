@@ -10,6 +10,9 @@
 //    AMDVCN2EncChannel::commitIndirectCommandBuffer
 //    AMDRadeonX6000,                         a program opens the video engine
 //    AMDAccelVideoContext::contextStart
+//    AMDRadeonX6000HWLibs or X6800HWLibs,    the first program opens the video
+//    vcn_start_queue, engine_3_0_pause_dpg   engine and the last one closes it
+//    and engine_3_0_dpg_uninitialize         (power_logic.hpp)
 //
 //  The second only does more than Apple's function while the first is on the
 //  stack, so in a reset that comes from anywhere else the driver does what it
@@ -29,6 +32,16 @@
 //  hang LastTime (seconds since 1970), LastEngine (0 or 1) and LastResult. And
 //  one line in the log each time.
 //
+//  The last three hooks are apart: -vcnpoweroff leaves them out, and when they
+//  cannot be set the recovery goes on without them. The property "VCNPower"
+//  says what they did: State, Pauses (an encoder opened with no decoder open),
+//  Uneven (times the decode ring would have come back with old work in it),
+//  Forced (times the engine did not turn off by itself), Retried, Refused, and
+//  Last* with what the registers said the last time one of those four went up.
+//  -vcnpowerlook does not empty the decode ring when a decoder closes, only
+//  when the next encoder opens: if Uneven goes up then, the reports of 23
+//  December 2026 are explained.
+//
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wshadow"
 #include <Headers/kern_api.hpp>
@@ -43,6 +56,7 @@
 #include <libkern/c++/OSDictionary.h>
 
 #include "code_find.hpp"
+#include "power_logic.hpp"
 #include "recover.hpp"
 #include "recover_code.hpp"
 #include "recover_logic.hpp"
@@ -55,6 +69,8 @@ namespace recover {
 static const codecheck::Table* const kCode[kLibraries]{&rc::kVcn6000,
                                                        &rc::kVcn6800};
 static constexpr vr::Layout kLayout[kLibraries]{vr::kIn6000, vr::kIn6800};
+static constexpr vr::PowerLayout kPowerLayout[kLibraries]{vr::kPowerIn6000,
+                                                          vr::kPowerIn6800};
 
 static const char* kAccelPaths[]{
     "/System/Library/Extensions/AMDRadeonX6000.kext/Contents/MacOS/"
@@ -69,7 +85,9 @@ static KernelPatcher::KextInfo kAccel[]{
 };
 
 static bool gOn = false;
+static bool gPowerOn = false, gPowerLook = false;
 static vr::Library gLibrary[kLibraries]{};
+static vr::Power gPower[kLibraries]{};
 static vr::EngineReset orgEngineReset = nullptr;
 static vr::Passes gPasses;
 static vr::Engines gEngines;
@@ -155,15 +173,120 @@ static void record(uint32_t engine, const vr::Report& r) {
            r.why);
 }
 
+// What VCNPower shows, under the same lock.
+static char gPowerState[320] = "";
+static uint32_t gPauses = 0, gUneven = 0, gForced = 0, gRetried = 0,
+                gNotGiven = 0;
+static vr::Seen gLastSeen;
+static uint64_t gLastSeenTime = 0;
+
+static void publishPowerLocked() {
+  IOService* res = IOService::getResourceService();
+  OSDictionary* d = OSDictionary::withCapacity(16);
+  if (res == nullptr || d == nullptr) {
+    OSSafeReleaseNULL(d);
+    return;
+  }
+  OSString* state = OSString::withCString(gPowerState);
+  if (state != nullptr) d->setObject("State", state);
+  OSSafeReleaseNULL(state);
+  auto num = [d](const char* key, uint64_t value) {
+    OSNumber* n = OSNumber::withNumber(value, 64);
+    if (n != nullptr) d->setObject(key, n);
+    OSSafeReleaseNULL(n);
+  };
+  num("Pauses", gPauses);
+  num("Uneven", gUneven);
+  num("Forced", gForced);
+  num("Retried", gRetried);
+  num("Refused", gNotGiven);
+  if (gLastSeen.looked) {
+    num("LastTime", gLastSeenTime);
+    num("LastPowerStatus", gLastSeen.power);
+    num("LastPause", gLastSeen.asked);
+    num("LastDecodeRead", gLastSeen.read);
+    num("LastDecodeWrite", gLastSeen.write);
+    num("LastSharedRead", gLastSeen.sharedRead);
+    num("LastSharedWrite", gLastSeen.sharedWrite);
+  }
+  res->setProperty("VCNPower", d);
+  d->release();
+}
+static void showPower(const char* state) {
+  IOLockLock(gLock);
+  strlcpy(gPowerState, state, sizeof(gPowerState));
+  publishPowerLocked();
+  IOLockUnlock(gLock);
+}
+static void note(const vr::Seen& s) {
+  if (!s.any()) return;
+  clock_sec_t seconds = 0;
+  clock_usec_t micro = 0;
+  clock_get_calendar_microtime(&seconds, &micro);
+  IOLockLock(gLock);
+  gPauses += s.pause;
+  gUneven += s.uneven;
+  gForced += s.forced;
+  gRetried += s.retried;
+  gNotGiven += s.refused;
+  if (s.looked) {
+    gLastSeen = s;
+    gLastSeenTime = seconds;
+  }
+  publishPowerLocked();
+  IOLockUnlock(gLock);
+  if (s.forced || s.retried || s.refused)
+    SYSLOG("vcnfloor",
+           "video engine: %s (power 0x%x, pause 0x%x, decode ring 0x%x 0x%x)",
+           s.refused   ? "it does not listen, not started"
+           : s.retried ? "it did not listen, loaded again"
+                       : "it did not turn off by itself, turned off",
+           s.power, s.asked, s.read, s.write);
+}
+
 // ---- the hooks ----
-template <size_t K>
-static uint32_t wrapLibraryReset(void* ttl, void* handle) {
+static uint64_t uptimeMs() {
   uint64_t t = 0, ns = 0;
   clock_get_uptime(&t);
   absolutetime_to_nanoseconds(t, &ns);
-  return vr::resetEngineQueue(gLibrary[K], gPasses, gEngines, current_thread(),
-                              ttl, handle, ns / 1000000);
+  return ns / 1000000;
 }
+static void sleepMs() { IOSleep(1); }
+
+template <size_t K>
+static uint32_t wrapLibraryReset(void* ttl, void* handle) {
+  return vr::resetEngineQueue(gLibrary[K], gPasses, gEngines, current_thread(),
+                              ttl, handle, uptimeMs());
+}
+template <size_t K>
+static uint32_t wrapStart(void* ctx, void* queue) {
+  vr::Seen s;
+  uint32_t r = vr::startQueue(gPower[K], ctx, queue, s);
+  note(s);
+  return r;
+}
+template <size_t K>
+static uint32_t wrapPause(void* ctx) {
+  vr::Seen s;
+  uint32_t r = vr::pause(gPower[K], ctx, s);
+  note(s);
+  return r;
+}
+template <size_t K>
+static uint32_t wrapTurnOff(void* ctx) {
+  vr::Seen s;
+  uint32_t r = vr::turnOff(gPower[K], ctx, s);
+  note(s);
+  return r;
+}
+struct PowerHooks {
+  vr::Library::Call start;
+  vr::Fn pause, off;
+};
+static const PowerHooks kPowerHooks[]{
+    {wrapStart<0>, wrapPause<0>, wrapTurnOff<0>},
+    {wrapStart<1>, wrapPause<1>, wrapTurnOff<1>}};
+static_assert(arrsize(kPowerHooks) == kLibraries, "one set per library");
 static const vr::Library::Reset kWrappers[]{wrapLibraryReset<0>,
                                             wrapLibraryReset<1>};
 static_assert(arrsize(kWrappers) == kLibraries, "one wrapper per library");
@@ -237,8 +360,11 @@ void library(size_t k, KernelPatcher& patcher, size_t index,
   const uint8_t* found[rc::kVcn6000Count]{};
   bool stripped = false;
   if (!known(patcher, index, address, size, *kCode[k], found, &stripped,
-             gLibraryIn))
+             gLibraryIn)) {
+    if (gPowerOn && gPower[k ^ 1].pause == nullptr)
+      showPower("off: this version does not know Apple's AMD driver");
     return;
+  }
   vr::Library& lib = gLibrary[k];
   lib.at = kLayout[k];
   auto to = [&](size_t fn) { return reinterpret_cast<uintptr_t>(found[fn]); };
@@ -251,12 +377,33 @@ void library(size_t k, KernelPatcher& patcher, size_t index,
   lib.pauseDpg = found[rc::kPauseDpg];
   lib.decodeInitRing = found[rc::kDecodeInitRing];
   lib.encodeInitRing = found[rc::kEncodeInitRing];
-  hooked(codecheck::route(
-             patcher, index, address, size,
-             kCode[k]->functions[rc::kResetEngine], found[rc::kResetEngine],
-             stripped, reinterpret_cast<mach_vm_address_t>(kWrappers[k]),
-             reinterpret_cast<mach_vm_address_t&>(lib.resetEngine)),
-         gLibraryIn);
+  auto route = [&](size_t fn, auto hook, auto& original) {
+    return codecheck::route(patcher, index, address, size,
+                            kCode[k]->functions[fn], found[fn], stripped,
+                            reinterpret_cast<mach_vm_address_t>(hook),
+                            reinterpret_cast<mach_vm_address_t&>(original));
+  };
+  hooked(route(rc::kResetEngine, kWrappers[k], lib.resetEngine), gLibraryIn);
+  if (!gPowerOn) return;
+  vr::Power& power = gPower[k];
+  power.at = kPowerLayout[k];
+  power.reset = lib.reset;
+  power.decodeInitRing = reinterpret_cast<vr::Fn>(to(rc::kDecodeInitRing));
+  power.encodeInitRing = lib.encodeInitRing;
+  power.read = reinterpret_cast<vr::Power::Read>(to(rc::kReadRegister));
+  power.write = reinterpret_cast<vr::Power::Write>(to(rc::kWriteRegister));
+  power.look = gPowerLook;
+  power.now = uptimeMs;
+  power.sleep = sleepMs;
+  // In this order: each one is safe without those after it. A pause that says
+  // no needs the start that listens to it.
+  const PowerHooks& hooks = kPowerHooks[k];
+  bool done = route(rc::kUninitialize, hooks.off, power.off) &&
+              route(rc::kStartQueue, hooks.start, power.start) &&
+              route(rc::kPauseDpg, hooks.pause, power.pause);
+  showPower(!done        ? "off: Apple's AMD driver could not be hooked"
+            : gPowerLook ? "on, looking (-vcnpowerlook)"
+                         : "on");
 }
 
 static void onAccelLoad(void*, KernelPatcher& patcher, size_t index,
@@ -288,9 +435,13 @@ void start() {
   if (gLock == nullptr) return;
   if (checkKernelArgument("-vcnrecoveroff")) {
     show("off: -vcnrecoveroff");
+    showPower("off: -vcnrecoveroff");
     return;
   }
   show("waiting for the AMD driver");
+  gPowerOn = !checkKernelArgument("-vcnpoweroff");
+  gPowerLook = checkKernelArgument("-vcnpowerlook");
+  showPower(gPowerOn ? "waiting for the AMD driver" : "off: -vcnpoweroff");
   gOn = lilu.onKextLoad(kAccel, arrsize(kAccel), onAccelLoad, nullptr) ==
         LiluAPI::Error::NoError;
   if (!gOn) show("off: Lilu refused the kext load callback");

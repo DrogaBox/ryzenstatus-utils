@@ -418,6 +418,36 @@ alone. The state, the counters and the last result are the `VCNRecovery` propert
 of it on a made-up engine, with a made-up driver and with Apple's own functions out of the KDK. It
 has never met a real hang.
 
+### VCNEncodeFloor: how the video engine is turned on and off
+
+The hang of 2026-12-23 began two sessions earlier. The encode rings of VCN 3 only work while the
+driver has asked the engine not to rest (`UVD_DPG_PAUSE`) and it said yes. When the last encoder
+closed, `engine_3_0_dpg_uninitialize` waited 5 s for the engine to rest, gave up and left it marked
+as started. The next `vcn_start_queue` did not load it again, and `engine_3_0_pause_dpg` waited
+another 5 s, never asked, and answered that it was done. The job went into a ring that nobody
+read. In the 20 reports the engine is awake and the pause is 0, and in the first one the job is still
+in the ring; the two waits are in the log, with no load of the engine between them.
+
+What kept it awake is not proved. The decode ring's pointers were at 0x3ff0 and 0 with no decoder
+open. `engine_3_0_pause_dpg` writes them from a copy in memory whose halves are written by the
+firmware and by the driver, and when a decoder closes under an encoder the driver clears the copy
+and not the registers. If they come back different, the engine runs old decode jobs from memory
+that was given back. Linux holds the engine while it writes them; here nothing does.
+
+`encode/kext/power_logic.hpp` hooks the three functions. With no decoder open it empties the decode
+ring with `queue_decode_3_0_hw_init_ring`, Apple's own start of that ring, when the pause is given
+and when a decoder closes under an encoder. An engine that does not rest in a second is turned off
+without waiting, as `vcn_queue_reset` does, so that the next start cuts its power and loads it. A
+pause that was not given is an error: the start is tried once more on an engine loaded again, and
+then the program is told that there is none. It also puts the driver's place in an encode ring
+back to 0 with the pointers, which `queue_encode_3_0_hw_init_ring` only does when the ring was off:
+beside an open player, a new encoder's first job would go after those of the closed one, and the
+engine would run them all again.
+
+`VCNPower` on `IOResources` has the state and the counters. `-vcnpoweroff` leaves the three
+functions to Apple. `-vcnpowerlook` leaves the decode ring as Apple does when a decoder closes and
+empties it at the next pause: if `Uneven` goes up then, the part that is not proved is.
+
 ### vcnencodefix: the service
 
 A root LaunchDaemon (`com.droga.vcnencodefix`) watches for `VTEncoderXPCService`

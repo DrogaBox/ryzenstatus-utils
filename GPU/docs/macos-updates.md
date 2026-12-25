@@ -124,7 +124,8 @@ They start only on the macOS versions in their Lilu settings: VCNVTLoader and GP
 Sequoia 15 and Tahoe 26, VCNEncodeFloor on Sonoma 14 to Tahoe 26. The boot arguments
 `-vcnvtbeta`, `-gpusensbeta` and `-vcnfloorbeta` lift only that version limit, not the
 build checks above. Each kext has its own off switch too: `-vcnvtoff`, `-gpusensoff`,
-`-vcnflooroff`; `-vcnrecoveroff` turns off only the restart of a hung video engine.
+`-vcnflooroff`; `-vcnrecoveroff` turns off only the restart of a hung video engine and what
+keeps it from hanging, and `-vcnpoweroff` only the second.
 
 ## For the maintainer
 

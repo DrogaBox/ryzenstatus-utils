@@ -1,6 +1,7 @@
 //
 //  recover_test - host checks of the recovery of a hung video engine
-//  (kext/recover_logic.hpp). No kext is loaded and no card is touched.
+//  (kext/recover_logic.hpp) and of what keeps it from hanging
+//  (kext/power_logic.hpp). No kext is loaded and no card is touched.
 //
 //    recover_test                      on a made-up driver, with the order of
 //                                      calls of Apple's
@@ -31,6 +32,7 @@
 #include <string>
 #include <vector>
 
+#include "../kext/power_logic.hpp"
 #include "../kext/recover_logic.hpp"
 
 using namespace vcnrecover;
@@ -48,6 +50,7 @@ static std::string about;
 constexpr uint32_t kPowerConfig = 0, kPowerStatus = 1, kStatus = 4, kPause = 20;
 constexpr uint32_t kDecodeRptr = 736, kDecodeWptr = 737;
 constexpr uint32_t kGated = 0x2A2AAAAA;
+constexpr uint32_t kHeld = 0x80000000;  // in kStatus: it takes nothing
 struct Rings {
   uint32_t rptr, wptr, size;
 };
@@ -59,7 +62,7 @@ constexpr Rings kRings[kQueues + 1]{{},
                                     {178, 179, 177},
                                     {183, 184, 182}};
 constexpr uint32_t kFrameBytes = 64, kFrames = 8;
-constexpr uint32_t kBad = 1000;  // a frame that hangs the engine
+constexpr uint32_t kBad = 1000000;  // a frame that hangs the engine
 
 struct Card {
   uint32_t reg[2048]{};
@@ -68,17 +71,46 @@ struct Card {
   bool keepsRings = true;  // whether the ring registers outlive the power
   bool dead = false;       // the firmware does not load any more
   int powerCuts = 0, waitedMs = 0;
+  // What the reports of 23 December show, or need to have happened: `runsOld`,
+  // the engine takes what is between the pointers of the decode ring as soon as
+  // it may, and hangs on a job that it ran already, whose memory was given
+  // back; and when it is let go it leaves its own pointer in the shared copy.
+  // `restless`, it does not rest the next time it is let go. `deaf`, how many
+  // times it does not give the pause.
+  // `takesCopy`, when it is let go it takes the write pointer from the copy.
+  bool runsOld = false, takesCopy = false, restless = false;
+  int deaf = 0, faults = 0;
   alignas(8) uint8_t shared[256]{};
   uint8_t ring[kQueues + 1][kFrameBytes * kFrames]{};
   std::vector<uint32_t> ran;
 
   uint32_t read(uint32_t r) const {
-    if (r == kStatus) return (reg[r] & ~3u) | (hung ? 2 : 1);
+    if (r == kStatus)
+      return (reg[r] & ~3u) | (hung || (reg[kPause] & 8) != 0 ? 2 : 1);
     return reg[r];
   }
   void write(uint32_t r, uint32_t v) {
+    bool given = (reg[kPause] & 8) != 0;
     reg[r] = v;
-    if (r == kPause) reg[r] = (v & 4) && booted ? v | 8 : v & ~8u;
+    if (r == kPause) {
+      bool gives = (v & 4) != 0 && booted && !hung;
+      if (gives && !given && deaf > 0) {
+        deaf--;
+        gives = false;
+      }
+      reg[r] = gives ? v | 8 : v & ~8u;
+      if (given && !gives) {
+        if (runsOld) memcpy(shared + 48, &reg[kDecodeRptr], 4);
+        if (takesCopy) {
+          memcpy(&reg[kDecodeWptr], shared + 52, 4);
+          reg[kDecodeWptr] &= ~kHeld;
+          takeOld();
+        }
+        if (restless) hung = true;
+        restless = false;
+      }
+    }
+    if (r == kDecodeRptr || r == kDecodeWptr || r == kStatus) takeOld();
     if (r == kPowerConfig && v == kGated) {
       reg[kPowerStatus] = v;
       booted = hung = false;
@@ -86,6 +118,20 @@ struct Card {
       powerCuts++;
       if (!keepsRings)
         for (uint32_t i = 170; i < 185; i++) reg[i] = 0;
+    }
+  }
+  void takeOld() {
+    if (!runsOld || !booted || (reg[kStatus] & kHeld) != 0) return;
+    while (!hung && reg[kDecodeRptr] != reg[kDecodeWptr]) {
+      uint32_t id = 0, at = reg[kDecodeRptr];
+      memcpy(&id, ring[1] + at * 4, 4);
+      if (id != 0 && std::find(ran.begin(), ran.end(), id) == ran.end()) return;
+      if (id != 0) {
+        hung = true;
+        faults++;
+        return;
+      }
+      reg[kDecodeRptr] = (at + kFrameBytes / 4) % (kFrameBytes / 4 * kFrames);
     }
   }
   // Runs what is in the rings, as the firmware would.
@@ -174,7 +220,7 @@ static uint32_t uninitialize(void* ctx) {
     return 1;
   return 0;
 }
-static uint32_t pauseState = 0;
+static size_t pausedAt = 0;  // where the engine keeps what the driver believes
 static uint32_t pauseDpg(void* ctx) {
   void* m = rd<void*>(ctx, kCtxManager);
   uint32_t want = 0;
@@ -183,7 +229,7 @@ static uint32_t pauseDpg(void* ctx) {
     if (q != nullptr && (flagsOf(q) & 1) && rd<uint32_t>(q, kQueueType) >= 3)
       want = 1;
   }
-  if (pauseState == want) return 0;
+  if (rd<uint32_t>(engineOf(ctx), pausedAt) == want) return 0;
   Card* c = cardOf(ctx);
   if (want == 0) {
     c->write(kPause, 0);
@@ -193,16 +239,27 @@ static uint32_t pauseDpg(void* ctx) {
     c->write(kDecodeRptr, rd<uint32_t>(c->shared, 48) & 0x7FFFFFFF);
     c->write(kDecodeWptr, rd<uint32_t>(c->shared, 52) & 0x7FFFFFFF);
   }
-  pauseState = want;
+  wr<uint32_t>(engineOf(ctx), pausedAt, want);
+  return 0;
+}
+// The engine's own functions: the ones above, or the hooks over them.
+static Fn off = uninitialize, pauseNow = pauseDpg;
+static uint32_t readBlock(void* ctx, uint32_t, uint32_t r) {
+  return cardOf(ctx)->read(r);
+}
+static uint32_t writeBlock(void* ctx, uint32_t, uint32_t r, uint32_t v) {
+  cardOf(ctx)->write(r, v);
   return 0;
 }
 static const Rings& ringOf(void* q) { return kRings[rd<uint32_t>(q, 16)]; }
 static uint32_t decodeInitRing(void* q) {
   Card* c = cardOf(rd<void*>(q, kQueueCtx));
   wr<uint32_t>(q, kQueueFrame, 0);
+  c->write(kStatus, c->read(kStatus) | kHeld);
   c->write(kDecodeRptr, 0);
   c->write(kDecodeWptr, 0);
   wr<uint64_t>(c->shared, 48, 0);
+  c->write(kStatus, c->read(kStatus) & ~kHeld);
   return 0;
 }
 static uint32_t encodeInitRing(void* q) {
@@ -257,10 +314,10 @@ static uint32_t stopQueue(void* ctx, void* q) {
     rd<uint32_t (*)(void*)>(q, 128)(q);
     wr<uint32_t>(q, 0, flagsOf(q) & ~kQueueStarted);
     wr<uint32_t>(m, 0, flagsOf(m) - 1);
-    pauseDpg(ctx);
+    pauseNow(ctx);
   }
   if ((flagsOf(e) & kEngineUp) == 0 || flagsOf(m) != 0) return 0;
-  uint32_t r = uninitialize(ctx);
+  uint32_t r = off(ctx);
   if (r == 0) wr<uint32_t>(e, 0, flagsOf(e) & ~kEngineUp);
   return r;
 }
@@ -273,7 +330,7 @@ static uint32_t startQueue(void* ctx, void* q) {
   if (flagsOf(q) & kQueueStarted) return r;
   wr<uint32_t>(q, 0, flagsOf(q) | kQueueStarted);
   wr<uint32_t>(m, 0, flagsOf(m) + 1);
-  r = pauseDpg(ctx);
+  r = pauseNow(ctx);
   rd<uint32_t (*)(void*)>(q, kQueueInitRing)(q);
   return r;
 }
@@ -402,6 +459,8 @@ struct Driver {
   const void *resetRing[2], *resetQueue[2], *fault[2], *requirePause[2],
       *idle[2], *frame[2], *initRing[2];  // decode, encode
   size_t before;  // how much earlier the engine of this library has its fields
+  Power power;    // Apple's part of power_logic.hpp
+  bool madeUp;
   EngineReset accelerator;  // Apple's AMDHWEngine::reset
   Commit commit[2];         // the last step of a job: decode, encode
   Poll poll;                // checkForTimestampUpdate
@@ -478,7 +537,7 @@ struct World {
 
   explicit World(Driver& driver, uint32_t which = 0) : d(driver) {
     current = this;
-    model::pauseState = 0;
+    model::pausedAt = kPowerIn6000.paused - d.before;
     auto put = [](uint8_t* at, size_t offset, auto value) {
       wr(at, offset, value);
     };
@@ -581,7 +640,14 @@ struct World {
     return resetEngineQueue(lib, passes, engines, asked ? this : (void*)&self,
                             ttl, h, now);
   }
-  void start(uint32_t type) { d.lib.start(ctx, queue[type]); }
+  uint32_t start(uint32_t type) { return d.lib.start(ctx, queue[type]); }
+  uint32_t stop(uint32_t type) { return d.stop(ctx, queue[type]); }
+  // The accelerator starts and stops both encode queues with each encoder.
+  bool openEncoder() { return start(3) == 0 && start(4) == 0; }
+  void closeEncoder() {
+    stop(3);
+    stop(4);
+  }
   bool running(uint32_t type) const { return queue[type][0] & 1; }
   bool up() const { return engine[0] & 1; }
   uint32_t started() const { return rd<uint32_t>(manager, 0); }
@@ -596,6 +662,10 @@ struct World {
   }
   // A job, as AMDHWChannel::submitCommandBuffer sends it.
   void send(uint32_t type, uint32_t id, int program, bool empty = false) {
+    CHECK(sendQuietly(type, id, program, empty), "a job is taken");
+  }
+  bool sendQuietly(uint32_t type, uint32_t id, int program,
+                   bool empty = false) {
     alignas(8) uint8_t job[128]{};
     uint32_t number = ++sent(type);
     waiting[type].push_back({id, program, number});
@@ -609,8 +679,8 @@ struct World {
     uint32_t r = hooked && ends
                      ? commit(apple, d.poll, off, c, job, [this] { work(); })
                      : apple(c, job);
-    CHECK(r == number, "a job is taken");
     look();
+    return r == number;
   }
   // What the accelerator sees that is done.
   void look() {
@@ -693,6 +763,13 @@ static bool acceleratorReset(void* e, uint32_t ring, uint32_t* mask) {
   if (World::resetByType(nullptr, type) != 0) return false;
   *mask |= 1u << World::channelIndex(rd<void*>(e, 192 + 8 * ring));
   return true;
+}
+
+// Jobs of one queue, all sent before the card runs them.
+static void quietJobs(World& w, uint32_t type, uint32_t n, uint32_t& id) {
+  for (uint32_t i = 0; i < n; i++)
+    w.sendQuietly(type, ++id, static_cast<int>(type));
+  w.work();
 }
 
 static void checks(Driver& d, const std::string& name) {
@@ -976,6 +1053,373 @@ static void checks(Driver& d, const std::string& name) {
         [](World& w) { w.queue[3][0] |= kQueuePageFault; });
 }
 
+// ---- the three hooks of power_logic.hpp ----
+struct Tally {
+  int pauses = 0, uneven = 0, forced = 0, retried = 0, refused = 0;
+  void add(const Seen& s) {
+    pauses += s.pause;
+    uneven += s.uneven;
+    forced += s.forced;
+    retried += s.retried;
+    refused += s.refused;
+  }
+  bool quiet() const { return forced + retried + refused == 0; }
+};
+static Power gPower;
+static Tally gTally;
+static uint32_t hookStart(void* ctx, void* queue) {
+  Seen s;
+  uint32_t r = startQueue(gPower, ctx, queue, s);
+  gTally.add(s);
+  return r;
+}
+static uint32_t hookPause(void* ctx) {
+  Seen s;
+  uint32_t r = pause(gPower, ctx, s);
+  gTally.add(s);
+  return r;
+}
+static uint32_t hookOff(void* ctx) {
+  Seen s;
+  uint32_t r = turnOff(gPower, ctx, s);
+  gTally.add(s);
+  return r;
+}
+static uint64_t cardMs() {
+  return static_cast<uint64_t>(World::current->card.waitedMs);
+}
+static void sleepCard() { World::current->card.waitedMs++; }
+static Driver withHooks(const Driver& d) {
+  Driver h = d;
+  gPower = d.power;
+  gPower.now = cardMs;
+  gPower.sleep = sleepCard;
+  gTally = {};
+  h.lib.start = hookStart;
+  h.lib.uninitialize = reinterpret_cast<const void*>(hookOff);
+  h.lib.pauseDpg = reinterpret_cast<const void*>(hookPause);
+  if (d.madeUp) {
+    model::off = hookOff;
+    model::pauseNow = hookPause;
+  }
+  return h;
+}
+static void withoutHooks() {
+  model::off = model::uninitialize;
+  model::pauseNow = model::pauseDpg;
+}
+
+static void powerChecks(Driver& apple, const std::string& name) {
+  uint32_t id = 0;
+  auto jobs = [&](World& w, uint32_t type, int n) {
+    for (int i = 0; i < n; i++) {
+      w.send(type, ++id, static_cast<int>(type));
+      w.work();
+    }
+  };
+  // ---- how the engine got to the hang of 23 December 2026 ----
+  // A player and an encoder at once, the player closes first; then the three
+  // encoders the recorder opens one after another, a job only in the last.
+  for (bool with : {false, true}) {
+    about = name + (with ? ", before the hang, with the hooks"
+                         : ", before the hang, Apple's driver alone");
+    Driver d = with ? withHooks(apple) : apple;
+    World w(d);
+    w.hooked = false;
+    w.card.runsOld = true;
+    w.card.keepsRings = false;
+    id = 0;
+    w.start(1);
+    jobs(w, 1, 13);
+    w.openEncoder();
+    jobs(w, 4, 5);
+    w.stop(1);
+    jobs(w, 4, 1);
+    w.closeEncoder();
+    CHECK(!w.up() && w.allDone() && w.card.waitedMs == 0,
+          "both close and the engine turns off");
+    int cuts = w.card.powerCuts;
+    w.openEncoder();
+    bool hung = w.card.hung;
+    w.closeEncoder();
+    bool left = w.up();
+    w.openEncoder();
+    jobs(w, 4, 1);
+    if (with) {
+      CHECK(w.card.faults == 0 && !hung && !left, "no old job runs");
+      CHECK(w.card.powerCuts == cuts + 2 && w.card.waitedMs == 0,
+            "each encoder gets a clean engine, without waiting");
+      CHECK(w.allDone() && w.cleanRun(), "and the job runs");
+      CHECK(gTally.quiet() && gTally.pauses == 2, "nothing had to be forced");
+    } else {
+      CHECK(hung && w.card.faults == 1,
+            "the engine runs an old job of the closed player");
+      CHECK(left && w.card.powerCuts == cuts + 1,
+            "it stays as started, and the next one does not load it again");
+      CHECK(w.card.waitedMs == 10000, "after two waits of 5 s");
+      CHECK(!w.allDone() && w.card.reg[kRings[4].rptr] == 0 &&
+                w.card.reg[kRings[4].wptr] == kFrameBytes / 4 &&
+                (w.card.read(kStatus) & 3) == 2 && w.card.reg[kPause] == 0 &&
+                w.card.reg[kDecodeRptr] != 0 && w.card.reg[kDecodeWptr] == 0,
+            "and the job stays in its ring, with the registers of the reports");
+    }
+    withoutHooks();
+  }
+  // ---- an encoder that opens again while a player keeps the engine on ----
+  for (bool with : {false, true}) {
+    about = name + (with ? ", an encoder that opens again beside a player"
+                         : ", an encoder that opens again beside a player, "
+                           "Apple's driver alone");
+    Driver d = with ? withHooks(apple) : apple;
+    World w(d);
+    w.hooked = false;
+    w.card.keepsRings = false;
+    id = 0;
+    w.start(1);
+    jobs(w, 1, 2);
+    w.openEncoder();
+    jobs(w, 4, 5);
+    w.closeEncoder();
+    size_t ran = w.card.ran.size();
+    w.openEncoder();
+    jobs(w, 4, 1);
+    if (with)
+      CHECK(w.card.ran.size() == ran + 1 && w.allDone() && w.cleanRun(),
+            "its first job is the only one that runs");
+    else
+      CHECK(w.card.ran.size() == ran + 6 && !w.cleanRun(),
+            "the jobs of the one before it run again first");
+    withoutHooks();
+  }
+  // ---- the engine may also run old jobs as soon as it is let go ----
+  for (bool with : {false, true}) {
+    about =
+        name + (with ? ", a player that closes first"
+                     : ", a player that closes first, Apple's driver alone");
+    Driver d = with ? withHooks(apple) : apple;
+    World w(d);
+    w.hooked = false;
+    w.card.runsOld = w.card.takesCopy = true;
+    id = 0;
+    w.start(1);
+    jobs(w, 1, 13);
+    w.openEncoder();
+    jobs(w, 4, 2);
+    w.stop(1);
+    jobs(w, 4, 1);
+    w.closeEncoder();
+    if (with)
+      CHECK(w.card.faults == 0 && !w.up() && w.card.waitedMs == 0 &&
+                w.cleanRun() && gTally.quiet(),
+            "leaves nothing for it to run");
+    else
+      CHECK(w.card.faults == 1 && w.up(), "leaves it old jobs");
+    withoutHooks();
+  }
+  // ---- the shared copy is uneven for any other reason ----
+  {
+    about = name + ", an uneven copy of the decode ring";
+    Driver d = withHooks(apple);
+    World w(d);
+    w.card.runsOld = true;
+    id = 0;
+    w.start(1);
+    jobs(w, 1, 13);
+    w.stop(1);
+    wr<uint32_t>(w.card.shared, kSharedRead, 5 * kFrameBytes / 4);
+    w.openEncoder();
+    jobs(w, 4, 3);
+    CHECK(
+        gTally.uneven == 1 && w.card.faults == 0 && w.allDone() && w.cleanRun(),
+        "is seen, and no old job runs");
+    w.start(1);
+    jobs(w, 1, 20);
+    CHECK(w.allDone() && w.cleanRun(), "a player that opens then works");
+    withoutHooks();
+  }
+  {
+    about = name + ", a player that closes first, only looking";
+    Driver d = withHooks(apple);
+    gPower.look = true;
+    World w(d);
+    w.hooked = false;
+    w.card.runsOld = true;
+    id = 0;
+    w.start(1);
+    jobs(w, 1, 13);
+    w.openEncoder();
+    jobs(w, 4, 2);
+    w.stop(1);
+    w.closeEncoder();
+    CHECK(gTally.uneven == 0, "nothing is seen yet");
+    w.openEncoder();
+    jobs(w, 4, 2);
+    CHECK(
+        gTally.uneven == 1 && w.card.faults == 0 && w.allDone() && w.cleanRun(),
+        "the next encoder sees it, and no old job runs");
+    withoutHooks();
+  }
+  // ---- it does not turn off ----
+  for (bool with : {false, true}) {
+    about = name + (with ? ", an engine that does not turn off"
+                         : ", an engine that does not turn off, Apple's alone");
+    Driver d = with ? withHooks(apple) : apple;
+    World w(d);
+    w.hooked = false;
+    id = 0;
+    w.openEncoder();
+    jobs(w, 4, 2);
+    w.card.restless = true;
+    w.closeEncoder();
+    int waited = w.card.waitedMs, cuts = w.card.powerCuts;
+    bool left = w.up();
+    w.openEncoder();
+    jobs(w, 4, 2);
+    if (with)
+      CHECK(!left && waited == static_cast<int>(kRestMs) &&
+                gTally.forced == 1 && w.card.powerCuts == cuts + 1 &&
+                w.allDone() && w.cleanRun(),
+            "is turned off after a second and works again for the next one");
+    else
+      CHECK(left && waited == 5000 && !w.allDone(),
+            "stays on, and the next job is lost");
+    withoutHooks();
+  }
+  // ---- it does not give the pause ----
+  {
+    about = name + ", an engine that does not listen";
+    Driver d = withHooks(apple);
+    World w(d);
+    id = 0;
+    w.card.deaf = 1;
+    CHECK(w.openEncoder() && gTally.retried == 1 && gTally.refused == 0 &&
+              w.card.powerCuts == 2,
+          "is loaded again");
+    jobs(w, 4, 2);
+    CHECK(w.allDone() && w.cleanRun(), "and works");
+    w.closeEncoder();
+    CHECK(!w.up() && w.started() == 0, "and turns off");
+    w.card.deaf = 1000;
+    w.card.waitedMs = 0;
+    CHECK(w.start(3) != 0 && gTally.refused == 1, "twice, and it is refused");
+    CHECK(!w.up() && w.started() == 0 && !w.running(3) &&
+              rd<uint32_t>(w.engine, gPower.at.paused) == 0,
+          "with nothing left started");
+    CHECK(w.card.waitedMs <= 2 * static_cast<int>(kGiveMs), "in two seconds");
+    w.card.deaf = 0;
+    CHECK(w.openEncoder(), "and later it can be opened");
+    jobs(w, 4, 2);
+    CHECK(w.allDone() && w.cleanRun(), "and works");
+    withoutHooks();
+  }
+  // ---- the same with a player at work ----
+  {
+    about = name + ", an encoder that opens beside a player";
+    Driver d = withHooks(apple);
+    World w(d);
+    w.card.runsOld = true;
+    id = 0;
+    w.start(1);
+    jobs(w, 1, 13);
+    w.card.deaf = 1;
+    int cuts = w.card.powerCuts;
+    CHECK(w.start(3) != 0 && !w.running(3) && w.running(1) && w.up() &&
+              w.started() == 1 && w.card.powerCuts == cuts,
+          "is refused when the engine does not listen, and the player goes on");
+    jobs(w, 1, 5);
+    CHECK(w.openEncoder(), "and opens when it does");
+    for (int i = 0; i < 20; i++) {
+      jobs(w, 1, 1);
+      jobs(w, 4, 1);
+    }
+    CHECK(w.allDone() && w.cleanRun() && w.card.faults == 0,
+          "both work at once");
+    withoutHooks();
+  }
+  // ---- players and encoders that come and go ----
+  for (bool with : {false, true}) {
+    about = name + (with ? ", ten thousand steps"
+                         : ", ten thousand steps, Apple's driver alone");
+    Driver d = with ? withHooks(apple) : apple;
+    int faults = 0, lost = 0, waited = 0;
+    uint32_t seed = 20261223;
+    auto dice = [&](uint32_t n) {
+      seed = seed * 1103515245 + 12345;
+      return (seed >> 16) % n;
+    };
+    int before = fails;
+    for (int round = 0; round < 50; round++) {
+      World w(d, round & 1);
+      w.hooked = false;
+      w.card.runsOld = true;
+      w.card.keepsRings = (round & 2) != 0;
+      id = 0;
+      bool player = false, encoder = false;
+      for (int step = 0; step < 200 && w.card.faults == 0; step++) {
+        switch (dice(4)) {
+          case 0:
+            player ? w.stop(1) : w.start(1);
+            player = !player;
+            break;
+          case 1:
+            encoder ? w.closeEncoder() : (void)w.openEncoder();
+            encoder = !encoder;
+            break;
+          default:
+            if (player) quietJobs(w, 1, 1 + dice(6), id);
+            if (encoder) quietJobs(w, 3 + dice(2), 1 + dice(6), id);
+        }
+      }
+      faults += w.card.faults;
+      lost += !w.allDone() || !w.cleanRun();
+      waited += w.card.waitedMs;
+    }
+    if (with)
+      CHECK(before == fails && faults == 0 && lost == 0 && waited == 0 &&
+                gTally.quiet(),
+            "no old job runs, none is lost, nothing waits");
+    else
+      CHECK(faults > 0, "an old job runs sooner or later");
+    withoutHooks();
+  }
+  // ---- the recovery over an engine that starts and does not listen ----
+  {
+    about = name + ", a hang that leaves the engine deaf";
+    Driver d = withHooks(apple);
+    World w(d);
+    w.start(3);
+    w.send(3, 1, 1);
+    w.work();
+    w.send(3, kBad, 1);
+    w.work();
+    w.card.deaf = 1000;
+    w.hang(3);
+    CHECK(w.report.outcome == Outcome::Off && w.off.any && !w.up() &&
+              w.started() == 0 && w.allDone(),
+          "is switched off");
+    withoutHooks();
+  }
+  // ---- queues that the card's firmware runs (virtual machines) ----
+  {
+    about = name + ", an engine run by the card's firmware";
+    static int calls;
+    calls = 0;
+    Power p = apple.power;
+    p.off = p.pause = [](void*) -> uint32_t {
+      return static_cast<uint32_t>(++calls);
+    };
+    p.start = [](void*, void*) -> uint32_t {
+      return static_cast<uint32_t>(++calls);
+    };
+    World w(apple);
+    w.ctx[kCtxScheduled] = 1;
+    Seen s;
+    uint32_t sum = turnOff(p, w.ctx, s) + pause(p, w.ctx, s) +
+                   startQueue(p, w.ctx, w.queue[3], s);
+    CHECK(sum == 6 && !s.any(), "is left to Apple's driver");
+  }
+}
+
 static Driver madeUp(const Layout& at) {
   auto p = [](auto f) { return reinterpret_cast<const void*>(f); };
   Driver d{};
@@ -992,6 +1436,16 @@ static Driver madeUp(const Layout& at) {
            p(model::pauseDpg),
            p(model::decodeInitRing),
            p(model::encodeInitRing)};
+  d.madeUp = true;
+  d.power.at = at.perEngine == kIn6000.perEngine ? kPowerIn6000 : kPowerIn6800;
+  d.power.off = model::uninitialize;
+  d.power.pause = model::pauseDpg;
+  d.power.start = model::startQueue;
+  d.power.reset = model::queueReset;
+  d.power.decodeInitRing = model::decodeInitRing;
+  d.power.encodeInitRing = d.lib.encodeInitRing;
+  d.power.read = model::readBlock;
+  d.power.write = model::writeBlock;
   d.stop = model::stopQueue;
   d.submit = model::submit;
   d.before = kIn6000.initialize - at.initialize;
@@ -1023,6 +1477,15 @@ static Driver apples(const Image& hw, const Image& accel, const Layout& at) {
            hw.fn<void*>("_engine_3_0_pause_dpg"),
            hw.fn<void*>("_queue_decode_3_0_hw_init_ring"),
            hw.fn<void*>("_queue_encode_3_0_hw_init_ring")};
+  d.power.at = at.perEngine == kIn6000.perEngine ? kPowerIn6000 : kPowerIn6800;
+  d.power.off = hw.fn<Fn>("_engine_3_0_dpg_uninitialize");
+  d.power.pause = hw.fn<Fn>("_engine_3_0_pause_dpg");
+  d.power.start = d.lib.start;
+  d.power.reset = d.lib.reset;
+  d.power.decodeInitRing = hw.fn<Fn>("_queue_decode_3_0_hw_init_ring");
+  d.power.encodeInitRing = d.lib.encodeInitRing;
+  d.power.read = hw.fn<Power::Read>("_internal_cgs_read_register");
+  d.power.write = hw.fn<Power::Write>("_internal_cgs_write_register");
   d.stop = hw.fn<Library::Call>("_vcn_stop_queue");
   d.submit = hw.fn<uint32_t (*)(void*, void*, void*)>("_vcn_submit_frame");
   d.before = kIn6000.initialize - at.initialize;
@@ -1056,6 +1519,14 @@ int main(int argc, char** argv) {
     Driver a = madeUp(kIn6000), b = madeUp(kIn6800);
     checks(a, "made up, X6000HWLibs");
     checks(b, "made up, X6800HWLibs");
+    for (Driver* d : {&a, &b}) {
+      std::string name =
+          d == &a ? "made up, X6000HWLibs" : "made up, X6800HWLibs";
+      powerChecks(*d, name);
+      Driver h = withHooks(*d);
+      checks(h, name + ", with the power hooks");
+      withoutHooks();
+    }
     about = "a reset of an engine that is not video";
     World w(a);
     w.start(1);
@@ -1091,7 +1562,11 @@ int main(int argc, char** argv) {
     bool is6800 = strstr(argv[1], "X6800HWLibs") != nullptr;
     Image hw(argv[1]), accel(argv[2]);
     Driver d = apples(hw, accel, is6800 ? kIn6800 : kIn6000);
-    checks(d, is6800 ? "Apple's X6800HWLibs" : "Apple's X6000HWLibs");
+    std::string name = is6800 ? "Apple's X6800HWLibs" : "Apple's X6000HWLibs";
+    checks(d, name);
+    powerChecks(d, name);
+    Driver h = withHooks(d);
+    checks(h, name + ", with the power hooks");
   } else {
     fprintf(stderr, "usage: see the head of recover_test.cpp\n");
     return 2;

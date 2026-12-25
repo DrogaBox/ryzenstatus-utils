@@ -17,7 +17,8 @@ The spec has one line per item:
   image <Prefix> <bundle identifier>        what follows is in this kext
   image <Prefix> <bundle identifier> like <Prefix>    the same functions in another kext
   fn <enum name> <symbol>
-  fn <enum name> <symbol> routed            one that the kext routes itself
+  fn <enum name> <symbol> routed            one that the kext routes itself; refused when
+                                            Lilu cannot move its first instructions
   data <function enum> <symbol> <bytes>     constants that this function reads
 
 Needs the Command Line Tools (clang and objdump). A function's code goes from its symbol to
@@ -158,6 +159,14 @@ def form(code, lines, addr):
     return code, holes
 
 
+def movable(lines, holes):
+    """Whether Lilu can route a function: it runs a copy, somewhere else, of the whole
+    instructions that its longest jump covers, so none of them may hold a relative address."""
+    end = next((off + size for off, size, _ in lines if off + size >= max(JUMPS)), None)
+    return end is not None and all(at >= end for at, _, _ in holes) and not any(
+        re.match(r"(call|jmp|j[a-z]+|loop)", text) for off, _, text in lines if off < end)
+
+
 def blank(code, holes):
     b = bytearray(code)
     for at, _, _ in holes:
@@ -249,6 +258,8 @@ def build_image(spec, builds):
         codes = [img.read(a, n) for a, n in zip(addrs, rooms)]
         for i, lines in enumerate(disassemble(codes)):
             code, holes = form(codes[i], lines, addrs[i])
+            if fns[i][0] in spec["routes"] and not movable(lines, holes):
+                raise SystemExit("%s: Lilu cannot route %s" % (name, fns[i][1]))
             where = {a: k for k, a in enumerate(addrs)}
             links = [where.get(to, ELSEWHERE) if last else ELSEWHERE for _, to, last in holes]
             new = (blank(code, holes), [at for at, _, _ in holes], links)

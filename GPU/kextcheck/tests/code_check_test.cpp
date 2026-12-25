@@ -343,13 +343,14 @@ int main() {
         }
       }
     // a long jump must not cut an address in a function a kext routes: Lilu
-    // runs a copy of what the jump covers
+    // runs a copy of what the jump covers. gen_table.py looks at the whole
+    // instructions; here only the bytes are known
     for (size_t i = 0; i < t.routeCount; i++) {
       const Function& r = t.functions[t.routes[i]];
       for (size_t k = 0; k < r.forms; k++) {
         const Form& f = t.forms[r.firstForm + k];
         sound = sound && t.routes[i] < t.count && f.length > 32 &&
-                (f.holes == 0 || t.holes[f.firstHole].at > 32);
+                (f.holes == 0 || t.holes[f.firstHole].at > kJumpLong);
       }
     }
     for (size_t i = 0; i < t.dataCount; i++)

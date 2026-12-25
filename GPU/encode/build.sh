@@ -109,6 +109,9 @@ $B/obj/widedec_proc_test | tail -1
 xcrun clang -arch x86_64 -mmacosx-version-min=14.0 -O2 -g -Wall -Wextra -Werror -Wno-deprecated-declarations -fobjc-arc \
   tests/widedec_gpu_test.m -framework AVFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo \
   -framework Foundation -o $B/obj/widedec_gpu_test
+# power_gpu_test opens and closes players and encoders on the GPU: built here, run by hand
+xcrun clang -arch x86_64 -mmacosx-version-min=14.0 -O1 -g -Wall -Wextra -Werror tests/power_gpu_test.c -framework VideoToolbox \
+  -framework CoreMedia -framework CoreVideo -framework CoreFoundation -framework IOKit -o $B/obj/power_gpu_test
 xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
   tests/async_test.c tool/patches.c -o $B/obj/async_test
 # ASYNC_IMAGES: optional copies of other AppleGVAHEVCEncoder builds whose async pieces are checked too
