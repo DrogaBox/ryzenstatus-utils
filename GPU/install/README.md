@@ -108,8 +108,9 @@ If the Mac does not boot after a change:
 
 - Boot your rescue USB EFI and copy the backup (`config.plist.backup-<date>-<time>-pre-*`,
   saved next to `EFI/OC/config.plist` before each EFI edit) back over `EFI/OC/config.plist`.
-- Or add the kext off switches to OpenCore `boot-args`: `-vcnflooroff` (encoding kext),
-  `-vcnvtoff` (loader kext), `-gpusensoff` (GPU sensors kext), `-vcnjpegoff` (JPEG kext).
+- Or add the kext off switches to OpenCore `boot-args`: `-vcnflooroff` (encoding kext;
+  `-vcnrecoveroff` only its restart of a hung video engine), `-vcnvtoff` (loader kext),
+  `-gpusensoff` (GPU sensors kext), `-vcnjpegoff` (JPEG kext).
 - To boot Apple's original sealed snapshot again: `sudo install/decoders.sh uninstall
   --sealed`, then reboot. It checks that snapshot first (see
   [What `uninstall --sealed` does](#what-uninstall---sealed-does)). **Warning:** the Mac then

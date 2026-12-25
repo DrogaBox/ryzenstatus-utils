@@ -7,17 +7,16 @@
 //  JRBC, and the queue code) but never creates its queue. This plugin does, and
 //  lets any process decode through it:
 //
-//  1. When AMDRadeonX6000HWLibs loads it looks for the image's LC_UUID in the
-//     table of checked builds (14.8.9 23J631, 15.8.2 24H232, 15.8.3 24H241,
-//     26.7.3 25G342, 26.7.4 25G422 and 26.7.4 25G429; the functions are the
-//     same code at the same offsets in each), resolves the functions it needs
-//     by symbol (by offset in 14.8.9, whose library is stripped) and compares
-//     each one's place in the image and its first 16 bytes with the values of
-//     that build (hwlibs_expect.hpp, generated from the KDK or the system
-//     kernel collection by tools/gen_expect.py). The same for the two
-//     functions of AMDRadeonX6000 it uses, whose entry also names the HWLibs
-//     build it ships with: a mix of two builds is refused. Anything different:
-//     it does nothing.
+//  1. When AMDRadeonX6000HWLibs and AMDRadeonX6000 load it finds the functions
+//     it calls, hooks or whose layout it relies on (jpeg_code.txt) by symbol,
+//     or by their code in macOS 14, whose HWLibs is stripped, and compares the
+//     whole code of each with what was studied (jpeg_code.hpp, generated from
+//     the kernel collections of 14.8.9, 15.8.2, 15.8.3, 26.7.3 and 26.7.4 by
+//     kextcheck/gen_table.py). The macOS build is not looked at: an update that
+//     leaves these functions alone changes nothing, and one that touches a
+//     single instruction of them turns the plug-in off. Anything different: it
+//     does nothing, and its state says which function. A function that another
+//     Lilu plug-in routed first still counts as the known one.
 //
 //  2. It routes AmdTtlServices::startMMEngineQueues(), where the driver creates
 //     its VCN queues while it starts. After the original it creates the JPEG
@@ -45,23 +44,30 @@
 //     client (idle_logic.hpp, a thread_call) stop the queue and give the power
 //     back; the next picture starts both again.
 //
-//  A job that does not finish (timeout) or writes past its picture marks the
-//  decoder stuck until the next restart: INFO says so, the plug-in refuses new
-//  sessions and VideoToolbox uses Apple's software decoder.
+//  5. Sleep: before the Mac sleeps the block is stopped and its power given
+//     back, and nobody gets it until the Mac is awake again (block_ctl.hpp).
+//
+//  A job that does not finish costs a reset of the block (block_ctl.hpp). When
+//  that repeats the decoder rests for a minute, and in the end until the next
+//  restart; a job that writes past its picture ends it at once. Meanwhile INFO
+//  says so, the plug-in refuses new sessions and VideoToolbox uses Apple's
+//  software decoder.
 //
 //  It never sends anything to the VCN decode queue.
 //
 //  State: the dictionary "VCNJpeg" on IOResources (ioreg -rd1 -c IOResources |
-//  grep -A12 VCNJpeg): State, Version, Build, PoolBytes, Powered, Stuck, Jobs,
-//  PowerOns, Failures.
+//  grep -A12 VCNJpeg): State, Version, PoolBytes, Powered, Stuck, Jobs,
+//  PowerOns, Failures, Resets, Sleeps.
 //
 //  Boot args: -vcnjpegoff disables the plugin; vcnjpegpool=<MiB> sizes the
-//  block (8 to 128, default 128: a 48-megapixel 4:2:0 picture fits; a 4K 4:2:2
-//  frame needs about 24); -vcnjpegdbg / -vcnjpegbeta are Lilu's usual switches.
+//  block (8 to 128, default 48: 4:2:2 video up to 5760x2880 fits; 7680x4320
+//  needs 96); -vcnjpegdbg / -vcnjpegbeta are Lilu's usual switches.
 //
 #include <IOKit/IOLib.h>
 #include <IOKit/IOLocks.h>
+#include <IOKit/IOMessage.h>
 #include <IOKit/IOService.h>
+#include <IOKit/pwr_mgt/RootDomain.h>
 #include <kern/clock.h>
 #include <kern/thread_call.h>
 #include <libkern/c++/OSDictionary.h>
@@ -80,10 +86,12 @@
 #include <Headers/plugin_start.hpp>
 #pragma clang diagnostic pop
 
-#include "hwlibs_expect.hpp"
+#include "code_find.hpp"
+#include "health_logic.hpp"
 #include "idle_logic.hpp"
 #include "jpeg_app.h"
 #include "jpeg_cmds.hpp"
+#include "jpeg_code.hpp"
 #include "jpeg_layout.hpp"
 #include "jpeg_power.hpp"
 #include "jpeg_proto.hpp"
@@ -133,9 +141,9 @@ using t_allocMem = void* (*)(void* cgs, uint64_t size, int32_t align,
 using t_releaseMem = uint64_t (*)(void* cgs, void* cpu, uint64_t size,
                                   uint32_t type, uint64_t gpuAddress,
                                   uint64_t handle);
-// ---- and of AMDRadeonX6000
-// ---------------------------------------------------- IOReturn
-// AMDRadeonX6000_AMDGraphicsAccelerator::sendPMCommand(this, void* args) 0x656c
+// ---- and of AMDRadeonX6000 ----
+// IOReturn AMDRadeonX6000_AMDGraphicsAccelerator::sendPMCommand(this,
+//     void* args) 0x656c
 using t_sendPM = uint32_t (*)(void* accelerator, void* args);
 // IOReturn AMDRadeonX6000_AMDAccelVideoContext::sendPMCommand(this, void* in,
 //     void* out, unsigned long long inSize, unsigned long long* outSize)
@@ -159,11 +167,18 @@ static t_sendPM fnSendPM = nullptr;
 // the jpeg_* functions the module's own tables must point to
 static mach_vm_address_t adrJpegCreateQueue = 0, adrJpegStartQueue = 0,
                          adrJpegStopQueue = 0, adrJpegQueryStatus = 0,
-                         adrQueueSubmit = 0, adrJpegSubmit = 0;
+                         adrQueueSubmit = 0, adrJpegSubmit = 0,
+                         adrQueueReset = 0, adrQueueIdle = 0;
+// queue_jpeg_decode_2_0_reset_queue and _wait_for_idle, called through the
+// queue
+using t_queueOp = uint32_t (*)(void* queue);
 
 static bool gResolved = false;       // every HWLibs function found and checked
 static bool gPowerResolved = false;  // and both of AMDRadeonX6000
 static bool gDoorRouted = false;
+// The driver is not the code this version knows: its state says why, and
+// nothing of either library is touched any more.
+static bool gRefused = false;
 static IOLock* gLock = nullptr;   // guards everything below
 static void* gTtl = nullptr;      // the live AmdTtlServices (one AMD GPU only)
 static void* gJpegCtx = nullptr;  // jpeg module context (argument of jpeg_*)
@@ -173,13 +188,7 @@ static bool gStarted = false;  // the queue is started (notifyEngine start)
 static bool gGone = false;     // the driver went away while the lock was held:
                                // never touch it again
 static const char* gStateText = "starting";
-// The macOS build whose libraries were found (hwlibs_expect.hpp), and the
-// entries chosen; kNone until the kext loads.
-constexpr size_t kNone = ~static_cast<size_t>(0);
-static const char* gBuildText = "not seen yet";
-static size_t gHWLibsBuild = kNone;
-static size_t gX6000Build = kNone;
-static uint32_t gPowerOns = 0, gFailures = 0;
+static uint32_t gPowerOns = 0, gFailures = 0, gSleeps = 0, gResets = 0;
 static int gLogs = 0;
 static constexpr int kMaxLogs = 64;  // lines about failed jobs, so that a
                                      // broken stream cannot flood the log
@@ -207,8 +216,7 @@ static uint64_t nowMs() {
   return ns / 1000000;
 }
 
-// ---- buffers and the decode job
-// ------------------------------------------------
+// ---- buffers and the decode job ----
 struct Pool {
   uint32_t bytes, ib, fence, bitstream, bitstreamCap, surface, surfaceCap,
       guard, guardBytes;
@@ -220,7 +228,8 @@ static bool gDecodeResolved = false;
 static uint8_t* gPool = nullptr;  // CPU address of the block
 static uint64_t gPoolGpu = 0;
 static uint64_t gPoolHandle = 0;
-static bool gStuck = false;
+static bool gStuck = false;      // a job wrote past its picture
+static jhealth::Health gHealth;  // what the jobs that hung have cost
 static uint32_t gSeq = 0;
 static uint32_t gJobs = 0;
 static uint32_t gLoadedBytes = 0;  // padded size of the loaded JPEG
@@ -235,7 +244,7 @@ static thread_call_t gIdleCall = nullptr;
 static void publish(const char* state) {
   if (state != nullptr) gStateText = state;
   IOService* res = IOService::getResourceService();
-  OSDictionary* d = OSDictionary::withCapacity(9);
+  OSDictionary* d = OSDictionary::withCapacity(10);
   if (res == nullptr || d == nullptr) {
     if (d != nullptr) d->release();
     return;
@@ -256,44 +265,23 @@ static void publish(const char* state) {
   };
   str("State", gStateText);
   str("Version", xStringify(MODULE_VERSION));
-  str("Build", gBuildText);
   num("PoolBytes", gPool != nullptr ? gP.bytes : 0);
   d->setObject("Powered", gIdle.on ? kOSBooleanTrue : kOSBooleanFalse);
-  d->setObject("Stuck", gStuck ? kOSBooleanTrue : kOSBooleanFalse);
+  d->setObject("Stuck",
+               gStuck || gHealth.ended ? kOSBooleanTrue : kOSBooleanFalse);
   num("Jobs", gJobs);
   num("PowerOns", gPowerOns);
   num("Failures", gFailures);
+  num("Resets", gResets);
+  num("Sleeps", gSleeps);
   res->setProperty("VCNJpeg", d);
   d->release();
 }
 
-// Returns true when the Mach-O image at `address` has the LC_UUID `want`.
-static bool imageHasUuid(mach_vm_address_t address, size_t size,
-                         const uint8_t want[16]) {
-  if (address == 0 || size < sizeof(mach_header_64)) return false;
-  auto mh = reinterpret_cast<const mach_header_64*>(address);
-  if (mh->magic != MH_MAGIC_64 ||
-      mh->sizeofcmds > size - sizeof(mach_header_64))
-    return false;
-  auto p = reinterpret_cast<const uint8_t*>(mh + 1);
-  auto end = p + mh->sizeofcmds;
-  for (uint32_t i = 0; i < mh->ncmds && p + sizeof(load_command) <= end; i++) {
-    auto lc = reinterpret_cast<const load_command*>(p);
-    if (lc->cmdsize < sizeof(load_command) || p + lc->cmdsize > end)
-      return false;
-    if (lc->cmd == LC_UUID && lc->cmdsize >= sizeof(uuid_command))
-      return memcmp(reinterpret_cast<const uuid_command*>(lc)->uuid, want,
-                    16) == 0;
-    p += lc->cmdsize;
-  }
-  return false;
-}
-
-// ---- the JPEG module's tables, read from memory
-// ------------------------------- Fills gJpegCtx. Every pointer is checked
-// before it is followed, and the module's function table has to point at the
-// jpeg_* functions resolved by symbol, which proves the layout before anything
-// is called through it.
+// ---- the JPEG module's tables, read from memory ----
+// Fills gJpegCtx. Every pointer is checked before it is followed, and the
+// module's function table has to point at the jpeg_* functions found, which
+// proves the layout before anything is called through it.
 static bool findJpegModule(void* ttl, bool quiet) {
   void* handle = rd<void*>(ttl, jl::kTtlHandle);
   void* ipi = handle != nullptr ? fnTtlGetIpi(handle) : nullptr;
@@ -321,6 +309,23 @@ static bool findJpegModule(void* ttl, bool quiet) {
   }
   gJpegCtx = ctx;
   return true;
+}
+
+// The JPEG queue, or null when its own reset and wait are not the checked ones.
+static void* jpegQueue() {
+  void* mgr = rd<void*>(gJpegCtx, jl::kCtxQueueMgr);
+  void* queue = rd<void*>(mgr, jl::kMgrDecodeQueue);
+  if (queue == nullptr ||
+      rd<mach_vm_address_t>(queue, jl::kQResetQueue) != adrQueueReset ||
+      rd<mach_vm_address_t>(queue, jl::kQWaitIdle) != adrQueueIdle)
+    return nullptr;
+  return queue;
+}
+// Whether the driver has the queue as started or the engine as running.
+static bool jpegEngineUp(void* queue) {
+  void* engine = rd<void*>(gJpegCtx, jl::kCtxEngine);
+  return (rd<uint32_t>(queue, jl::kQFlags) & 1) != 0 ||
+         rd<uint32_t>(engine, jl::kEngInit) != 0;
 }
 
 static uint32_t readReg(const jl::Reg& r) {
@@ -360,12 +365,14 @@ static void poolTake(void* ttl) {
       gP.bytes, gpu, gP.bitstreamCap - 128, gP.surfaceCap, gartUsed, gartSize);
 }
 
+static bool blockResting();            // block_ctl.hpp
+static void blockFailed(const char*);  // block_ctl.hpp
 static uint32_t decodeState() {
   uint32_t s = 0;
   if (gPool != nullptr) s |= jp::kStatePool;
   if (gCreated) s |= jp::kStateCreated;
   if (gStarted) s |= jp::kStateStarted;
-  if (gStuck) s |= jp::kStateStuck;
+  if (blockResting()) s |= jp::kStateStuck;
   if (gLoadedBytes != 0) s |= jp::kStateLoaded;
   if (gDecoded) s |= jp::kStateDecoded;
   return s;
@@ -413,7 +420,7 @@ static const char* statusText(uint32_t s) {
     case jp::Status::SubmitFailed:
       return "submitFrame failed";
     case jp::Status::Timeout:
-      return "timeout, decoder stuck";
+      return "timeout, block reset";
     case jp::Status::WrongValue:
       return "wrong value";
     case jp::Status::GuardDamaged:
@@ -518,7 +525,7 @@ static void decodeRun(uint32_t mode, uint32_t flags, jp::Result* r) {
   if (!done) {
     for (size_t i = 0; i < jp::kRegCount; i++)
       r->regs[i] = readReg(jl::kJobRegs[i]);
-    gStuck = true;
+    blockFailed("timeout");
     return finish(jp::Status::Timeout);
   }
   const uint8_t* guard = gPool + gP.guard;
@@ -529,11 +536,11 @@ static void decodeRun(uint32_t mode, uint32_t flags, jp::Result* r) {
     }
   }
   gDecoded = true;
+  jhealth::worked(gHealth);
   finish(jp::Status::Ok);
 }
 
-// ---- power: PowerPlay client 21, as Apple's kernel asks for a VCN session
-// ----
+// ---- power: PowerPlay client 21, as Apple's kernel asks for a session ----
 static uint64_t gPowerContext =
     0;  // the client's handle: the address of this variable
 static bool gPowerCreated = false;  // PMRequest was accepted: a client exists
@@ -624,8 +631,7 @@ static void powerGiveBack(const char* why) {
   if (jw::giveBackClears(g)) gPowerCreated = false;
 }
 
-// ---- the block on and off
-// -----------------------------------------------------
+// ---- the block on and off ----
 static void idleArm(uint64_t delayMs) {
   if (gIdleCall == nullptr || delayMs == 0) return;
   uint64_t deadline = 0;
@@ -634,49 +640,10 @@ static void idleArm(uint64_t delayMs) {
   thread_call_enter_delayed(gIdleCall, deadline);
 }
 
-// Stops the queue, then gives the power back (Linux's order); both are tried
-// whatever the other returned. Lock held.
-static void blockOff(const char* why) {
-  if (!gIdle.on) return;
-  gIdle.on = false;
-  if (gStarted) {
-    uint32_t rc =
-        findJpegModule(gTtl, true)
-            ? fnNotifyEngine(gTtl, jl::kQueueTypeJpegDecode, 0, jl::kEventStop)
-            : 0xffffffffu;
-    if (rc != 0) say("%s: queue stop returned 0x%x", why, rc);
-    gStarted = false;
-  }
-  powerGiveBack(why);
-  publish(gStuck ? "stuck: no more jobs until the next restart"
-                 : "ready, block off");
+static void idleCancel() {
+  if (gIdleCall != nullptr) thread_call_cancel(gIdleCall);
 }
-
-// Powers the block and starts its queue, unless it is on already. Lock held.
-static bool blockOn() {
-  if (gIdle.on) return true;
-  if (gGone || gStuck || !gPowerResolved || !gCreated || gTtl == nullptr ||
-      !findJpegModule(gTtl, true))
-    return false;
-  if (!powerAsk()) {
-    powerGiveBack("power request failed");
-    gFailures++;
-    return false;
-  }
-  uint32_t rc =
-      fnNotifyEngine(gTtl, jl::kQueueTypeJpegDecode, 0, jl::kEventStart);
-  gStarted = true;  // even on failure, so that blockOff sends the stop
-  gIdle.on = true;
-  gPowerOns++;
-  if (rc != 0) {
-    say("queue start returned 0x%x: decoder stuck until the next restart", rc);
-    gStuck = true;
-    blockOff("failed start");
-    return false;
-  }
-  publish("decoding, block on");
-  return true;
-}
+#include "block_ctl.hpp"
 
 static void idleFired(thread_call_param_t, thread_call_param_t) {
   IOLockLock(gLock);
@@ -693,13 +660,14 @@ static void idleFired(thread_call_param_t, thread_call_param_t) {
       idleArm(delay);
       break;
     case jidle::Tick::Nothing:
+      delay = blockRestTick();
+      if (delay != 0) idleArm(delay);
       break;
   }
   IOLockUnlock(gLock);
 }
 
-// ---- the door
-// -----------------------------------------------------------------
+// ---- the door ----
 static bool appCopyIn(uint8_t* dst, uint64_t src, uint32_t bytes) {
   return copyin(static_cast<user_addr_t>(src), dst, bytes) == 0;
 }
@@ -710,6 +678,7 @@ static void appTouch() { idleArm(jidle::touch(gIdle, nowMs())); }
 // sendPMCommand runs in the thread of the process that called the selector.
 static uint32_t appCaller() { return static_cast<uint32_t>(proc_selfpid()); }
 static bool appBlockOn() { return blockOn(); }
+static bool appAsleep() { return blockAsleep(); }
 #include "apps_handler.hpp"
 
 static IOReturn wrapVideoPM(void* self, void* in, void* out, uint64_t inSize,
@@ -723,13 +692,56 @@ static IOReturn wrapVideoPM(void* self, void* in, void* out, uint64_t inSize,
   return ok ? kIOReturnSuccess : kIOReturnBadArgument;
 }
 
-// ---- driver start and stop
-// ---------------------------------------------------- Runs inside
-// AmdTtlServices::startMMEngineQueues, right after Apple's own queues were
-// created (once per driver start; again if the driver tears down and starts
-// over). Lock held.
+// Takes the lock, or gives up after four seconds: a job holds it for at most
+// three (its timeout), and taking a hung block down costs milliseconds. If it
+// is still held then, something is stuck inside the driver, and neither a
+// shutdown nor a sleep may wait for that.
+static bool lockWithLimit() {
+  for (int i = 0; i < 400; i++) {
+    if (IOLockTryLock(gLock)) return true;
+    IOSleep(10);
+  }
+  return false;
+}
+
+// ---- sleep and wake ----
+// Called by the power management root domain, on its own thread. "Will sleep"
+// arrives before any driver loses power and the sleep goes on when this
+// returns; "has powered on" after every driver is back. A sleep that is called
+// off sends the second too.
+static IONotifier* gSleepNotifier = nullptr;
+
+static IOReturn powerEvent(void*, void*, UInt32 type, IOService*, void*,
+                           vm_size_t) {
+  if (type == kIOMessageSystemWillSleep) {
+    blockSleepBegins();
+    if (lockWithLimit()) {
+      blockSleep();
+      IOLockUnlock(gLock);
+    } else {
+      SYSLOG("vcnjpeg", "sleep: the decoder is still busy, block left on");
+    }
+  } else if (type == kIOMessageSystemHasPoweredOn ||
+             type == kIOMessageSystemWillNotSleep) {
+    if (blockAsleep()) {
+      if (lockWithLimit()) {
+        blockWake();
+        IOLockUnlock(gLock);
+      } else {
+        SYSLOG("vcnjpeg", "wake: the decoder is still busy, left asleep");
+      }
+    }
+  }
+  return kIOReturnSuccess;
+}
+
+// ---- driver start and stop ----
+// Runs inside AmdTtlServices::startMMEngineQueues, right after Apple's own
+// queues were created (once per driver start; again if the driver tears down
+// and starts over). Lock held.
 static void onTtlReady(void* ttl, uint32_t result) {
   int call = ++gHookCalls;
+  if (gRefused) return;  // AMDRadeonX6000 came second and is not known
   if (gTtl != nullptr || gGone) {
     say("startMMEngineQueues call %d ignored: another AmdTtlServices is in "
         "use, or the last one went away while busy (one AMD GPU only)",
@@ -738,6 +750,11 @@ static void onTtlReady(void* ttl, uint32_t result) {
   }
   if (ttl == nullptr || result != 0) {
     publish("off: Apple's video queues failed to start");
+    return;
+  }
+  if (gSleepNotifier == nullptr) {
+    // the block would go through a sleep unannounced (block_ctl.hpp)
+    publish("off: no sleep notification");
     return;
   }
   gTtl = ttl;
@@ -774,6 +791,10 @@ static void onTtlReady(void* ttl, uint32_t result) {
 
 static uint32_t wrapStartMM(void* ttl) {
   uint32_t result = orgStartMM(ttl);
+  // The power management root domain exists by now; it may not when Lilu starts
+  // its plug-ins.
+  if (gSleepNotifier == nullptr)
+    gSleepNotifier = registerPrioritySleepWakeInterest(powerEvent, nullptr);
   IOLockLock(gLock);
   onTtlReady(ttl, result);
   IOLockUnlock(gLock);
@@ -786,27 +807,20 @@ static uint32_t wrapStartMM(void* ttl) {
 // call Apple uses for its queues. After that nothing here points into the
 // driver any more.
 static uint32_t wrapStopMM(void* ttl) {
-  // A job can hold the lock for up to 3 s (its timeout). If it is still held
-  // after that, something is stuck inside the driver: the shutdown must not
-  // wait for it. The JPEG queue is then left as it is, and the plugin never
+  // Without the lock the JPEG queue is left as it is, and the plugin never
   // touches the driver again (gGone).
-  bool locked = false;
-  for (int i = 0; i < 400 && !(locked = IOLockTryLock(gLock)); i++) IOSleep(10);
-  if (!locked) {
+  if (!lockWithLimit()) {
     __atomic_store_n(&gGone, true, __ATOMIC_SEQ_CST);
     SYSLOG("vcnjpeg", "teardown: the decoder is still busy, JPEG queue left");
     return orgStopMM(ttl);
   }
   if (ttl != nullptr && ttl == gTtl) {
-    if (gIdleCall != nullptr) thread_call_cancel(gIdleCall);
+    idleCancel();
     gIdle.armed = false;
     if (gCreated) {
-      if (gStarted) {
-        uint32_t rc =
-            fnNotifyEngine(ttl, jl::kQueueTypeJpegDecode, 0, jl::kEventStop);
-        if (rc != 0) say("teardown: queue stop returned 0x%x", rc);
-        gStarted = false;
-      }
+      if ((gStarted || gLeftUp) && !blockDown("teardown", gLeftUp))
+        say("teardown: the JPEG queue would not stop");
+      gStarted = false;
       if (gPool != nullptr && gJpegCtx != nullptr) {
         void* cgs = rd<void*>(gJpegCtx, jl::kCtxCgs);
         fnReleaseMem(cgs, gPool, gP.bytes, jl::kMemTypeRing, gPoolGpu,
@@ -825,7 +839,7 @@ static uint32_t wrapStopMM(void* ttl) {
     gLoadedBytes = gLoadPos = 0;
     gDecoded = false;
     appForget();
-    gStuck = false;
+    blockForget();
     gTtl = nullptr;
     gJpegCtx = nullptr;
     publish("driver stopped its video queues");
@@ -834,8 +848,7 @@ static uint32_t wrapStopMM(void* ttl) {
   return orgStopMM(ttl);
 }
 
-// ---- load
-// ---------------------------------------------------------------------
+// ---- load ----
 static const char* kHWLibsPaths[]{
     "/System/Library/Extensions/AMDRadeonX6000HWServices.kext/Contents/PlugIns/"
     "AMDRadeonX6000HWLibs.kext/Contents/MacOS/AMDRadeonX6000HWLibs"};
@@ -857,75 +870,44 @@ static KernelPatcher::KextInfo kKexts[]{
      KernelPatcher::KextInfo::Unloaded},
 };
 
-// The index of the build whose LC_UUID the image has, or kNone.
-template <typename T, size_t N>
-static size_t findBuild(const T (&builds)[N], mach_vm_address_t address,
-                        size_t size) {
-  for (size_t i = 0; i < N; i++)
-    if (imageHasUuid(address, size, builds[i].uuid)) return i;
-  return kNone;
+// Finds and checks the functions of one library. False: the state says what is
+// different, and nothing of it is touched.
+static bool codeKnown(KernelPatcher& patcher, size_t index,
+                      mach_vm_address_t address, size_t size,
+                      const codecheck::Table& table, const uint8_t** found,
+                      bool* stripped) {
+  codecheck::Fault f =
+      codecheck::find(patcher, index, address, size, table, found, stripped);
+  if (f.ok()) return true;
+  static char text[320];
+  codecheck::explain(text, sizeof(text), table, f);
+  say("%s", text);
+  publish(text);
+  gRefused = true;
+  return false;
 }
-
-// Finds one function by symbol (or by offset when the library is stripped)
-// and checks it against the studied build.
-static mach_vm_address_t resolve(KernelPatcher& patcher, size_t index,
-                                 mach_vm_address_t address, size_t size,
-                                 const hwx::Function& want, bool stripped) {
-  mach_vm_address_t found;
-  if (stripped) {
-    found = address + want.offset;
-  } else {
-    found = patcher.solveSymbol(index, want.symbol, address, size);
-    if (found == 0) {
-      patcher.clearError();
-      say("%s: symbol not found", want.symbol);
-      return 0;
-    }
-    if (found != address + want.offset) {
-      say("%s: at +0x%llx, expected +0x%llx", want.symbol, found - address,
-          static_cast<uint64_t>(want.offset));
-      return 0;
-    }
-  }
-  if (want.offset > size || sizeof(want.head) > size - want.offset ||
-      memcmp(reinterpret_cast<const void*>(found), want.head,
-             sizeof(want.head)) != 0) {
-    say("%s: first bytes differ from the studied build", want.symbol);
-    return 0;
-  }
-  return found;
+template <typename T>
+static T codeAt(const uint8_t* p) {
+  return (T) reinterpret_cast<uintptr_t>(p);
 }
 
 static void onX6000Load(KernelPatcher& patcher, size_t index,
                         mach_vm_address_t address, size_t size) {
-  size_t x = findBuild(hwx::kX6000Builds, address, size);
-  if (x == kNone) {
-    publish("off: AMDRadeonX6000 build not validated");
+  using namespace jpegcode;
+  const uint8_t* a[kX6000Count]{};
+  bool stripped = false;
+  if (!codeKnown(patcher, index, address, size, kX6000, a, &stripped)) return;
+  if (stripped) {
+    gRefused = true;
+    publish("off: AMDRadeonX6000 has no symbols");
     return;
   }
-  const hwx::X6000Build& build = hwx::kX6000Builds[x];
-  if (gHWLibsBuild != kNone && build.hwlibs != gHWLibsBuild) {
-    say("AMDRadeonX6000 of %s with the HWLibs of %s", build.build,
-        hwx::kHWLibsBuilds[gHWLibsBuild].builds);
-    publish("off: AMDRadeonX6000 and HWLibs come from different builds");
-    return;
-  }
-  gX6000Build = x;
-  gBuildText = build.build;
-  mach_vm_address_t send = resolve(patcher, index, address, size,
-                                   build.powerFunctions[hwx::kSendPMCommand], false);
-  mach_vm_address_t door = resolve(patcher, index, address, size,
-                                   build.appsFunctions[hwx::kVideoSendPM], false);
-  if (send == 0 || door == 0) {
-    publish("off: an AMDRadeonX6000 function did not match the studied build");
-    return;
-  }
-  fnSendPM = reinterpret_cast<t_sendPM>(send);
+  fnSendPM = codeAt<t_sendPM>(a[kSendPMCommand]);
   gPowerContext = reinterpret_cast<uint64_t>(&gPowerContext);
   gPowerResolved = true;
   KernelPatcher::RouteRequest requests[]{
-      {build.appsFunctions[hwx::kVideoSendPM].symbol, wrapVideoPM, orgVideoPM}};
-  if (patcher.routeMultiple(index, requests, address, size) &&
+      {kX6000Functions[kVideoSendPM].symbol, wrapVideoPM, orgVideoPM}};
+  if (patcher.routeMultipleLong(index, requests, address, size) &&
       orgVideoPM != nullptr) {
     gDoorRouted = true;
   } else {
@@ -938,76 +920,49 @@ static void onX6000Load(KernelPatcher& patcher, size_t index,
 
 static void onHWLibsLoad(KernelPatcher& patcher, size_t index,
                          mach_vm_address_t address, size_t size) {
-  size_t h = findBuild(hwx::kHWLibsBuilds, address, size);
-  if (h == kNone) {
-    publish("off: AMDRadeonX6000HWLibs build not validated");
-    return;
-  }
-  const hwx::HWLibsBuild& build = hwx::kHWLibsBuilds[h];
-  if (gX6000Build != kNone && hwx::kX6000Builds[gX6000Build].hwlibs != h) {
-    say("HWLibs of %s with the AMDRadeonX6000 of %s", build.builds,
-        hwx::kX6000Builds[gX6000Build].build);
-    publish("off: AMDRadeonX6000 and HWLibs come from different builds");
-    return;
-  }
-  gHWLibsBuild = h;
-  if (gX6000Build == kNone) gBuildText = build.builds;
-  mach_vm_address_t a[hwx::kCount]{};
-  for (size_t i = 0; i < hwx::kCount; i++) {
-    a[i] =
-        resolve(patcher, index, address, size, build.functions[i], build.stripped);
-    if (a[i] == 0) {
-      publish("off: a HWLibs function did not match the studied build");
-      return;
-    }
-  }
-  mach_vm_address_t b[hwx::kDecodeCount]{};
-  for (size_t i = 0; i < hwx::kDecodeCount; i++) {
-    b[i] = resolve(patcher, index, address, size, build.decodeFunctions[i],
-                   build.stripped);
-    if (b[i] == 0) {
-      publish("off: a HWLibs function did not match the studied build");
-      return;
-    }
-  }
-  fnCreateEngine = reinterpret_cast<t_createEngine>(a[hwx::kCreateEngine]);
-  fnNotifyEngine = reinterpret_cast<t_notifyEngine>(a[hwx::kNotifyEngine]);
-  fnTtlGetIpi = reinterpret_cast<t_ttlGetIpi>(a[hwx::kTtlGetIpi]);
-  fnGetJpegContext =
-      reinterpret_cast<t_getJpegContext>(a[hwx::kIpiGetJpegContext]);
-  fnReadReg = reinterpret_cast<t_readReg>(a[hwx::kJpegReadRegister]);
-  fnStopEngineQueue =
-      reinterpret_cast<t_stopEngineQueue>(a[hwx::kStopEngineQueue]);
-  adrJpegCreateQueue = a[hwx::kJpegCreateQueue];
-  adrJpegStartQueue = a[hwx::kJpegStartQueue];
-  adrJpegStopQueue = a[hwx::kJpegStopQueue];
-  adrJpegQueryStatus = a[hwx::kJpegQueryQueueStatus];
-  fnSubmitFrame = reinterpret_cast<t_submitFrame>(b[hwx::kSubmitFrame]);
-  fnAllocMem = reinterpret_cast<t_allocMem>(b[hwx::kJpegAllocMemory]);
-  fnReleaseMem = reinterpret_cast<t_releaseMem>(b[hwx::kJpegReleaseMemory]);
-  adrQueueSubmit = b[hwx::kQueueSubmitFrame];
-  adrJpegSubmit = b[hwx::kJpegSubmitFrame];
+  using namespace jpegcode;
+  const uint8_t* a[kHWLibsCount]{};
+  bool stripped = false;
+  if (!codeKnown(patcher, index, address, size, kHWLibs, a, &stripped)) return;
+  fnCreateEngine = codeAt<t_createEngine>(a[kCreateEngine]);
+  fnNotifyEngine = codeAt<t_notifyEngine>(a[kNotifyEngine]);
+  fnTtlGetIpi = codeAt<t_ttlGetIpi>(a[kTtlGetIpi]);
+  fnGetJpegContext = codeAt<t_getJpegContext>(a[kIpiGetJpegContext]);
+  fnReadReg = codeAt<t_readReg>(a[kJpegReadRegister]);
+  fnStopEngineQueue = codeAt<t_stopEngineQueue>(a[kStopEngineQueue]);
+  adrJpegCreateQueue = codeAt<mach_vm_address_t>(a[kJpegCreateQueue]);
+  adrJpegStartQueue = codeAt<mach_vm_address_t>(a[kJpegStartQueue]);
+  adrJpegStopQueue = codeAt<mach_vm_address_t>(a[kJpegStopQueue]);
+  adrJpegQueryStatus = codeAt<mach_vm_address_t>(a[kJpegQueryQueueStatus]);
+  fnSubmitFrame = codeAt<t_submitFrame>(a[kSubmitFrame]);
+  fnAllocMem = codeAt<t_allocMem>(a[kJpegAllocMemory]);
+  fnReleaseMem = codeAt<t_releaseMem>(a[kJpegReleaseMemory]);
+  adrQueueSubmit = codeAt<mach_vm_address_t>(a[kQueueSubmitFrame]);
+  adrQueueReset = codeAt<mach_vm_address_t>(a[kQueueResetQueue]);
+  adrQueueIdle = codeAt<mach_vm_address_t>(a[kQueueWaitForIdle]);
+  adrJpegSubmit = codeAt<mach_vm_address_t>(a[kJpegSubmitFrame]);
   gResolved = gDecodeResolved = true;
 
   bool routed = false;
-  if (!build.stripped) {
+  if (!stripped) {
     KernelPatcher::RouteRequest requests[]{
-        {build.functions[hwx::kStartMM].symbol, wrapStartMM, orgStartMM},
-        {build.functions[hwx::kStopMM].symbol, wrapStopMM, orgStopMM},
+        {kHWLibsFunctions[kStartMM].symbol, wrapStartMM, orgStartMM},
+        {kHWLibsFunctions[kStopMM].symbol, wrapStopMM, orgStopMM},
     };
-    routed = patcher.routeMultiple(index, requests, address, size);
+    routed = patcher.routeMultipleLong(index, requests, address, size);
   } else {
-    // routeMultiple only takes symbols, so the stripped build uses the
+    // routeMultipleLong only takes symbols, so a stripped library uses the
     // address-based call Lilu marks deprecated (as GPU/encode does).
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     auto stop = patcher.routeFunction(
-        a[hwx::kStopMM], reinterpret_cast<mach_vm_address_t>(wrapStopMM), true);
+        codeAt<mach_vm_address_t>(a[kStopMM]),
+        reinterpret_cast<mach_vm_address_t>(wrapStopMM), true);
     if (patcher.getError() == KernelPatcher::Error::NoError && stop != 0) {
       orgStopMM = reinterpret_cast<t_stopMM>(stop);
       auto start = patcher.routeFunction(
-          a[hwx::kStartMM], reinterpret_cast<mach_vm_address_t>(wrapStartMM),
-          true);
+          codeAt<mach_vm_address_t>(a[kStartMM]),
+          reinterpret_cast<mach_vm_address_t>(wrapStartMM), true);
       if (patcher.getError() == KernelPatcher::Error::NoError && start != 0) {
         orgStartMM = reinterpret_cast<t_startMM>(start);
         routed = true;
@@ -1029,8 +984,12 @@ static void onHWLibsLoad(KernelPatcher& patcher, size_t index,
 static void onKextLoad(void*, KernelPatcher& patcher, size_t index,
                        mach_vm_address_t address, size_t size) {
   IOLockLock(gLock);
-  if (kKexts[0].loadIndex == index) onHWLibsLoad(patcher, index, address, size);
-  if (kKexts[1].loadIndex == index) onX6000Load(patcher, index, address, size);
+  if (!gRefused) {
+    if (kKexts[0].loadIndex == index)
+      onHWLibsLoad(patcher, index, address, size);
+    if (kKexts[1].loadIndex == index)
+      onX6000Load(patcher, index, address, size);
+  }
   IOLockUnlock(gLock);
 }
 
@@ -1039,12 +998,18 @@ static const char* bootargDebug[]{"-vcnjpegdbg"};
 static const char* bootargBeta[]{"-vcnjpegbeta"};
 
 PluginConfiguration ADDPR(config){
-    xStringify(PRODUCT_NAME), parseModuleVersion(xStringify(MODULE_VERSION)),
-    LiluAPI::AllowNormal, bootargOff, arrsize(bootargOff), bootargDebug,
-    arrsize(bootargDebug), bootargBeta, arrsize(bootargBeta),
-    KernelVersion::Sonoma,  // libraries checked: 14.8.9 (23J631) through
-                            // 26.7.4 (25G429)
-    KernelVersion::Tahoe, []() {
+    xStringify(PRODUCT_NAME),
+    parseModuleVersion(xStringify(MODULE_VERSION)),
+    LiluAPI::AllowNormal,
+    bootargOff,
+    arrsize(bootargOff),
+    bootargDebug,
+    arrsize(bootargDebug),
+    bootargBeta,
+    arrsize(bootargBeta),
+    KernelVersion::Sonoma,  // what decides is the driver's code (codeKnown)
+    KernelVersion::Tahoe,
+    []() {
       uint32_t mib = kPoolDefaultMiB;
       if (!PE_parse_boot_argn("vcnjpegpool", &mib, sizeof(mib)) || mib == 0)
         mib = kPoolDefaultMiB;

@@ -6,11 +6,12 @@
 //  appCopyIn(kernel dst, user src, bytes) and appCopyOut(user dst, kernel src,
 //  bytes), true on success (copyin/copyout in the kext); appTouch() (a request
 //  of a client arrived: the idle timer starts over) and appBlockOn() (power the
-//  block and start its queue if it is not yet; false = it cannot be); and the
-//  decoder's globals and functions (gPool, gP, gLayout, gStream, gResult,
-//  gDecoded, gLoadedBytes, gLoadPos, gJobs, gDecodeResolved, gCreated, nowMs,
-//  decodeState, decodeAccept, decodeRun, logResult); appCaller() (the pid of
-//  the process making the request: proc_selfpid in the kext).
+//  block and start its queue if it is not yet; false = it cannot be);
+//  appAsleep() (true from just before the Mac sleeps until it is awake again);
+//  and the decoder's globals and functions (gPool, gP, gLayout, gStream,
+//  gResult, gDecoded, gLoadedBytes, gLoadPos, gJobs, gDecodeResolved, gCreated,
+//  nowMs, decodeState, decodeAccept, decodeRun, logResult); appCaller() (the
+//  pid of the process making the request: proc_selfpid in the kext).
 //
 //  Who may use it: VideoToolbox runs the plug-in inside whatever program
 //  decodes Motion JPEG (VTDecoderXPCService, AVFoundation apps, avconvert, the
@@ -20,8 +21,8 @@
 //  in all per turn (then that process waits kAppCooldownMs before it may take
 //  it again), and a client turned away with JA_BUSY gets the next turn
 //  (kAppTurnMs to come back for it). Only the owner's requests keep the block
-//  powered. A job that hangs the block still stops it for everybody until the
-//  next restart (gStuck): that is the state of the hardware, not of a client.
+//  powered. A job that hangs the block costs everybody the reset and, when it
+//  repeats, a rest of the decoder (block_ctl.hpp).
 //
 #include "jpeg_app.h"
 
@@ -170,6 +171,11 @@ static uint32_t appHandle(void* self, const uint8_t* in, uint32_t inSize,
   }
   if (!gDecodeResolved || gPool == nullptr || !gCreated)
     return done(JA_NOT_READY, 0, 0);
+  // Nobody takes the decoder across a sleep. Busy, not an error: the plug-in
+  // asks again for a second, and a session is not lost for it.
+  if (appAsleep() &&
+      (rq.op == JA_OP_LOAD_USER || (rq.op == JA_OP_LOAD && rq.arg0 == 0)))
+    return done(JA_BUSY, 0, 0);
   switch (rq.op) {
     case JA_OP_LOAD: {
       uint32_t piece = inSize - static_cast<uint32_t>(sizeof(rq));
@@ -310,9 +316,12 @@ static bool appEntry(void* self, const void* in, uint64_t inSize, void* out,
 
 // The block for `mib` MiB (clamped to kPoolMinMiB..kPoolMaxMiB): a quarter for
 // the JPEG, never less than a megabyte, the rest for the picture, then the
-// guard.
+// guard. The Mac loses this memory while it runs, used or not, so the default
+// is what the Motion JPEG of cameras needs (4K, 4:2:2) with room to spare;
+// still pictures do not come this way. A larger video does not fit, and the
+// plug-in leaves it to Apple's software decoder.
 static constexpr uint32_t kPoolMinMiB = 8, kPoolMaxMiB = 128,
-                          kPoolDefaultMiB = 128;
+                          kPoolDefaultMiB = 48;
 static void appPoolFor(uint32_t mib, Pool* p) {
   if (mib < kPoolMinMiB) mib = kPoolMinMiB;
   if (mib > kPoolMaxMiB) mib = kPoolMaxMiB;

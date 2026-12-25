@@ -31,10 +31,14 @@ It never opens the GPU, loads a kext or changes the system. It checks:
 8. the GPU sensors: they build twice to the same bytes, their decisions (which buffers are
    a filled sensor table, the names of the ids the driver reads), and that the kext accepts
    the driver function of the Mac the tests run on;
-9. every symbol the three kexts import exists in the running kernel or in Lilu
-   (`tools/kextlinks.sh`; nothing is loaded);
-10. the encoding fix: its wide patch run on the CPU at each validated build's call site, and the
-    OpenCore config editing on copies of a sample config.
+9. the check VCNJpeg and VCNEncodeFloor make of Apple's driver before they touch it: on a
+   made-up driver that was moved or damaged, on the driver of the Mac the tests run on, and
+   on that driver with other plug-ins' routes in it, in both orders (`kextcheck/`);
+10. every symbol the three kexts import exists in the running kernel or in Lilu
+    (`tools/kextlinks.sh`; nothing is loaded);
+11. the encoding fix: its wide patch run on the CPU at each validated build's call site, the
+    restart of a hung video engine on a made-up one (with Apple's own driver functions too when
+    Apple's KDK for 26.7.3 is there), and the OpenCore config editing on copies of a sample config.
 
 The streams are downloaded by `tests/fetch_media.sh` and checked against
 `tests/media-sha256.txt`; no video is committed.
@@ -67,6 +71,9 @@ them, when, on which card and macOS build, and add the result to `docs/status.md
   "working"; `decode/tests/gpu/vtjpegtest` on 4:2:0, 4:2:2 and `dmb1` clips must match
   FFmpeg within 2; `ioreg -rd1 -c IOResources | grep VCNJpeg` must show `Powered` = Yes
   while it decodes and No two seconds later, and `Jobs` going up.
+- Turning the video engine on and off: `encode/build/obj/power_gpu_test --gpu STEP [ROUNDS]`,
+  the steps in the order its head gives, one round before many. At the first call that takes a
+  second, or the first thing the kext counts, it opens and sends nothing else and stops.
 - Encoding: `test.sh` (two short encodes with reference numbers, three with `--wide`) and
   `doctor.sh`, run from the built package folder `encode/dist/VCNEncodeFix-<version>`
   (the copies in `encode/scripts` look for `bin/vtenc` next to themselves). Close any video

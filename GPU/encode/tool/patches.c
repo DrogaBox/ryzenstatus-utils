@@ -1,6 +1,6 @@
 // patches.c - the user-space patches applied by vcnencodefix: preset, wide
 // and hevc10 inside VTEncoderXPCService, cc inside ContinuityCaptureAgent and
-// avconferenced.
+// avconferenced, widedec inside VTDecoderXPCService.
 //
 // 1. preset (AMDRadeonVADriver2, VAUveEncoder::EncodePicture)
 //    The driver reads the VCN preset from VAUveEncoder+0xA0 on every frame and,
@@ -157,6 +157,32 @@
 //    Measured in a test process with the same bytes (720p30 noisy content):
 //    the target is reached within 0.5 s of a change; at 2 Mbit/s the largest
 //    frame is 1.19x the average (2.61x before); latency unchanged.
+// 6. widedec (AMDRadeonVADriver2, HEVC decode; off unless --widedec)
+//    Two sites in the driver's __text, inside VTDecoderXPCService:
+//    a) AvdCapability::checkCapabilityList refuses an HEVC decode context wider
+//       than 4096, unless the process set the "internal app" flag (+0xB378):
+//       then the limit is the second one of the hardware's table, 8192 on
+//       Navi 1x and Navi 2x and 4096 on older cards. The jump to the 4096 check
+//       becomes a nop, so everybody gets the second limit. The checks after it
+//       stay: at most 4320 high, at most 8192x4320 pixels, at least 64x64.
+//           cmp byte [rbx+0B378h], 1 ; jne check_4096   0F 85 rel32
+//       ->  cmp byte [rbx+0B378h], 1 ; nop              66 0F 1F 44 00 00
+//       The width limit and this change were found by wh0ami7 (MIT, see
+//       NOTICE.md).
+//    b) AvdVcnHevcDecDataProcessor::CalculateDPBSize sizes the buffer of
+//       reference pictures. For 10 bits it computes, in 32 bits,
+//       (w64 * n * h64 * 9) >> 2, where w64 and h64 are the picture size rounded
+//       up to 64 and n is the number of pictures plus one. The product passes
+//       2^32 from n = 14 at 8192x4320: the driver would then allocate a
+//       fraction of what the video engine writes (289 MB instead of 1.36 GB for
+//       16 pictures and one more). Up to 4096 wide no valid stream gets there.
+//       The same four instructions in another order divide before they
+//       multiply by n. w64 * h64 is a multiple of 4096, so the result is the
+//       same whenever the original did not overflow:
+//           imul eax, ecx ; imul eax, edx ; lea eax, [rax+rax*8] ; shr eax, 2
+//       ->  imul eax, edx ; lea eax, [rax+rax*8] ; shr eax, 2 ; imul eax, ecx
+//    b is written before a and undone after it: a session wider than 4096
+//    never starts without it.
 #include "patches.h"
 
 #include <mach-o/loader.h>
@@ -1039,6 +1065,83 @@ const Hevc10Build* hevc10_build(const char* uuid) {
   for (size_t i = 0; i < sizeof(kHevc10Builds) / sizeof(kHevc10Builds[0]); i++)
     if (!strcmp(kHevc10Builds[i].uuid, uuid)) return &kHevc10Builds[i];
   return NULL;
+}
+
+// ---- widedec ----
+
+// Same bytes in every build of the table.
+#define WIDEDEC_DPB                                                       \
+  {0x83, 0xc0, 0x3f,             /* add eax, 3Fh */                       \
+   0x25, 0xc0, 0xff, 0xff, 0x03, /* and eax, 3FFFFC0h: width */           \
+   0x83, 0xc2, 0x3f,             /* add edx, 3Fh */                       \
+   0x83, 0xe2, 0xc0,             /* and edx, 0FFFFFFC0h: height */        \
+   0x0f, 0xaf, 0xc1,             /* imul eax, ecx: pictures plus one */   \
+   0x0f, 0xaf, 0xc2,             /* imul eax, edx */                      \
+   0x8d, 0x04, 0xc0,             /* lea eax, [rax+rax*8] */               \
+   0xc1, 0xe8, 0x02,             /* shr eax, 2 */                         \
+   0xeb, 0x19}                   /* jmp to the return */
+static const WidedecBuild kWidedecBuilds[] = {
+    {"26.7.4 (25G429)",
+     "888CDD0A-D948-3FA0-94F4-46D6B4CB01CA",  // sites 0x5D4BF, 0x41DEB
+     {0x80, 0xbb, 0x78, 0xb3, 0x00, 0x00, 0x01,   // cmp byte [rbx+0B378h], 1
+      0x0f, 0x85, 0x19, 0x01, 0x00, 0x00,         // jne to the 4096 check
+      0x44, 0x3b, 0x9b, 0x24, 0xb3, 0x00, 0x00},  // cmp r11d, [rbx+0B324h]
+     WIDEDEC_DPB},
+    {"26.7.4 (25G422)",
+     "F7D8F584-9EC1-39DB-857C-769697294957",  // sites 0x5D4BF, 0x41DEB
+     {0x80, 0xbb, 0x78, 0xb3, 0x00, 0x00, 0x01,
+      0x0f, 0x85, 0x19, 0x01, 0x00, 0x00,
+      0x44, 0x3b, 0x9b, 0x24, 0xb3, 0x00, 0x00},
+     WIDEDEC_DPB},
+    {"26.7.3 (25G342)",
+     "1181E2CA-31B3-3DF0-90E2-3AE70552D753",  // sites 0x5D4BF, 0x41DEB
+     {0x80, 0xbb, 0x78, 0xb3, 0x00, 0x00, 0x01,
+      0x0f, 0x85, 0x19, 0x01, 0x00, 0x00,
+      0x44, 0x3b, 0x9b, 0x24, 0xb3, 0x00, 0x00},
+     WIDEDEC_DPB},
+    {"15.8.2 (24H232), 15.8.3 (24H241)",
+     "5D90FED3-BCBF-3475-9F4B-8FC00026D3AB",  // sites 0x5B459, 0x3E6C3
+     {0x80, 0xbb, 0x78, 0xb3, 0x00, 0x00, 0x01,
+      0x0f, 0x85, 0x18, 0x01, 0x00, 0x00,
+      0x44, 0x3b, 0x9b, 0x24, 0xb3, 0x00, 0x00},
+     WIDEDEC_DPB},
+};
+const uint8_t kWidedecCapRepl[kWidedecCapLen] = {
+    0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00};  // nop word [rax+rax]
+const uint8_t kWidedecDpbRepl[kWidedecDpbLen] = {
+    0x0f, 0xaf, 0xc2,   // imul eax, edx
+    0x8d, 0x04, 0xc0,   // lea eax, [rax+rax*8]
+    0xc1, 0xe8, 0x02,   // shr eax, 2
+    0x0f, 0xaf, 0xc1};  // imul eax, ecx
+const WidedecBuild* widedec_build(const char* uuid) {
+  for (size_t i = 0; i < sizeof(kWidedecBuilds) / sizeof(kWidedecBuilds[0]);
+       i++)
+    if (!strcmp(kWidedecBuilds[i].uuid, uuid)) return &kWidedecBuilds[i];
+  return NULL;
+}
+const WidedecBuild* widedec_build_at(size_t i) {
+  return i < sizeof(kWidedecBuilds) / sizeof(kWidedecBuilds[0])
+             ? &kWidedecBuilds[i]
+             : NULL;
+}
+static int widedec_state_of(const uint8_t* cur, const uint8_t* find, size_t len,
+                            const uint8_t* repl, size_t off, size_t n) {
+  if (memcmp(cur, find, off) ||
+      memcmp(cur + off + n, find + off + n, len - off - n))
+    return -1;
+  return !memcmp(cur + off, find + off, n) ? 0
+         : !memcmp(cur + off, repl, n)     ? 1
+                                           : -1;
+}
+int widedec_cap_state(const WidedecBuild* b,
+                      const uint8_t cur[kWidedecCapFindLen]) {
+  return widedec_state_of(cur, b->capFind, kWidedecCapFindLen, kWidedecCapRepl,
+                          kWidedecCapOff, kWidedecCapLen);
+}
+int widedec_dpb_state(const WidedecBuild* b,
+                      const uint8_t cur[kWidedecDpbFindLen]) {
+  return widedec_state_of(cur, b->dpbFind, kWidedecDpbFindLen, kWidedecDpbRepl,
+                          kWidedecDpbOff, kWidedecDpbLen);
 }
 
 // ---- async ----

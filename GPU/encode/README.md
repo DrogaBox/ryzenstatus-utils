@@ -56,6 +56,10 @@ From 1.5.0 the service can also give chosen apps (Chrome, Discord, WhatsApp) the
 with a rate control that follows the call's bitrate (*llrc*). It is off unless you turn it on: see
 [Low-latency H.264 for chosen apps](#low-latency-h264-for-chosen-apps-llrc).
 
+From 1.5.6 it can also let the GPU decode HEVC wider than 4096, such as 5K, 6K and 8K video, which macOS decodes on the
+CPU with these cards (*widedec*). It is off unless you turn it on: see
+[Hardware decode of wide HEVC](#hardware-decode-of-wide-hevc-widedec).
+
 ## Requirements
 
 - A Navi 21 GPU (device ID 0x73A0-0x73AF or 0x73BF). Tested here on an RX 6800 XT; testers have run it on an RX 6900 XT.
@@ -126,7 +130,8 @@ counts as tested.
 ```
 
 A healthy doctor output shows `VCNEncodeFloor: loaded <version>, active: encode`, the service `running`, and
-`preset`, `wide`, `cc` and `hevc10` as `available` (`llrc` is `off` unless installed with `--llrc`).
+`preset`, `wide`, `cc` and `hevc10` as `available` (`llrc` and `widedec` are `off` unless installed with `--llrc` and
+`--widedec`).
 
 To check the cc fix: start the iPhone camera in any app, or a FaceTime video call, then
 
@@ -157,14 +162,51 @@ Apps that are open keep the fix until you quit them; the kext stays loaded until
   service fixes off.
 - `sudo ./install.sh --llrc` or `--llrc=<apps>`: also low-latency H.264 for those apps (off by default; see the next
   section). `install.sh` keeps only the options of its last run, so give your other options again each time.
+- `sudo ./install.sh --widedec`: also hardware decode of HEVC wider than 4096 (off by default; see
+  [its section](#hardware-decode-of-wide-hevc-widedec)).
 - `sudo ./install.sh --allow-older`: put in this package's service and kext also when newer ones are installed.
   Without it the newer ones stay as they are, the service with its own options.
-- Boot arguments for the kext: `-vcnflooroff` turns it off; `-vcnfloorall` also applies the floor to hardware
+- Boot arguments for the kext: `-vcnflooroff` turns it off; `-vcnrecoveroff` leaves a hung video engine to Apple's
+  driver and `-vcnpoweroff` how it is turned on and off (see [the next section](#when-the-video-engine-hangs)); `-vcnfloorall` also applies the floor to hardware
   *decoding* (not tested); `vcnfloor=N` replaces the floor value the kext requests (default 132297; 0 is ignored;
   only the default was measured); `-vcnhevc10` (off by default; with the service's `hevc10` fix it gives a correct 10-bit picture, measured on 26.7.3, see `hevc10` below) prepares
   `IOGVAHEVCEncode` = `"2"` and profile 2 (HEVC Main10) in `IOGVAHEVCEncodeCapabilities` on supported AMD
   accelerators, and with the 1.2.6 kext publishes Main10 only while the running `vcnencodefix` service reports the `hevc10` driver patch active through `hw.vcnhevc10` (waiting at `waiting for vcnencodefix service` or restoring the originals at `off: service says the driver patch is not active` if the macOS build is not validated, `--no-hevc10` is set, or the service stops; needs the 1.2.6 kext on the EFI and a reboot, and without the new kext nothing changes). Its state is in `VCNHEVC10` on `IOResources`; `-vcnfloordbg` and `-vcnfloorbeta` are
   Lilu's usual debug and newer-macOS switches.
+
+## When the video engine hangs
+
+macOS notices a hang by itself: it gives up a video job that makes no progress for some seconds, Apple's driver stops the
+queue the job was in and sends the work again, with the jobs of the program that hung marked as empty. But the video part
+of the driver throws an empty job away without saying that it is done, and nothing ever starts the queue again. So the
+same job hangs again a few seconds later, and again. While that lasts the desktop waits too, and after some minutes the
+Mac restarts by itself. That happened on an RX 6800 XT on 2026-12-23, without this version: 51 resets in six minutes for
+one job.
+
+From 1.5.7 the kext finishes those empty jobs, so the second round does not happen. It also stops the other queues of the
+engine, which is what cuts its power, and starts again all that were running. The program whose video hung the engine
+loses that video, and the work of the others is sent again.
+
+If the engine does not come back, or at the fourth hang with less than ten minutes between them, or the eleventh since the
+Mac started, the kext switches video off until the Mac restarts. Jobs on that engine are over at once without reaching the
+card, so nothing waits for them, and a program that asks for hardware video is told that there is none. Many of them go on
+with the processor. The rest of the card keeps working.
+
+It is on by itself and does nothing until Apple's driver reports a hang. `-vcnrecoveroff` in boot-args turns this off, and
+what the next paragraphs describe with it.
+
+The kext also keeps that hang from starting. On that day the video engine did not turn off when an encoder closed. Apple's
+driver waited five seconds, gave up and left it marked as ready, and the next encoder sent its work to an engine that was
+not listening. Now an engine that does not turn off in a second is turned off anyway and loaded again for the next
+program, and a program only gets the engine when the engine said yes. Before an encoder opens, and when a player closes
+under one, the kext also empties what players left in the decode queue, because Apple's driver can make the engine run
+that old work again. `-vcnpoweroff` turns off only this part. The `VCNPower` property of `IOResources` counts what it did,
+and `./doctor.sh` shows it.
+
+It has not been tried on a real hang, because that would mean hanging a card on purpose. What was run is its code on a
+made-up video engine with Apple's own driver functions, with that same hang: Apple's driver alone goes on for ever, and
+with the kext it is over after the first reset. A real card may still do something else. If it happens to you, `./doctor.sh`
+says how many hangs there were, when the last one was and how it ended; please send that.
 
 ## Low-latency H.264 for chosen apps (llrc)
 
@@ -263,12 +305,36 @@ The installed service (root, through launchd) was run on one Mac (MacPro7,1 SMBI
 loopback WebRTC at a fixed 1280x720, 29.1 fps, 2429 of 2500 kbit/s, no freeze. The other runs used a copy signed with
 the debugger entitlement, as the user (`tests/llrc_e2e.sh` and the earlier Chrome runs).
 
+## Hardware decode of wide HEVC (widedec)
+
+Optional, from 1.5.6. Off unless you turn it on. macOS 15.8.2, 15.8.3, 26.7.3 and 26.7.4 (25G422, 25G429).
+
+Apple's AMD driver accepts HEVC up to 4096 wide and 4320 high, and 8192 wide only for Apple's own internal apps. A 5K,
+6K or 8K HEVC video is then decoded on the CPU. With widedec every app gets the 8192 limit, 8-bit and 10-bit 4:2:0, up
+to 8192x4320. The height limit stays at 4320. H.264 is not changed: the driver stops at 4096x2304 there.
+
+```
+sudo ./install.sh --widedec      # on (add your other options)
+sudo ./install.sh                # without --widedec: off again
+```
+
+It acts on the videos an app opens after the change. Turning it off does not undo it in a decoder process that is
+already running: `sudo vcnencodefix unpatch <pid>` does, or closing the app.
+
+**Tested on one card**, an RX 6800 XT on 26.7.4 (25G429): 24 pictures each of 4104x2304, 5120x2880, 6144x3456, 7680x4320
+and 8192x4320, in 8 and 10 bits, all equal to FFmpeg's decode, with no GPU restart. The same clips (heavy noise, 3
+reference pictures) decode at 48 pictures per second at 7680x4320 in 8 bits and 44 in 10 bits, so 8K at 30 plays and 8K
+at 60 may not. Izzy opened hardware sessions at 5120x2880 and 7680x4320 on Sequoia. On the other builds in the list the
+change was checked on the CPU against their driver, and no picture has been compared there: `tests/widedec_gpu.sh` in the
+source does it on your card.
+
 ## How it works
 
 - **VCNEncodeFloor.kext** is a Lilu plugin. Each encode session sends AMD's power manager one clock request when it
   starts, and that request has a field for a minimum video clock that Apple's driver leaves at zero. The kext fills
   it (1400 MHz video clock, 1225 MHz decode clock) for encoder requests only. The minimum ends with the session,
-  so the card idles as before. It only hooks AMD's power library if that library is the exact validated build.
+  so the card idles as before. It only hooks AMD's power library if the function it changes is the exact code it was made for.
+  It also starts a hung video engine again, with two more functions of the driver under the same condition.
 - **vcnencodefix** is a small root service (LaunchDaemon `com.droga.vcnencodefix`). For every `VTEncoderXPCService`
   process (where macOS runs hardware encoders) it changes a few instructions in that process's memory, the way a
   debugger sets a breakpoint. Files on disk, the system volume and other processes are never touched.
@@ -307,14 +373,24 @@ the debugger entitlement, as the user (`tests/llrc_e2e.sh` and the earlier Chrom
     stale fields and sends the rate-control setup again when the bitrate changes. That code is written first, then
     the table entry, then the jump. See [Low-latency H.264 for chosen apps](#low-latency-h264-for-chosen-apps-llrc).
 
+  - *widedec* (only with `--widedec`; 15.8.2, 15.8.3, 26.7.3 and 26.7.4), for every `VTDecoderXPCService`, where macOS
+    runs hardware decoders. The driver's capability check compares the width with 8192 when a flag for Apple's internal
+    apps is set and with 4096 otherwise; the jump to the second comparison becomes a nop. Its height, area and minimum
+    size checks stay. The driver also sizes the buffer of 10-bit reference pictures with a 32-bit product that overflows
+    at 8192x4320 from 13 pictures up; the same four instructions in another order divide first and give the right
+    number. That one is written before the width check and undone after it. From Izzy's vcn-video-decoders, except the
+    buffer size.
+
   Before writing, it checks that the file is the validated build, that the bytes to change are exactly the expected
   ones, and that no thread is running them at that moment. For *async* no thread may be anywhere inside the
   encoder's frame, flush or teardown code, return addresses on each thread's stack included.
 
 ## Limitations
 
-- Only the five macOS builds listed under Requirements (see there for what was run on a GPU). Other builds: both
-  halves stay off (`doctor.sh` says why).
+- Only the five macOS builds listed under Requirements (see there for what was run on a GPU). On another
+  build the service stays off (`doctor.sh` says why); the kext works if AMD did not change the functions it uses.
+- The restart of a hung video engine was never seen on a card. If AMD changes only the functions it uses, it stays off
+  and the clock floor goes on.
 - Tested here on one RX 6800 XT, and by testers on an RX 6900 XT. Other Navi 21 cards use the same driver code but
   were not tested.
 - With NootRX, macOS loads AMDRadeonX6800HWLibs instead of AMDRadeonX6000HWLibs. The kext hooks both (the function
@@ -356,8 +432,10 @@ the debugger entitlement, as the user (`tests/llrc_e2e.sh` and the earlier Chrom
   is loaded, and that `-vcnflooroff` is not in your boot-args. On macOS 14 or 15, an entry written by 1.2.0 or
   earlier has `MinKernel` 25.0.0 (Tahoe only) and OpenCore skips the kext: `efi-check` says "old entry", and
   `sudo ./install.sh --efi /Volumes/EFI` from 1.2.1 or later changes it to 23.0.0.
-- `off: AMDRadeonX6000HWLibs build not validated` (or `X6800`): this macOS build's AMD power library differs from
-  the validated ones; the kext stays off.
+- `off: Apple's AMD driver changed and this version does not know the new one`: this macOS build changed the function
+  the kext uses, named after that sentence; it stays off. Versions before 1.5.7 say `build not validated`.
+- `off: another plug-in is using the same part of Apple's AMD driver`: some other Lilu plug-in took the function named
+  after that sentence in a way that cannot be shared. Without that plug-in the kext works again.
 - `waiting for AMDRadeonX6000HWLibs or AMDRadeonX6800HWLibs` stays after boot: neither Navi 21 power library loaded,
   so the GPU is not a Navi 21 driven by macOS's AMD driver.
 - The service log is full of `task_for_pid failed ((os/kern) failure)` and nothing gets patched: SIP's Debugging

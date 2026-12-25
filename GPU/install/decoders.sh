@@ -368,12 +368,13 @@ preflight() {
       add_check legacy "MPEG-2, VC-1 and MPEG-4 on this driver" ok "$name ($build)"
     fi
   fi
-  # The JPEG plug-in works through the VCNJpeg kext, which was checked on the builds of its table ("jpeg").
+  # The JPEG plug-in works through the VCNJpeg kext. On a build whose driver was not read
+  # ("jpeg": false) the kext decides at start by the driver's own code; if it stays off,
+  # VideoToolbox uses Apple's decoder.
   if jpeg_on && [[ $hit -eq 1 ]]; then
     local jpv=$(plx validated.$i.jpeg)
     if [[ $jpv == false || -z $jpv ]]; then
-      add_check jpeg "JPEG on this macOS build" fail "the VCNJpeg kext was not checked on $name ($build), so the JPEG plug-in would find no decoder; install without --jpeg"
-      HARD_FAIL=1; HARD_OTHER=1
+      add_check jpeg "JPEG on this macOS build" warn "nobody has read the video driver of $name ($build) for the VCNJpeg kext. It compares the driver's code when it starts; if it stays off, macOS decodes JPEG as before"
     elif [[ $jpv == untested-on-gpu ]]; then
       add_check jpeg "JPEG on this macOS build" warn "$name ($build): the VCNJpeg kext was checked, but this version has not decoded on a GPU yet"
     else

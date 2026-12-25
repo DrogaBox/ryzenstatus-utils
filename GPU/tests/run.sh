@@ -42,10 +42,10 @@
 #      from the kexts this Mac is running, on made-up EFI folders (efi_tiebreak)
 #   5c. the GPU sensors: they build twice to the same bytes, their decisions, and that the
 #      kext accepts the PMLog function of this Mac's driver
-#   5d. the JPEG decoder kext: it builds twice to the same bytes, its door and the rule that
-#      powers the block only while decoding (jpeg/tests/run.sh, with the KDK and Mesa parts
-#      when they are there), and that this Mac's driver starts each function it uses the way
-#      its table says
+#   5d. the check VCNJpeg and VCNEncodeFloor make of Apple's driver before they touch it, on a
+#      made-up driver and on this Mac's (kextcheck); the JPEG decoder kext: it builds twice to
+#      the same bytes, its door and the rule that powers the block only while decoding
+#      (jpeg/tests/run.sh, with the KDK and Mesa parts when they are there)
 #   5e. the DaVinci Resolve library (resolve/tests/run.sh): its Matroska and VP9 reader on
 #      built-in headers and on files made with ffmpeg when it has libvpx-vp9, the tool that
 #      adds its load command, and install/resolve.sh on a made-up Resolve
@@ -209,6 +209,14 @@ check "decoder sessions release the driver once, also after failures and a stuck
 check "sessiontest-vp9 notices when those two rules, or the quiet close after a stuck command, are broken (4 damaged builds)" ./decode/tests/mutants.sh
 
 step "decoders: loader kext"
+rc=0
+released=$(python3 -I decode/loader/released_builds.py) || rc=$?
+if (( rc == 2 )); then
+  skip "the plug-ins of the published releases" "$released"
+else
+  released_builds() { print -r -- $released; return $rc; }
+  check "the kext accepts the plug-ins of every published release" released_builds
+fi
 check "the kext's decisions" decode/build/tests/loadertest
 if [[ -f deps/Lilu.kext/Contents/Resources/Library/plugin_start.cpp || -n ${LILU_KEXT:-} ]]; then
   loader_twice() {
@@ -297,6 +305,32 @@ if [[ -f $SKC ]]; then
 else
   skip "the sensors kext against this Mac's driver" "no system kernel collection on this machine"
 fi
+step "The kexts' check of Apple's driver"
+code_check() {
+  kextcheck/build.sh > /dev/null && kextcheck/build/code_check_test > decode/build/tests/codecheck.txt ||
+    { grep -v '^ok' decode/build/tests/codecheck.txt; return 1; }
+}
+check "the code check of VCNJpeg and VCNEncodeFloor on a made-up driver, moved and damaged" code_check
+table_rule() {
+  /usr/bin/python3 -I kextcheck/tests/gen_table_test.py > decode/build/tests/gentable.txt ||
+    { grep -v '^ok' decode/build/tests/gentable.txt; return 1; }
+}
+check "its table does not take a function that Lilu cannot route" table_rule
+if [[ -f $SKC && -x kextcheck/build/check_build ]]; then
+  if kextcheck/build/check_build $SKC > decode/build/tests/thisdriver.txt; then
+    check "both kexts know this Mac's driver by its code, with symbols and without" \
+      kextcheck/build/check_build --strip $SKC
+    check "they load in any order, and beside a plug-in that routes the same functions" \
+      kextcheck/build/check_build --routed $SKC
+  elif install/check_lists.sh | grep -q "made from .*$(/usr/bin/sw_vers -buildVersion)"; then
+    this_driver() { cat decode/build/tests/thisdriver.txt; return 1; }
+    check "both kexts know this Mac's driver by its code" this_driver
+  else
+    skip "both kexts against this Mac's driver" "a driver nobody has read: $(grep -m1 'stay off' decode/build/tests/thisdriver.txt)"
+  fi
+else
+  skip "both kexts against this Mac's driver" "no system kernel collection on this machine"
+fi
 step "JPEG decoder kext"
 if [[ -f deps/Lilu.kext/Contents/Resources/Library/plugin_start.cpp || -n ${LILU_KEXT:-} ]]; then
   jpeg_twice() {
@@ -313,42 +347,6 @@ if [[ -f deps/Lilu.kext/Contents/Resources/Library/plugin_start.cpp || -n ${LILU
   jpeg_host() { jpeg/tests/run.sh > decode/build/tests/jpeg-host.txt || { cat decode/build/tests/jpeg-host.txt; return 1; }; }
   check "the JPEG kext's commands, door and power rule (jpeg/tests/run.sh)" jpeg_host
   grep '^skip ' decode/build/tests/jpeg-host.txt 2>/dev/null | while read -r _ why; do skip "part of jpeg/tests/run.sh" "$why"; done
-  if [[ -f $SKC ]] && grep -q "== x6000 .*($(/usr/bin/sw_vers -buildVersion)) hwlibs" jpeg/kext/hwlibs_expect.hpp; then
-    # every function of this Mac's entries in jpeg/kext/hwlibs_expect.hpp starts in its driver as the table says
-    jpeg_this_mac() {
-      /usr/bin/python3 -I - $SKC "$(/usr/bin/sw_vers -buildVersion)" <<'PY'
-import re, subprocess, sys
-hpp = open("jpeg/kext/hwlibs_expect.hpp").read()
-# the entries, each from its "// == hwlibs|x6000 ..." marker to the next marker or the end
-parts = re.split(r"^\s*// == ", hpp, flags=re.M)[1:]
-hwlibs = [p for p in parts if p.startswith("hwlibs ")]
-x6000 = [p for p in parts if p.startswith("x6000 ") and "(%s) hwlibs" % sys.argv[2] in p.splitlines()[0]]
-if len(x6000) != 1:
-    print("no single AMDRadeonX6000 entry for %s" % sys.argv[2])
-    sys.exit(1)
-n = int(x6000[0].splitlines()[0].split()[-1])
-want = {}
-for block, kext in ((hwlibs[n], "com.apple.kext.AMDRadeonX6000HWLibs"),
-                    (x6000[0], "com.apple.kext.AMDRadeonX6000")):
-    for sym, head in re.findall(r'\{"(\w+)",\s+0x[0-9a-f]+,\s+\{([^}]*)\}\}', block):
-        want.setdefault(kext, {})[sym] = bytes(int(x, 16) for x in head.split(","))
-bad = 0
-for kext, syms in want.items():
-    out = subprocess.run([sys.executable, "-I", "tools/driver/kcfunc.py", kext, ",".join(syms), "this_mac=" + sys.argv[1]],
-                         capture_output=True, text=True).stdout
-    got = {f[1]: bytes.fromhex(f[0])[:16] for f in (l.split() for l in out.splitlines()) if len(f) >= 2}
-    for sym, head in syms.items():
-        if got.get(sym) != head:
-            print("differs or missing in this Mac's driver: %s" % sym)
-            bad += 1
-print("%d functions checked" % sum(len(s) for s in want.values()))
-sys.exit(1 if bad else 0)
-PY
-    }
-    check "the JPEG kext's functions start in this Mac's driver as its table says" jpeg_this_mac
-  else
-    skip "the JPEG kext against this Mac's driver" "this macOS build is not in its table, or no system kernel collection"
-  fi
 else
   print "SKIP: no kext SDK (run tools/bootstrap.sh)"
   failed+=("JPEG kext not built")

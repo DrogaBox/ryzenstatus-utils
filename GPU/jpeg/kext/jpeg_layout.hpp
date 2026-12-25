@@ -57,6 +57,7 @@ constexpr size_t kEngRegBase0 = 68;       // jpeg_internal_cgs_read_register 0x3
 constexpr size_t kEngRegBase1 = 72;
 constexpr size_t kEngVersion = 632;       // jpeg_get_ip_version 0x3c4db
 constexpr size_t kEngTiling = 636;        // jpeg_engine_hw_init 0x3d042
+// major and minor; the revision is not in it, so Navi 23 (3.0.16) reads the same
 constexpr uint32_t kVersionVcn30 = 0x30000;
 
 // jpeg queue manager (48 bytes)                               jpeg_queue_manager_2_0_initialize 0x3e214
@@ -110,6 +111,8 @@ constexpr size_t kQMemType = 48;          // queue_jpeg_decode_2_0_init_ring 0x3
 constexpr size_t kQRingCpu = 56;
 constexpr size_t kQHandle = 64;
 constexpr size_t kQSubmit = 144;          // jpeg_submit_frame 0x3ca68
+constexpr size_t kQResetQueue = 168;      // queue_jpeg_decode_init_pfn_ptr, called by jpeg_queue_reset
+constexpr size_t kQWaitIdle = 192;        // queue_jpeg_decode_init_pfn_ptr, called by jpeg_stop_queue
 // jpeg_internal_cgs_alloc_memory(cgs, size, align, type, &gpu, &handle, flag)   0x3c117
 constexpr uint32_t kMemTypeRing = 2;      // the type and alignment the ring itself is allocated with
 constexpr int32_t kMemAlign = 256;

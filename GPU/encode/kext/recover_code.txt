@@ -1,0 +1,67 @@
+# The functions of Apple's driver behind the recovery of a hung video engine: the ones that
+# VCNEncodeFloor hooks, the ones it calls, and the ones whose order and objects it relies on
+# (recover_logic.hpp). They are apart from the clock floor's, so an update that touches one of
+# these only turns the recovery off. kextcheck/gen_table.py makes recover_code.hpp from this list.
+namespace recovercode
+
+image Vcn6000 com.apple.kext.AMDRadeonX6000HWLibs
+# hooked. The next one down, _vcn_queue_reset, cannot be: it calls another function in the
+# bytes that a jump would cover, and Lilu does not move calls.
+fn kResetEngine _TtlRtsResetEngine routed
+# hooked, and called to start a queue again (power_logic.hpp)
+fn kStartQueue _vcn_start_queue routed
+fn kUninitialize _engine_3_0_dpg_uninitialize routed
+fn kPauseDpg _engine_3_0_pause_dpg routed
+# called: from the card to its video module, and to stop a queue
+fn kIpiOf _ttlGetIpi
+fn kVcnOf _IpiGetVcnContext
+fn kQueueReset _vcn_queue_reset
+# what those go through
+fn kClientOf _IpiGetClientIdFromEngineHandle
+fn kIpiResetQueue _ipi_vcn_reset_queue
+fn kStopQueue _vcn_stop_queue
+fn kValidateQueue _validate_queue_handle
+fn kEngineInitialize _engine_initialize
+fn kEngineUninitialize _engine_uninitialize
+# the engine of VCN 3.0 and its two rings: a context is only touched when its own function
+# pointers lead here
+fn kSecureInitialize _engine_3_0_dpg_secure_initialize
+fn kPowerGate _engine_3_0_enable_power_gating
+fn kSecureSram _engine_3_0_decode_sram_secure_initialize
+fn kDecodeInitRing _queue_decode_3_0_hw_init_ring
+fn kEncodeInitRing _queue_encode_3_0_hw_init_ring
+fn kDecodeResetRing _queue_decode_3_0_hw_reset_ring
+fn kEncodeResetRing _queue_encode_3_0_hw_reset_ring
+fn kDecodeResetQueue _queue_decode_3_0_reset_queue
+fn kEncodeResetQueue _queue_encode_3_0_reset_queue
+# called: the engine's registers
+fn kReadRegister _internal_cgs_read_register
+fn kWriteRegister _internal_cgs_write_register
+# where the next frame goes
+fn kDecodeSubmit _queue_decode_3_0_submit_frame
+
+image Vcn6800 com.apple.kext.AMDRadeonX6800HWLibs like Vcn6000
+
+image Accel com.apple.kext.AMDRadeonX6000
+# hooked
+fn kEngineReset __ZN26AMDRadeonX6000_AMDHWEngine5resetE18_eAMD_HW_RING_TYPEPj routed
+# hooked: a program opens the video engine
+fn kVideoOpen __ZN35AMDRadeonX6000_AMDAccelVideoContext12contextStartEv routed
+fn kVideoOpenNavi __ZN36AMDRadeonX6000_AMDNavi10VideoContext12contextStartEv
+fn kSubmit __ZN27AMDRadeonX6000_AMDHWChannel19submitCommandBufferEP30AMD_SUBMIT_COMMAND_BUFFER_INFO
+# how the driver sees that a job is done
+fn kPoll __ZN27AMDRadeonX6000_AMDHWChannel23checkForTimestampUpdateEv
+fn kStampSeen __ZN27AMDRadeonX6000_AMDHWChannel16timestampUpdatedEv
+fn kSchedulerStampSeen __ZN29AMDRadeonX6000_AMDSWScheduler16timestampUpdatedEmPVKjPj
+# the work that is sent again
+fn kReplay __ZN30AMDRadeonX6000_AMDAccelChannel13replayBuffersEP11IOAccelTask
+# hooked: the last step of every video job, which skips an empty one
+fn kDecodeCommit __ZN32AMDRadeonX6000_AMDVCN2DecChannel27commitIndirectCommandBufferEP30AMD_SUBMIT_COMMAND_BUFFER_INFO routed
+fn kEncodeCommit __ZN32AMDRadeonX6000_AMDVCN2EncChannel27commitIndirectCommandBufferEP30AMD_SUBMIT_COMMAND_BUFFER_INFO routed
+# the engine's rings and channels, and what follows from the channels it answers with
+fn kAllocateRings __ZN30AMDRadeonX6000_AMDVCN3HWEngine15allocateHWRingsEv
+fn kInitChannels __ZN26AMDRadeonX6000_AMDHWEngine25allocateAndInitHWChannelsEv
+fn kAllocateChannels __ZN30AMDRadeonX6000_AMDVCN3HWEngine18allocateHWChannelsEv
+fn kResetHardware __ZN26AMDRadeonX6000_AMDHardware13resetHardwareEjPj
+fn kResetAndReplay __ZN30AMDRadeonX6000_AMDAccelChannel22resetHardwareAndReplayEv
+fn kChannelReset __ZN27AMDRadeonX6000_AMDHWChannel5resetEv

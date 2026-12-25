@@ -149,7 +149,7 @@ preflight() {
     add_check enc-build "macOS build validated for encoding" fail "the list of validated builds ($BUILDS_JSON) is missing or cannot be read, so build $build cannot be looked up."
     CAN_INSTALL=0
   else
-    add_check enc-build "macOS build validated for encoding" fail "build $build is not validated for the encoding fix (validated so far: ${(j:, :)enc_names}). Both halves would stay off."
+    add_check enc-build "macOS build validated for encoding" fail "build $build is not validated for the encoding fix (validated so far: ${(j:, :)enc_names}). The service would stay off there."
     CAN_INSTALL=0
   fi
 

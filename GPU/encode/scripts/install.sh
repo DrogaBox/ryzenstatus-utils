@@ -9,6 +9,8 @@
 #                  or code-signing identifiers, comma-separated; --llrc alone means chrome,discord,whatsapp).
 #                  The choice is kept as the service's arguments in its launchd plist; --no-llrc (or an install
 #                  without --llrc) turns it off again. macOS 26.7.3 only.
+#   --widedec      also hardware HEVC decode wider than 4096, up to 8192x4320 (off by default; run on one
+#                  card so far, see README). Kept and turned off like --llrc.
 #   --allow-older  put in this package's service and kext also when newer ones are installed. Without it the
 #                  newer ones stay (the kext's config.plist entry is still checked).
 # Remove everything with ./uninstall.sh. Nothing here touches the macOS system volume.
@@ -89,7 +91,7 @@ put_kext() {
   say "copied VCNEncodeFloor.kext $(plist_value $dst/Contents/Info.plist CFBundleShortVersionString) to $dst"
 }
 
-efi="" force=0 allow_older=0 args=() llrc=""
+efi="" force=0 allow_older=0 args=() llrc="" widedec=""
 while (( $# )); do
   case $1 in
     --efi) (( $# >= 2 )) && [[ -n ${2%/} ]] || die "--efi needs the mount point of the EFI partition"
@@ -102,6 +104,8 @@ while (( $# )); do
                 die "--llrc= needs app names or code-signing identifiers, comma-separated"
               llrc=$1; shift ;;
     --no-llrc) llrc=""; shift ;;
+    --widedec) widedec=--widedec; shift ;;
+    --no-widedec) widedec=""; shift ;;
     --force) force=1; shift ;;
     --allow-older) allow_older=1; shift ;;
     -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' $0; exit 0 ;;
@@ -110,6 +114,7 @@ while (( $# )); do
 done
 (( EUID == 0 )) || die "run it with sudo: sudo $0"
 [[ -n $llrc ]] && args+=($llrc)
+[[ -n $widedec ]] && args+=($widedec)
 
 # Files unpacked from a downloaded zip carry the quarantine flag, which stops unsigned tools from running.
 # sudo keeps the caller's PATH on macOS: only the system's own tools, whatever is in it
@@ -132,6 +137,10 @@ print -r -- $status_out | sed 's/^/  /'
 if [[ -n $llrc && $status_out == *"llrc    unavailable"* ]]; then
   say "warning: --llrc was given, but llrc does not apply to this macOS build (see the llrc line above); the other"
   say "         fixes are installed and llrc stays off"
+fi
+if [[ -n $widedec && $status_out == *"widedec unavailable"* ]]; then
+  say "warning: --widedec was given, but it does not apply to this macOS build (see the widedec line above); the other"
+  say "         fixes are installed and widedec stays off"
 fi
 if [[ $status_out == *"access  REFUSED"* ]]; then
   say "warning: SIP Debugging Restrictions are on. The service installs, but macOS will not let it into the encoder"

@@ -14,8 +14,8 @@ Four parts, each independent of the others except where noted:
 | Encoding fix | the kernel (VCNEncodeFloor) and a root service (vcnencodefix) | `AMDRadeonX6000HWLibs` or `AMDRadeonX6800HWLibs`; `AMDRadeonVADriver2` and `AppleGVAHEVCEncoder` inside `VTEncoderXPCService` |
 | GPU sensors (`sensors/`) | the kernel, as a Lilu plug-in | `AMDRadeonX6000HWLibs` or `AMDRadeonX6800HWLibs` |
 
-Every part checks the exact build of the Apple code it touches and does nothing on any
-other build. [macos-updates.md](macos-updates.md) says what that means when macOS updates.
+Every part checks the Apple code it touches and does nothing when it is not the code it was
+made for. [macos-updates.md](macos-updates.md) says what that means when macOS updates.
 
 ## The decoders
 
@@ -323,7 +323,7 @@ one exact build. The exception is tied to the build, not to the program or the f
 
 The list is written when the kext is built (`decode/loader/build.sh`), from three places:
 the plug-ins in `decode/build/`, the published releases in
-`decode/loader/released-builds.txt` (none yet), and any bundle named on the command line.
+`decode/loader/released-builds.txt`, and any bundle named on the command line.
 That is why the kext and the plug-ins must come from the same build: a plug-in with one
 changed byte has a new hash, and an older kext refuses it.
 
@@ -360,11 +360,10 @@ the session's power client, so the card idles as before.
 
 macOS has two Navi 21 power libraries, `AMDRadeonX6000HWLibs` and `AMDRadeonX6800HWLibs`
 (the second with NootRX). The function is the same code in both, and the kext hooks
-whichever loads; it has only run with X6000. It routes the function only when the library's
-`LC_UUID` is in its per-build tables (`kX6000Builds`, `kX6800Builds`). On 15.8.x and
-26.7.3 it finds the function by symbol. On 14.8.9, whose libraries are stripped, it uses a
-fixed offset and first compares 32 bytes there. Its state is the `VCNEncodeFloor` property
-of `IOResources`.
+whichever loads; it has only run with X6000. It routes the function only when its whole code
+is the one that was read (`encode/kext/encode_code.hpp`, `kextcheck/code_check.hpp`), whatever
+the macOS build. It finds the function by symbol, or by its code on 14.8.9, whose libraries
+are stripped. Its state is the `VCNEncodeFloor` property of `IOResources`.
 
 The floor must stay inside each chip's own video clock levels: the firmware takes the
 value / 100 as the VCLK minimum in MHz, rounded up to a level, and its low 16 bits as the
@@ -377,6 +376,77 @@ tables, VCLK 690/1429 and DCLK 572/1250; not run on a card). On any other GPU it
 starts with `off:`, unless `vcnfloor=N` is on the boot arguments, which is taken as the
 user's own value. If Lilu cannot list the GPUs, it works as before. 1.2.4 has been booted on
 Navi 21 only.
+
+### VCNEncodeFloor: a hung video engine
+
+When a video job makes no progress for seconds, `IOAcceleratorFamily2` declares its channel hung
+and `AMDRadeonX6000` calls `AMDHWEngine::reset` for the ring. That goes through
+`TtlRtsResetEngine` of the HWLibs to `vcn_queue_reset`, which stops the queue without waiting for
+it and powers the engine down if it was the last one. The accelerator then sends the unfinished
+work again (`AMDAccelChannel::replayBuffers`), with the jobs of the program that hung marked as
+empty. Two things go wrong there. Nobody starts the queue again: the accelerator only does it when
+the first program opens it, and this one is still open. And `commitIndirectCommandBuffer` of the
+video channels skips an empty job whole, where the one of the copy engine still sends the mark
+that says it is done. So the empty job never ends, is declared hung and goes round again. The
+desktop waits in each round, until the watchdog stops the Mac. The 20 reports of a hang on
+2026-12-23 show it: the same job, a new number for each of 51 resets, and the read and write
+pointers of the ring at 0 in all but the first.
+
+VCNEncodeFloor routes that last step of the video channels, `AMDHWEngine::reset`,
+`TtlRtsResetEngine` and `AMDAccelVideoContext::contextStart` (`encode/kext/recover.cpp`). An empty
+job is finished when its turn comes, by writing its number where the engine would have, which is
+what `AMDHWChannel::reset` does. Inside the reset, once Apple's part worked, the kext resets the
+other queues of the engine with the same `vcn_queue_reset`, so that the engine loses its power,
+and starts all that were running with `vcn_start_queue`, the function Apple starts them with. Then
+it adds their channels to the accelerator's answer, which sends their work again as well. Linux
+also resets a hung VCN 3 as a whole. The JPEG block has its own power and is not touched.
+
+After a start the ring begins at 0, in the hardware and in the driver's only copy, the queue's
+next frame. Apple's start of an encode ring clears that copy only when the ring was off
+altogether, so the kext clears it. The accelerator calls the reset with its lock held, the one it
+also starts, stops and feeds the queues under, and on the thread that sends the work again, so
+nothing else is in the engine meanwhile. A page fault that Apple's driver knows about is left to
+it, because it repairs it without a restart, and counts as a hang.
+
+An engine that does not start again, that hangs too often (`encode/kext/recover_logic.hpp` has the
+numbers), that Apple's driver cannot stop, or that is not exactly the one that was read, is
+switched off until the Mac restarts. Its channels finish every job at once and send nothing, and
+no program gets a new video context. When Apple's driver cannot stop an engine, it closes the
+whole card to every program; the kext answers that the reset worked and switches off that engine
+alone. The state, the counters and the last result are the `VCNRecovery` property of
+`IOResources`, and each hang leaves one line in the log. `encode/tests/recover_test.cpp` runs all
+of it on a made-up engine, with a made-up driver and with Apple's own functions out of the KDK. It
+has never met a real hang.
+
+### VCNEncodeFloor: how the video engine is turned on and off
+
+The hang of 2026-12-23 began two sessions earlier. The encode rings of VCN 3 only work while the
+driver has asked the engine not to rest (`UVD_DPG_PAUSE`) and it said yes. When the last encoder
+closed, `engine_3_0_dpg_uninitialize` waited 5 s for the engine to rest, gave up and left it marked
+as started. The next `vcn_start_queue` did not load it again, and `engine_3_0_pause_dpg` waited
+another 5 s, never asked, and answered that it was done. The job went into a ring that nobody
+read. In the 20 reports the engine is awake and the pause is 0, and in the first one the job is still
+in the ring; the two waits are in the log, with no load of the engine between them.
+
+What kept it awake is not proved. The decode ring's pointers were at 0x3ff0 and 0 with no decoder
+open. `engine_3_0_pause_dpg` writes them from a copy in memory whose halves are written by the
+firmware and by the driver, and when a decoder closes under an encoder the driver clears the copy
+and not the registers. If they come back different, the engine runs old decode jobs from memory
+that was given back. Linux holds the engine while it writes them; here nothing does.
+
+`encode/kext/power_logic.hpp` hooks the three functions. With no decoder open it empties the decode
+ring with `queue_decode_3_0_hw_init_ring`, Apple's own start of that ring, when the pause is given
+and when a decoder closes under an encoder. An engine that does not rest in a second is turned off
+without waiting, as `vcn_queue_reset` does, so that the next start cuts its power and loads it. A
+pause that was not given is an error: the start is tried once more on an engine loaded again, and
+then the program is told that there is none. It also puts the driver's place in an encode ring
+back to 0 with the pointers, which `queue_encode_3_0_hw_init_ring` only does when the ring was off:
+beside an open player, a new encoder's first job would go after those of the closed one, and the
+engine would run them all again.
+
+`VCNPower` on `IOResources` has the state and the counters. `-vcnpoweroff` leaves the three
+functions to Apple. `-vcnpowerlook` leaves the decode ring as Apple does when a decoder closes and
+empties it at the next pause: if `Uneven` goes up then, the part that is not proved is.
 
 ### vcnencodefix: the service
 
@@ -394,6 +464,10 @@ are in `encode/tool/patches.c`:
   group, so above 4096 pixels wide the GPU stalls on every frame. Right before the
   dispatch, the patch splits the same grid into more, smaller groups. Up to 4096 wide the
   arguments are exactly the original ones.
+
+With `--widedec` it also changes `AMDRadeonVADriver2` inside each `VTDecoderXPCService`, so
+HEVC up to 8192 wide is decoded by the GPU instead of up to 4096; see
+[encode/README.md](../encode/README.md#hardware-decode-of-wide-hevc-widedec).
 
 Before writing, the service checks that the image's `LC_UUID` is a validated build, that
 the bytes to change occur exactly once and are the expected ones (or already patched), and

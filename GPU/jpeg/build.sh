@@ -9,9 +9,9 @@
 # tools/bootstrap.sh fetches pinned copies into deps/; to use your own, export LILU_KEXT and
 # MACKERNELSDK. The tests only need the Command Line Tools.
 #
-# kext/hwlibs_expect.hpp (the functions the kext checks at load, one entry per macOS build) is
-# generated from the KDK or the kernel collection of each studied build by tools/gen_expect.py
-# and committed; the build needs neither.
+# kext/jpeg_code.hpp (the functions the kext checks at load) is generated from the kernel
+# collection of each studied macOS build by kextcheck/gen_table.py and committed; the build
+# needs none of them.
 #
 # The kext carries its build date (Lilu's version string), taken from SOURCE_DATE_EPOCH,
 # which defaults to the date of the last commit: the same commit gives the same kext.
@@ -36,10 +36,11 @@ if [[ ${1:-} == tests ]]; then
   T=$B/tests
   mkdir -p $T
   TF=(-std=c++17 -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
-      -fno-sanitize-recover=undefined -I$HERE/kext -I$HERE/tools -I$ROOT/decode/jpeg)
+      -fno-sanitize-recover=undefined -I$HERE/kext -I$HERE/tools -I$ROOT/kextcheck -I$ROOT/decode/jpeg)
   xcrun clang++ $TF $HERE/tests/cmds_test.cpp -o $T/cmds_test
   xcrun clang++ $TF -DJC_MAX_DIM=16384 $HERE/tests/apps_test.cpp -o $T/apps_test
   xcrun clang++ $TF $HERE/tests/power_test.cpp -o $T/power_test
+  xcrun clang++ $TF $HERE/tests/block_test.cpp -o $T/block_test
   xcrun clang -arch x86_64 -O1 -Wall -Wextra -Werror $HERE/tests/hwlibs_oracle.c -o $T/hwlibs_oracle
   xcrun clang -arch x86_64 -O1 -Wall -Wextra -Werror $HERE/tests/x6000_oracle.c -o $T/x6000_oracle
   print "built the test programs in jpeg/build/tests"
@@ -47,7 +48,7 @@ fi
 
 KFLAGS=(-std=c++17 -target x86_64-apple-macos10.15 -fapple-kext -mkernel -nostdlib -nostdinc++
         -DMODULE_VERSION=$VERSION -DPRODUCT_NAME=$NAME -DJC_MAX_DIM=16384
-        -I$HERE/kext -I$ROOT/decode/jpeg -isystem "$LILU/Contents/Resources" -I"$MKSDK/Headers"
+        -I$HERE/kext -I$ROOT/kextcheck -I$ROOT/decode/jpeg -isystem "$LILU/Contents/Resources" -I"$MKSDK/Headers"
         -Oz -flto=thin -fno-exceptions -fno-rtti -Wall -Wno-unused-parameter)
 objs=()
 for src in $HERE/kext/kern_start.cpp "$LILU/Contents/Resources/Library/plugin_start.cpp"; do

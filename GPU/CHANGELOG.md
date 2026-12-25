@@ -1,5 +1,17 @@
 # Changelog
 
+## Encoding fix 1.5.8
+
+The encoding fix's kext keeps the video engine of a Radeon from being handed to a program when it is not listening, which is how the hang of 2026-12-23 began. An engine that does not turn off when its last program closes is turned off anyway and loaded again for the next one, and a program that cannot have it is told so. `-vcnpoweroff` in boot-args leaves this part to Apple's driver. It has not run on a card yet; `encode/CHANGELOG.md` has the details.
+
+## Encoding fix 1.5.7, VCNJpeg 1.0.4 and loader 1.1.5
+
+A video job that hangs the card no longer takes the desktop with it. On an RX 6800 XT, on 2026-12-23, one encoder job hung and Apple's driver sent it again 51 times in six minutes, until macOS restarted the Mac. The driver marks the job as empty before sending it again, and its video part throws an empty job away without saying that it is done. The encoding fix's kext now says so, starts the video engine again with the other programs' work, and if the engine keeps hanging or does not come back it switches video off until the next restart, while the rest of the card goes on. It is on by default and `-vcnrecoveroff` turns it off. It was checked with Apple's own driver functions on a made-up card, with that same hang, and never on a real one. If your video engine hangs, `encode/doctor.sh` tells what happened, and I would like to see it.
+
+The encoding fix and VCNJpeg no longer keep a list of macOS builds. They compare the driver functions they use with the ones that were read, so an update that does not change them needs nothing from you. When one changed, the kext stays off and its state says which. The loader still has its list, now with the plug-ins of every release since 1.88.0.
+
+VCNJpeg stops the JPEG block before the Mac sleeps, takes no work until the card is back and starts it clean. One picture that times out no longer turns hardware JPEG off until the restart: the block is reset and goes on, up to a limit. It also keeps 48 MB of the Mac's memory and not 128, which holds 4:2:2 video up to 5760x2880. Bigger video goes to Apple's software decoder unless you add `vcnjpegpool=96` to boot-args, as `jpeg/README.md` explains.
+
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
 
 ## Installer
