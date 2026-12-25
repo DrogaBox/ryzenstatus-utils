@@ -83,6 +83,14 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     "$(plist SMCAMDProcessor 'OSBundleLibraries.wtf\.spinach\.AMDRyzenCPUPowerManagement')" \
     "$(plist SMCAMDProcessor 'IOKitPersonalities.wtf\.spinach\.SMCAMDProcessor.AMDRyzenDriverVersion')"
 
+{
+    cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::stopWorkLoop(" "// The thread holds a reference"
+    cut_out $DRIVER.cpp "IOReturn AMDRyzenCPUPowerManagement::setPowerState(" "// Why the chipset last reset"
+} > "$OUT/sleep.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined \
+    -I"$OUT" sleep_test.cpp -o "$OUT/sleep_test"
+"$OUT/sleep_test"
+
 # IOLog has no floating point: a "%.1f" loses its number.
 if grep -rnE '"[^"]*%[-+ #0-9.]*l?[aefgAEFG]' ../.. --include='*.cpp' --include='*.hpp' --include='*.c' \
     --exclude-dir=tests --exclude-dir=Tools; then

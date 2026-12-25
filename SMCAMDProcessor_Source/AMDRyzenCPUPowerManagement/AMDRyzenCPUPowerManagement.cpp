@@ -562,15 +562,27 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
     armCoalescedTimeout(timerEvent_tempe, HF_TEMP_SAMPLE_PERIOD);
 }
 
+// Sleep and shutdown: no tick runs when this returns. Disabling a timer does
+// not wait for a tick that is under way, and one that went on behind our back
+// would talk to the SMU while it is powered down, or, as the first tick after
+// a wake, take back the fans that are being handed to the firmware. The gate is
+// held by a tick until it is done. The caller holds no lock of the driver.
 void AMDRyzenCPUPowerManagement::stopWorkLoop() {
-    // The post-wake tick (pendingReinit) re-seeds every window; nothing may
-    // restart the main timer before it.
-    mainSamplingIdle = false;
-    seedNextSample = false;
-    if (timerEvent_main) timerEvent_main->cancelTimeout();
-    if (timerEvent_tempe) timerEvent_tempe->cancelTimeout();
-    if (workLoop) workLoop->disableAllEventSources();
-    serviceInitialized = false;
+    if (!workLoop) return;
+    workLoop->disableAllEventSources();
+    workLoop->runAction([](OSObject *target, void *, void *, void *, void *) -> IOReturn {
+        auto driver = static_cast<AMDRyzenCPUPowerManagement *>(target);
+        // The tick may have armed its timer again. That does nothing now, but
+        // the deadline would fire the moment the timer is enabled.
+        if (driver->timerEvent_main) driver->timerEvent_main->cancelTimeout();
+        if (driver->timerEvent_tempe) driver->timerEvent_tempe->cancelTimeout();
+        // The post-wake tick (pendingReinit) re-seeds every window; nothing may
+        // restart the main timer before it.
+        driver->mainSamplingIdle = false;
+        driver->seedNextSample = false;
+        driver->serviceInitialized = false;
+        return kIOReturnSuccess;
+    }, this);
 }
 
 void AMDRyzenCPUPowerManagement::resumeWorkLoop() {
@@ -581,10 +593,10 @@ void AMDRyzenCPUPowerManagement::resumeWorkLoop() {
     // perceptible lag right after S3 resume. Instead, set the pending flag and
     // let the first timer tick on the workLoop thread do the reinit safely.
     pendingReinit = true;
-    workLoop->enableAllEventSources();
     serviceInitialized = true;
     pwrLastTSC = rdtsc64();
     pwrEnergySeeded = false;
+    workLoop->enableAllEventSources();
     // Give the system 250ms to complete the wake sequence before the kext
     // starts its own rendezvous / MSR work. 1ms was causing a CPU stall spike.
     if (timerEvent_main) timerEvent_main->setTimeoutMS(250);
