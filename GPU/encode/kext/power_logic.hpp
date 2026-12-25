@@ -263,6 +263,9 @@ inline uint32_t startQueue(const Power& p, void* ctx, void* queue, Seen& s) {
       return 0;
     }
     look(p, ctx, s);
+    // Apple's reset does not stop a queue marked with a bad address, it starts
+    // its ring again. This one has not run: the mark is of an earlier job.
+    wr<uint32_t>(queue, 0, rd<uint32_t>(queue, 0) & ~kQueuePageFault);
     p.reset(ctx, queue);
     // Still up: others are using it, and only this one goes without.
     if (again || started(queue) || isUp()) {

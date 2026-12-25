@@ -1312,6 +1312,32 @@ static void powerChecks(Driver& apple, const std::string& name) {
     CHECK(w.allDone() && w.cleanRun(), "and works");
     withoutHooks();
   }
+  // ---- the same on a queue marked with a bad address by an earlier job ----
+  for (bool player : {false, true}) {
+    about = name + (player ? ", an encoder with an old fault beside a player"
+                           : ", an encoder with an old fault") +
+            ", and an engine that does not listen";
+    Driver d = withHooks(apple);
+    World w(d);
+    id = 0;
+    if (player) {
+      w.start(1);
+      jobs(w, 1, 2);
+    }
+    w.openEncoder();
+    jobs(w, 3, 1);
+    wr<uint32_t>(w.queue[3], 0, rd<uint32_t>(w.queue[3], 0) | kQueuePageFault);
+    w.closeEncoder();
+    w.card.deaf = 1000;
+    CHECK(w.start(3) != 0 && gTally.refused == 1 && !w.running(3) &&
+              w.up() == player && w.started() == player,
+          "is refused with nothing left started");
+    w.card.deaf = 0;
+    CHECK(w.openEncoder(), "and later it can be opened");
+    jobs(w, 3, 2);
+    CHECK(w.allDone() && w.cleanRun(), "and works");
+    withoutHooks();
+  }
   // ---- the same with a player at work ----
   {
     about = name + ", an encoder that opens beside a player";
