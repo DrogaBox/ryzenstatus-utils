@@ -1800,6 +1800,7 @@ bool AMDRyzenCPUPowerManagement::setCppcMode(bool active, uint8_t epp) {
     IOLockLock(rendezvousLock);
     const bool oldActive = cppcActiveMode;
     const uint8_t oldEPP = cppcEPPValue;
+    cppcOffAsked = !active;
     cppcActiveMode = active;
     cppcEPPValue = epp;
     const bool applied = applyEPPControlLocked();
@@ -2401,6 +2402,7 @@ bool AMDRyzenCPUPowerManagement::applyEPPAcpi(uint8_t epp, uint8_t minLimit, uin
 // answer in time. If the firmware took it all the same, the CPU runs on CPPC:
 // then the driver says so, throttles it like any other, and can switch it off.
 // It only reads. While the channel is still busy it costs one look at memory.
+// Whoever switched CPPC off meanwhile gets that: the retries of the tick write it.
 void AMDRyzenCPUPowerManagement::settleLateCppc() {
     IOLockLock(rendezvousLock);
     bool refused = false;
@@ -2421,8 +2423,15 @@ void AMDRyzenCPUPowerManagement::settleLateCppc() {
     if (!refused && c && readAcpiCapabilities()
         && cpcRead(c[kSlotEnable], enable) && cpcRead(c[kSlotAutoSel], autoSel) && cpcRead(c[kSlotEpp], epp)
         && (enable || !c[kSlotEnable].isRegister) && (autoSel || !c[kSlotAutoSel].isRegister)) {
-        cppcActiveMode = cppcEngaged = true;
-        cppcEPPValue = cppcAppliedEPP = (uint8_t)epp;
+        cppcEngaged = true;
+        cppcAppliedEPP = (uint8_t)epp;
+        if (cppcOffAsked) {
+            cppcPending = true;
+            cppcRetriesLeft = kCppcRetries;
+        } else {
+            cppcActiveMode = true;
+            cppcEPPValue = cppcAppliedEPP;
+        }
         IOLog("AMDRyzenCPUPowerManagement: the firmware took a late CPPC request, EPP 0x%02X\n", cppcAppliedEPP);
     }
     IOLockUnlock(rendezvousLock);

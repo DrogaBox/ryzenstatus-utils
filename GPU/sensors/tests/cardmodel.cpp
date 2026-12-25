@@ -35,7 +35,7 @@ uint64_t getPowerLimit(void*, uint32_t* watts) {
 }
 void sendLimit(uint32_t watts);
 uint64_t setPowerLimit(void*, const SetLimit* r) {
-  card.limitW = r->watts;
+  if (!card.duringFirst) card.limitW = r->watts;
   card.look("a limit sent");
   if (card.duringW != 0 && card.inCall) {
     sim::spawn("driver", [w = card.duringW] {
@@ -44,7 +44,11 @@ uint64_t setPowerLimit(void*, const SetLimit* r) {
       sendLimit(w);
     });
     card.duringW = 0;
+    bool first = card.duringFirst;
+    card.duringFirst = false;
     sim::sleepMs(1);
+    if (first) card.limitW = r->watts;
+    card.look("the kext's limit came last");
   }
   return 0;
 }
@@ -321,6 +325,11 @@ void Card::driverSends(uint32_t watts) {
   lockedUntilMs = ms() + 5;
   sim::log("-- the driver sends %u W --", watts);
   sendLimit(watts);
+}
+void Card::powerSourceChanges() {
+  while (inCall) sim::sleepMs(1);
+  sim::log("-- another power source, %u W again --", limitW);
+  sendLimit(limitW);
 }
 void Card::framebufferReads() {
   uint32_t w = 0;

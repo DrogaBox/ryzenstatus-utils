@@ -1382,6 +1382,63 @@ void driversLimit() {
             cooler("both at once");
           });
         }
+    // A change of the power source: the driver sends what the card has once
+    // more. That is the kext's own number, not a wish of the driver.
+    for (const char* words : {"P", "R", "UP", "UR", "PUR"})
+      add(std::string("the driver repeats the kext's limit: ") + words + on,
+          [=] {
+            begin();
+            Client c;
+            for (const char* w = words; *w != 0; w++) {
+              check(sayTo(c, *w) == Reply::Ok, "taken");
+              wait(kGap, &c);
+            }
+            uint32_t held = card.limitW;
+            for (int i = 0; i < 2; i++) {
+              card.powerSourceChanges();
+              wait(kGap, &c);
+            }
+            check(card.limitW == held, "nothing changed");
+            for (char w : {'R', 'P', 'R'}) {
+              check(sayTo(c, w) == Reply::Ok, std::string("taken: ") + w);
+              wait(kGap, &c);
+              check(card.limitW == (w == 'R' ? high : low),
+                    std::string("after ") + w + " the card has " +
+                        watts(card.limitW));
+              card.powerSourceChanges();
+              wait(kGap, &c);
+            }
+            c.release();
+            wait(5000);
+            backAtStock("after the release");
+          });
+    // The driver's limit crosses the kext's and is on the card first, and the
+    // card is busy when the kext sends again: the kext's own is there.
+    for (const char* words : {"R", "UR", "UPR", "VP"})
+      add(std::string("the card is busy after a limit of the driver crossed: ") +
+              words + on,
+          [=] {
+            begin();
+            Client c;
+            size_t last = std::string(words).size() - 1;
+            for (size_t i = 0; i < last; i++) {
+              check(sayTo(c, words[i]) == Reply::Ok, "taken");
+              wait(kGap, &c);
+            }
+            card.duringW = low - 53;
+            card.duringFirst = true;
+            uint32_t seen = 0;
+            card.fault = [seen](const Card::Call& k) mutable {
+              return isLimit(k) && ++seen == 2 ? Fault::Busy : Fault::None;
+            };
+            check(sayTo(c, words[last]) == Reply::Busy, "busy");
+            wait(5000, &c);
+            check(card.limitW == low - 53,
+                  "the card has " + watts(card.limitW));
+            check(card.od8Stock() && !c.status().flag(kFlagChanged) &&
+                      !c.status().flag(kFlagOff),
+                  "all of it went back");
+          });
     add("the driver sends a higher limit while a sleep comes" + on, [=] {
       begin();
       Client c;

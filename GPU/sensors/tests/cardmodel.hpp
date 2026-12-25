@@ -105,6 +105,7 @@ struct Card {
   uint64_t lockedUntilMs{0};
   bool inCall{false};
   uint32_t duringW{0};   // sent once, without that lock, during the kext's own
+  bool duringFirst{false};  // that one is on the card before the kext's
   uint32_t insistsW{0};  // the driver answers every limit of the kext with this
   bool dropsLimit{false};  // an 0xa1 put the driver's own limit back
 
@@ -157,6 +158,8 @@ struct Card {
                  uint32_t* outSize);
   uint32_t od8Set(const void* in, uint32_t inSize, void* out, uint32_t* outSize,
                   Fault f);
+  // Another power source: the driver reads the limit and sends the same again.
+  void powerSourceChanges();
   // What the framebuffer does at power-up and after a wake.
   void framebufferReads();
   // A whole sleep of `asleepMs`, on the calling thread.
