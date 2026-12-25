@@ -20,7 +20,8 @@ enum SingleInstanceTests {
         suite.expect(SingleInstance.applies(to: ["RyzenStatus", "-gpuControlReal", "YES"]),
                      "a launch with preference arguments is a plain launch")
         for flag in ["--selftest", "--sensors", "--uninstall", "--export-settings", "--import-settings",
-                     SuperKeyMappingGuard.cleanupArgument, MouseAccelerationGuard.cleanupArgument] {
+                     SuperKeyMappingGuard.cleanupArgument, MouseAccelerationGuard.cleanupArgument,
+                     "--restore-hidden-settings"] {
             suite.expect(!SingleInstance.applies(to: ["RyzenStatus", flag]), "\(flag) runs beside the app")
         }
         for mistyped in ["--sensor", "--self-test", "--help"] {
@@ -121,6 +122,7 @@ enum SingleInstanceTests {
               let mapping = position("SuperKeyMappingGuard.runIfRequestedAndExit()"),
               let pointerChild = position("MouseAccelerationGuard.runIfRequestedAndExit()"),
               let looking = position("DiagnosticCommand.runIfRequestedAndExit()"),
+              let hiddenSettings = position("HiddenSettingsCommand.runIfRequestedAndExit()"),
               let uninstall = position("Uninstaller.runAndExit()"),
               let defaults = position("Defaults.register()"),
               let config = position("applyConfigFileAtLaunch()"),
@@ -135,6 +137,8 @@ enum SingleInstanceTests {
         // from the Terminal that got as far as the recovery took them back.
         suite.expect(looking < claim && looking < defaults && looking < config && looking < pointer,
                      "--selftest and --sensors leave before anything of the running app is written")
+        suite.expect(hiddenSettings < claim && hiddenSettings < defaults && hiddenSettings < config && hiddenSettings < pointer,
+                     "the hidden macOS settings go back from the Terminal without the app, or beside it")
         suite.expect(pointer < uninstall, "an uninstall gives the pointer settings back first")
         suite.expect(claim < defaults && claim < config && claim < pointer && claim < run,
                      "a second copy leaves before preferences, the pointer and the app itself")

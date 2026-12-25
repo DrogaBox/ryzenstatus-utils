@@ -190,7 +190,12 @@ struct AdvancedSettings: View {
                 }
             }
         } message: {
-            Text(l10n.s.advancedUninstallConfirmBody)
+            if HiddenSettingsEngine.owesAnything(in: .standard) {
+                Text(l10n.s.advancedUninstallConfirmBody + "\n\n"
+                     + FeatureStrings.hiddenSettings(l10n.language).uninstallNotice)
+            } else {
+                Text(l10n.s.advancedUninstallConfirmBody)
+            }
         }
         .alert(l10n.s.advancedUninstallFailedTitle, isPresented: $uninstallFailed) {
             Button("OK", role: .cancel) {}

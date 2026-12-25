@@ -17,6 +17,8 @@ MouseAccelerationGuard.runIfRequestedAndExit()
 // The commands that only look leave here, before anything of the app that may
 // be running is written: its preferences, its pointer settings.
 DiagnosticCommand.runIfRequestedAndExit()
+// Puts the hidden macOS options back, also when the app does not open.
+HiddenSettingsCommand.runIfRequestedAndExit()
 // A second copy shows the one that runs and leaves here, before it writes a
 // preference or touches the pointer, the fans or the power limits.
 SingleInstance.claimOrExit()

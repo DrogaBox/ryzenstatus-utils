@@ -7,7 +7,7 @@ import ServiceManagement
 /// `RyzenStatus --uninstall`: cleanly detaches the app from the system
 /// before its bundle is removed. It unregisters the login item — so no dead
 /// entry lingers in System Settings › General › Login Items — restores normal sleep if a closed-lid session left it disabled, and
-/// puts back the Space rearranging setting.
+/// puts back the Space rearranging setting and the hidden macOS options.
 ///
 /// Used by `Tools/uninstall.sh`. Must run from the installed bundle, since
 /// `SMAppService.mainApp` is scoped to the running app's bundle identifier.
@@ -36,14 +36,20 @@ enum Uninstaller {
                   ? "UNINSTALL: Space rearranging restored"
                   : "UNINSTALL: Space arrangement restoration could not be confirmed")
         }
+        if HiddenSettingsEngine.owesAnything(in: .standard) {
+            print(HiddenSettingsCommand.run(HiddenSettingsEngine(defaults: .standard, system: .live), removing: true)
+                  ? "UNINSTALL: hidden macOS options restored"
+                  : "UNINSTALL: some hidden macOS options could not be put back")
+        }
         do {
             try SMAppService.mainApp.unregister()
             print("UNINSTALL: login item unregistered")
         } catch {
             print("UNINSTALL: login item was not registered")
         }
-        // A login item that was never registered is not a failure, and sleep
-        // and Space rearranging are settings the caller can read back itself.
+        // A login item that was never registered is not a failure, and sleep,
+        // Space rearranging and the hidden options are settings the caller can
+        // read back itself.
         exit(EXIT_SUCCESS)
     }
 }

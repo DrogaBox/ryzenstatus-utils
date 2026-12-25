@@ -70,10 +70,15 @@ enum SelfUninstall {
             suspendInputInterceptors()
             DispatchQueue.global(qos: .userInitiated).async {
                 // Removal is the one exit with no next launch to repair a sleep
-                // setting left off, or the Space arrangement setting, so both
-                // must be confirmed back before anything else is removed.
+                // setting left off, the Space arrangement setting or a hidden
+                // macOS option, so they must be confirmed back before anything
+                // else is removed.
                 guard SpacesOrderHold.restoreForRemoval(), restoreSleepBeforeRemoval() else {
                     stop(L10n.shared.s.advancedUninstallFailedBody)
+                    return
+                }
+                guard HiddenSettingsService.restoreForRemoval() else {
+                    stop(FeatureStrings.hiddenSettings(L10n.shared.language).uninstallFailed)
                     return
                 }
                 removeSystemRulesIfPresent { ruleRemoved in
