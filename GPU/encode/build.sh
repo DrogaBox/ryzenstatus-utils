@@ -112,6 +112,12 @@ xcrun clang -arch x86_64 -mmacosx-version-min=14.0 -O2 -g -Wall -Wextra -Werror 
 # power_gpu_test opens and closes players and encoders on the GPU: built here, run by hand
 xcrun clang -arch x86_64 -mmacosx-version-min=14.0 -O1 -g -Wall -Wextra -Werror tests/power_gpu_test.c -framework VideoToolbox \
   -framework CoreMedia -framework CoreVideo -framework CoreFoundation -framework IOKit -o $B/obj/power_gpu_test
+# and that it stops as soon as something is wrong, over stand-ins: no player, no encoder, no GPU
+xcrun clang -arch x86_64 -mmacosx-version-min=14.0 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -fno-sanitize-recover=undefined tests/power_stop_test.c -framework VideoToolbox -framework CoreMedia -framework CoreVideo \
+  -framework CoreFoundation -framework IOKit -o $B/obj/power_stop_test
+$B/obj/power_stop_test > $B/obj/power_stop_test.txt || { grep -v '^ok ' $B/obj/power_stop_test.txt; exit 1; }
+print "power_stop_test: $(tail -1 $B/obj/power_stop_test.txt)"
 xcrun clang -arch x86_64 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
   tests/async_test.c tool/patches.c -o $B/obj/async_test
 # ASYNC_IMAGES: optional copies of other AppleGVAHEVCEncoder builds whose async pieces are checked too

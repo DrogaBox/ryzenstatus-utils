@@ -17,10 +17,12 @@
 // first, and go in the order above, one round before many.
 //
 // Pictures are 640x360. The player's clip is H.264 from macOS's software
-// encoder, so nothing else reaches the card. It stops at the first round that
-// loses a picture, waits a second in any call, or makes the kext count a hang
-// (VCNRecovery) or an engine that had to be forced, loaded twice or refused
-// (VCNPower). Uneven is only shown: it is what the kext looks for.
+// encoder, so nothing else reaches the card. It stops when a picture is lost,
+// a call takes a second, or the kext counts a hang (VCNRecovery) or an engine
+// that had to be forced, loaded twice or refused (VCNPower): from there on
+// nothing else is opened or sent, in the middle of a round too, because the
+// next one to open the engine is the one that hangs. power_stop_test.c checks
+// it. Uneven is only shown: it is what the kext looks for.
 // Exit status: 0 every round was right, 1 usage or setup, 2 it stopped.
 #include <IOKit/IOKitLib.h>
 #include <VideoToolbox/VideoToolbox.h>
@@ -34,6 +36,7 @@ enum { kWide = 640, kHigh = 360, kClip = 60 };
 static CMSampleBufferRef gClip[kClip];
 static atomic_int gClipped, gEncoded, gDecoded;
 static double gSlowest;  // seconds of the slowest call of the round
+static bool gStop;       // something went wrong: nothing else is opened or sent
 
 static double now(void) {
   return (double)clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9;
@@ -41,6 +44,7 @@ static double now(void) {
 static void took(double from) {
   double t = now() - from;
   if (t > gSlowest) gSlowest = t;
+  if (t >= 1) gStop = true;
 }
 
 // ---- what the kext counted ----
@@ -69,6 +73,12 @@ static const char* const kStops[][2] = {{"VCNRecovery", "Hangs"},
                                         {"VCNPower", "Retried"},
                                         {"VCNPower", "Refused"}};
 enum { kStopCount = sizeof(kStops) / sizeof(kStops[0]) };
+static long gBefore[kStopCount];
+static bool stopped(void) {
+  for (int i = 0; i < kStopCount && !gStop; i++)
+    gStop = counter(kStops[i][0], kStops[i][1]) != gBefore[i];
+  return gStop;
+}
 
 // ---- pictures ----
 static CVPixelBufferRef picture(int i) {
@@ -113,6 +123,7 @@ static void encoded(void* ref, void* frame, OSStatus st, VTEncodeInfoFlags f,
   if (i < kClip) gClip[i] = (CMSampleBufferRef)CFRetain(s);
 }
 static VTCompressionSessionRef openEncoder(bool card) {
+  if (card && stopped()) return NULL;
   const void* key =
       card ? kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder
            : kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder;
@@ -138,6 +149,7 @@ static VTCompressionSessionRef openEncoder(bool card) {
   return s;
 }
 static bool encode(VTCompressionSessionRef s, int from, int n) {
+  if (stopped()) return false;
   int before = atomic_load(&gEncoded);
   double t = now();
   for (int i = from; i < from + n; i++) {
@@ -172,6 +184,7 @@ static void decoded(void* ref, void* frame, OSStatus st, VTDecodeInfoFlags f,
   if (st == noErr && b) atomic_fetch_add(&gDecoded, 1);
 }
 static VTDecompressionSessionRef openPlayer(void) {
+  if (stopped()) return NULL;
   const void* key =
       kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder;
   const void* value = kCFBooleanTrue;
@@ -189,6 +202,7 @@ static VTDecompressionSessionRef openPlayer(void) {
   return s;
 }
 static bool play(VTDecompressionSessionRef s) {
+  if (stopped()) return false;
   int before = atomic_load(&gDecoded);
   double from = now();
   for (int i = 0; i < kClip; i++)
@@ -285,9 +299,9 @@ int main(int argc, char** argv) {
     printf("macOS did not make the clip\n");
     return 1;
   }
-  long before[kStopCount];
+  gStop = false;
   for (int i = 0; i < kStopCount; i++)
-    before[i] = counter(kStops[i][0], kStops[i][1]);
+    gBefore[i] = counter(kStops[i][0], kStops[i][1]);
   for (int r = 1; r <= rounds; r++) {
     long uneven = counter("VCNPower", "Uneven");
     gSlowest = 0;
@@ -298,13 +312,13 @@ int main(int argc, char** argv) {
            counter("VCNPower", "Uneven") - uneven);
     for (int i = 0; i < kStopCount; i++) {
       long v = counter(kStops[i][0], kStops[i][1]);
-      if (v == before[i]) continue;
+      if (v == gBefore[i]) continue;
       printf("  %s %s went from %ld to %ld\n", kStops[i][0], kStops[i][1],
-             before[i], v);
+             gBefore[i], v);
       ok = false;
     }
     if (gSlowest >= 1) printf("  a call took a second or more\n");
-    if (!ok || gSlowest >= 1) {
+    if (!ok || gStop) {
       printf(
           "STOPPED: do not go on. Keep the output of\n"
           "  ioreg -rd1 -c IOResources -k VCNPower\n"
