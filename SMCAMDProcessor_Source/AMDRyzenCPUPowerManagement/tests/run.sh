@@ -96,6 +96,15 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     -I"$OUT" cppc_mode_test.cpp -o "$OUT/cppc_mode_test"
 "$OUT/cppc_mode_test"
 
+cut_out $DRIVER.cpp "static constexpr float    kOC_THERMAL_LIMIT_DEFAULT_C" "bool ADDPR(debugEnabled)" > "$OUT/oc_heat_constants.inc"
+{
+    cut_out $DRIVER.cpp "int AMDRyzenCPUPowerManagement::setOverclockFreqAllCores(" "// Program the cHTC thermal limit"
+    cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::updatePackageTemp(" "#pragma mark - P-State & Debug"
+} > "$OUT/oc_heat.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" oc_heat_test.cpp -o "$OUT/oc_heat_test"
+"$OUT/oc_heat_test"
+
 # IOLog has no floating point: a "%.1f" loses its number.
 if grep -rnE '"[^"]*%[-+ #0-9.]*l?[aefgAEFG]' ../.. --include='*.cpp' --include='*.hpp' --include='*.c' \
     --exclude-dir=tests --exclude-dir=Tools; then

@@ -3304,6 +3304,8 @@ int AMDRyzenCPUPowerManagement::setOverclockFreqAllCores(uint32_t mhz) {
 
     if (response == SMU_RSP_OK) {
         ocFreqMHzAllCores = mhz;
+        // It replaces what 0x5D wrote before.
+        memset(ocFreqMHzPerCcd, 0, sizeof(ocFreqMHzPerCcd));
         IOLog("AMDRyzenCPUPowerManagement: All-core freq override applied (0x5C, %u MHz).\n", mhz);
         return 0;
     }
@@ -3619,16 +3621,26 @@ void AMDRyzenCPUPowerManagement::updatePackageTemp(){
 
 // One heat-throttle step (controlLock held): 200 MHz off every fixed frequency
 // this driver holds, never below 2000 MHz, VID untouched. Per-CCD values win,
-// because 0x5D overrides 0x5C for the cores it writes. The user's values are
-// copied out before the first step so they can be given back.
+// because 0x5D overrides 0x5C for the cores it writes; a CCD without one runs
+// at the all-core frequency and is stepped down from there. The user's values
+// are copied out before the first step so they can be given back.
 void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
     bool perCcd = false;
     for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i]) perCcd = true;
 
+    uint32_t inForce[kOC_MAX_CCDS] = {};
+    if (perCcd) {
+        for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) {
+            uint32_t physicalCcd = 0;
+            inForce[i] = ocFreqMHzPerCcd[i];
+            if (!inForce[i] && physicalCcdForIndex(i, physicalCcd)) inForce[i] = ocFreqMHzAllCores;
+        }
+    }
+
     /* what the step can do, before any command: at the floor it costs nothing */
     bool lower = false;
     if (perCcd) {
-        for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i] > kOC_THERMAL_FLOOR_MHZ) lower = true;
+        for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (inForce[i] > kOC_THERMAL_FLOOR_MHZ) lower = true;
     } else {
         lower = ocFreqMHzAllCores > kOC_THERMAL_FLOOR_MHZ;
     }
@@ -3653,7 +3665,7 @@ void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
     bool anyOk = false;
     if (perCcd) {
         for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) {
-            uint32_t cur = ocFreqMHzPerCcd[i];
+            uint32_t cur = inForce[i];
             if (!cur || cur <= kOC_THERMAL_FLOOR_MHZ) continue;
             uint32_t next = cur - kOC_THERMAL_STEP_MHZ;
             if (next < kOC_THERMAL_FLOOR_MHZ) next = kOC_THERMAL_FLOOR_MHZ;
@@ -3699,7 +3711,7 @@ void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
     }
 
     /* highest fixed MHz in force now, for selector 49 */
-    uint32_t highest = ocFreqMHzAllCores;
+    uint32_t highest = perCcd ? 0 : ocFreqMHzAllCores;
     for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i] > highest) highest = ocFreqMHzPerCcd[i];
     ocThermalMHz = highest;
 }
@@ -3781,7 +3793,7 @@ void AMDRyzenCPUPowerManagement::updatePackageEnergy(){
     uint32_t energyDelta = energyValue - (uint32_t)lastUpdateEnergyValue;
 
     // Guard against anomalous wrap-around producing absurd delta values
-    if (energyDelta > 0x80000000u) { lastUpdateEnergyValue = energyValue; return; }
+    if (energyDelta > 0x80000000u) { lastUpdateEnergyValue = energyValue; pwrLastTSC = ctsc; return; }
 
     double seconds = (ctsc - pwrLastTSC) / (double)(xnuTSCFreq);
     if (seconds <= 0.0) { pwrLastTSC = ctsc; return; }
