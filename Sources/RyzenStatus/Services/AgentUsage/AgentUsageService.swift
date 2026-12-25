@@ -192,7 +192,9 @@ final class AgentUsageService: ObservableObject {
         // A first read still going stops at its next chunk, so the wait
         // below is short.
         if running { cancellation.cancel() }
-        settleArchive(keeping: keeps && NotchAgentSupport.isEnabled())
+        // The section, not the island: hiding the island keeps what was read,
+        // since the next time it shows would read every log from the start.
+        settleArchive(keeping: keeps && NotchAgentSupport.sectionShows())
         guard running else { return }
         running = false
         cancelClaudeLimits()
