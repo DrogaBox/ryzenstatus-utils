@@ -750,6 +750,22 @@ enum FinderNewFileTests {
             }
             suite.expect(try entries() == ["Untitled 2.xlsx", "Untitled.xlsx"], "exhausted names clean staging")
             suite.expect(try Data(contentsOf: first) == competing, "exhaustion preserves pre-existing documents")
+
+            // exFAT has neither an exclusive rename nor hard links.
+            let reserved = try FinderNewFileCreator.create(payload, filename: "Untitled", suffix: "xlsx", in: directory,
+                                                           publish: FinderNewFileCreator.publishReserving)
+            suite.expect(reserved.lastPathComponent == "Untitled 3.xlsx" && (try Data(contentsOf: reserved)) == payload,
+                         "a volume without exclusive publishing gets the complete document under a free name")
+            suite.expect(try Data(contentsOf: first) == competing && Data(contentsOf: numbered) == payload,
+                         "reserving a name leaves the documents that were there alone")
+            let before = try entries()
+            do {
+                try FinderNewFileCreator.publishReserving(directory.appendingPathComponent("missing"),
+                                                          to: directory.appendingPathComponent("Untitled 4.xlsx"))
+                suite.expect(false, "publishing nothing must fail")
+            } catch {
+                suite.expect(try entries() == before, "a failed publication gives the reserved name back")
+            }
         } catch {
             suite.expect(false, "atomic Finder publication fixture failed: \(error)")
         }

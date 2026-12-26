@@ -93,9 +93,30 @@ enum FinderNewFileCreator {
                 guard renameError == ENOTSUP || renameError == ENOSYS else {
                     throw posixError(renameError, at: destination)
                 }
-                // Fail safely if neither operation is available; ordinary
-                // rename or a copy to the final name would lose our guarantees.
-                guard Darwin.link(source, target) == 0 else { throw posixError(errno, at: destination) }
+                if Darwin.link(source, target) == 0 { return }
+                let linkError = errno
+                guard linkError != EEXIST else { throw posixError(linkError, at: destination) }
+                try publishReserving(staged, to: destination)
+            }
+        }
+    }
+
+    /// For volumes with neither of the two, such as exFAT. An empty file made
+    /// exclusively takes the name, so nothing that exists is touched, and the
+    /// complete contents then replace that file in one step.
+    static func publishReserving(_ staged: URL, to destination: URL) throws {
+        try withPath(staged) { source in
+            try withPath(destination) { target in
+                let reserved = Darwin.open(target, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+                guard reserved >= 0 else { throw posixError(errno, at: destination) }
+                Darwin.close(reserved)
+                guard Darwin.rename(source, target) == 0 else {
+                    let renameError = errno
+                    // Only the empty file from above, not one somebody wrote in since.
+                    var info = stat()
+                    if lstat(target, &info) == 0, info.st_size == 0 { Darwin.unlink(target) }
+                    throw posixError(renameError, at: destination)
+                }
             }
         }
     }
