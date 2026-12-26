@@ -7,6 +7,7 @@ import AVFoundation
 import Combine
 import CoreGraphics
 import EventKit
+import IOKit.hid
 import UserNotifications
 
 /// Central place to check, request and watch the TCC permissions the app uses.
@@ -316,6 +317,17 @@ final class Permissions: ObservableObject {
 
     func openAccessibilitySettings() {
         open(pane: "Privacy_Accessibility")
+    }
+
+    /// Input Monitoring switched off for the app. Accessibility is enough while
+    /// nobody decided on it; refused, macOS creates the event taps without the
+    /// keyboard and says nothing.
+    static var keyboardRefused: Bool {
+        IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeDenied
+    }
+
+    func openInputMonitoringSettings() {
+        open(pane: "Privacy_ListenEvent")
     }
 
     func openScreenRecordingSettings() {
