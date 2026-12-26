@@ -2559,7 +2559,7 @@ extension AMDPowerFeatureStrings {
         cppcTitle: "CPPC Aktif Modu (-amdcppcactive)",
         cppcActiveBadge: "Aktif (-amdcppcactive)",
         cppcInactiveBadge: "Devre Dışı",
-        cppcGuidance: "macOS'un Zen işlemcilerde EPP profillerini yönetmesini sağlar.",
+        cppcGuidance: "macOS'in Zen işlemcilerde EPP profillerini yönetmesini sağlar.",
 
         pnopchkTitle: "Root Yetki Atlama (-amdpnopchk)",
         pnopchkActiveBadge: "Aktif (-amdpnopchk)",

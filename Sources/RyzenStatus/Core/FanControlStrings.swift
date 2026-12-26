@@ -597,7 +597,7 @@ extension FanControlFeatureStrings {
         deleteCurveButton: "Eğriyi Sil",
         noCurvesConfigured: "Yapılandırılmış özel eğri yok.",
         instructionsHint: "Nokta eklemek için boş alana tıklayın (maks 8). Silmek için çift tıklayın veya sağ tıklayın.",
-        userspaceWarning: "Kullanıcı alanı fan eğrileri, RyzenStatus'un çalışır durumda kalmasını gerektirir.",
+        userspaceWarning: "Kullanıcı alanı fan eğrileri, RyzenStatus'in çalışır durumda kalmasını gerektirir.",
         smcTitle: "SMC Fan Kontrolü",
         showAllHiddenFormat: "Tümünü Göster (%d gizli)",
         hideFanTooltip: "Bu fanı gizle",

@@ -42,12 +42,12 @@ extension FeatureStrings {
             return .init(title: "İzinleri onar",
                          description: "Bir güncellemeden sonra macOS bir izni açık gösterip yeni sürüm için geçersiz bırakabilir: mikrofon, sistem sesi, kamera, takvimler veya Otomasyon çalışmayı bırakır. Bu, daha önce verdiğiniz izinleri yüklü sürüme yeniden bağlar. Asla yeni bir izin vermez. Tam Disk Erişimi gerektirir.",
                          button: "İzinleri onar",
-                         repairedFormat: "Yeniden bağlanan izinler: %d. Kullanmak için RyzenStatus'u yeniden başlatın.",
+                         repairedFormat: "Yeniden bağlanan izinler: %d. Kullanmak için RyzenStatus'i yeniden başlatın.",
                          nothingToRepair: "Onarılacak bir şey yok: verdiğiniz tüm izinler bu sürüm için geçerli.",
-                         needsFullDiskAccess: "RyzenStatus'un izin listesini okumak için Tam Disk Erişimi'ne ihtiyacı var. Açın, uygulamayı yeniden başlatın ve tekrar deneyin.",
+                         needsFullDiskAccess: "RyzenStatus'in izin listesini okumak için Tam Disk Erişimi'ne ihtiyacı var. Açın, uygulamayı yeniden başlatın ve tekrar deneyin.",
                          openFullDiskAccess: "Tam Disk Erişimi'ni aç",
                          failed: "İzinler onarılamadı.",
-                         relaunch: "RyzenStatus'u yeniden başlat")
+                         relaunch: "RyzenStatus'i yeniden başlat")
         case .ru:
             return .init(title: "Восстановить разрешения",
                          description: "После обновления macOS может оставить разрешение включённым, хотя оно уже не действует для новой версии: перестают работать микрофон, системный звук, камера, календари или автоматизация. Эта функция снова привязывает уже выданные вами разрешения к установленной версии. Она никогда не выдаёт новых. Нужен полный доступ к диску.",

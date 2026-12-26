@@ -45,7 +45,7 @@ extension SpacesOrderStrings {
 
     static let tr = SpacesOrderStrings(
         name: "Space sırasını sabit tut",
-        caption: "macOS’un Space’leri son kullanıma göre yeniden sıralamasını engeller, böylece belirlediğiniz sırada kalırlar. Seçenek kapatıldığında önceki ayar geri yüklenir. Değişikliği uygulamak için Dock bir kez yeniden başlayabilir."
+        caption: "macOS’in Space’leri son kullanıma göre yeniden sıralamasını engeller, böylece belirlediğiniz sırada kalırlar. Seçenek kapatıldığında önceki ayar geri yüklenir. Değişikliği uygulamak için Dock bir kez yeniden başlayabilir."
     )
 
     static let ru = SpacesOrderStrings(

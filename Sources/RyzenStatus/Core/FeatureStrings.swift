@@ -2155,7 +2155,7 @@ struct WindowLayoutFeatureStrings {
         edgeSnapCaption: "Açın ve pencerenin başlık çubuğunu aşağıdaki vurgulu alanlardan birine sürükleyip bırakın. Değiştirici tuşları basılı tutarak taşınan pencereler de yerleşir. Pencerenin nereye yerleşeceğini seçmek için bir alana tıklayın.",
         edgeSnapSystemConflict: "macOS aynı kenarları kullanıyor. RyzenStatus’ın devralması için Masaüstü ve Dock’taki pencere döşemeyi kapatın.",
         edgeSnapOpenSystemSettings: "Masaüstü ve Dock’u Aç",
-        edgeSnapWaitingForSystem: "RyzenStatus’ta açık. macOS döşemesi kapanınca çalışmaya başlar.",
+        edgeSnapWaitingForSystem: "RyzenStatus’te açık. macOS döşemesi kapanınca çalışmaya başlar.",
         edgeSnapUseCorner: "Bu köşeyi kullan",
         edgeSnapUseEdge: "Bu kenarı kullan",
         edgeSnapAreasOnEdge: "Bu kenardaki alanlar",
