@@ -8,8 +8,11 @@
 "NSCameraUsageDescription" = "RyzenStatus mostra la fotocamera solo nella finestra di anteprima per controllare l'aspetto prima di una chiamata. Nulla viene registrato e nulla lascia il tuo Mac.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "RyzenStatus usa il microfono solo se lo attivi per una registrazione di solo audio o dello schermo. Decidi tu se condividere la registrazione. Quando crei un link temporaneo, viene caricato il video con l’audio che hai scelto di mantenere.";
+"NSMicrophoneUsageDescription" = "RyzenStatus usa il microfono solo se lo attivi per una registrazione di solo audio o dello schermo. Decidi tu se condividere la registrazione.";
 
 /* macOS Location permission prompt. */
 "NSLocationUsageDescription" = "RyzenStatus usa la tua posizione solo per calcolare il tempo di viaggio verso un prossimo evento, così il Dynamic Island può dirti quando partire. La posizione non viene salvata.";
 "NSLocationWhenInUseUsageDescription" = "RyzenStatus usa la tua posizione solo per calcolare il tempo di viaggio verso un prossimo evento, così il Dynamic Island può dirti quando partire. La posizione non viene salvata.";
+
+/* macOS Bluetooth permission prompt. */
+"NSBluetoothAlwaysUsageDescription" = "RyzenStatus usa il Bluetooth per mostrare la batteria dei tuoi accessori, avvisarti nella Dynamic Island quando se ne collega uno e spegnere il Bluetooth mentre il Mac è in stop, se lo chiedi. Nulla lascia il tuo Mac.";

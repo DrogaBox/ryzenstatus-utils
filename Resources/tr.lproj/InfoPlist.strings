@@ -8,8 +8,11 @@
 "NSCameraUsageDescription" = "RyzenStatus, kameranızı yalnızca açtığınız önizleme penceresinde gösterir; böylece aramadan önce görünümünüzü kontrol edebilirsiniz. Hiçbir şey kaydedilmez veya Mac'inizden çıkmaz.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "RyzenStatus, mikrofonu yalnızca ses kaydı veya ekran kaydı için açtığınızda kullanır. Kaydı paylaşıp paylaşmayacağınıza siz karar verirsiniz. Geçici bir bağlantı oluşturduğunuzda video, içinde bıraktığınız sesle birlikte yüklenir.";
+"NSMicrophoneUsageDescription" = "RyzenStatus, mikrofonu yalnızca ses kaydı veya ekran kaydı için açtığınızda kullanır. Kaydı paylaşıp paylaşmayacağınıza siz karar verirsiniz.";
 
 /* macOS Location permission prompt. */
 "NSLocationUsageDescription" = "RyzenStatus konumunuzu yalnızca yaklaşan bir etkinliğe yol süresini hesaplamak için kullanır; böylece Dynamic Island ne zaman çıkmanız gerektiğini söyleyebilir. Konumunuz saklanmaz.";
 "NSLocationWhenInUseUsageDescription" = "RyzenStatus konumunuzu yalnızca yaklaşan bir etkinliğe yol süresini hesaplamak için kullanır; böylece Dynamic Island ne zaman çıkmanız gerektiğini söyleyebilir. Konumunuz saklanmaz.";
+
+/* macOS Bluetooth permission prompt. */
+"NSBluetoothAlwaysUsageDescription" = "RyzenStatus, Bluetooth’u aksesuarlarınızın pil durumunu göstermek, biri bağlandığında Dynamic Island’da haber vermek ve isterseniz Mac uyurken Bluetooth’u kapatmak için kullanır. Hiçbir şey Mac’inizden dışarı çıkmaz.";

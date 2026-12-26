@@ -179,6 +179,7 @@ extension DefaultsKey {
     static let nowPlayingPopupShortcutEnabled = "nowPlayingPopupShortcutEnabled"
     static let nowPlayingDetachedShortcut = "nowPlayingDetachedShortcut" // GlobalShortcut storage value: toggle the detached window
     static let nowPlayingDetachedShortcutEnabled = "nowPlayingDetachedShortcutEnabled"
+    static let nowPlayingDiskAnswersForgotten = "nowPlayingDiskAnswersForgotten" // Bool, old answers taken off the disk once; never backed up
     static let panelShowNowPlaying = "panelShowNowPlaying"
     static let cleanerScheduleFrequency = "cleanerScheduleFrequency"    // off | daily | weekly
     static let cleanerScheduleHour = "cleanerScheduleHour"

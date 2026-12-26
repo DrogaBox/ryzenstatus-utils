@@ -100,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             // Earlier versions of the cleaner took it away, and macOS cannot
             // make it again.
             StandingFolders.restoreCrashReports()
+            NowPlayingNetwork.forgetAnswersOnDisk()
         }
 
         // Redo a launch at login registration the system lost. The stored

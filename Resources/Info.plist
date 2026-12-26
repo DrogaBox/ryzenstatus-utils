@@ -69,7 +69,7 @@
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>RyzenStatus uses each app's audio for the volume mixer and Dynamic Island's music bars. You choose whether to include Mac sound in audio-only or screen recordings, stream it via AirPlay or share a recording.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>RyzenStatus uses Bluetooth only to read the battery level of connected peripherals. Nothing leaves your Mac.</string>
+	<string>RyzenStatus uses Bluetooth to show the battery of your accessories, to tell you in the Dynamic Island when one connects, and to turn Bluetooth off while the Mac sleeps if you ask for it. Nothing leaves your Mac.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>RyzenStatus shows your upcoming appointments in the Dynamic Island. Calendar events stay on this Mac.</string>
 	<key>NSCameraUsageDescription</key>
@@ -89,7 +89,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>RyzenStatus uses your location only to work out the travel time to an upcoming event, so the Dynamic Island can tell you when to leave. Your location is not stored.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>RyzenStatus uses your microphone only when you turn it on for an audio-only or screen recording. You choose whether to share the recording. Creating a temporary link uploads the video with the audio you keep.</string>
+	<string>RyzenStatus uses your microphone only when you turn it on for an audio-only or screen recording. You choose whether to share the recording.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>RyzenStatus organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. New File in Finder creates the document you choose here. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
 	<key>NSPrincipalClass</key>

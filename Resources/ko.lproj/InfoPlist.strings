@@ -8,8 +8,11 @@
 "NSCameraUsageDescription" = "RyzenStatus는 통화 전 모습을 확인하기 위해 미리보기 창에서만 카메라를 표시합니다. 어떤 영상도 녹화되거나 Mac 밖으로 전송되지 않습니다.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "RyzenStatus는 녹음이나 화면 녹화를 위해 마이크를 켠 경우에만 마이크를 사용합니다. 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다. 임시 링크를 만들면 남겨 둔 오디오와 함께 동영상이 업로드됩니다.";
+"NSMicrophoneUsageDescription" = "RyzenStatus는 녹음이나 화면 녹화를 위해 마이크를 켠 경우에만 마이크를 사용합니다. 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다.";
 
 /* macOS Location permission prompt. */
 "NSLocationUsageDescription" = "RyzenStatus는 다가오는 일정까지의 이동 시간을 계산해 Dynamic Island에서 출발 시간을 알려 주는 데에만 위치를 사용합니다. 위치는 저장되지 않습니다.";
 "NSLocationWhenInUseUsageDescription" = "RyzenStatus는 다가오는 일정까지의 이동 시간을 계산해 Dynamic Island에서 출발 시간을 알려 주는 데에만 위치를 사용합니다. 위치는 저장되지 않습니다.";
+
+/* macOS Bluetooth permission prompt. */
+"NSBluetoothAlwaysUsageDescription" = "RyzenStatus는 액세서리의 배터리 잔량을 표시하고, 연결되면 Dynamic Island에서 알려 주며, 사용자가 설정한 경우 Mac이 잠자는 동안 Bluetooth를 끄기 위해 Bluetooth를 사용합니다. 어떤 정보도 Mac 밖으로 나가지 않습니다.";

@@ -239,7 +239,7 @@ Every part runs only on the macOS builds it was checked against and stays off on
 
 ## Private by default
 
-RyzenStatus has no backend, no account, no analytics and no tracking. The network is used only by things you can see or switch on: update checks, the speed test, the optional public IP lookup, lyrics and animated covers, Homebrew and MacPorts actions you start, the transcription model download, travel time for calendar events, and feedback you choose to send through GitHub. The AI agents section and calendar events only read data already on your Mac. The full list is in the [privacy notes](docs/PRIVACY.md).
+RyzenStatus has no backend, no account, no analytics and no tracking. The network is used only by things you can see or switch on: update checks, the speed test, the optional public IP lookup, lyrics and animated covers, updates for your other apps, Homebrew and MacPorts actions you start, the transcription model download, travel time for calendar events, and feedback you choose to send through GitHub. The AI agents section and calendar events only read data already on your Mac. The full list is in the [privacy notes](docs/PRIVACY.md).
 
 ## Kernel extension boot arguments
 

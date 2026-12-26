@@ -21,6 +21,11 @@ struct NowPlayingSettings: View {
     @AppStorage(DefaultsKey.nowPlayingArtworkAnimation) private var animateArtwork = true
     @AppStorage(DefaultsKey.nowPlayingArtworkSize) private var artworkSize: Double = 140
     @AppStorage(DefaultsKey.nowPlayingUnloadWhenHidden) private var unloadWhenHidden = true
+    @AppStorage(DefaultsKey.nowPlayingAnimatedArtwork) private var animatedArtwork = true
+    @AppStorage(DefaultsKey.nowPlayingAnimatedArtworkQuality) private var animatedQuality = NowPlayingAnimatedArtworkQuality.adaptive1080.rawValue
+    @AppStorage(DefaultsKey.nowPlayingTheme) private var theme = NowPlayingThemeStyle.artworkAdaptive.rawValue
+    @AppStorage(DefaultsKey.nowPlayingArtworkColorIntensity) private var colorIntensity: Double = 1
+    @AppStorage(DefaultsKey.nowPlayingArtworkBlend) private var artworkBlend: Double = 0.28
 
     private var strings: NowPlayingStrings {
         FeatureStrings.nowPlaying(l10n.language)
@@ -88,13 +93,51 @@ struct NowPlayingSettings: View {
                             .frame(width: 44, alignment: .trailing)
                     }
                     .disabled(!showArtwork)
+                    Toggle(strings.animatedArtworkToggle, isOn: $animatedArtwork)
+                        .onChange(of: animatedArtwork) { _, _ in NowPlayingAnimatedArtworkCenter.shared.preferenceChanged() }
+                        .disabled(!showArtwork)
+                    Picker(strings.animatedArtworkQualityLabel, selection: $animatedQuality) {
+                        Text(strings.animatedArtworkQualityAdaptive).tag(NowPlayingAnimatedArtworkQuality.adaptive1080.rawValue)
+                        Text(strings.animatedArtworkQualityMax).tag(NowPlayingAnimatedArtworkQuality.maxQuality.rawValue)
+                        Text(strings.animatedArtworkQualityDataSaver).tag(NowPlayingAnimatedArtworkQuality.dataSaver.rawValue)
+                    }
+                    .onChange(of: animatedQuality) { _, _ in NowPlayingAnimatedArtworkCenter.shared.preferenceChanged() }
+                    .disabled(!showArtwork || !animatedArtwork)
                     Toggle(strings.unloadWhenHiddenToggle, isOn: $unloadWhenHidden)
                     Button(strings.clearMediaCacheButton) {
                         NowPlayingService.shared.clearMediaCache()
                     }
                 }
+
+                Section {
+                    Picker(strings.themeLabel, selection: $theme) {
+                        Text(strings.themeArtworkAdaptive).tag(NowPlayingThemeStyle.artworkAdaptive.rawValue)
+                        Divider()
+                        Text(strings.themeFrosted).tag(NowPlayingThemeStyle.frosted.rawValue)
+                        Text(strings.themeMidnight).tag(NowPlayingThemeStyle.midnight.rawValue)
+                        Text(strings.themeWarmStudio).tag(NowPlayingThemeStyle.warmStudio.rawValue)
+                        Text(strings.themeHighContrast).tag(NowPlayingThemeStyle.highContrast.rawValue)
+                        Text(strings.themeGraphite).tag(NowPlayingThemeStyle.graphite.rawValue)
+                    }
+                    percentRow(strings.artworkColorIntensityLabel, value: $colorIntensity, in: 0.5...1.8)
+                    // The adaptive theme is the cover's own colors already.
+                    percentRow(strings.artworkBlendLabel, value: $artworkBlend, in: 0...1)
+                        .disabled(theme == NowPlayingThemeStyle.artworkAdaptive.rawValue)
+                }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func percentRow(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
+        HStack {
+            Text(title)
+            Slider(value: value, in: range, step: 0.05) { Text(title) }
+            Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .frame(width: 44, alignment: .trailing)
+        }
     }
 }

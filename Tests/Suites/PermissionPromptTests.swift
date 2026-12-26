@@ -3,11 +3,13 @@
 
 import Foundation
 
-/// What the system shows when it asks for the sound of the Mac and for the
-/// microphone. It has to tell what the app does with them, in every language.
+/// What the system shows when it asks for the sound of the Mac, for the
+/// microphone and for Bluetooth. It has to tell what the app does with them,
+/// in every language.
 enum PermissionPromptTests {
     static func run(_ suite: TestSuite) {
-        let keys = ["NSAudioCaptureUsageDescription", "NSMicrophoneUsageDescription"]
+        let keys = ["NSAudioCaptureUsageDescription", "NSMicrophoneUsageDescription",
+                    "NSBluetoothAlwaysUsageDescription"]
         let base = NSDictionary(contentsOfFile: "Resources/Info.plist") as? [String: Any] ?? [:]
         check(keys.map { base[$0] as? String ?? "" }, in: "English", suite)
         suite.expect((base[keys[0]] as? String)?.contains("recorded") == false,
@@ -25,6 +27,8 @@ enum PermissionPromptTests {
     private static func check(_ prompts: [String], in language: String, _ suite: TestSuite) {
         suite.expect(prompts[0].contains("AirPlay") && prompts[0].contains("Dynamic Island"),
                      "\(language): the sound prompt names recordings, AirPlay and the music bars")
-        suite.expect(prompts.allSatisfy { $0.contains("RyzenStatus") }, "\(language): both prompts are there")
+        suite.expect(prompts[2].contains("Dynamic Island"),
+                     "\(language): the Bluetooth prompt names more than the battery")
+        suite.expect(prompts.allSatisfy { $0.contains("RyzenStatus") }, "\(language): every prompt is there")
     }
 }
