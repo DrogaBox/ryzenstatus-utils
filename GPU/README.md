@@ -16,7 +16,7 @@ without replacing any Apple driver:
 | **Decoders** (`decode/`) | Safari and Chrome play AV1 and VP9 video (YouTube up to 4K60 and 8K) on the GPU instead of the CPU | Two of macOS's VideoToolbox plug-ins that send AV1 and VP9 to the card's video engine through Apple's own driver |
 | **Encoding fix** (`encode/`, optional) | Hardware HEVC/H.264 encoding at full speed: OBS at 4K60 without repeated frames, sizes wider than 4096 without GPU stalls | A small kernel extension for Lilu (a kext OpenCore loads, 1.7.0 or newer) that keeps the video engine's clocks up while encoding and starts the engine again if it hangs, and a service that corrects two settings in Apple's encoder process |
 | **GPU sensors** (`sensors/`, optional) | Edge, memory and VR temperatures, voltages, throttling, video and fabric clocks, and PCIe link | A Lilu kernel extension that publishes the readings Apple's AMD driver already takes and hides, and `gpusensors` to print them |
-| **JPEG decoder** (`jpeg/`, optional, macOS 26.7.3 only) | Motion JPEG (webcam recordings, camera clips) decoded on the GPU in apps that use VideoToolbox | A Lilu kernel extension that starts the card's JPEG block, which Apple's driver carries but never uses, and a VideoToolbox plug-in for `jpeg` and `dmb1` |
+| **JPEG decoder** (`jpeg/`, optional) | Motion JPEG (webcam recordings, camera clips) decoded on the GPU in apps that use VideoToolbox | A Lilu kernel extension that starts the card's JPEG block, which Apple's driver carries but never uses, and a VideoToolbox plug-in for `jpeg` and `dmb1` |
 | **Installer app** (`installer/`, optional) | Graphical front end for checking, installing, updating and removing each part | A SwiftUI app for the command-line tools in `install/` |
 
 ## Before you start
@@ -49,9 +49,10 @@ Full test results, dates and what has never been tried are in [docs/status.md](d
   never run: RX 6950 XT and RX 6900 XT XTXH when OpenCore presents them as `0x73BF`. See
   [docs/hardware.md](docs/hardware.md) for other RX 6000 cards and why most are out.
 - **macOS:** the decoders run on Sequoia 15.8.2 to 15.8.5 and on Tahoe 26.7.1 to 26.7.5;
-  the encoding fix on Sonoma 14.8.9 and 14.8.10, Sequoia 15.8.2 to 15.8.5 and Tahoe 26.7.3 to 26.7.5
-  (`install/validated-builds.json`; on Sonoma only the encoding fix, not run on a GPU there). 14.8.10, 15.8.4,
-  15.8.5 and 26.7.5 were checked against Apple's files and have not run on a GPU yet. Every part
+  the encoding fix and the JPEG decoder on Sonoma 14.8.9 and 14.8.10, Sequoia 15.8.2 to 15.8.5
+  and Tahoe 26.7.3 to 26.7.5 (`install/validated-builds.json`). On a GPU, the JPEG decoder has only
+  run on 26.7.3 and nothing has run on Sonoma, 15.8.4, 15.8.5 or 26.7.5: those were checked against
+  Apple's files. Every part
   checks that the Apple code it works with is the one it was made for and stays off otherwise,
   so a macOS update can switch a feature off but cannot make it misbehave.
 - **x86_64 only.** There is nothing here for Apple silicon.

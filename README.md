@@ -158,7 +158,7 @@ The kext used to refuse power changes while the package was above 75 °C. That w
 
 `AMDCCDScheduler.kext` keeps the threads of each app on one CCD while that CCD has a free physical core, so they share its L3 cache instead of crossing the Infinity Fabric. When the CCD is full, the app spreads to the other one as before. On a Ryzen 9 5900XT a Node worker pool ran 12 to 18% faster depending on the boot, and an all-core zstd job ran at the same speed. It does not choose which CCD an app gets. Two more rules come with 0.4.0 and are off until you switch them on: starting threads on the best cores by the firmware's ranking (`debug.ccd_rank`), and letting an app leave a busy CCD after a rest (`debug.ccd_rest`). They have not been measured on a real machine yet.
 
-It hooks only the kernels it was checked against, byte for byte: macOS 14.8.9, 15.8.2/15.8.3, 26.7.2/26.7.3 and 26.7.4. On any other kernel it stays off and says why. So far it has been booted on one 5900XT with macOS 26.7.3 and 26.7.4. Its state and counters are in **Settings › AMD Ryzen Power › CCD Scheduler**. How it works and every measurement: [docs/CCD_SCHEDULER.md](docs/CCD_SCHEDULER.md).
+It hooks only the kernels it was checked against, byte for byte: macOS 14.8.9/14.8.10, 15.8.2 to 15.8.5 and 26.7.2 to 26.7.5. On any other kernel it stays off and says why. So far it has been booted on one 5900XT with macOS 26.7.3 and 26.7.4. Its state and counters are in **Settings › AMD Ryzen Power › CCD Scheduler**. How it works and every measurement: [docs/CCD_SCHEDULER.md](docs/CCD_SCHEDULER.md).
 
 ### AMD Radeon RX 6000 graphics
 

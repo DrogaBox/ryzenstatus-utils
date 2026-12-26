@@ -1778,7 +1778,7 @@ extension ScreenshotFeatureStrings {
         shareEnabledToggle: "Permitir enlaces temporales",
         editClipboardImage: "Editar imagen copiada",
         largeImageTitle: "Imagen grande",
-        largeImageMessageFormat: "El lado más largo supera los 6000 píxeles. Reduzca la imagen para editarla.",
+        largeImageMessageFormat: "El lado más largo supera los 6000 píxeles. Reduce la imagen para editarla.",
         editReducedImage: "Reducir y editar",
         imageImportFailed: "No se pudo abrir la imagen. Copia una imagen legible e inténtalo de nuevo.",
         showCaptureMenuOnShortcut: "Mostrar el menú de captura al usar el atajo de teclado",
