@@ -3016,11 +3016,11 @@ extension AMDPowerFeatureStrings {
         presetsDisableAutoEppHint: "프리셋을 적용하면 Auto EPP가 꺼집니다.",
 
         gamingModeTitle: "게임 모드",
-        gamingModeHideIcon: "메뉴 바 아이콘 숨기기",
+        gamingModeHideIcon: "메뉴 막대 아이콘 숨기기",
         gamingModeActivePreset: "Extreme 프리셋 적용됨",
         gamingModeActiveKeepAwake: "화면 켜짐 유지 활성",
         gamingModeIconHiddenHint: "아이콘 숨김 — 설정을 열려면 앱을 다시 실행하세요",
-        gamingModeFooter: "원클릭: Extreme 전원 프리셋을 적용하고 Mac이 잠자지 않게 하며 메뉴 바 아이콘을 숨깁니다. 앱을 다시 열어도 직접 끌 때까지 켜져 있습니다. 끄면 이전 프로필로 돌아갑니다.",
+        gamingModeFooter: "원클릭: Extreme 전원 프리셋을 적용하고 Mac이 잠자지 않게 하며 메뉴 막대 아이콘을 숨깁니다. 앱을 다시 열어도 직접 끌 때까지 켜져 있습니다. 끄면 이전 프로필로 돌아갑니다.",
 
         deepCStatesTitle: "딥 유휴 (CC6)",
         c6IdleCaption: "유휴 코어가 단순히 멈추는 대신 CC6에서 절전하여 유휴 전력과 온도를 낮춥니다. 재시작 없이 바로 적용됩니다.",
