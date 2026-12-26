@@ -5,7 +5,7 @@ import AppKit
 import QuartzCore
 
 /// Small decorative layers, stepped at a limited rate while they show.
-final class NotchAgentAnimationView: NSView {
+final class NotchAgentAnimationView: NSView, NotchMovingView {
     private let artwork = CALayer()
     private var image: NSImage?
     private var tint: NSColor?
@@ -120,9 +120,11 @@ final class NotchAgentAnimationView: NSView {
 
     var isMoving: Bool { clock.isRunning }
 
+    func syncMotion() { updateLayers() }
+
     private func updateLayers() {
-        let moving = animates && !isHiddenOrHasHiddenAncestor
-            && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
+        let moving = NotchFullscreenMotion.allows(self, wants: animates && !isHiddenOrHasHiddenAncestor
+            && window?.isVisible == true && window?.occlusionState.contains(.visible) == true)
         if moving, !clock.isRunning { motionStart = CACurrentMediaTime() }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
