@@ -497,11 +497,29 @@ enum NowPlayingLyricsImport {
     static let sourceName = "LRC"
 
     static func payload(from data: Data) -> NowPlayingLyricsPayload? {
-        guard data.count <= maximumBytes, let text = String(data: data, encoding: .utf8) else { return nil }
+        guard data.count <= maximumBytes, let text = decode(data) else { return nil }
         if let timed = NowPlayingLyricsText.parseLRC(text), !timed.isEmpty {
             return NowPlayingLyricsPayload(sourceName: sourceName, lines: timed, isTimed: true)
         }
         let plain = NowPlayingLyricsText.normalizePlain(text)
         return plain.isEmpty ? nil : NowPlayingLyricsPayload(sourceName: sourceName, lines: plain, isTimed: false)
+    }
+
+    /// UTF-8 first. Older LRC editors save in the encoding of their language;
+    /// the system tells those apart. Taking one of them for all would turn
+    /// "corazón" into Chinese characters.
+    static func decode(_ data: Data) -> String? {
+        if let text = String(data: data, encoding: .utf8) { return text }
+        let gb18030 = CFStringConvertEncodingToNSStringEncoding(
+            CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))
+        let likely = [gb18030, String.Encoding.shiftJIS.rawValue,
+                      String.Encoding.windowsCP1251.rawValue, String.Encoding.windowsCP1252.rawValue]
+        var text: NSString?
+        _ = NSString.stringEncoding(for: data,
+                                    encodingOptions: [.suggestedEncodingsKey: likely,
+                                                      .useOnlySuggestedEncodingsKey: true,
+                                                      .allowLossyKey: false],
+                                    convertedString: &text, usedLossyConversion: nil)
+        return text as String?
     }
 }

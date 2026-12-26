@@ -10305,6 +10305,18 @@ struct MetricsTests {
                    "Lyrics import: plain files import untimed")
             expect(NowPlayingLyricsImport.payload(from: Data(count: NowPlayingLyricsImport.maximumBytes + 1)) == nil,
                    "Lyrics import: oversized files are refused")
+            let gb18030 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+                CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+            for (line, encoding) in [("你好", gb18030), ("月亮代表我的心", gb18030),
+                                     ("こんにちは世界", String.Encoding.shiftJIS), ("Привет мир", .windowsCP1251),
+                                     ("corazón", .isoLatin1), ("La canción más triste", .windowsCP1252),
+                                     ("schön für dich", .isoLatin1)] {
+                let imported = "[00:01.00]\(line)\n".data(using: encoding).flatMap(NowPlayingLyricsImport.payload)
+                expect(imported?.isTimed == true && imported?.lines.first?.text == line,
+                       "Lyrics import: a file that is not UTF-8 keeps its letters: \(line)")
+            }
+            expect(NowPlayingLyricsImport.payload(from: Data([0x81])) == nil,
+                   "Lyrics import: bytes that are no text are refused")
 
             // Scripting dictionaries
             let sdef = """
