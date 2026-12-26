@@ -182,6 +182,9 @@ final class FeatureRuntime: ObservableObject {
                 Self.bindings[feature]?()
             }
         }
+        // A restored backup or the settings file can take New File out while the
+        // app is closed. The Finder reads the menu on its own, so it goes now.
+        if !installed.contains(.finderNewFile) { Self.bindings[.finderNewFile]?() }
         if !installed.isDisjoint(with: monitorFeatures) { Self.syncMonitor() }
         if installed.contains(.notch) {
             NotchService.shared.syncWithPreferences()
