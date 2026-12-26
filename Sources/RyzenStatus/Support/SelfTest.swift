@@ -351,6 +351,15 @@ enum SensorDump {
             print(boardTemperatureLine(input))
         }
 
+        // The first question only starts the kext's pass over the memory bus.
+        if ProcessorModel.shared.getMemoryModules() != nil {
+            Thread.sleep(forTimeInterval: 1)
+            for module in ProcessorModel.shared.getMemoryModules() ?? [] {
+                print("memory \(module.address)          "
+                    + (module.celsius > 0 ? String(format: "%8.1f °C", module.celsius) : "       — "))
+            }
+        }
+
         if let register = ProcessorModel.shared.getResetStatus() {
             let causes = RestartDiagnostics.recordedCauses(register).map { "\($0)" }
             print(String(format: "reset status         0x%08X  ", register)

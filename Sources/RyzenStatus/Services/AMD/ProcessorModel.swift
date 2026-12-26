@@ -2002,6 +2002,28 @@ actor ProcessorModel {
         return BoardTemperature.parse(Array(bytes.prefix(size))) ?? []
     }
 
+    // MARK: - Memory modules (kext after 3.51.0)
+
+    /// The memory modules that have a sensor (selector 116), nil when there is
+    /// nothing to ask for again: an older kext, no boot argument -amddimm, or
+    /// a bus that the kext leaves alone. The kext answers at once with what
+    /// its last pass left, so the first answer is empty.
+    nonisolated func getMemoryModules() -> [MemoryModuleTemperature]? {
+        let kextVersion = identityCache.kextVersion
+        guard !isTerminating, !kextVersion.isEmpty else { return [] }
+        guard kextVersion.compare("3.51.0", options: .numeric) == .orderedDescending else { return nil }
+        var state: UInt64 = 0
+        var stateCount: UInt32 = 1
+        var bytes = [UInt8](repeating: 0, count: MemoryModuleTemperature.recordSize * MemoryModuleTemperature.maxModules)
+        var size = bytes.count
+        let status = safeIOConnectCallMethod(AMDKextSelector.memoryModuleRead.id, nil, 0, nil, 0,
+                                             &state, &stateCount, &bytes, &size)
+        // The app's own answer for a closed connection is the same code.
+        if status == kIOReturnNoDevice { return isConnected ? nil : [] }
+        guard status == KERN_SUCCESS, stateCount == 1, size <= bytes.count else { return [] }
+        return state == 1 ? MemoryModuleTemperature.parse(Array(bytes.prefix(size))) : nil
+    }
+
     // MARK: - Board controller (kext 3.48.0+)
 
     /// The sensors of the board's embedded controller (selector 108). The

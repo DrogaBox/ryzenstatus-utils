@@ -12,6 +12,7 @@ enum BoardTemperatureTests {
         names(suite)
         strings(suite)
         textDump(suite)
+        modules(suite)
         kextSource(suite)
     }
 
@@ -112,6 +113,26 @@ enum BoardTemperatureTests {
                      "--sensors lists every input, those without a reading too (\(lines.first ?? ""))")
     }
 
+    private static func modules(_ suite: TestSuite) {
+        func record(_ slot: UInt32, _ kind: UInt32, _ milli: Int32, _ age: UInt32) -> [UInt8] {
+            [slot, kind, UInt32(bitPattern: milli), age].flatMap { word in
+                (0..<4).map { UInt8(truncatingIfNeeded: word >> (8 * $0)) }
+            }
+        }
+        let two = MemoryModuleTemperature.parse(record(1, 4, 41_500, 900) + record(3, 5, 47_250, 0)) ?? []
+        suite.expect(two.map(\.id) == [1, 3] && two.map(\.celsius) == [41.5, 47.25] && two.map(\.address) == ["0x51", "0x53"],
+                     "selector 116: slot, degrees and address of each module")
+        suite.expect(MemoryModuleTemperature.parse([]) == [], "no module yet is an answer, and worth asking again")
+        suite.expect(MemoryModuleTemperature.parse(Array(record(1, 4, 41_500, 0).dropLast())) == nil
+                        && MemoryModuleTemperature.parse(record(8, 4, 41_500, 0)) == nil
+                        && MemoryModuleTemperature.parse(record(1, 3, 41_500, 0)) == nil
+                        && MemoryModuleTemperature.parse(record(1, 4, 41_500, 0) + record(1, 4, 42_000, 0)) == nil,
+                     "a cut answer, a ninth module, another kind or one module twice is not that answer")
+        let none = [record(0, 4, 0, .max), record(0, 4, 41_500, 15_001), record(0, 4, -5_000, 0), record(0, 4, 125_000, 0)]
+        suite.expect(none.allSatisfy { MemoryModuleTemperature.parse($0)?.first?.celsius == 0 },
+                     "no reading, an old one and one that no module has are none")
+    }
+
     /// The kext cannot run here: its layout and the app's are read side by side.
     private static func kextSource(_ suite: TestSuite) {
         let root = URL(fileURLWithPath: #filePath)
@@ -122,5 +143,8 @@ enum BoardTemperatureTests {
         let body = source[start...].prefix(2_500)
         suite.expect(body.contains("char name[16];") && body.contains("uint32_t celsius;") && body.contains("uint32_t role;"),
                      "the kext packs 24 bytes for each input: name, degrees, role")
+        suite.expect(AMDKextSelector.memoryModuleRead.rawValue == 116 && source.contains("        case 116: {")
+                        && !(112...115).contains { source.contains("        case \($0): {") },
+                     "the memory modules are 116, and the numbers a test version used stay free")
     }
 }

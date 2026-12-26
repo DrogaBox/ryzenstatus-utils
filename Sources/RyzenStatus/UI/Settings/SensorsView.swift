@@ -250,11 +250,16 @@ struct SensorsView: View {
                 }
                 
                 // 4. Memory (RAM) Section
-                if !ramSensors.isEmpty {
+                let ramModules = boardTemperatures.modules
+                if !ramSensors.isEmpty || !ramModules.isEmpty {
                     Section {
                         DisclosureGroup(isExpanded: $ramExpanded) {
                             ForEach(ramSensors) { sensor in
                                 SensorRow(name: names[sensor.key, default: sensor.key], value: formatValue(sensor), icon: "memorychip")
+                            }
+                            ForEach(ramModules) { module in
+                                SensorRow(name: String(format: strings.ramSensorFormat, module.address),
+                                          value: formatTemp(module.celsius), icon: "memorychip")
                             }
                         } label: {
                             HStack {
@@ -263,7 +268,7 @@ struct SensorsView: View {
                                 Text(strings.memorySection)
                                     .font(.headline)
                                 Spacer()
-                                Text(strings.sensorCount(ramSensors.count))
+                                Text(strings.sensorCount(ramSensors.count + ramModules.count))
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
