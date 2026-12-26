@@ -127,6 +127,17 @@ enum DockPreviewWindowOrder: Equatable {
 }
 
 enum DockPreviewSupport {
+    /// Whether pointing at this app in the Dock opens a preview. The list takes
+    /// a program that is not an app by its path, as the thumbnail pause list does.
+    static func opensPreview(bundleIdentifier: String?,
+                             executablePath: @autoclosure () -> String?,
+                             hiddenApps: [String]) -> Bool {
+        hiddenApps.isEmpty || !SwitcherSupport.shouldPausePreviewCapture(
+            frontmostBundleIdentifier: bundleIdentifier,
+            frontmostExecutablePath: executablePath(),
+            excludedBundleIdentifiers: hiddenApps)
+    }
+
     static func handlesMiddleClick(eventType: NSEvent.EventType, buttonNumber: Int,
                                    point: CGPoint, visibleRect: CGRect, isHidden: Bool) -> Bool {
         (eventType == .otherMouseDown || eventType == .otherMouseUp)

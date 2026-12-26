@@ -520,9 +520,11 @@ enum SettingsBackupSupport {
     }
 
     /// The lists of apps where Dock Preview and the switcher stop capturing
-    /// thumbnails. They take a program that is not an app by its path, too.
+    /// thumbnails, and the one of apps with no Dock Preview. They take a
+    /// program that is not an app by its path, too.
     static let thumbnailPauseListKeys = [DefaultsKey.windowPreviewExcludedApps,
-                                         DefaultsKey.switcherPreviewExcludedApps]
+                                         DefaultsKey.switcherPreviewExcludedApps,
+                                         DefaultsKey.dockPreviewHiddenApps]
 
     private static func portableThumbnailPauseLists(_ source: [String: Any]) -> [String: Any] {
         var settings = source

@@ -3402,6 +3402,29 @@ struct MetricsTests {
                                                 anchorTolerance: 36),
                    "\(action.rawValue) accepts a larger minimum-sized window on the same anchors")
         }
+        let javaPath = "/opt/java/bin/java"
+        let javaIdentity = MouseAppExceptionSupport.executablePathIdentity(javaPath)
+        expect(DockPreviewSupport.opensPreview(bundleIdentifier: "com.apple.finder", executablePath: nil, hiddenApps: [])
+               && DockPreviewSupport.opensPreview(bundleIdentifier: "com.apple.finder", executablePath: nil,
+                                                  hiddenApps: ["com.apple.Safari"])
+               && !DockPreviewSupport.opensPreview(bundleIdentifier: "com.apple.Safari", executablePath: nil,
+                                                   hiddenApps: ["com.apple.Safari"]),
+               "only the listed apps open no Dock preview")
+        expect(javaIdentity != nil
+               && !DockPreviewSupport.opensPreview(bundleIdentifier: nil, executablePath: javaPath,
+                                                   hiddenApps: [javaIdentity ?? ""])
+               && DockPreviewSupport.opensPreview(bundleIdentifier: nil, executablePath: "/opt/java/bin/other",
+                                                  hiddenApps: [javaIdentity ?? ""]),
+               "a program that is not an app is listed by its path")
+        expect((registeredDefaults[DefaultsKey.dockPreviewHiddenApps] as? [String]) == []
+               && SettingsBackupSupport.thumbnailPauseListKeys.contains(DefaultsKey.dockPreviewHiddenApps),
+               "every app opens a Dock preview until one is listed, and paths stay out of backups")
+        for language in AppLanguage.allCases {
+            let previews = FeatureStrings.windowPreviewExclusions(language)
+            expect(!previews.dockHiddenTitle.isEmpty && !previews.dockHiddenCaption.isEmpty
+                   && previews.dockHiddenTitle != previews.listTitle,
+                   "\(language) names the list of apps with no Dock preview")
+        }
         // Eighths split the screen into a 4 by 2 grid for ultrawide displays
         //. The inner columns anchor to their outer side, like the
         // middle quarter columns.

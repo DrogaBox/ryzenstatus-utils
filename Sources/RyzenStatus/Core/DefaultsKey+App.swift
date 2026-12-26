@@ -886,6 +886,7 @@ extension DefaultsKey {
     static let dockPreviewRestoreAutohide = "dockPreviewRestoreAutohide" // local crash recovery; never backed up
     static let dockPreviewCurrentSpaceOnly = "dockPreviewCurrentSpaceOnly"
     static let dockPreviewQuitAppOnClose = "dockPreviewQuitAppOnClose" // the preview card's close button quits the owning app instead of closing one window
+    static let dockPreviewHiddenApps = "dockPreviewHiddenApps" // apps whose Dock icon opens no Dock Preview
     static let dockPreviewOrderByCreation = "dockPreviewOrderByCreation" // order Dock Preview windows by ascending window ID (creation proxy) instead of last use
     static let switcherPreviewSize = "switcherPreviewSize" // app switcher thumbnail size
     static let includeBetaUpdates = "includeBetaUpdates"

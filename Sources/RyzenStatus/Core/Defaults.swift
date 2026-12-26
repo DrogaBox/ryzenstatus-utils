@@ -1057,6 +1057,7 @@ enum Defaults {
         DefaultsKey.dockPreviewKeepDockVisible: false,
         DefaultsKey.dockPreviewQuitAppOnClose: false,
         DefaultsKey.dockPreviewOrderByCreation: false,
+        DefaultsKey.dockPreviewHiddenApps: [String](),
         DefaultsKey.includeBetaUpdates: false,
         DefaultsKey.mixerHideInactiveApps: false,
         DefaultsKey.mixerAppArrangement: "",
