@@ -83,7 +83,7 @@ struct FinderNewFileStrings {
             toolbarHint: "Yeni dosya düğmesini Finder araç çubuğunda veya dar pencerelerde » menüsünde bulabilirsiniz.",
             restoreInstructions: "Finder’da Görüntü > Araç Çubuğunu Özelleştir’i seçin. Yeni dosya düğmesini araç çubuğuna sürükleyip Bitti’yi tıklayın.",
             enable: "Yeni dosyayı etkinleştir",
-            extensionWarning: "Finder uzantısı kapalı.",
+            extensionWarning: "Finder genişletmesi kapalı.",
             create: "Oluştur",
             cancel: "Vazgeç",
             error: "Dosya oluşturulamadı",
@@ -230,7 +230,7 @@ struct FinderNewFileStrings {
             toolbarHint: "「新規ファイル」はFinderのツールバーにあります。ウインドウの幅が狭い場合は「»」を開いてください。",
             restoreInstructions: "Finderで「表示」>「ツールバーをカスタマイズ」を選びます。「新規ファイル」をツールバーにドラッグし、「完了」をクリックします。",
             enable: "新規ファイルを有効にする",
-            extensionWarning: "Finder拡張機能はオフです。",
+            extensionWarning: "Finder機能拡張はオフです。",
             create: "作成",
             cancel: "キャンセル",
             error: "ファイルを作成できませんでした",
@@ -248,7 +248,7 @@ struct FinderNewFileStrings {
         "ko": .init(
             title: "새로운 파일",
             description: "Finder에서 템플릿으로 문서를 만드세요. iCloud Drive에서도 사용할 수 있습니다.",
-            toolbarHint: "Finder 도구 막대에서 ‘새로운 파일’을 찾으세요. 창이 좁으면 » 메뉴에 있습니다.",
+            toolbarHint: "Finder 도구 막대에서 ‘새로운 파일’을 찾으세요. 윈도우가 좁으면 » 메뉴에 있습니다.",
             restoreInstructions: "Finder에서 보기 > 도구 막대 사용자화를 선택하세요. ‘새로운 파일’을 도구 막대로 드래그한 다음 완료를 클릭하세요.",
             enable: "새로운 파일 활성화",
             extensionWarning: "Finder 확장 프로그램이 꺼져 있습니다.",
@@ -297,16 +297,16 @@ struct FinderNewFileStrings {
             create: "创建",
             cancel: "取消",
             error: "无法新建文件",
-            text: "文本文档",
-            addItem: "添加文档",
+            text: "文本文稿",
+            addItem: "添加文稿",
             menuName: "菜单名称",
             fileName: "文件名",
-            suffixLabel: "后缀名",
+            suffixLabel: "扩展名",
             templateLabel: "模板",
             emptyTemplate: "空白文件",
             defaultContent: "默认内容",
-            templateHelp: "选择不超过 64 MB 的普通文件。模板副本保存在本机；不选择模板时创建空白文件。",
-            invalidItem: "请输入菜单名称以及有效的文件名和后缀名。"
+            templateHelp: "选择不超过 64 MB 的普通文件。模板的私有副本保存在这台 Mac 上；不选择模板时创建空白文件。",
+            invalidItem: "请输入菜单名称以及有效的文件名和扩展名。"
         ),
         "zh-TW": .init(
             title: "新增檔案",
@@ -326,7 +326,7 @@ struct FinderNewFileStrings {
             templateLabel: "範本",
             emptyTemplate: "空白檔案",
             defaultContent: "預設內容",
-            templateHelp: "選擇不超過 64 MB 的一般檔案。範本副本儲存在此 Mac；未選擇範本時建立空白檔案。",
+            templateHelp: "選擇不超過 64 MB 的一般檔案。範本的私人副本儲存在此 Mac；未選擇範本時建立空白檔案。",
             invalidItem: "請輸入選單名稱及有效的檔案名稱與副檔名。"
         ),
         "zh-HK": .init(
@@ -347,7 +347,7 @@ struct FinderNewFileStrings {
             templateLabel: "範本",
             emptyTemplate: "空白檔案",
             defaultContent: "預設內容",
-            templateHelp: "選擇不超過 64 MB 的一般檔案。範本副本儲存在此 Mac；未選擇範本時建立空白檔案。",
+            templateHelp: "選擇不超過 64 MB 的一般檔案。範本的私人副本儲存在此 Mac；未選擇範本時建立空白檔案。",
             invalidItem: "請輸入選單名稱及有效的檔案名稱與副檔名。"
         ),
     ]
