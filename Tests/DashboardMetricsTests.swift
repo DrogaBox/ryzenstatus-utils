@@ -380,11 +380,13 @@ enum DashboardMetricsTests {
                      "a row with no name is never acted on")
 
         let none = SystemMonitorPanelNeeds()
-        suite.expect(!SystemMonitor.samplesInForeground(fullMonitor: false, menuPanel: none, dashboard: none),
+        suite.expect(!SystemMonitor.samplesInForeground(fullMonitor: false, menuPanel: none, dashboard: none, island: false),
                      "nothing on screen samples on the background strides")
         suite.expect(SystemMonitor.samplesInForeground(fullMonitor: false, menuPanel: none,
-                                                        dashboard: MonitorSection.processes.monitorNeeds),
+                                                        dashboard: MonitorSection.processes.monitorNeeds, island: false),
                      "a visible Monitor window samples on the foreground strides")
+        suite.expect(SystemMonitor.samplesInForeground(fullMonitor: false, menuPanel: none, dashboard: none, island: true),
+                     "the open island's System page samples on the foreground strides")
         suite.expect(SystemMonitorPanelNeeds.none.merging(MonitorSection.summary.monitorNeeds) == MonitorSection.summary.monitorNeeds,
                      "the window's needs merge with no others unchanged")
 
