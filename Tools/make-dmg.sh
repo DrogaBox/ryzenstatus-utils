@@ -101,13 +101,13 @@ kext_source_fingerprint() {
         | xargs -0 shasum -a 256 | shasum -a 256 | awk '{print $1}'
 }
 KEXT_PAIR_SOURCES=(SMCAMDProcessor_Source/AMDRyzenCPUPowerManagement SMCAMDProcessor_Source/SMCAMDProcessor SMCAMDProcessor_Source/Config)
-KEXT_PAIR_SOURCE_SHA="46eef2ae4471c92ffe3f52bbd2955a6413af5d6f423f4f70ea476579ad66ed47"
+KEXT_PAIR_SOURCE_SHA="ab4fff3347fc817bbf43dcf7fdc4ea78edff038905188ba8bb4206da3953c588"
 KEXT_CCD_SOURCES=(SMCAMDProcessor_Source/AMDCCDScheduler/AMDCCDScheduler.cpp SMCAMDProcessor_Source/AMDCCDScheduler/Info.plist SMCAMDProcessor_Source/AMDCCDScheduler/build.sh)
 KEXT_CCD_SOURCE_SHA="e4f5de2c32eb62a2a01c6ccdb41837ed5dd7dae4dea6ceea7da1f85331fde987"
-KEXT_PIN_DRIVER_MACHO="29f50610b8ffd8cd7f9e868e7807dd566a82de093d7b1145f6b23db1ced97fdc"
-KEXT_PIN_DRIVER_PLIST="a76c01e5c813b886d0b9d70ce91aff5c4193ed2642d9b25c0b457acc706181ae"
-KEXT_PIN_PLUGIN_MACHO="43a0e44811aa0495a3ff7cf6917087dd471d696447c472b028691f5c2b3ed269"
-KEXT_PIN_PLUGIN_PLIST="2fad5ac33656dcfa9cf028ac17c5d686d291975be5f5fc6ed0227d45da28a8d8"
+KEXT_PIN_DRIVER_MACHO="415f1f76c7de5f2d090712e6c5fed14522fc8cd1bd8f9ae2e320ccf22e3151c9"
+KEXT_PIN_DRIVER_PLIST="b91facdfb1f315b7a2a03f3e072e358b39a0d833afbb1ea98339da3a8a25f01a"
+KEXT_PIN_PLUGIN_MACHO="3756adb7a92f97ddaceb94a1603a12c9a978706846edf740e08530a694df45da"
+KEXT_PIN_PLUGIN_PLIST="66e918c141b1f73340671a2e1862baa466954ad17f7c68aba521a80937047a0a"
 if [[ ! -d "$KEXT_DRIVER" || ! -d "$KEXT_PLUGIN" ]] && [[ -f "ReleaseAssets/AMDRyzenCPUPowerManagement-Kexts.zip" ]]; then
     # Structural pre-check: assert the archive's top level is exactly the two
     # kext bundles. Unlike a hash this never needs updating on a rebuild, and it
