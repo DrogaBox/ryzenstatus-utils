@@ -175,7 +175,9 @@ final class SoftwareOutputEngine: SoftwareOutputPath {
         let status = withUnsafePointer(to: &value) {
             AudioObjectSetPropertyData(tap, &address, 0, nil, UInt32(MemoryLayout<CATapDescription>.size), $0)
         }
-        guard status != noErr else { return }
+        // A tap that stop() took in the meantime refuses too, and there is
+        // nothing left to replace.
+        guard status != noErr, lock.withLock({ self.tap == tap }) else { return }
         staleList.value = 1
         onFailure()
     }
