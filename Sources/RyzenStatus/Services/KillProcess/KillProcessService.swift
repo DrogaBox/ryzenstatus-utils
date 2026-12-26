@@ -47,6 +47,15 @@ final class KillProcessService: ObservableObject {
         let startedAt: UInt64
     }
 
+    /// What a round of kills left. `refused` holds the processes macOS would
+    /// not stop, or that outlived a forced kill. One that was only asked to
+    /// quit may still be saving, and a password prompt that was turned down is
+    /// a choice, so neither counts.
+    private struct KillOutcome {
+        var removed = Set<pid_t>()
+        var refused: [KillTarget] = []
+    }
+
     private struct AdminKillTarget {
         let target: KillTarget
         let startDescription: String
@@ -179,11 +188,11 @@ final class KillProcessService: ObservableObject {
 
     // MARK: - Kill
 
-    func kill(_ entry: KillProcessEntry, force: Bool) {
+    func kill(_ entry: KillProcessEntry, force: Bool, onRefusal: (() -> Void)? = nil) {
         guard !entry.isProtected, let target = Self.target(for: entry) else { return }
         DispatchQueue.global(qos: .userInitiated).async {
-            let removed = self.killBatch([target], force: force, adminPromptProcessName: entry.name)
-            self.finishKill(removed: removed)
+            let outcome = self.killBatch([target], force: force, adminPromptProcessName: entry.name)
+            self.finishKill(outcome, onRefusal: onRefusal)
         }
     }
 
@@ -200,25 +209,25 @@ final class KillProcessService: ObservableObject {
         }
         let target = KillTarget(pid: pid, startedAt: startedAt)
         DispatchQueue.global(qos: .userInitiated).async {
-            let removed = self.killBatch([target], force: force, adminPromptProcessName: name)
-            self.finishKill(removed: removed, completion: completion)
+            let outcome = self.killBatch([target], force: force, adminPromptProcessName: name)
+            self.finishKill(outcome, completion: completion)
         }
     }
 
     /// Kills every currently listed process sharing this exact name.
-    func killAll(named name: String, force: Bool) {
+    func killAll(named name: String, force: Bool, onRefusal: (() -> Void)? = nil) {
         let targets = entries.filter { $0.name == name && !$0.isProtected }
             .compactMap(Self.target(for:))
         guard !targets.isEmpty else { return }
         DispatchQueue.global(qos: .userInitiated).async {
-            let removed = self.killBatch(targets, force: force, adminPromptProcessName: name)
-            self.finishKill(removed: removed)
+            let outcome = self.killBatch(targets, force: force, adminPromptProcessName: name)
+            self.finishKill(outcome, onRefusal: onRefusal)
         }
     }
 
     /// Kills a process together with every descendant, deepest first, so a
     /// parent never outlives children it might otherwise try to restart.
-    func killTree(_ entry: KillProcessEntry, force: Bool) {
+    func killTree(_ entry: KillProcessEntry, force: Bool, onRefusal: (() -> Void)? = nil) {
         guard !entry.isProtected, let root = Self.target(for: entry) else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             guard Self.identityMatches(root) else { return }
@@ -226,8 +235,8 @@ final class KillProcessService: ObservableObject {
                 .filter { !Self.isProtected(pid: $0) }
                 .compactMap(Self.currentTarget(pid:))
             let targets = Array(descendants.reversed()) + [root]
-            let removed = self.killBatch(targets, force: force, adminPromptProcessName: entry.name)
-            self.finishKill(removed: removed)
+            let outcome = self.killBatch(targets, force: force, adminPromptProcessName: entry.name)
+            self.finishKill(outcome, onRefusal: onRefusal)
         }
     }
 
@@ -236,25 +245,27 @@ final class KillProcessService: ObservableObject {
     /// several processes owned by another user asks for the password once.
     private func killBatch(_ targets: [KillTarget],
                            force: Bool,
-                           adminPromptProcessName: String) -> Set<pid_t> {
-        var removed = Set<pid_t>()
+                           adminPromptProcessName: String) -> KillOutcome {
+        var outcome = KillOutcome()
         var needsAdmin: [AdminKillTarget] = []
         for target in targets {
             guard !Self.isProtected(pid: target.pid), Self.identityMatches(target) else { continue }
             switch Self.attemptDirectKill(target: target, force: force) {
             case .killed, .alreadyGone:
-                removed.insert(target.pid)
+                outcome.removed.insert(target.pid)
             case .needsAdmin:
                 if let description = Self.currentStartDescription(pid: target.pid),
                    Self.identityMatches(target) {
                     needsAdmin.append(AdminKillTarget(target: target,
                                                       startDescription: description))
                 }
-            case .failed, .stale:
+            case .failed:
+                outcome.refused.append(target)
+            case .stale:
                 break
             }
         }
-        guard !needsAdmin.isEmpty else { return removed }
+        guard !needsAdmin.isEmpty else { return outcome }
 
         let signalFlag = force ? "-9" : "-15"
         let command = needsAdmin.map { candidate in
@@ -264,11 +275,15 @@ final class KillProcessService: ObservableObject {
         let prompt = String(format: FeatureStrings.killProcess(L10n.shared.language).adminPromptFormat,
                             adminPromptProcessName)
         if AdminShell.runSync(command, prompt: prompt) {
-            for candidate in needsAdmin where !Self.identityMatches(candidate.target) {
-                removed.insert(candidate.target.pid)
+            for candidate in needsAdmin {
+                if !Self.identityMatches(candidate.target) {
+                    outcome.removed.insert(candidate.target.pid)
+                } else if force {
+                    outcome.refused.append(candidate.target)
+                }
             }
         }
-        return removed
+        return outcome
     }
 
     private static func attemptDirectKill(target: KillTarget, force: Bool) -> DirectKillResult {
@@ -293,15 +308,19 @@ final class KillProcessService: ObservableObject {
     /// reconciles with a real `ps` snapshot shortly after - long enough for
     /// the kernel to have reaped the process, short enough nobody notices
     /// the wait.
-    private func finishKill(removed: Set<pid_t>, completion: (() -> Void)? = nil) {
+    private func finishKill(_ outcome: KillOutcome,
+                            onRefusal: (() -> Void)? = nil,
+                            completion: (() -> Void)? = nil) {
         DispatchQueue.main.async {
-            if !removed.isEmpty {
-                self.entries.removeAll { removed.contains($0.pid) }
+            if !outcome.removed.isEmpty {
+                self.entries.removeAll { outcome.removed.contains($0.pid) }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.refresh(force: true)
             completion?()
+            // A process on its way out counts as gone, so it is asked for again.
+            if outcome.refused.contains(where: Self.identityMatches) { onRefusal?() }
         }
     }
 

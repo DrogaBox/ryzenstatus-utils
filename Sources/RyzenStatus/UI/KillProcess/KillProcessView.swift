@@ -14,6 +14,8 @@ struct KillProcessView: View {
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var refreshTimer: Timer?
     @State private var pendingAction: PendingAction?
+    @State private var killRefused = false
+    @AppStorage(DefaultsKey.killProcessCommandBarEnabled) private var inCommandBar = true
 
     private var strings: KillProcessFeatureStrings { FeatureStrings.killProcess(l10n.language) }
 
@@ -54,6 +56,10 @@ struct KillProcessView: View {
         } message: { action in
             Text(alertMessage(for: action))
         }
+        .alert(strings.killFailedTitle, isPresented: $killRefused) {
+        } message: {
+            Text(strings.killFailedMessage)
+        }
     }
 
     // MARK: Header
@@ -65,6 +71,11 @@ struct KillProcessView: View {
                     Toggle(strings.groupToggle, isOn: groupBinding)
                     Text(strings.groupCaption)
                         .font(.caption).foregroundStyle(.secondary)
+                    if AppFeature.commandBar.isAvailable {
+                        Toggle(strings.commandBarToggle, isOn: $inCommandBar)
+                        Text(strings.commandBarCaption)
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             .formStyle(.grouped)
@@ -267,9 +278,9 @@ struct KillProcessView: View {
 
     private func perform(_ action: PendingAction) {
         switch action {
-        case let .kill(entry, force): service.kill(entry, force: force)
-        case let .killAll(name, force): service.killAll(named: name, force: force)
-        case let .killTree(entry, force): service.killTree(entry, force: force)
+        case let .kill(entry, force): service.kill(entry, force: force) { killRefused = true }
+        case let .killAll(name, force): service.killAll(named: name, force: force) { killRefused = true }
+        case let .killTree(entry, force): service.killTree(entry, force: force) { killRefused = true }
         }
     }
 
