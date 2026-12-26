@@ -12,6 +12,7 @@ enum FinderNewFileTests {
     static let childFlag = "--finder-run-loop-test"
 
     static func run(_ suite: TestSuite) {
+        checkOldExtension(suite)
         checkIO(suite)
         checkIsolatedMainRunLoop(suite)
         checkQueuedCreation(suite)
@@ -777,6 +778,16 @@ enum FinderNewFileTests {
         } catch {
             suite.expect(false, "atomic Finder publication fixture failed: \(error)")
         }
+    }
+
+    private static func checkOldExtension(_ suite: TestSuite) {
+        let own = ProcessInfo.processInfo.processIdentifier
+        let name = String(ProcessInfo.processInfo.processName.prefix(31))
+        suite.expect(FinderNewFileOldExtension.running(named: name).contains(own), "a running program is found by its name")
+        suite.expect(!FinderNewFileOldExtension.running(named: name + "?").contains(own), "only by its whole name")
+        suite.expect(!FinderNewFileOldExtension.running(named: "launchd").contains(1), "never the system's own")
+        suite.expect(FinderNewFileOldExtension.old(among: [0, 1, 40, 41, 42]) { $0 == 41 } == [40, 42],
+                     "the extension of this copy of the app stays, the replaced ones end")
     }
 
     private static func checkIO(_ suite: TestSuite) {

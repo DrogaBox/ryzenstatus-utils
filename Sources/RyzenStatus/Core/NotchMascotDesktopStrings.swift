@@ -238,7 +238,7 @@ extension NotchMascotDesktopStrings {
         playsCaption: "Ogni tanto i due sulla scrivania duellano con spade di luce, si lanciano energia, si potenziano, ballano, si battono il cinque, giocano ad acchiapparella e alla cavallina, si abbracciano, si fanno regali o schiacciano un pisolino vicini. Nell'isola si salutano da un lato all'altro, si lanciano cuori, stelle e palle di neve e giocano con quello che indossano.",
         friendColors: "I colori dell'amico",
         friendColorsSame: "Quelli del compagno",
-        friendCustomColor: "Scelto a mano",
+        friendCustomColor: "Scelti a mano",
         dressUp: "Gioca con il guardaroba",
         dressUpCaption: "Sulla scrivania, ogni tanto fruga in tutto ciò che possiede e indossa quel che gli va per un minuto — poi torna a quello che hai scelto. Quello che indossa per il resto della giornata resta una tua scelta.",
         windows: "Arrampicarsi sulle finestre",
