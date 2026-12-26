@@ -687,7 +687,7 @@ extension Strings {
         obStepAccessibilityTitle: "손쉬운 사용",
         obStepAccessibilityBody: "마우스 스크롤을 반전하고 윈도우 전환기가 키보드에 반응하도록 하는 데 필요합니다.",
         obAccessibilityWhy: "앱은 마우스 휠과 전환기 단축키만 감시합니다. 어떤 내용도 기록하거나 전송하지 않습니다.",
-        obStepRecordingTitle: "화면 녹화",
+        obStepRecordingTitle: "화면 기록",
         obStepRecordingBody: "전환기에서 아이콘뿐 아니라 실제 윈도우의 썸네일도 표시할 수 있습니다.",
         obRecordingWhy: "썸네일은 즉시 생성되어 메모리에만 머무르며 Mac 밖으로 나가지 않습니다. 허용하지 않아도 전환기는 아이콘으로 작동합니다.",
         obStepMonitorTitle: "시스템 모니터",
