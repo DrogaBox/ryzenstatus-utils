@@ -15,6 +15,7 @@ extension BrightnessService {
         /// own keys. Slider drags land at once.
         let smooth: Bool
     }
+
     struct PendingAudio {
         let target: BrightnessSupport.SpeakerTarget
         let change: BrightnessSupport.SpeakerChange
@@ -23,6 +24,7 @@ extension BrightnessService {
         let sliderFeedback: SpeakerSliderFeedback.Request?
         let completion: (Bool) -> Void
     }
+
     /// Session memory for write-only monitors, so their slider does not jump
     /// back to a placeholder between panel openings. Each value remembers
     /// which physical monitor it belonged to: display numbers are handed out
@@ -66,9 +68,11 @@ extension BrightnessService {
               remembered.fingerprint == Self.displayFingerprint(id) else { return nil }
         return remembered.value
     }
+
     func tapsAreSuspended() -> Bool {
         keyThreadLock.withLock { inputTapsSuspended }
     }
+
     var keyboardLightBridge: KeyboardLightBridge? { Self.sharedKeyboardLightBridge }
 
     func syncWithPreferences() {

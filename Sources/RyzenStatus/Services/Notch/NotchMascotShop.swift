@@ -131,6 +131,7 @@ enum NotchMascotShop {
     static func bought(by style: NotchMascotStyle) -> Set<String> {
         inventories()[style.rawValue] ?? []
     }
+
     /// Everything `style` may wear that is bought with gold: bought or brought along.
     static func inventory(of style: NotchMascotStyle) -> Set<NotchMascotAccessory> {
         var items = Set(bought(by: style).compactMap(NotchMascotAccessory.init(rawValue:)))

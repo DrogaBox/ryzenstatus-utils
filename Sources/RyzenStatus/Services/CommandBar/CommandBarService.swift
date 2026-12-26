@@ -97,6 +97,7 @@ final class CommandBarService: ObservableObject {
             refreshResults()
         }
     }
+
     @Published var uninstallWarning: String?
     @Published var rows: [CommandBarEntry] = []
     @Published var isShowingSuggestions = false

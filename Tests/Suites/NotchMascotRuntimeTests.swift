@@ -264,7 +264,7 @@ enum NotchMascotRuntimeTests {
 
     private static func desktopSoundsBelongToTheOuting(_ suite: TestSuite) {
         let desktop = SourceText.type("Services/Notch/NotchMascotDesktop.swift")
-        let helper = body(of: "private func sound(", in: desktop)
+        let helper = body(of: "func sound(", in: desktop)
         let direct = desktop.components(separatedBy: "NotchMascotSound.play(").count - 1
         let inHelper = helper.components(separatedBy: "NotchMascotSound.play(").count - 1
         suite.expect(!helper.isEmpty && direct == inHelper, "every desktop sound goes through the outing's own helper")

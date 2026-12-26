@@ -49,6 +49,7 @@ extension NotchService {
         mascotDesktop.useItem(use)
         return true
     }
+
     /// The Mac or the calendar brought `occasion`: the companion shows it out
     /// on the desktop or resting in the island, or as soon as it can.
     func playMascotOccasion(_ occasion: NotchMascotOccasion) {
@@ -140,6 +141,7 @@ extension NotchService {
         beginMascotVisit(greeting: .wink, asked: true)
         return mascotVisit != nil
     }
+
     /// The companion and everyone out with it, for an alarm or for sending
     /// the guests home; nil while the island is stopped or the companion off.
     var mascotAlarmCast: (lead: NotchMascotDesktop, gang: NotchMascotGang)? {

@@ -13,6 +13,7 @@ extension NotchService {
         NotchSupport.holdsForTyping(panelIsKey: panel?.isKeyWindow == true,
                                     typedSinceOpening: typedSinceOpening, editingText: editingText)
     }
+
     /// A screenshot preview stays when the pointer leaves or another app
     /// activates. It leaves on its own timer or on a click elsewhere.
     var keepsWorkingSurface: Bool { keepsSurfaceOnClick || showsCapturePreview }

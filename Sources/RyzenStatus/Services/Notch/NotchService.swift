@@ -21,6 +21,7 @@ final class NotchService: ObservableObject {
             DispatchQueue.main.async { [weak self] in self?.syncCapsuleCenter() }
         }
     }
+
     @Published var expanded = false
     @Published var showsKeyboardFocus = false
     /// True when macOS refused the island's own shortcut, so Settings can say so.
@@ -40,6 +41,7 @@ final class NotchService: ObservableObject {
         // The companion watching from the menu bar glances at the new page.
         didSet { if selected != oldValue { mascotPerch.glance(); mascotFriendPerch.glance() } }
     }
+
     @Published var showingAppPanel = false
     @Published var showingSections = false
     @Published var sectionQuery = ""

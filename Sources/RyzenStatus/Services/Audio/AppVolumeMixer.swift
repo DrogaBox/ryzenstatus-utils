@@ -102,6 +102,7 @@ final class AppVolumeMixer: ObservableObject {
             }
         }
     }
+
     @Published var currentSystemSoundOutputDeviceUID: String?
     @Published var systemOutputVolume: Double?
     @Published var systemOutputMuted: Bool?
