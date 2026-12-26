@@ -7,7 +7,7 @@ to the kext. Apps that play or read Motion JPEG through VideoToolbox (`jpeg` and
 webcam recordings, some cameras' clips) then decode on the GPU instead of the CPU.
 
 It is optional, off by default, and for macOS 14 to 26. Apple's driver was read in 14.8.9,
-15.8.2, 15.8.3, 26.7.3 and 26.7.4. On another build the kext works if the driver's code is the
+14.8.10, 15.8.2 to 15.8.5 and 26.7.3 to 26.7.5. On another build the kext works if the driver's code is the
 same, which it checks by itself; if not, it does nothing, says why in its state, and
 VideoToolbox uses Apple's software decoder as before.
 

@@ -103,10 +103,10 @@ start on a kernel newer than the last one it was checked on.
 
 | What | Result |
 |---|---|
-| The two AMFI functions, in the kernel collections of 14.8.9 (23J631), 15.8.2 (24H232), 26.7.2 (25G332) and 26.7.3 (25G342) | Same names, same first instructions; accepted by the kext's entry check (`tools/driver/amficheck.py` and `loadertest`) |
+| The two AMFI functions, in the kernel collections of 14.8.9 (23J631), 14.8.10 (23J643), 15.8.2 (24H232), 15.8.3 (24H241), 15.8.4 (24H326), 15.8.5 (24H350), 26.7.2 (25G332), 26.7.3 (25G342), 26.7.4 (25G429) and 26.7.5 (25G450) | Same names, same first instructions; accepted by the kext's entry check (`tools/driver/amficheck.py` and `loadertest`) |
 | Version 1.0.0 of the same exception, on 26.7.3 with AMFIPass off | A listed ad-hoc plug-in loaded into a protected program; unlisted ad-hoc libraries were still refused |
 | Version 1.1.0 (this code), RX 6800 XT, Tahoe 26.7.3, AMFIPass switched off, ad-hoc plug-ins 0.3.0 installed (2026-11-18) | `Status = active`. Safari played YouTube in AV1 and VP9 at 3840x2160 in hardware, with the plug-ins mapped in `VTDecoderXPCService` and `com.apple.WebKit.GPU`; `Overrides` went up with each load; another ad-hoc library was still refused; nothing about the plug-ins in the kernel log |
-| 15.8.3 and 26.7.1 | Not checked: no kernel collection of those builds at hand |
+| 26.7.1 | Not checked: no kernel collection of that build at hand |
 | Sequoia 15 on a real machine | Not booted there |
 
 ## Limits

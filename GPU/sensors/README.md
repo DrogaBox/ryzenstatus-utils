@@ -42,8 +42,8 @@ driver takes anyway, at the driver's own pace. A monitor that reads them (`gpuse
 `ioreg`, or another app such as RyzenStatus) only reads the I/O Registry. It adds no work
 for the card, and any number of monitors can read at once.
 
-The kext only acts when the function starts with the exact 17 bytes seen in macOS 15.8.2,
-15.8.3, 26.7.2 and 26.7.3, which are the same in both libraries. On any other build it does
+The kext only acts when the function starts with the exact 17 bytes seen in macOS 15.8.2
+to 15.8.5 and 26.7.2 to 26.7.5, which are the same in both libraries. On any other build it does
 nothing, and `Status` says why. It does not change what macOS itself publishes.
 
 For the sensors, the one thing it changes in the driver is a setting of the driver itself:
@@ -214,11 +214,11 @@ What the kext lets a program do, and nothing else:
   and Navi 23 (73E0-73EF, 73FF: RX 6600, 6600 XT, 6650 XT) are read-only since
   0.9.5: the kext routes and reads exactly as on the RX 6800 XT, and writing never
   opens (`WriteOff` 15, `ReadOnlyCard`), with the card named in `WriteOffText`.
-  Checked statically in the kernel collections: in 15.8.2, 15.8.3, 26.7.3,
-  26.7.4 (25G422, 25G429) the write path starts the same in both libraries, but
+  Checked statically in the kernel collections: in 15.8.2 to 15.8.5, 26.7.3,
+  26.7.4 (25G422, 25G429) and 26.7.5 the write path starts the same in both libraries, but
   `set_power_limit`, `set_od_table` and `write_smc_table` use `+0x3f0` / `+0x3d0`
   in `AMDRadeonX6000HWLibs` and `+0x380` / `+0x360` in `AMDRadeonX6800HWLibs`,
-  so X6800 keeps writing off. 14.8.9 has a stripped symbol table (no
+  so X6800 keeps writing off. 14.8.9 and 14.8.10 have a stripped symbol table (no
   `smu_11_0_7_set_power_limit`), so its routes cannot be checked. No clock or
   fan setter was proven for any of these cards on a real GPU, so all stay read
   only until one is.

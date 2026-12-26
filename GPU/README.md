@@ -33,11 +33,11 @@ Inc.
 
 | Component | Version | Run on a GPU |
 |---|---|---|
-| AV1 decoder (`decode/av1/`) | 0.3.16 | 0.3.14 on RX 6800 XT (Tahoe 26.7.4, 242 of 244 libaom test vectors bit-exact, 2 refused); 0.3.11 on RX 6900 XT (Tahoe 26.7.3, user report); 0.3.3 on RX 6800 XT (Tahoe 26.7.3); 0.1 on RX 6900 XT (Sequoia 15.8.2) |
-| VP9 decoder (`decode/vp9/`) | 0.3.16 | 0.3.14 on RX 6800 XT (Tahoe 26.7.4, 304 of 318 libvpx test vectors bit-exact, 13 refused, 1 damaged on purpose); 0.3.11 on RX 6900 XT (Tahoe 26.7.3, user report); 0.3.3 on RX 6800 XT (Tahoe 26.7.3); 0.2 on RX 6900 XT (Sequoia 15.8.2) |
-| Loader kext (`decode/loader/`) | 1.1.5 | RX 6800 XT (Tahoe 26.7.3) with AMFIPass off; RX 6900 XT (Tahoe 26.7.3, no AMFIPass, user report); not run on Sequoia |
-| Encoding fix kext (`encode/kext/`) | 1.5.8 | RX 6800 XT (Tahoe 26.7.3); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); Navi 23 static only |
-| Encoding fix service (`encode/tool/`) | 1.5.8 | RX 6800 XT (Tahoe 26.7.3; FaceTime encoder part in a test process); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); cc decoder part run with an iPhone camera on RX 6900 XT (15.8.2); llrc only run on 26.7.3; widedec (HEVC decode wider than 4096, off by default) only run on an RX 6800 XT (26.7.4) |
+| AV1 decoder (`decode/av1/`) | 0.3.17 | 0.3.14 on RX 6800 XT (Tahoe 26.7.4, 242 of 244 libaom test vectors bit-exact, 2 refused); 0.3.11 on RX 6900 XT (Tahoe 26.7.3, user report); 0.3.3 on RX 6800 XT (Tahoe 26.7.3); 0.1 on RX 6900 XT (Sequoia 15.8.2) |
+| VP9 decoder (`decode/vp9/`) | 0.3.17 | 0.3.14 on RX 6800 XT (Tahoe 26.7.4, 304 of 318 libvpx test vectors bit-exact, 13 refused, 1 damaged on purpose); 0.3.11 on RX 6900 XT (Tahoe 26.7.3, user report); 0.3.3 on RX 6800 XT (Tahoe 26.7.3); 0.2 on RX 6900 XT (Sequoia 15.8.2) |
+| Loader kext (`decode/loader/`) | 1.1.6 | RX 6800 XT (Tahoe 26.7.3) with AMFIPass off; RX 6900 XT (Tahoe 26.7.3, no AMFIPass, user report); not run on Sequoia |
+| Encoding fix kext (`encode/kext/`) | 1.5.9 | RX 6800 XT (Tahoe 26.7.3); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); Navi 23 static only |
+| Encoding fix service (`encode/tool/`) | 1.5.9 | RX 6800 XT (Tahoe 26.7.3; FaceTime encoder part in a test process); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); cc decoder part run with an iPhone camera on RX 6900 XT (15.8.2); llrc only run on 26.7.3; widedec (HEVC decode wider than 4096, off by default) only run on an RX 6800 XT (26.7.4) |
 | GPU sensors kext (`sensors/`) | 0.10.2 | 0.8.0 on RX 6800 XT (Tahoe 26.7.3); 0.9.4 has readings on RX 6900 XT (Tahoe 26.7.3, user report); 0.9.6 and 0.10.0 on RX 6800 XT (Tahoe 26.7.4): readings and the app's undervolt, for 0.10.0 also across a sleep; 0.10.0 has not held a power limit and an undervolt together on a card yet; 0.10.1 and 0.10.2 not run on a card; 0.9.5 not run on a card |
 | JPEG decoder kext (`jpeg/`) | 1.0.4 | RX 6800 XT (Tahoe 26.7.3), one product test (1.0.2 code); other builds checked statically only |
 
@@ -48,9 +48,10 @@ Full test results, dates and what has never been tried are in [docs/status.md](d
 - **Cards:** Radeon RX 6800, RX 6800 XT, RX 6900 XT (Navi 21). Also expected to work,
   never run: RX 6950 XT and RX 6900 XT XTXH when OpenCore presents them as `0x73BF`. See
   [docs/hardware.md](docs/hardware.md) for other RX 6000 cards and why most are out.
-- **macOS:** the decoders run on Sequoia 15.8.2 and 15.8.3 and on Tahoe 26.7.1 to 26.7.3;
-  the encoding fix on Sonoma 14.8.9, Sequoia 15.8.2 and 15.8.3 and Tahoe 26.7.3
-  (`install/validated-builds.json`; on 14.8.9 only the encoding fix, not run on a GPU there). Every part
+- **macOS:** the decoders run on Sequoia 15.8.2 to 15.8.5 and on Tahoe 26.7.1 to 26.7.5;
+  the encoding fix on Sonoma 14.8.9 and 14.8.10, Sequoia 15.8.2 to 15.8.5 and Tahoe 26.7.3 to 26.7.5
+  (`install/validated-builds.json`; on Sonoma only the encoding fix, not run on a GPU there). 14.8.10, 15.8.4,
+  15.8.5 and 26.7.5 were checked against Apple's files and have not run on a GPU yet. Every part
   checks that the Apple code it works with is the one it was made for and stays off otherwise,
   so a macOS update can switch a feature off but cannot make it misbehave.
 - **x86_64 only.** There is nothing here for Apple silicon.
