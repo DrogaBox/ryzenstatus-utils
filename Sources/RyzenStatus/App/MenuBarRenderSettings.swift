@@ -38,6 +38,7 @@ struct MenuBarRenderSettings: Equatable {
     var usageBarCriticalColor: String
     var historyWidth: MenuBarGraphHistoryWidth
     var historySpaced: Bool
+    var showThreads: Bool = false
     var networkGraphLayout: MenuBarNetworkGraphLayout
     /// Theme, light background and accent: everything besides the samples
     /// that changes a graph's pixels (see `MenuBarGraphPainter.cacheToken`).
@@ -130,6 +131,7 @@ struct MenuBarRenderSettings: Equatable {
                 fallback: MenuBarUsageBarSupport.defaultCriticalColor),
             historyWidth: MenuBarGraphHistoryWidth.current(defaults),
             historySpaced: defaults.bool(forKey: DefaultsKey.menuBarGraphHistorySpaced),
+            showThreads: defaults.bool(forKey: DefaultsKey.menuBarGraphShowThreads),
             networkGraphLayout: MenuBarNetworkGraphLayout.current(defaults),
             graphToken: MenuBarGraphPainter.cacheToken(defaults: defaults),
             appearanceName: resolvedAppearance.name.rawValue)

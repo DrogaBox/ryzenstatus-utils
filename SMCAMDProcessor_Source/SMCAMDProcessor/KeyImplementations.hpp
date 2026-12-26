@@ -60,6 +60,28 @@ protected:
     SMC_RESULT readAccess() override;
 };
 
+// SocVoltageValue: SVI2 SoC plane voltage in volts (flt), from cache.
+class SocVoltageValue : public AMDSupportVsmcValue {
+    using AMDSupportVsmcValue::AMDSupportVsmcValue;
+protected:
+    SMC_RESULT readAccess() override;
+};
+
+// BoardTempValue: Super I/O motherboard temperature (SP78) from cache.
+// `package` is the temperature slot index (0=SYSTIN, 1=CPUTIN, 2=AUXTIN0).
+class BoardTempValue : public AMDSupportVsmcValue {
+    using AMDSupportVsmcValue::AMDSupportVsmcValue;
+protected:
+    SMC_RESULT readAccess() override;
+};
+
+// DIMMTempValue: JC42.4 DDR4 memory temperature (SP78) from lock-free cache.
+class DIMMTempValue : public AMDSupportVsmcValue {
+    using AMDSupportVsmcValue::AMDSupportVsmcValue;
+protected:
+    SMC_RESULT readAccess() override;
+};
+
 // CorePowerValue: summed per-core power in watts (sp96). A read stamps the
 // provider's SMC demand so its sampler keeps running while an app shows it.
 class CorePowerValue : public AMDSupportVsmcValue {

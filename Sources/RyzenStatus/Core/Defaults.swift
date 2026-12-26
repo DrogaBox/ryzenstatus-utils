@@ -766,6 +766,7 @@ enum Defaults {
         DefaultsKey.menuBarGraphLightBackground: "filled",
         DefaultsKey.menuBarGraphHistoryWidth: "standard",
         DefaultsKey.menuBarGraphHistorySpaced: false,
+        DefaultsKey.menuBarGraphShowThreads: false,
         DefaultsKey.menuBarNetworkGraphLayout: "mirrored",
         DefaultsKey.windowLayoutHiddenActions: "",
         DefaultsKey.menuBarMetricOrder: defaultMenuBarMetricOrder.joined(separator: ","),

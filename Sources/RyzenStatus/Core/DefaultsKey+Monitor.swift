@@ -55,6 +55,7 @@ extension DefaultsKey {
     static let menuBarGraphLightBackground = "menuBarGraphLightBackground" // filled | outline
     static let menuBarGraphHistoryWidth = "menuBarGraphHistoryWidth" // narrow | standard | wide
     static let menuBarGraphHistorySpaced = "menuBarGraphHistorySpaced" // one point gap between history columns
+    static let menuBarGraphShowThreads = "menuBarGraphShowThreads" // show all logical SMT threads instead of folding pairs
     static let menuBarNetworkGraphLayout = "menuBarNetworkGraphLayout" // mirrored | split | rising
     static let menuBarMetricOrder = "menuBarMetricOrder" // comma-separated MenuBarMetric raw values
     static let menuBarCombineTemperatures = "menuBarCombineTemperatures" // usage/charge + temperature in one block when possible

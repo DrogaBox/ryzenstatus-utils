@@ -68,6 +68,34 @@ SMC_RESULT CoreVoltageValue::readAccess() {
     return SmcSuccess;
 }
 
+SMC_RESULT SocVoltageValue::readAccess() {
+    if (!provider) return SmcError;
+    __sync_synchronize();
+    float volts = provider->sviSocValid ? (float)provider->sviSocMillivolts / 1000.0f : 0.0f;
+    *reinterpret_cast<uint32_t *>(data) = VirtualSMCAPI::encodeFlt(volts);
+    return SmcSuccess;
+}
+
+SMC_RESULT BoardTempValue::readAccess() {
+    if (!provider) return SmcError;
+    provider->smcBoardTempDemandMs = getCurrentTimeNs() / 1000000;
+    __sync_synchronize();
+    float celsius = 0.0f;
+    if (!provider->boardTempCelsius((int)package, celsius)) return SmcError;
+    *reinterpret_cast<uint16_t *>(data) = VirtualSMCAPI::encodeSp(type, (double)celsius);
+    return SmcSuccess;
+}
+
+SMC_RESULT DIMMTempValue::readAccess() {
+    if (!provider) return SmcError;
+    provider->smcDimmTempDemandMs = getCurrentTimeNs() / 1000000;
+    __sync_synchronize();
+    float celsius = 0.0f;
+    if (!provider->dimmTempCelsius((int)package, celsius)) return SmcError;
+    *reinterpret_cast<uint16_t *>(data) = VirtualSMCAPI::encodeSp(type, (double)celsius);
+    return SmcSuccess;
+}
+
 SMC_RESULT CorePowerValue::readAccess() {
     if (!provider) return SmcError;
     provider->smcCoreDemandMs = getCurrentTimeNs() / 1000000;

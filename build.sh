@@ -36,6 +36,7 @@ else
     EXECUTABLE="RyzenStatus"
 fi
 TARGET="x86_64-apple-macosx14.0"
+JOBS="${RYZENSTATUS_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 8)}"
 ENTITLEMENTS="Resources/ZenStatus.entitlements"
 # A self-signed code signing identity for local builds. To use your own instead of
 # the default name, set RYZENSTATUS_SIGN_IDENTITY or, for every checkout of this
@@ -125,7 +126,7 @@ if (( TEST )); then
     # stale when a helper gains a dependency. A hand-kept list drifted here.
     # The Now Playing cover helper must keep compiling, even here.
     "${CLANG[@]}" "${COVER_HELPER_FLAGS[@]}" -fsyntax-only Sources/NowPlayingCover/NowPlayingCover.m
-    swiftc -Onone -num-threads 8 -target "$TARGET" -sdk "$SDK" \
+    swiftc -Onone -j "$JOBS" -num-threads "$JOBS" -target "$TARGET" -sdk "$SDK" \
         $(find Sources/RyzenStatus -name '*.swift' ! -name main.swift | sort) \
         Tests/Suites/*.swift \
         Tests/HardwareLayerTests.swift \
@@ -137,10 +138,10 @@ if (( TEST )); then
     exit $?
 fi
 
-echo "▸ Compiling (release) against $(basename "$SDK") using 8 threads…"
+echo "▸ Compiling (release) against $(basename "$SDK") using ${JOBS} threads…"
 mkdir -p build
 rm -f "build/$EXECUTABLE"
-SWIFT_FLAGS=(-O -num-threads 8 -target "$TARGET" -sdk "$SDK")
+SWIFT_FLAGS=(-O -j "$JOBS" -num-threads "$JOBS" -target "$TARGET" -sdk "$SDK")
 if (( DEV )); then
     SWIFT_FLAGS+=(-DDEBUG)
 else

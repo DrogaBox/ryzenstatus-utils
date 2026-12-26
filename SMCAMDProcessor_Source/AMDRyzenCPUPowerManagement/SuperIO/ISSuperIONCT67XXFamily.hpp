@@ -54,6 +54,7 @@
 #define CHIP_LDN_12 0x12
 
 #define CHIP_IO_SPACE_LOCK 0x28
+#define CHIP_SIO_REG_ENABLE 0x30
 #define CHIP_ADDR_REG_OFFSET 0x05
 #define CHIP_DAT_REG_OFFSET 0x06
 #define CHIP_BANK_SEL_REG 0x4E
@@ -80,7 +81,9 @@ public:
 
 
     ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t chipIntel,
-                           uint8_t presentMask = 0x7F);
+                           uint8_t presentMask = 0x7F,
+                           uint8_t savedSioEnable = 0,
+                           bool hasSioEnable = false);
 
     int fanRPMs[NCT67XX_MAX_NUMFAN]{};
     uint8_t fanThrottles[NCT67XX_MAX_NUMFAN]{};
@@ -112,6 +115,9 @@ public:
     // Channels 0 and 1 are always wired.
     static uint8_t nct6799FanInputMask(const NCT6799PinConfig &c);
     static uint8_t nct6799PWMOutputMask(const NCT6799PinConfig &c);
+    // Linux nct6775_check_fan_inputs() for the NCT6798D (0xD428..0xD42F).
+    static uint8_t nct6798FanInputMask(const NCT6799PinConfig &c);
+    static uint8_t nct6798PWMOutputMask(const NCT6799PinConfig &c);
 
     int getNumberOfFans() override;
     const char *getReadableStringForFan(int fan) override;
@@ -139,6 +145,30 @@ public:
     void writeReg(uint16_t reg, uint8_t val) override { writeByte(reg, val); }
 
     void updateVoltages() override;
+    void updateTemperatures() override;
+
+    // Temperature registers for NCT6798D / NCT6799D (Linux nct6775-core.c).
+    // 0x150 (CPUTIN) is 16-bit word-sized; the others in kNCT6798_TEMP_REGS
+    // are 8-bit signed bytes. kNCT6796_TSI_TEMP_REGS are 16-bit unsigned 8.3
+    // fixed-point AMD SB-TSI mirrors: (word >> 5) * 125 mC.
+    static constexpr int kNCT6798_TEMP_COUNT = 8;
+    static constexpr int kNCT6796_TSI_TEMP_COUNT = 2;
+    static constexpr uint16_t kNCT6798_TEMP_REGS[kNCT6798_TEMP_COUNT] = {
+        0x027, 0x150, 0x670, 0x672, 0x674, 0x676, 0x678, 0x67A };
+    static constexpr uint16_t kNCT6798_TEMP_SOURCE_REGS[kNCT6798_TEMP_COUNT] = {
+        0x621, 0x622, 0xC26, 0xC27, 0xC28, 0xC29, 0xC2A, 0xC2B };
+    static constexpr uint16_t kNCT6796_TSI_TEMP_REGS[kNCT6796_TSI_TEMP_COUNT] = {
+        0x409, 0x40B };
+    static constexpr const char *kNCT6798_TEMP_LABELS[32] = {
+        "", "SYSTIN", "CPUTIN", "AUXTIN0", "AUXTIN1", "AUXTIN2", "AUXTIN3", "AUXTIN4",
+        "SMBUS0", "SMBUS1", "VirtTemp0", "VirtTemp1", "", "", "", "",
+        "PECI0", "PECI1", "PCH_MAX", "PCH_CHIP", "PCH_CPU", "PCH_MCH",
+        "DIMM0A", "DIMM1A", "DIMM0B", "DIMM1B", "BYTE0", "BYTE1",
+        "PECI0Cal", "PECI1Cal", "", "VirtTemp2" };
+    // Decode helpers (unit-testable without I/O ports).
+    static bool decodeTempWord88(uint16_t word, int16_t &deciC);
+    static bool decodeTempByte(uint8_t byte, int16_t &deciC);
+    static bool decodeTsiTemp(uint16_t word, int16_t &deciC);
 
     // Analog inputs, from Linux drivers/hwmon/nct6775-core.c (register
     // addresses and scaling only): NCT6779_REG_IN, scale_in and
@@ -207,13 +237,17 @@ private:
     // the source of every reading, as in Linux nct6775 and VirtualSMC.
     static constexpr uint16_t kFAN_COUNT_REGS[] = { 0x4b0, 0x4b2, 0x4b4, 0x4b6, 0x4b8, 0x4ba, 0x4cc };
     static constexpr uint16_t kFAN_PWMCMD_REGS[] = { 0x109, 0x209, 0x309, 0x809, 0x909, 0xA09, 0xB09 };
+    // Live PWM duty read-back registers (Linux nct6775-core.c NCT6775_REG_PWM_READ).
+    // Channels 0-4 expose the actual duty applied in SmartFan/Auto mode.
+    static constexpr uint16_t kFAN_PWMREAD_REGS[] = { 0x001, 0x003, 0x011, 0x013, 0x015, 0xA09, 0xB09 };
     static constexpr uint16_t kFAN_CTRL_MODE_REGS[] = { 0x102, 0x202, 0x302, 0x802, 0x902, 0xA02, 0xB02 };
-
-
 
     int lpcPortSel = 0;
 
     uint16_t chipAddr = 0;
+    uint8_t sioRegEnable = 0;
+    bool sioRegEnableSaved = false;
+    bool tempSensorsSupported = false;
     // The chip is one Linux turns the VBAT monitor on for (see
     // linuxVBATMonitor), and whether this device already logged turning it
     // back on in updateVoltages().

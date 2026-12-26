@@ -565,14 +565,25 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             for (uint32_t i = 0; i < 8; i++) {
                 packet->ccdTemperatures[i] = (i < provider->ccdCount) ? provider->ccdTemperatures[i] : 0.0f;
             }
-            // Deliberately i % physical, not the thread-adjacent i / lcpu_percore:
-            // entries [0, physical) are then physical cores 0..N-1 in order, which
-            // `RyzenStatus --selftest` prints as "coreN"; the SMT tail repeats them.
-            // The app's min/avg/max readout sees the same values either way.
+            // Align coreFrequenciesMHz[] with XNU's thread-adjacent logical CPU
+            // topology (0,1 = core 0; 2,3 = core 1; ...), matching selectors
+            // 21/32/33 and host_processor_info. Use the thread's own APERF/MPERF
+            // reading when available, falling back to the physical core's best
+            // sibling reading.
+            uint32_t lcpuPerCore = 1;
+            if (provider->totalNumberOfPhysicalCores > 0 &&
+                provider->totalNumberOfLogicalCores >= provider->totalNumberOfPhysicalCores) {
+                lcpuPerCore = provider->totalNumberOfLogicalCores / provider->totalNumberOfPhysicalCores;
+                if (lcpuPerCore == 0) lcpuPerCore = 1;
+            }
             for (uint32_t i = 0; i < 64 && i < provider->totalNumberOfLogicalCores; i++) {
-                uint32_t phys = (provider->totalNumberOfPhysicalCores > 0)
-                    ? (i % provider->totalNumberOfPhysicalCores) : i;
-                packet->coreFrequenciesMHz[i] = provider->effFreq_perCore[phys];
+                uint32_t phys = pmRyzen_cpunum_to_lcpu[i]
+                    ? pmRyzen_cpu_phys_num(i)
+                    : (i / lcpuPerCore);
+                if (phys >= CPUInfo::MaxCpus) phys = 0;
+                float threadMhz = provider->effFreq_perCpu[i];
+                packet->coreFrequenciesMHz[i] = (threadMhz > 0.0f)
+                    ? threadMhz : provider->effFreq_perCore[phys];
             }
             break;
         }
@@ -890,12 +901,17 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (provider->cppcEppSupported())       caps |= 1ULL << 12;
             // Selectors 68/69: CPPC perf range (kext 3.41.0+).
             if (provider->cppcEppSupported())       caps |= 1ULL << 13;
+            // Linux scattered.c:55-56 (CPUID 0x80000007 EDX[15]/[16]).
+            if (provider->cppcFastSupported)        caps |= 1ULL << 14;
+            if (provider->cppcReq2Supported)        caps |= 1ULL << 15;
             const uint64_t report[] = {
                 caps,
                 provider->ocVidCache,
                 (uint64_t)(uint8_t)provider->curveOptimizerAllCache,
                 provider->curveOptimizerAllSet ? 1ULL : 0ULL,
                 provider->boostLimitMHzCache,
+                (uint64_t)provider->cppcFloorPerf,
+                (uint64_t)provider->cppcFloorPerfCnt,
             };
             const uint32_t count = (uint32_t)(sizeof(report) / sizeof(report[0]));
             if (arguments->scalarOutputCount > count) arguments->scalarOutputCount = count;
@@ -2079,6 +2095,192 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
 
             strlcpy(dataOut, localBuf, maxLen);
             arguments->structureOutputSize = (uint32_t)strlen(dataOut);
+            break;
+        }
+
+        // Board temperatures from Super I/O (NCT6798D/NCT6799D + SB-TSI).
+        // Each uint64_t holds: bits [15:0] signed int16_t deci-C (0.1 C),
+        // bit 16 = sampled, bit 17 = valid.
+        case 107: {
+            if (!provider->superIOLock)
+                return kIOReturnNoDevice;
+            if (!arguments->structureOutput)
+                return kIOReturnBadArgument;
+
+            arguments->scalarOutputCount = 0;
+            uint64_t *dataOut = (uint64_t*) arguments->structureOutput;
+            uint32_t maxLen = arguments->structureOutputSize;
+
+            IOLockLock(provider->superIOLock);
+            if (!provider->superIO) {
+                IOLockUnlock(provider->superIOLock);
+                return kIOReturnNoDevice;
+            }
+            uint32_t count = (uint32_t)provider->superIO->getNumberOfTemperatures();
+            uint32_t requiredSize = count * sizeof(uint64_t);
+            if (count == 0 || maxLen < requiredSize) {
+                IOLockUnlock(provider->superIOLock);
+                return kIOReturnBadArgument;
+            }
+            arguments->structureOutputSize = requiredSize;
+
+            uint64_t nowMs = getCurrentTimeNs() / 1000000;
+            const bool stale = provider->tempLastMs == 0
+                || nowMs - provider->tempLastMs > 2 * AMDRyzenCPUPowerManagement::kFAN_TELEMETRY_MIN_INTERVAL_MS;
+            provider->tempDemandMs = nowMs;
+            if (stale) provider->fanTelemetryLastMs = 0;
+            provider->refreshFanTelemetryIfStale();
+            for (uint32_t i = 0; i < count; i++) {
+                int input = (int)i;
+                uint16_t rawDeci = (uint16_t)provider->superIO->getTemperatureDeciC(input);
+                uint64_t flags = (uint64_t)provider->superIO->getTemperatureFlags(input);
+                dataOut[i] = (uint64_t)rawDeci | (flags << 16);
+            }
+            IOLockUnlock(provider->superIOLock);
+            break;
+        }
+
+        // Board temperatures: the chip's label for channel N (scalar 0).
+        case 108: {
+            if (!provider->superIOLock)
+                return kIOReturnNoDevice;
+
+            arguments->scalarOutputCount = 0;
+            if (arguments->scalarInputCount != 1)
+                return kIOReturnBadArgument;
+
+            uint32_t maxLen = arguments->structureOutputSize;
+            if (!arguments->structureOutput || maxLen == 0) {
+                arguments->structureOutputSize = 0;
+                return kIOReturnBadArgument;
+            }
+
+            char *dataOut = (char*) arguments->structureOutput;
+            char localBuf[16] = {0};
+
+            IOLockLock(provider->superIOLock);
+            if (!provider->superIO) {
+                IOLockUnlock(provider->superIOLock);
+                return kIOReturnNoDevice;
+            }
+            strlcpy(localBuf, provider->superIO->getTemperatureName((int)arguments->scalarInput[0]), sizeof(localBuf));
+            IOLockUnlock(provider->superIOLock);
+
+            strlcpy(dataOut, localBuf, maxLen);
+            arguments->structureOutputSize = (uint32_t)strlen(dataOut);
+            break;
+        }
+
+        // DIMM temperatures (read-only AMD FCH SMBus 1022:790b + JC42.4).
+        // One uint64_t per detected sensor:
+        //   bits  0..15: signed deci-C (int16_t)
+        //   bits 16..23: AMDSMBusDIMM::kFLAG_* (sampled/valid/extended/shutdown/alarms)
+        //   bits 24..31: SMBus 7-bit address (0x18..0x1F)
+        //   bits 32..39: SMBus port (0 or 1)
+        case 112: {
+            if (!provider->dimmLock)
+                return kIOReturnNoDevice;
+            if (!arguments->structureOutput)
+                return kIOReturnBadArgument;
+
+            arguments->scalarOutputCount = 0;
+            uint64_t *dataOut = (uint64_t*) arguments->structureOutput;
+            uint32_t maxLen = arguments->structureOutputSize;
+
+            IOLockLock(provider->dimmLock);
+            if (!provider->dimmSMBus || provider->dimmSMBus->getCount() <= 0) {
+                IOLockUnlock(provider->dimmLock);
+                return kIOReturnNoDevice;
+            }
+            uint32_t count = (uint32_t)provider->dimmSMBus->getCount();
+            uint32_t requiredSize = count * sizeof(uint64_t);
+            if (maxLen < requiredSize) {
+                IOLockUnlock(provider->dimmLock);
+                return kIOReturnBadArgument;
+            }
+            provider->dimmTempDemandMs = getCurrentTimeNs() / 1000000;
+            for (uint32_t i = 0; i < count; i++) {
+                uint64_t packed = (uint64_t)(uint16_t)provider->dimmSMBus->getTempDeciC((int)i);
+                packed |= (uint64_t)provider->dimmSMBus->getFlags((int)i) << 16;
+                packed |= (uint64_t)provider->dimmSMBus->getAddr((int)i) << 24;
+                packed |= (uint64_t)provider->dimmSMBus->getPort((int)i) << 32;
+                dataOut[i] = packed;
+            }
+            IOLockUnlock(provider->dimmLock);
+            arguments->structureOutputSize = requiredSize;
+            break;
+        }
+
+        // DIMM sensor label for channel N (scalar 0).
+        case 113: {
+            if (!provider->dimmLock)
+                return kIOReturnNoDevice;
+            arguments->scalarOutputCount = 0;
+            if (arguments->scalarInputCount != 1)
+                return kIOReturnBadArgument;
+            uint32_t maxLen = arguments->structureOutputSize;
+            if (!arguments->structureOutput || maxLen == 0) {
+                arguments->structureOutputSize = 0;
+                return kIOReturnBadArgument;
+            }
+            char *dataOut = (char*) arguments->structureOutput;
+            char localBuf[24] = {0};
+            IOLockLock(provider->dimmLock);
+            if (!provider->dimmSMBus) {
+                IOLockUnlock(provider->dimmLock);
+                return kIOReturnNoDevice;
+            }
+            strlcpy(localBuf, provider->dimmSMBus->getName((int)arguments->scalarInput[0]), sizeof(localBuf));
+            IOLockUnlock(provider->dimmLock);
+            strlcpy(dataOut, localBuf, maxLen);
+            arguments->structureOutputSize = (uint32_t)strlen(dataOut);
+            break;
+        }
+
+        // Read-only AMD FCH SMBus (1022:790b) + SPD/JC42/SPD5118 diagnostics.
+        // Returns 12 bytes (AMDSMBusDIMM::Diagnostics) as scalars:
+        //   [0]: found | (enabled<<8) | (useMMIO<<16) | (revId<<24) | (devId<<32) | (smba<<48)
+        //   [1]: spdMask | (spdThermalMask<<8) | (ddrType<<16) | (jc42Count<<24) | (spd5118Count<<32) | (semTimeouts<<40)
+        case 114: {
+            if (!provider->dimmLock)
+                return kIOReturnNoDevice;
+            arguments->structureOutputSize = 0;
+            if (arguments->scalarOutputCount < 2)
+                return kIOReturnBadArgument;
+            IOLockLock(provider->dimmLock);
+            if (!provider->dimmSMBus) {
+                IOLockUnlock(provider->dimmLock);
+                return kIOReturnNoDevice;
+            }
+            const auto &d = provider->dimmSMBus->getDiagnostics();
+            arguments->scalarOutput[0] = (uint64_t)d.found
+                | ((uint64_t)d.enabled << 8)
+                | ((uint64_t)d.useMMIO << 16)
+                | ((uint64_t)d.revId   << 24)
+                | ((uint64_t)d.devId   << 32)
+                | ((uint64_t)d.smba    << 48);
+            arguments->scalarOutput[1] = (uint64_t)d.spdMask
+                | ((uint64_t)d.spdThermalMask << 8)
+                | ((uint64_t)d.ddrType        << 16)
+                | ((uint64_t)d.jc42Count      << 24)
+                | ((uint64_t)d.spd5118Count   << 32)
+                | ((uint64_t)d.semTimeouts    << 40);
+            arguments->scalarOutputCount = 2;
+            IOLockUnlock(provider->dimmLock);
+            break;
+        }
+
+        // Read-only AMD FCH S5_RESET_STATUS (0xFED803C0) & SP5100 WDT state (0xFED80B00).
+        // Scalars: [0] = s5ResetStatus, [1] = wdtDecodeEn | (wdtCtrl << 8), [2] = valid.
+        case 115: {
+            arguments->structureOutputSize = 0;
+            if (arguments->scalarOutputCount < 3)
+                return kIOReturnBadArgument;
+            arguments->scalarOutput[0] = (uint64_t)provider->fchS5ResetStatus;
+            arguments->scalarOutput[1] = (uint64_t)provider->fchWdtDecodeEn
+                | ((uint64_t)provider->fchWdtCtrl << 8);
+            arguments->scalarOutput[2] = provider->fchResetStatusValid ? 1ULL : 0ULL;
+            arguments->scalarOutputCount = 3;
             break;
         }
 

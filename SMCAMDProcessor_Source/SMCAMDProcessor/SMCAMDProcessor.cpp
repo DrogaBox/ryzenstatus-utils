@@ -91,15 +91,52 @@ bool SMCAMDProcessor::setupKeysVsmc(){
             for (int i = 0; i < fanCountLocal; i++) {
                 suc &= VirtualSMCAPI::addKey(KeyFxAc((size_t)i), vsmcPlugin.data,
                     VirtualSMCAPI::valueWithFp(0, SmcKeyTypeFpe2, new FanSpeedValue(fProvider, (size_t)i))); keyCount++;
+                suc &= VirtualSMCAPI::addKey(KeyFxMn((size_t)i), vsmcPlugin.data,
+                    VirtualSMCAPI::valueWithFp(0.0, SmcKeyTypeFpe2)); keyCount++;
+                suc &= VirtualSMCAPI::addKey(KeyFxMx((size_t)i), vsmcPlugin.data,
+                    VirtualSMCAPI::valueWithFp(3000.0, SmcKeyTypeFpe2)); keyCount++;
             }
         }
         IOLog("SMCAMDProcessor::setupKeysVsmc: registering %d fan(s)\n", fanCountLocal);
 
-        // === CPU core voltage (VC0C flt) ===
+        // === CPU core & SoC voltage (VC0C/VC0S flt) ===
         // From the provider's SVI2 cache; absent on SVI3 parts (Zen 4/5).
         if (fProvider->svi.supported) {
             suc &= VirtualSMCAPI::addKey(KeyVC0C, vsmcPlugin.data,
                 VirtualSMCAPI::valueWithFlt(0, new CoreVoltageValue(fProvider, 0))); keyCount++;
+            suc &= VirtualSMCAPI::addKey(KeyVC0S, vsmcPlugin.data,
+                VirtualSMCAPI::valueWithFlt(0, new SocVoltageValue(fProvider, 0))); keyCount++;
+        }
+
+        // === Motherboard temperature keys (SP78) ===
+        // Served lock-free from the Super I/O cache (NCT6798D/NCT6799D).
+        if (fProvider->boardTempCountCached() >= 3) {
+            const int sSys = fProvider->boardTempSlotForLabel("SYSTIN", 0);
+            const int sCpu = fProvider->boardTempSlotForLabel("CPUTIN", 1);
+            const int sAux = fProvider->boardTempSlotForLabel("AUXTIN0", 2);
+            if (sSys >= 0) {
+                suc &= VirtualSMCAPI::addKey(KeyTM0P, vsmcPlugin.data,
+                    VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new BoardTempValue(fProvider, (size_t)sSys))); keyCount++;
+            }
+            if (sCpu >= 0) {
+                suc &= VirtualSMCAPI::addKey(KeyTM0S, vsmcPlugin.data,
+                    VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new BoardTempValue(fProvider, (size_t)sCpu))); keyCount++;
+            }
+            if (sAux >= 0) {
+                suc &= VirtualSMCAPI::addKey(KeyTA0P, vsmcPlugin.data,
+                    VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new BoardTempValue(fProvider, (size_t)sAux))); keyCount++;
+            }
+        }
+
+        // === JC42.4 DDR4 DIMM temperature keys (SP78) ===
+        const int dimmCount = fProvider->dimmTempCountCached();
+        if (dimmCount > 0) {
+            static constexpr SMC_KEY kDimmKeys[4] = { KeyTm0P, KeyTm1P, KeyTm2P, KeyTm3P };
+            const int regCount = dimmCount < 4 ? dimmCount : 4;
+            for (int d = 0; d < regCount; d++) {
+                suc &= VirtualSMCAPI::addKey(kDimmKeys[d], vsmcPlugin.data,
+                    VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new DIMMTempValue(fProvider, (size_t)d))); keyCount++;
+            }
         }
     } else {
         IOLog("SMCAMDProcessor::setupKeysVsmc: fProvider is null, skipping key registration\n");

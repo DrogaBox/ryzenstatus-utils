@@ -273,29 +273,119 @@ enum SensorDump {
             }
         }
 
-        // The kext fills coreFrequenciesMHz[] indexed by LOGICAL core
-        // but sources every entry from effFreq_perCore[phys]
-        // (AMDRyzenCPUPMUserClient.cpp:586), so on an SMT part each physical
-        // core's clock appears twice. Printing all 32 entries on a 16C/32T part
-        // listed 16 phantom duplicates — actively misleading for the porting use
-        // case this command exists for.
+        // Selector 100 reports coreFrequenciesMHz[] in XNU's thread-adjacent
+        // order (0,1 = core 0; 2,3 = core 1; ...), matching selectors 21/32/33
+        // and host_processor_info. Show one line per physical core using the
+        // busier/primary reading, and note the sibling clock when it differs.
         let logicalCount = Int(packet.numLogicalCores)
         let physicalCount = Int(ProcessorModel.sysctlInt64(key: "hw.physicalcpu"))
         let smtActive = physicalCount > 0 && logicalCount == physicalCount * 2
         let coreCount = smtActive ? physicalCount : logicalCount
         if smtActive {
-            print("SMT                  on (\(logicalCount) threads / \(physicalCount) cores — sibling threads mirror the core clock)")
+            print("SMT                  on (\(logicalCount) threads / \(physicalCount) cores — thread-adjacent order)")
         }
         if coreCount > 0 {
             var printed = 0
-            for i in 0..<min(coreCount, packet.coreFrequenciesMHz.count) {
-                let mhz = packet.coreFrequenciesMHz[i]
-                guard mhz > 0 else { continue }
-                print(String(format: "core%-2d       clock   %8.0f MHz", i, mhz))
+            for core in 0..<coreCount {
+                let t0Idx = smtActive ? core * 2 : core
+                let t1Idx = smtActive ? core * 2 + 1 : -1
+                guard t0Idx < packet.coreFrequenciesMHz.count else { break }
+                let mhz0 = packet.coreFrequenciesMHz[t0Idx]
+                let mhz1 = (t1Idx >= 0 && t1Idx < packet.coreFrequenciesMHz.count) ? packet.coreFrequenciesMHz[t1Idx] : 0
+                let best = max(mhz0, mhz1)
+                guard best > 0 else { continue }
+                if mhz0 > 0 && mhz1 > 0 && abs(mhz0 - mhz1) >= 25 {
+                    print(String(format: "core%-2d       clock   %8.0f MHz  (T0 %.0f / T1 %.0f)", core, best, mhz0, mhz1))
+                } else {
+                    print(String(format: "core%-2d       clock   %8.0f MHz", core, best))
+                }
                 printed += 1
             }
             if printed == 0 {
                 print("core clocks          none reported")
+            }
+        }
+
+        let caps = ProcessorModel.shared.kernelGetScalars(count: 7, selector: 62)
+        if !caps.isEmpty {
+            let bits = caps[0]
+            let fast = (bits & (1 << 14)) != 0
+            let req2 = (bits & (1 << 15)) != 0
+            if fast || req2 || caps.count >= 7 {
+                let floorVal = caps.count >= 6 ? caps[5] : 0
+                let floorCnt = caps.count >= 7 ? caps[6] : 0
+                print(String(format: "CPPC extra           fast=%@ req2=%@ floor=%llu cnt=%llu",
+                             (fast ? "yes" : "no") as NSString,
+                             (req2 ? "yes" : "no") as NSString,
+                             floorVal, floorCnt))
+            }
+        }
+
+        if let moboTemps = ProcessorModel.shared.getSuperIOTemperatures() {
+            let validTemps = moboTemps.filter { $0.celsius != nil }
+            if !validTemps.isEmpty {
+                print("board temps          \(validTemps.count) sensor(s)")
+                for ch in validTemps {
+                    if let c = ch.celsius {
+                        let note = ch.isDuplicate ? "  [dup]" : (c <= 3.0 ? "  [unwired?]" : "")
+                        print(String(format: "  %-10@ temp    %8.1f °C%@", ch.name as NSString, c, note as NSString))
+                    }
+                }
+            }
+        }
+
+        let rst = ProcessorModel.shared.kernelGetScalars(count: 3, selector: AMDKextSelector.fchResetStatus.id)
+        if rst.count >= 3 && rst[2] != 0 {
+            let val = UInt32(truncatingIfNeeded: rst[0])
+            let wdtEn = (rst[1] & 0xFF) != 0
+            let wdtCtrl = UInt8(truncatingIfNeeded: (rst[1] >> 8) & 0xFF)
+            let names: [(Int, String)] = [
+                (0, "THERMTRIP"), (1, "PWRBTN_4S"), (2, "SHUTDOWN_PIN"), (4, "ASF_PWROFF"),
+                (9, "CPU_THERM_LIMIT"), (16, "SYS_RST"), (17, "PCI_RST"),
+                (18, "CF9_0x4"), (19, "CF9_0x6"), (20, "CF9_0xE"),
+                (21, "ACPI_TRANS"), (22, "KB_RST"), (23, "CPU_SHUTDOWN"),
+                (24, "FAIL_BOOT_TMR"), (25, "HW_WDT"), (26, "ASF_RST"),
+                (27, "SYNC_FLOOD"), (29, "FCH_MP1_FAIL"), (30, "PARITY"), (31, "SW_SYNC_FLOOD"),
+            ]
+            let hits = names.compactMap { (bit, label) in (val & (1 << bit)) != 0 ? label : nil }
+            let reason = hits.isEmpty ? "none" : hits.joined(separator: ",")
+            print(String(format: "FCH reset reason     0x%08x [%@]  WDT=%@",
+                         val, reason as NSString,
+                         (wdtEn ? String(format: "en(ctrl=0x%02x)", wdtCtrl) : "off") as NSString))
+        }
+
+        let smb = ProcessorModel.shared.kernelGetScalars(count: 2, selector: AMDKextSelector.dimmSMBusInfo.id)
+        if smb.count >= 2 && (smb[0] & 0xFF) != 0 {
+            let s0 = smb[0], s1 = smb[1]
+            let enabled = ((s0 >> 8) & 0xFF) != 0
+            let mmio = ((s0 >> 16) & 0xFF) != 0
+            let rev = (s0 >> 24) & 0xFF
+            let dev = (s0 >> 32) & 0xFFFF
+            let smba = (s0 >> 48) & 0xFFFF
+            let spdMask = s1 & 0xFF
+            let tsMask = (s1 >> 8) & 0xFF
+            let ddrType = (s1 >> 16) & 0xFF
+            let jc42 = (s1 >> 24) & 0xFF
+            let spd5118 = (s1 >> 32) & 0xFF
+            let semTO = (s1 >> 40) & 0xFF
+            let ddrLabel = ddrType == 0x12 ? "DDR5" : (ddrType == 0x0C ? "DDR4" : "none")
+            print(String(format: "SMBus                1022:%04llx rev 0x%02llx @ 0x%04llx (%@, en=%@) %@ spd=0x%02llx ts=0x%02llx jc42=%llu spd5118=%llu semTO=%llu",
+                         dev, rev, smba, (mmio ? "MMIO" : "PIO") as NSString,
+                         (enabled ? "yes" : "no") as NSString, ddrLabel as NSString,
+                         spdMask, tsMask, jc42, spd5118, semTO))
+        }
+
+        if let dimmTemps = ProcessorModel.shared.getDIMMTemperatures() {
+            let validDimms = dimmTemps.filter { $0.celsius != nil }
+            if !validDimms.isEmpty {
+                print("dimm temps           \(validDimms.count) sensor(s)")
+                for ch in validDimms {
+                    if let c = ch.celsius {
+                        print(String(format: "  %-20@ %6.1f °C  (port %d)%@",
+                                     ch.name as NSString, c, Int(ch.port),
+                                     (ch.alarmCrit ? "  [CRIT]" : "") as NSString))
+                    }
+                }
             }
         }
 

@@ -29,6 +29,7 @@
 #include "SuperIO/ISSuperIONCT668X.hpp"
 #include "SuperIO/ISSuperIONCT67XXFamily.hpp"
 #include "SuperIO/ISSuperIOIT86XXEFamily.hpp"
+#include "SMBus/AMDSMBusDIMM.hpp"
 #include "AMDGPU.hpp"
 
 #include "Headers/pmRyzenSymbolTable.h"
@@ -214,6 +215,9 @@ public:
     // [31:24] EPP (0 = performance, 0xFF = power saving).
     static constexpr uint32_t kMSR_AMD_CPPC_ENABLE = 0xC00102B1;
     static constexpr uint32_t kMSR_AMD_CPPC_REQ = 0xC00102B3;
+    // Linux amd-pstate.c / msr-index.h: Floor Perf (bits 7:0), present when
+    // CPUID 0x80000007 EDX[16] (X86_FEATURE_CPPC_PERF_PRIO) is set.
+    static constexpr uint32_t kMSR_AMD_CPPC_REQ2 = 0xC00102B5;
 
 
 
@@ -245,6 +249,68 @@ public:
     static constexpr uint64_t kVOLTAGE_DEMAND_WINDOW_MS = 5000;
     uint64_t voltageDemandMs {0};
     uint64_t voltageLastMs {0};
+    // Motherboard temperatures (selectors 107/108) ride the same 1 Hz pass
+    // while someone reads them.
+    uint64_t tempDemandMs {0};
+    uint64_t tempLastMs {0};
+    volatile uint64_t smcBoardTempDemandMs {0};
+    // Lock-free cache for SMCAMDProcessor board-temp keys (refreshed by
+    // refreshFanTelemetryIfStale under superIOLock).
+    int16_t  boardTempDeciCCache[ISSuperIOSMCFamily::kMAX_TEMPS] {};
+    uint8_t  boardTempFlagsCache[ISSuperIOSMCFamily::kMAX_TEMPS] {};
+    char     boardTempNameCache[ISSuperIOSMCFamily::kMAX_TEMPS][16] {};
+    volatile int boardTempCountCache {0};
+    int boardTempCountCached() const { return boardTempCountCache; }
+    int boardTempSlotForLabel(const char *label, int fallback) const {
+        if (label) {
+            const int n = boardTempCountCache;
+            for (int i = 0; i < n && i < ISSuperIOSMCFamily::kMAX_TEMPS; i++) {
+                if ((boardTempFlagsCache[i] & ISSuperIOSMCFamily::kTEMP_DUPLICATE) != 0) continue;
+                bool eq = true;
+                for (size_t k = 0; k < sizeof(boardTempNameCache[i]); k++) {
+                    if (boardTempNameCache[i][k] != label[k]) { eq = false; break; }
+                    if (label[k] == '\0') break;
+                }
+                if (eq) return i;
+            }
+        }
+        return (fallback >= 0 && fallback < boardTempCountCache) ? fallback : -1;
+    }
+    bool boardTempCelsius(int index, float &outCelsius) const {
+        if (index < 0 || index >= boardTempCountCache || index >= ISSuperIOSMCFamily::kMAX_TEMPS) return false;
+        const uint8_t f = boardTempFlagsCache[index];
+        if ((f & ISSuperIOSMCFamily::kTEMP_SAMPLED) == 0 || (f & ISSuperIOSMCFamily::kTEMP_VALID) == 0) return false;
+        outCelsius = (float)boardTempDeciCCache[index] / 10.0f;
+        return true;
+    }
+
+    // Read-only AMD FCH SMBus (1022:790b) + JC42.4 DDR4 DIMM temperature telemetry.
+    AMDSMBusDIMM *dimmSMBus {nullptr};
+    IOLock *dimmLock {nullptr};
+    volatile uint64_t dimmTempDemandMs {0};
+    volatile uint64_t smcDimmTempDemandMs {0};
+    uint64_t dimmTempLastMs {0};
+    static constexpr uint64_t kDIMM_TELEMETRY_MIN_INTERVAL_MS = 1000;
+    int16_t  dimmTempDeciCCache[AMDSMBusDIMM::kMAX_DIMMS] {};
+    uint8_t  dimmTempFlagsCache[AMDSMBusDIMM::kMAX_DIMMS] {};
+    volatile int dimmTempCountCache {0};
+    int dimmTempCountCached() const { return dimmTempCountCache; }
+    bool dimmTempCelsius(int index, float &outCelsius) const {
+        if (index < 0 || index >= dimmTempCountCache || index >= AMDSMBusDIMM::kMAX_DIMMS) return false;
+        const uint8_t f = dimmTempFlagsCache[index];
+        if ((f & AMDSMBusDIMM::kFLAG_SAMPLED) == 0 || (f & AMDSMBusDIMM::kFLAG_VALID) == 0) return false;
+        outCelsius = (float)dimmTempDeciCCache[index] / 10.0f;
+        return true;
+    }
+    void refreshDIMMTelemetryIfStale();
+
+    // Read-only AMD FCH S5 reset reason (0xFED803C0) & SP5100 WDT state (0xFED80B00),
+    // cleanroom ref: Linux arch/x86/kernel/cpu/amd.c:1336-1399 & sp5100_tco.h:85-90.
+    bool     fchResetStatusValid {false};
+    uint32_t fchS5ResetStatus {0};
+    uint8_t  fchWdtDecodeEn {0};
+    uint8_t  fchWdtCtrl {0};
+    void probeFchResetStatus();
 
     // Cached fan readings for the SMC plugin, never touching the hardware.
     // fanCount() takes superIOLock briefly (the chip object can be replaced
@@ -264,6 +330,8 @@ public:
     // only store fresh baselines: the first window after the sampler was
     // idle would span the pause, so it is dropped instead of published.
     void calculateEffectiveFrequency(uint32_t physical, bool seedOnly);
+    // Linux aperfmperf.c style: sample APERF/MPERF on every logical thread.
+    void calculateEffectiveFrequencyPerCpu(uint32_t cpu_num, bool seedOnly);
     void updateInstructionDelta(uint32_t cpu, bool seedOnly);
     // IRPerfCount (MSR C000_00E9) is 48 bits wide.
     static constexpr uint64_t kIRPERF_MASK = (1ULL << 48) - 1;
@@ -324,6 +392,13 @@ public:
     bool cppcMsrSupported {false};
     /// EPP reaches the CPU through MSRs or through ACPI CPPC (PCC).
     bool cppcEppSupported() const { return cppcMsrSupported || acpiCppc.supported; }
+    /// CPUID 8000_0007h EDX[15] (fast CPPC) & EDX[16] (CPPC REQ2 floor perf),
+    /// verified against Linux arch/x86/kernel/cpu/scattered.c:55-56.
+    bool cppcFastSupported {false};
+    bool cppcReq2Supported {false};
+    uint8_t cppcFloorPerf {0};
+    /// MSR_AMD_CPPC_CAP1 bits 39:32 (Linux amd-pstate.c:492).
+    uint8_t cppcFloorPerfCnt {0};
 
     // ACPI CPPC (Linux amd-pstate "shared memory" mode): each processor's
     // _CPC names registers in a PCC subspace of the PCCT or in system
@@ -596,6 +671,13 @@ public:
     // which keeps the previous reading.
     uint64_t freqDeltaAPERF_perCore[CPUInfo::MaxCpus] {};
     uint64_t freqDeltaMPERF_perCore[CPUInfo::MaxCpus] {};
+    // Per-logical-CPU APERF/MPERF tracking so an idle primary thread never
+    // masks an active SMT sibling's effective clock (Linux aperfmperf.c).
+    float    effFreq_perCpu[CPUInfo::MaxCpus] {};
+    uint64_t lastMPERF_perCpu[CPUInfo::MaxCpus] {};
+    uint64_t lastAPERF_perCpu[CPUInfo::MaxCpus] {};
+    uint64_t freqDeltaAPERF_perCpu[CPUInfo::MaxCpus] {};
+    uint64_t freqDeltaMPERF_perCpu[CPUInfo::MaxCpus] {};
     void finishCoreSamples();
 
     uint64_t instructionDelta_perCore[CPUInfo::MaxCpus] {};

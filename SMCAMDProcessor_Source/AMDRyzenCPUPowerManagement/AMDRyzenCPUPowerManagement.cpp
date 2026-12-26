@@ -87,6 +87,8 @@ bool AMDRyzenCPUPowerManagement::init(OSDictionary *dictionary){
 
     pciConfigLock = IOSimpleLockAlloc();
     superIOLock = IOLockAlloc();
+    dimmLock = IOLockAlloc();
+    dimmLock = IOLockAlloc();
     smuCmdLock = IOLockAlloc();
     rendezvousLock = IOLockAlloc();
     controlLock = IOLockAlloc();
@@ -107,6 +109,8 @@ void AMDRyzenCPUPowerManagement::free(){
     // Mapped or probed early in start(); stop() has already cleared both on
     // the normal path.
     releaseAcpiCppc();
+    if (dimmSMBus) { delete dimmSMBus; dimmSMBus = nullptr; }
+    if (dimmLock)  { IOLockFree(dimmLock); dimmLock = nullptr; }
     if (superIO) { delete superIO; superIO = nullptr; }
     if (pciConfigLock)   { IOSimpleLockFree(pciConfigLock);   pciConfigLock = nullptr; }
     if (superIOLock)     { IOLockFree(superIOLock);           superIOLock = nullptr; }
@@ -331,13 +335,14 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
 
             provider->updateInstructionDelta(cpu_num, seed);
             provider->updateC0Residency(cpu_num, seed);
+            // Sample APERF/MPERF on every logical thread (Linux aperfmperf.c)
+            // so a busy SMT sibling updates its core's clock even when the
+            // primary thread is halted.
+            provider->calculateEffectiveFrequencyPerCpu(cpu_num, seed);
 
-            // Ignore hyper-threaded cores
+            // CORE_ENERGY_STAT (0xC001029A) is physical-core scope (Linux rapl.c).
             if(!pmRyzen_cpu_primary_in_core(cpu_num)) return;
             uint32_t physical = pmRyzen_cpu_phys_num(cpu_num);
-
-
-            provider->calculateEffectiveFrequency(physical, seed);
             provider->updateCoreEnergy(physical, seed);
 
         }, provider);
@@ -454,6 +459,7 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
             provider->refreshFanTelemetryIfStale();
             IOLockUnlock(provider->superIOLock);
         }
+        provider->refreshDIMMTelemetryIfStale();
 
         provider->evaluateFanCurves();
 
@@ -499,6 +505,7 @@ void AMDRyzenCPUPowerManagement::resumeWorkLoop() {
     // perceptible lag right after S3 resume. Instead, set the pending flag and
     // let the first timer tick on the workLoop thread do the reinit safely.
     pendingReinit = true;
+    dimmTempLastMs = 0;
     workLoop->enableAllEventSources();
     serviceInitialized = true;
     pwrLastTSC = rdtsc64();
@@ -712,8 +719,47 @@ bool AMDRyzenCPUPowerManagement::start(IOService *provider){
     if (initSuperIO(nullptr, true)) {
         IOLog("AMDRyzenCPUPowerManagement::start Super I/O chip 0x%04X, %d fan header(s)\n",
               savedSMCChipIntel, fanCount());
+        // Seed lock-free board temperature cache once at boot so SMC keys exist immediately.
+        IOLockLock(superIOLock);
+        if (superIO && superIO->getNumberOfTemperatures() > 0) {
+            superIO->beginAccess();
+            superIO->updateTemperatures();
+            superIO->endAccess();
+            const int tCount = superIO->getNumberOfTemperatures();
+            const int clamped = (tCount <= ISSuperIOSMCFamily::kMAX_TEMPS) ? tCount : ISSuperIOSMCFamily::kMAX_TEMPS;
+            for (int i = 0; i < clamped; i++) {
+                boardTempDeciCCache[i] = superIO->getTemperatureDeciC(i);
+                boardTempFlagsCache[i] = superIO->getTemperatureFlags(i);
+                strlcpy(boardTempNameCache[i], superIO->getTemperatureName(i), sizeof(boardTempNameCache[i]));
+            }
+            __sync_synchronize();
+            boardTempCountCache = clamped;
+        }
+        IOLockUnlock(superIOLock);
     } else {
         IOLog("AMDRyzenCPUPowerManagement::start no supported Super I/O chip found\n");
+    }
+
+    probeFchResetStatus();
+
+    // Read-only AMD FCH SMBus (1022:790b) + JC42.4 DIMM temperature probe.
+    if (dimmLock) {
+        IOLockLock(dimmLock);
+        dimmSMBus = new AMDSMBusDIMM();
+        if (dimmSMBus && dimmSMBus->probe()) {
+            const int dCount = dimmSMBus->getCount();
+            const int clamped = (dCount <= AMDSMBusDIMM::kMAX_DIMMS) ? dCount : AMDSMBusDIMM::kMAX_DIMMS;
+            for (int i = 0; i < clamped; i++) {
+                dimmTempDeciCCache[i] = dimmSMBus->getTempDeciC(i);
+                dimmTempFlagsCache[i] = dimmSMBus->getFlags(i);
+            }
+            __sync_synchronize();
+            dimmTempCountCache = clamped;
+        } else if (dimmSMBus && !dimmSMBus->hasController()) {
+            delete dimmSMBus;
+            dimmSMBus = nullptr;
+        }
+        IOLockUnlock(dimmLock);
     }
 
     void *safe_wrmsr = pmRyzen_symtable._wrmsr_carefully;
@@ -867,6 +913,19 @@ void AMDRyzenCPUPowerManagement::stop(IOService *provider){
     pmRyzen_stop();
     releaseAcpiCppc();
 
+    if (dimmLock) {
+        IOLockLock(dimmLock);
+        if (dimmSMBus) {
+            delete dimmSMBus;
+            dimmSMBus = nullptr;
+        }
+        dimmTempCountCache = 0;
+        IOLockUnlock(dimmLock);
+    } else if (dimmSMBus) {
+        delete dimmSMBus;
+        dimmSMBus = nullptr;
+    }
+
     // 5. release() of fIOPCIDevice and null
     if (fIOPCIDevice) { fIOPCIDevice->release(); fIOPCIDevice = nullptr; }
 
@@ -906,6 +965,7 @@ void AMDRyzenCPUPowerManagement::stop(IOService *provider){
     }
     if (superIOLock) {
         IOLockFree(superIOLock);
+        if (dimmLock) { IOLockFree(dimmLock); dimmLock = nullptr; }
         superIOLock = nullptr;
     }
     if (rendezvousLock) {
@@ -1163,6 +1223,28 @@ void AMDRyzenCPUPowerManagement::calculateEffectiveFrequency(uint32_t physical, 
     freqDeltaMPERF_perCore[physical] = MPERF - lastMPERF;
 }
 
+void AMDRyzenCPUPowerManagement::calculateEffectiveFrequencyPerCpu(uint32_t cpu_num, bool seedOnly){
+    if (cpu_num >= CPUInfo::MaxCpus) return;
+
+    uint64_t APERF = 0;
+    uint64_t MPERF = 0;
+    if (!read_msr(kMSR_APERF, &APERF) || !read_msr(kMSR_MPERF, &MPERF)) {
+        return;
+    }
+
+    uint64_t lastAPERF = lastAPERF_perCpu[cpu_num];
+    uint64_t lastMPERF = lastMPERF_perCpu[cpu_num];
+    lastAPERF_perCpu[cpu_num] = APERF;
+    lastMPERF_perCpu[cpu_num] = MPERF;
+    freqDeltaAPERF_perCpu[cpu_num] = 0;
+    freqDeltaMPERF_perCpu[cpu_num] = 0;
+    if (seedOnly || APERF <= lastAPERF || MPERF <= lastMPERF) {
+        return;
+    }
+    freqDeltaAPERF_perCpu[cpu_num] = APERF - lastAPERF;
+    freqDeltaMPERF_perCpu[cpu_num] = MPERF - lastMPERF;
+}
+
 // Runs inside the main rendezvous on each core's primary thread, so it
 // only reads one MSR and the TSC and writes this core's slots. The counter
 // is 32 bits wide: with the usual 15.3 uJ unit it wraps after about 65 kJ,
@@ -1199,12 +1281,38 @@ void AMDRyzenCPUPowerManagement::updateCoreEnergy(uint32_t physical, bool seedOn
 void AMDRyzenCPUPowerManagement::finishCoreSamples(){
     // P0 clock not ready yet (dumpPstate failed / still zero): no MHz.
     float freqP0 = PStateDefClock_perCore[0];
+    uint64_t bestDMperf[CPUInfo::MaxCpus] {};
+    float bestFreq[CPUInfo::MaxCpus] {};
+
+    // Per-logical-CPU effective frequency, then pick the busier SMT sibling
+    // (highest MPERF delta) as the physical core's representative clock.
+    if (freqP0 > 0.0f) {
+        const uint32_t logicalLimit = (totalNumberOfLogicalCores < CPUInfo::MaxCpus)
+            ? totalNumberOfLogicalCores : CPUInfo::MaxCpus;
+        for (uint32_t cpu = 0; cpu < logicalLimit; cpu++) {
+            uint64_t dMperf = freqDeltaMPERF_perCpu[cpu];
+            if (dMperf == 0) continue;
+            float mhz = ((float)freqDeltaAPERF_perCpu[cpu] / (float)dMperf) * freqP0;
+            effFreq_perCpu[cpu] = mhz;
+
+            uint32_t phys = pmRyzen_cpu_phys_num(cpu);
+            if (phys < CPUInfo::MaxCpus && dMperf > bestDMperf[phys]) {
+                bestDMperf[phys] = dMperf;
+                bestFreq[phys] = mhz;
+            }
+        }
+    }
+
     float total = 0.0f;
     for (uint32_t physical = 0; physical < CPUInfo::MaxCpus; physical++) {
-        uint64_t dMperf = freqDeltaMPERF_perCore[physical];
-        if (freqP0 > 0.0f && dMperf != 0) {
-            effFreq_perCore[physical] =
-                ((float)freqDeltaAPERF_perCore[physical] / (float)dMperf) * freqP0;
+        if (bestDMperf[physical] != 0) {
+            effFreq_perCore[physical] = bestFreq[physical];
+        } else {
+            uint64_t dMperf = freqDeltaMPERF_perCore[physical];
+            if (freqP0 > 0.0f && dMperf != 0) {
+                effFreq_perCore[physical] =
+                    ((float)freqDeltaAPERF_perCore[physical] / (float)dMperf) * freqP0;
+            }
         }
 
         uint64_t dTsc = coreEnergyTSCDelta_perCore[physical];
@@ -1268,6 +1376,21 @@ void AMDRyzenCPUPowerManagement::reapplyPerCoreConfig() {
             } else {
                 OSIncrementAtomic(&out->cppcFailures);
             }
+            // Linux scattered.c:56 — CPUID 0x80000007 EDX[16] advertises
+            // MSR_AMD_CPPC_REQ2 (0xC00102B5) Floor Perf support.
+            if (pmRyzen_cpu_is_master(cpu_num)) {
+                provider->cppcFloorPerfCnt = (uint8_t)((cppcCap >> 32) & 0xFF);
+                uint32_t e7a = 0, e7b = 0, e7c = 0, e7d = 0;
+                CPUInfo::getCpuid(0x80000007, 0, &e7a, &e7b, &e7c, &e7d);
+                provider->cppcFastSupported = (e7d & (1u << 15)) != 0;
+                if (e7d & (1u << 16)) {
+                    uint64_t req2 = 0;
+                    if (provider->read_msr(kMSR_AMD_CPPC_REQ2, &req2)) {
+                        provider->cppcReq2Supported = true;
+                        provider->cppcFloorPerf = (uint8_t)(req2 & 0xFF);
+                    }
+                }
+            }
         }
 
         // Restart the per-CPU counter windows: the deltas on the next tick
@@ -1278,6 +1401,10 @@ void AMDRyzenCPUPowerManagement::reapplyPerCoreConfig() {
             return;
         }
         provider->lastMPERFResidency_perCpu[cpu_num] = mperf;
+        provider->lastAPERF_perCpu[cpu_num] = aperf;
+        provider->lastMPERF_perCpu[cpu_num] = mperf;
+        provider->freqDeltaAPERF_perCpu[cpu_num] = 0;
+        provider->freqDeltaMPERF_perCpu[cpu_num] = 0;
         provider->lastTSCResidency_perCpu[cpu_num] = rdtsc64();
         provider->idlePercent_perCpu[cpu_num] = 0;
         if (provider->read_msr(kMSR_PERF_IRPC, &irpc)) {
@@ -3319,7 +3446,7 @@ void AMDRyzenCPUPowerManagement::updatePackageEnergy(){
     uint32_t energyDelta = energyValue - (uint32_t)lastUpdateEnergyValue;
 
     // Guard against anomalous wrap-around producing absurd delta values
-    if (energyDelta > 0x80000000u) { lastUpdateEnergyValue = energyValue; return; }
+    if (energyDelta > 0x80000000u) { lastUpdateEnergyValue = energyValue; pwrLastTSC = ctsc; return; }
 
     double seconds = (ctsc - pwrLastTSC) / (double)(xnuTSCFreq);
     if (seconds <= 0.0) { pwrLastTSC = ctsc; return; }
@@ -3659,6 +3786,7 @@ void AMDRyzenCPUPowerManagement::resumeSuperIO() {
     if (superIO) {
         superIO->resume();
         fanTelemetryLastMs = 0;
+        tempLastMs = 0;
         firmwareTempLastMs = 0;
         // The firmware rewrites the CPU-temperature input (ITE 0x29) on wake
         // with whatever it measured at resume - 36 C was observed on an
@@ -3676,6 +3804,83 @@ void AMDRyzenCPUPowerManagement::resumeSuperIO() {
     IOLockUnlock(superIOLock);
 }
 
+void AMDRyzenCPUPowerManagement::probeFchResetStatus() {
+    fchResetStatusValid = false;
+    fchS5ResetStatus = 0;
+    fchWdtDecodeEn = 0;
+    fchWdtCtrl = 0;
+    if (cpuFamily < 0x17) return;
+
+    // 1. Read FCH_PM_S5_RESET_STATUS (0xFED80300 + 0xC0). Strictly read-only
+    //    (we do not write-1-to-clear so dual-boot Linux/Windows logs stay intact).
+    IOMemoryDescriptor *md = IOMemoryDescriptor::withPhysicalAddress(
+        (IOPhysicalAddress)0xFED803C0u, 4, kIODirectionIn);
+    if (md) {
+        IOMemoryMap *map = md->createMappingInTask(kernel_task, 0, kIOMapAnywhere | kIOMapInhibitCache);
+        md->release();
+        if (map) {
+            volatile uint32_t *reg = reinterpret_cast<volatile uint32_t *>(map->getVirtualAddress());
+            uint32_t val = *reg;
+            map->release();
+            if (val != 0xFFFFFFFFu) {
+                fchS5ResetStatus = val;
+                fchResetStatusValid = true;
+                IOLog("AMDRyzenCPUPowerManagement: FCH S5_RESET_STATUS=0x%08X\n", val);
+            }
+        }
+    }
+
+    // 2. Check EFCH_PM_DECODEEN_WDT_TMREN (0xFED80300 bit 7); only read WDT control if decoded.
+    IOMemoryDescriptor *pmd = IOMemoryDescriptor::withPhysicalAddress(
+        (IOPhysicalAddress)0xFED80300u, 4, kIODirectionIn);
+    if (pmd) {
+        IOMemoryMap *pmap = pmd->createMappingInTask(kernel_task, 0, kIOMapAnywhere | kIOMapInhibitCache);
+        pmd->release();
+        if (pmap) {
+            uint8_t dec = *reinterpret_cast<volatile uint8_t *>(pmap->getVirtualAddress());
+            pmap->release();
+            fchWdtDecodeEn = (dec & 0x80u) ? 1 : 0;
+        }
+    }
+    if (fchWdtDecodeEn) {
+        IOMemoryDescriptor *wmd = IOMemoryDescriptor::withPhysicalAddress(
+            (IOPhysicalAddress)0xFED80B00u, 4, kIODirectionIn);
+        if (wmd) {
+            IOMemoryMap *wmap = wmd->createMappingInTask(kernel_task, 0, kIOMapAnywhere | kIOMapInhibitCache);
+            wmd->release();
+            if (wmap) {
+                fchWdtCtrl = *reinterpret_cast<volatile uint8_t *>(wmap->getVirtualAddress());
+                wmap->release();
+                IOLog("AMDRyzenCPUPowerManagement: SP5100 WDT ctrl=0x%02X\n", fchWdtCtrl);
+            }
+        }
+    }
+}
+
+void AMDRyzenCPUPowerManagement::refreshDIMMTelemetryIfStale() {
+    if (!dimmLock || !dimmSMBus) return;
+    uint64_t now = getCurrentTimeNs() / 1000000;
+    const bool wanted = (dimmTempDemandMs != 0 && now - dimmTempDemandMs < kVOLTAGE_DEMAND_WINDOW_MS)
+                     || (smcDimmTempDemandMs != 0 && now - smcDimmTempDemandMs < kVOLTAGE_DEMAND_WINDOW_MS);
+    if (!wanted) return;
+    if (dimmTempLastMs != 0 && now - dimmTempLastMs < kDIMM_TELEMETRY_MIN_INTERVAL_MS) return;
+    dimmTempLastMs = now;
+    IOLockLock(dimmLock);
+    if (dimmSMBus) {
+        dimmSMBus->updateTemperatures();
+        const int dCount = dimmSMBus->getCount();
+        const int clamped = (dCount > 0 && dCount <= AMDSMBusDIMM::kMAX_DIMMS)
+            ? dCount : (dCount > AMDSMBusDIMM::kMAX_DIMMS ? AMDSMBusDIMM::kMAX_DIMMS : 0);
+        for (int i = 0; i < clamped; i++) {
+            dimmTempDeciCCache[i] = dimmSMBus->getTempDeciC(i);
+            dimmTempFlagsCache[i] = dimmSMBus->getFlags(i);
+        }
+        __sync_synchronize();
+        dimmTempCountCache = clamped;
+    }
+    IOLockUnlock(dimmLock);
+}
+
 void AMDRyzenCPUPowerManagement::refreshFanTelemetryIfStale() {
     if (!superIO) return;
     uint64_t now = getCurrentTimeNs() / 1000000;
@@ -3684,12 +3889,27 @@ void AMDRyzenCPUPowerManagement::refreshFanTelemetryIfStale() {
     // RPMs first: under firmware control the duty register reads 0 and
     // updateFanControl() estimates the duty from the tachometer just read.
     const bool voltagesWanted = voltageDemandMs != 0 && now - voltageDemandMs < kVOLTAGE_DEMAND_WINDOW_MS;
+    const bool tempsWanted = (tempDemandMs != 0 && now - tempDemandMs < kVOLTAGE_DEMAND_WINDOW_MS)
+                          || (smcBoardTempDemandMs != 0 && now - smcBoardTempDemandMs < kVOLTAGE_DEMAND_WINDOW_MS);
     superIO->beginAccess();
     superIO->updateFanRPMS();
     superIO->updateFanControl();
     if (voltagesWanted) {
         superIO->updateVoltages();
         voltageLastMs = now;
+    }
+    if (tempsWanted) {
+        superIO->updateTemperatures();
+        tempLastMs = now;
+        const int tCount = superIO->getNumberOfTemperatures();
+        const int clamped = (tCount > 0 && tCount <= ISSuperIOSMCFamily::kMAX_TEMPS)
+            ? tCount : (tCount > ISSuperIOSMCFamily::kMAX_TEMPS ? ISSuperIOSMCFamily::kMAX_TEMPS : 0);
+        for (int i = 0; i < clamped; i++) {
+            boardTempDeciCCache[i] = superIO->getTemperatureDeciC(i);
+            boardTempFlagsCache[i] = superIO->getTemperatureFlags(i);
+        }
+        __sync_synchronize();
+        boardTempCountCache = clamped;
     }
     superIO->endAccess();
 

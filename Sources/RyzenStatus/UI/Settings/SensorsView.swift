@@ -325,6 +325,9 @@ struct SensorsView: View {
                 SensorsBoardVoltagesGroup(language: l10n.language,
                                           isExpanded: $boardVoltagesExpanded)
 
+                SensorsBoardTempsGroup(unit: TemperatureUnit(rawValue: temperatureUnitRaw) ?? .celsius)
+                SensorsDIMMTempsGroup(unit: TemperatureUnit(rawValue: temperatureUnitRaw) ?? .celsius)
+
                 // 7. System & Airflow Section
                 if !airSensors.isEmpty || !batterySensors.isEmpty {
                     Section {
@@ -819,6 +822,116 @@ private struct SensorsGPUSection: View {
 /// instead of against every width the row proposes.
 /// Settings > Sensors: the motherboard's voltages group. It observes the
 /// voltage service itself, so a new reading redraws only this group.
+/// Settings > Sensors: Super I/O motherboard + AMD SB-TSI temperatures (kext selectors 107/108).
+/// Gracefully hidden when running against an older kext without selector 107.
+private struct SensorsBoardTempsGroup: View {
+    let unit: TemperatureUnit
+    @State private var channels: [ProcessorModel.SuperIOTempChannel] = []
+    @State private var knownNames: [String] = []
+    @State private var isExpanded = true
+
+    var body: some View {
+        let valid = channels.filter { $0.celsius != nil && !$0.isDuplicate }
+        Group {
+            if !valid.isEmpty {
+                Section {
+                    DisclosureGroup(isExpanded: $isExpanded) {
+                        ForEach(valid) { ch in
+                            if let c = ch.celsius {
+                                SensorRow(name: ch.name,
+                                          value: MetricFormat.temperature(c, unit: unit),
+                                          icon: "thermometer.medium")
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Label("Motherboard Temperatures", systemImage: "thermometer.medium")
+                                .font(.headline)
+                            Spacer()
+                            Text("\(valid.count)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                let result = await Task.detached(priority: .utility) { [knownNames] in
+                    ProcessorModel.shared.getSuperIOTemperatures(knownNames: knownNames)
+                }.value
+                if let result {
+                    if knownNames.count != result.count {
+                        knownNames = result.map(\.name)
+                    }
+                    channels = result
+                } else {
+                    if !channels.isEmpty { channels = [] }
+                    break
+                }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+            }
+        }
+    }
+}
+
+/// Read-only JC42.4 DDR4 DIMM temperature group (selectors 112/113).
+/// Gracefully hidden when running against an older kext or boards without JC42 sensors.
+private struct SensorsDIMMTempsGroup: View {
+    let unit: TemperatureUnit
+    @State private var channels: [ProcessorModel.DIMMTempChannel] = []
+    @State private var knownNames: [String] = []
+    @State private var isExpanded = true
+
+    var body: some View {
+        let valid = channels.filter { $0.celsius != nil }
+        Group {
+            if !valid.isEmpty {
+                Section {
+                    DisclosureGroup(isExpanded: $isExpanded) {
+                        ForEach(valid) { ch in
+                            if let c = ch.celsius {
+                                SensorRow(name: ch.name,
+                                          value: MetricFormat.temperature(c, unit: unit),
+                                          icon: "memorychip")
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: "memorychip")
+                                .foregroundColor(.purple)
+                            Text("DIMM Temperatures")
+                                .font(.headline)
+                            Spacer()
+                            Text("\(valid.count)")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                let result = await Task.detached(priority: .utility) { [knownNames] in
+                    ProcessorModel.shared.getDIMMTemperatures(knownNames: knownNames)
+                }.value
+                if let result {
+                    if knownNames.count != result.count {
+                        knownNames = result.map(\.name)
+                    }
+                    channels = result
+                } else {
+                    if !channels.isEmpty { channels = [] }
+                    break
+                }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+}
+
 private struct SensorsBoardVoltagesGroup: View {
     let language: AppLanguage
     @Binding var isExpanded: Bool

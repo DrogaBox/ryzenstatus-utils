@@ -107,7 +107,21 @@ class SMCAMDProcessor : public IOService {
     // === CPU core voltage (VC0C flt) ===
     // The key iStat Menus, Stats and HWMonitor read as "CPU Core" voltage.
     static constexpr SMC_KEY KeyVC0C = SMC_MAKE_IDENTIFIER('V','C','0','C');
+    static constexpr SMC_KEY KeyVC0S = SMC_MAKE_IDENTIFIER('V','C','0','S');
+    // === Super I/O motherboard temperature keys (SP78) ===
+    // TM0P = SYSTIN (slot 0), TM0S = CPUTIN (slot 1), TA0P = AUXTIN0 (slot 2).
+    static constexpr SMC_KEY KeyTM0P = SMC_MAKE_IDENTIFIER('T','M','0','P');
+    static constexpr SMC_KEY KeyTM0S = SMC_MAKE_IDENTIFIER('T','M','0','S');
+    static constexpr SMC_KEY KeyTA0P = SMC_MAKE_IDENTIFIER('T','A','0','P');
+    // === JC42.4 DDR4 DIMM temperature keys (SP78) ===
+    static constexpr SMC_KEY KeyTm0P = SMC_MAKE_IDENTIFIER('T','m','0','P');
+    static constexpr SMC_KEY KeyTm1P = SMC_MAKE_IDENTIFIER('T','m','1','P');
+    static constexpr SMC_KEY KeyTm2P = SMC_MAKE_IDENTIFIER('T','m','2','P');
+    static constexpr SMC_KEY KeyTm3P = SMC_MAKE_IDENTIFIER('T','m','3','P');
     static constexpr SMC_KEY KeyFxAc(size_t i) { return SMC_MAKE_IDENTIFIER('F',KeyIndexes[i < MaxFanIndexCount ? i : 0],'A','c'); }
+    // Apple X86PlatformPlugin::initFanThrottleControl (24H241) reads F0Mx (0x46304D78, fpe2).
+    static constexpr SMC_KEY KeyFxMn(size_t i) { return SMC_MAKE_IDENTIFIER('F',KeyIndexes[i < MaxFanIndexCount ? i : 0],'M','n'); }
+    static constexpr SMC_KEY KeyFxMx(size_t i) { return SMC_MAKE_IDENTIFIER('F',KeyIndexes[i < MaxFanIndexCount ? i : 0],'M','x'); }
     
 public:
     

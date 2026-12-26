@@ -8,10 +8,14 @@
 #include "ISSuperIONCT67XXFamily.hpp"
 
 ISSuperIONCT67XXFamily::ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t chipIntel,
-                                               uint8_t presentMask){
+                                               uint8_t presentMask,
+                                               uint8_t savedSioEnable,
+                                               bool hasSioEnable){
     lpcPortSel = psel;
     chipAddr = addr;
     fanPresentMask = presentMask;
+    sioRegEnable = savedSioEnable;
+    sioRegEnableSaved = hasSioEnable;
 
     switch (chipIntel & CHIP_SIO_ID_MASK) {
         case CHIP_NCT6779_BASE:
@@ -58,6 +62,36 @@ ISSuperIONCT67XXFamily::ISSuperIONCT67XXFamily(int psel, uint16_t addr, uint16_t
     IOLog("NCT67XX voltages: %d inputs, %s scaling, VBAT monitor %s\n", voltageCount,
           doubled == kVOLTAGE_DOUBLED_6798 ? "NCT6798" : "NCT6779",
           (readByte(kVBAT_CTRL_REG) & 0x01) ? "on" : "off");
+
+    // Motherboard + SB-TSI temperature sensors (Linux nct6775-core.c).
+    if (isNCT6798Class(chipIntel) || (class6799 && chipIntel != CHIP_NCT6701D)) {
+        tempSensorsSupported = true;
+        tempCount = kNCT6798_TEMP_COUNT + kNCT6796_TSI_TEMP_COUNT;
+        static const char *const kFallbackNames[kNCT6798_TEMP_COUNT] = {
+            "TEMP0", "TEMP1", "TEMP2", "TEMP3", "TEMP4", "TEMP5", "TEMP6", "TEMP7" };
+        uint8_t seenSrc[kNCT6798_TEMP_COUNT] {};
+        for (int i = 0; i < kNCT6798_TEMP_COUNT; i++) {
+            uint8_t src = (uint8_t)(readByte(kNCT6798_TEMP_SOURCE_REGS[i]) & 0x1F);
+            seenSrc[i] = src;
+            bool isDup = false;
+            if (src != 0) {
+                for (int j = 0; j < i; j++) {
+                    if (seenSrc[j] == src) { isDup = true; break; }
+                }
+            }
+            const char *lbl = kNCT6798_TEMP_LABELS[src];
+            tempNames[i] = (lbl && lbl[0] != '\0') ? lbl : kFallbackNames[i];
+            tempDeciC[i] = kTEMP_DECI_INVALID;
+            tempFlags[i] = isDup ? kTEMP_DUPLICATE : 0;
+        }
+        tempNames[kNCT6798_TEMP_COUNT + 0] = "SB-TSI0";
+        tempNames[kNCT6798_TEMP_COUNT + 1] = "SB-TSI1";
+        tempDeciC[kNCT6798_TEMP_COUNT + 0] = kTEMP_DECI_INVALID;
+        tempDeciC[kNCT6798_TEMP_COUNT + 1] = kTEMP_DECI_INVALID;
+        tempFlags[kNCT6798_TEMP_COUNT + 0] = 0;
+        tempFlags[kNCT6798_TEMP_COUNT + 1] = 0;
+        IOLog("NCT67XX temperatures: %d channels enabled (8 board + 2 SB-TSI)\n", tempCount);
+    }
 
     // One line per input for a tester's log: the RPM register every reading
     // comes from, and the 13-bit count LibreHardwareMonitor reads instead.
@@ -117,6 +151,37 @@ uint8_t ISSuperIONCT67XXFamily::nct6799PWMOutputMask(const NCT6799PinConfig &c){
                    || (c.creb & 0x04)
                    || (c.cr2d & 0x80);
 
+    return (uint8_t)(0x03 | (pwm3 << 2) | (pwm4 << 3) | (pwm5 << 4)
+                     | (pwm6 << 5) | (pwm7 << 6));
+}
+
+// Linux nct6775-platform.c nct6775_check_fan_inputs() case nct6798.
+// Shared CR1C polarity applies to fan3..5 and pwm3..5; fan6/7 and pwm6/7
+// do not gate on as_seq1_en / vsb_ctl_en / cre6 as NCT6799D does.
+uint8_t ISSuperIONCT67XXFamily::nct6798FanInputMask(const NCT6799PinConfig &c){
+    const bool fan3 = !(c.cr1c & 0x20);
+    const bool fan4 = !(c.cr1c & 0x40);
+    const bool fan5 = !(c.cr1c & 0x80);
+    const bool fan6 = (!(c.cr1b & 0x01) && (c.cre0 & 0x08))
+                   || (c.cr2a & 0x10)
+                   || (c.creb & 0x20);
+    const bool fan7 = (c.cr1b & 0x20)
+                   || !(c.cr2b & 0x04)
+                   || (c.creb & 0x08);
+    return (uint8_t)(0x03 | (fan3 << 2) | (fan4 << 3) | (fan5 << 4)
+                     | (fan6 << 5) | (fan7 << 6));
+}
+
+uint8_t ISSuperIONCT67XXFamily::nct6798PWMOutputMask(const NCT6799PinConfig &c){
+    const bool pwm3 = !(c.cr1c & 0x01);
+    const bool pwm4 = !(c.cr1c & 0x02);
+    const bool pwm5 = !(c.cr1c & 0x04);
+    const bool pwm6 = (!(c.cr1b & 0x01) && (c.cre0 & 0x10))
+                   || (!(c.cred & 0x04) && (c.cr2a & 0x08))
+                   || ((c.creb & 0x10) && !(c.cr2a & 0x01));
+    const bool pwm7 = !(c.cr1d & 0x0C)
+                   || (c.cr2d & 0x80)
+                   || (c.creb & 0x04);
     return (uint8_t)(0x03 | (pwm3 << 2) | (pwm4 << 3) | (pwm5 << 4)
                      | (pwm6 << 5) | (pwm7 << 6));
 }
@@ -217,12 +282,17 @@ ISSuperIONCT67XXFamily* ISSuperIONCT67XXFamily::getDevice(uint16_t *chipIntel, b
             break;
     }
 
-    // Which fan channels the board wired (NCT6799D only; every other chip
-    // keeps all its channels listed). Reads only, in config mode, before the
-    // close. A channel counts as wired when its tachometer input or its PWM
-    // output is: a fan run without a tachometer stays controllable.
+    // Save LDN 0x0B SIO_REG_ENABLE (0x30) for resume() (Linux nct6775_resume).
+    const uint8_t savedEnable = ISLPCPort::readByte(portSel, CHIP_SIO_REG_ENABLE);
+
+    // Which fan channels the board wired (NCT6798D and NCT6799D; every other
+    // chip keeps all its channels listed). Reads only, in config mode, before
+    // the close. A channel counts as wired when its tachometer input or its
+    // PWM output is: a fan run without a tachometer stays controllable.
     uint8_t presentMask = 0x7F;
-    if (isNCT6799Class(*chipIntel) && *chipIntel != CHIP_NCT6701D) {
+    const bool pinCheck6798 = isNCT6798Class(*chipIntel);
+    const bool pinCheck6799 = isNCT6799Class(*chipIntel) && *chipIntel != CHIP_NCT6701D;
+    if (pinCheck6798 || pinCheck6799) {
         NCT6799PinConfig pins{};
         // The hardware monitor (LDN 0x0B) is still selected: CRE6 is its
         // register, CR1x/CR2x are global.
@@ -240,36 +310,44 @@ ISSuperIONCT67XXFamily* ISSuperIONCT67XXFamily::getDevice(uint16_t *chipIntel, b
         pins.cred = ISLPCPort::readByte(portSel, 0xED);
         ISLPCPort::select(portSel, CHIP_HWM_LDN);
 
-        const uint8_t fanMask = nct6799FanInputMask(pins);
-        const uint8_t pwmMask = nct6799PWMOutputMask(pins);
+        const uint8_t fanMask = pinCheck6799 ? nct6799FanInputMask(pins) : nct6798FanInputMask(pins);
+        const uint8_t pwmMask = pinCheck6799 ? nct6799PWMOutputMask(pins) : nct6798PWMOutputMask(pins);
         presentMask = (uint8_t)((fanMask | pwmMask) & 0x7F);
-        IOLog("NCT6799D pins: CR1B %02X CR1C %02X CR1D %02X CR2A %02X CR2B %02X CR2D %02X "
+        const char *tag = pinCheck6799 ? "NCT6799D" : "NCT6798D";
+        IOLog("%s pins: CR1B %02X CR1C %02X CR1D %02X CR2A %02X CR2B %02X CR2D %02X "
               "CR2F %02X CRE6 %02X, LDN12 E0 %02X EB %02X ED %02X\n",
-              pins.cr1b, pins.cr1c, pins.cr1d, pins.cr2a, pins.cr2b, pins.cr2d,
+              tag, pins.cr1b, pins.cr1c, pins.cr1d, pins.cr2a, pins.cr2b, pins.cr2d,
               pins.cr2f, pins.cre6, pins.cre0, pins.creb, pins.cred);
-        IOLog("NCT6799D fan channels: tach 0x%02X pwm 0x%02X -> wired 0x%02X\n",
-              fanMask, pwmMask, presentMask);
+        IOLog("%s fan channels: tach 0x%02X pwm 0x%02X -> wired 0x%02X\n",
+              tag, fanMask, pwmMask, presentMask);
     }
 
     //close port
     outb(regport, 0xaa);
 
-    ISSuperIONCT67XXFamily *device = new ISSuperIONCT67XXFamily(portSel, devAddr, *chipIntel, presentMask);
+    ISSuperIONCT67XXFamily *device = new ISSuperIONCT67XXFamily(portSel, devAddr, *chipIntel, presentMask, savedEnable, true);
     if (device) device->ioSpaceUnlockRequested = unlockRequested;
     return device;
 }
 
-// The probe's unlock again, after a wake: enter config mode, select the
-// hardware monitor, clear the lock bit if firmware set it, close.
+// Re-apply LDN 0x0B enable and I/O-space unlock after wake (Linux nct6775_resume).
 void ISSuperIONCT67XXFamily::resume(){
-    if (!ioSpaceUnlockRequested) return;
+    if (!ioSpaceUnlockRequested && !sioRegEnableSaved) return;
     const i386_ioport_t regport = ISLPCPort::kREGISTER_PORTS[lpcPortSel];
     outb(regport, CHIP_SIO_OPEN);
     outb(regport, CHIP_SIO_OPEN);
     ISLPCPort::select(lpcPortSel, CHIP_HWM_LDN);
-    const uint8_t conf = ISLPCPort::readByte(lpcPortSel, CHIP_IO_SPACE_LOCK);
-    if (conf & 0x10) {
-        ISLPCPort::writeByte(lpcPortSel, CHIP_IO_SPACE_LOCK, (uint8_t)(conf & ~0x10));
+    if (sioRegEnableSaved) {
+        const uint8_t curEn = ISLPCPort::readByte(lpcPortSel, CHIP_SIO_REG_ENABLE);
+        if (curEn != sioRegEnable) {
+            ISLPCPort::writeByte(lpcPortSel, CHIP_SIO_REG_ENABLE, sioRegEnable);
+        }
+    }
+    if (ioSpaceUnlockRequested) {
+        const uint8_t conf = ISLPCPort::readByte(lpcPortSel, CHIP_IO_SPACE_LOCK);
+        if (conf & 0x10) {
+            ISLPCPort::writeByte(lpcPortSel, CHIP_IO_SPACE_LOCK, (uint8_t)(conf & ~0x10));
+        }
     }
     outb(regport, CHIP_SIO_CLOSE);
 }
@@ -405,10 +483,14 @@ void ISSuperIONCT67XXFamily::updateFanControl(){
     for (int i = 0; i < activeFansOnSystem; i++) {
         fanControlMode[i] = readByte(kFAN_CTRL_MODE_REGS[i]);
 
-        // kFAN_PWMCMD_REGS contains the manual PWM duty cycle.
-        // In SmartFan mode (auto), the chip may not update this register
-        // with the actual duty cycle being applied.
-        fanThrottles[i] = readByte(kFAN_PWMCMD_REGS[i]);
+        // Linux nct6775-core.c show_pwm(): in automatic/SmartFan modes
+        // ((mode & 0xF0) != 0), read the live hardware duty from REG_PWM_READ;
+        // in manual mode, read the configured target from kFAN_PWMCMD_REGS.
+        if ((fanControlMode[i] & 0xF0) != 0) {
+            fanThrottles[i] = readByte(kFAN_PWMREAD_REGS[i]);
+        } else {
+            fanThrottles[i] = readByte(kFAN_PWMCMD_REGS[i]);
+        }
 
         // Fallback: if the register reports 0 but fan is spinning,
         // estimate throttle from RPM/peakRPM ratio.
@@ -466,5 +548,54 @@ void ISSuperIONCT67XXFamily::updateVoltages(){
                 : (uint8_t)(voltageFlags[i] & ~kVOLTAGE_PRESENT);
         }
         storeVoltage(i, readByte(kVOLTAGE_REGS[i]));
+    }
+}
+
+bool ISSuperIONCT67XXFamily::decodeTempWord88(uint16_t word, int16_t &deciC) {
+    if (word == 0xFFFF) return false;
+    // Signed 9-bit two's-complement (0.5 C steps, LM75 format used by nct6775).
+    int16_t halfDeg = (int16_t)(word) >> 7;
+    int16_t val = (int16_t)(halfDeg * 5);
+    if (val < -200 || val > 1250) return false;
+    deciC = val;
+    return true;
+}
+
+bool ISSuperIONCT67XXFamily::decodeTempByte(uint8_t byte, int16_t &deciC) {
+    if (byte == 0x80) return false;  // signed sentinel
+    int8_t whole = (int8_t)byte;
+    int16_t val = (int16_t)(whole * 10);
+    if (val < -200 || val > 1250) return false;
+    deciC = val;
+    return true;
+}
+
+bool ISSuperIONCT67XXFamily::decodeTsiTemp(uint16_t word, int16_t &deciC) {
+    if (word == 0 || word == 0xFFFF) return false;
+    // Linux tsi_temp_from_reg(): 8.3 unsigned fixed-point -> (word >> 5) * 125 mC.
+    uint32_t mC = ((uint32_t)(word >> 5)) * 125u;
+    int16_t val = (int16_t)(mC / 100u);
+    if (val <= 0 || val > 1250) return false;
+    deciC = val;
+    return true;
+}
+
+void ISSuperIONCT67XXFamily::updateTemperatures() {
+    if (!tempSensorsSupported) return;
+    for (int i = 0; i < kNCT6798_TEMP_COUNT; i++) {
+        uint16_t reg = kNCT6798_TEMP_REGS[i];
+        int16_t deciC = kTEMP_DECI_INVALID;
+        bool ok = false;
+        if (reg == 0x150) {
+            ok = decodeTempWord88(readWord(reg), deciC);
+        } else {
+            ok = decodeTempByte(readByte(reg), deciC);
+        }
+        storeTemperature(i, deciC, ok);
+    }
+    for (int i = 0; i < kNCT6796_TSI_TEMP_COUNT; i++) {
+        int16_t deciC = kTEMP_DECI_INVALID;
+        bool ok = decodeTsiTemp(readWord(kNCT6796_TSI_TEMP_REGS[i]), deciC);
+        storeTemperature(kNCT6798_TEMP_COUNT + i, deciC, ok);
     }
 }

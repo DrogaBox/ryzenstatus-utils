@@ -8,30 +8,32 @@
 #ifndef ISSuperIOSMCFamily_hpp
 #define ISSuperIOSMCFamily_hpp
 
+#include <stdint.h>
+
 class ISSuperIOSMCFamily {
 
     
 public:
     virtual ~ISSuperIOSMCFamily() = default;
     
-    virtual int getNumberOfFans();
-    virtual const char *getReadableStringForFan(int fan);
+    virtual int getNumberOfFans() { return 0; }
+    virtual const char *getReadableStringForFan(int fan) { return ""; }
     
-    virtual uint32_t getRPMForFan(int fan);
+    virtual uint32_t getRPMForFan(int fan) { return 0; }
     // Does getRPMForFan(fan) reflect a tachometer sample the driver trusts?
     // Every driver here tracks it per fan (an implausible sample is held back
     // and flagged); selector 94 reports it and the selector 95 start-up floor
     // only trusts a valid reading. The default keeps a family without tracking
     // usable.
     virtual bool getFanRPMValid(int fan) { return true; }
-    virtual bool getFanAutoControlMode(int fan);
-    virtual uint8_t getFanThrottle(int fan);
+    virtual bool getFanAutoControlMode(int fan) { return true; }
+    virtual uint8_t getFanThrottle(int fan) { return 0; }
     
-    virtual void updateFanRPMS();
-    virtual void updateFanControl();
+    virtual void updateFanRPMS() {}
+    virtual void updateFanControl() {}
     
-    virtual void overrideFanControl(int fan, uint8_t thr);
-    virtual void setDefaultFanControl(int fan);
+    virtual void overrideFanControl(int fan, uint8_t thr) {}
+    virtual void setDefaultFanControl(int fan) {}
 
     // Called from the work loop after a wake from sleep. Firmware may put the
     // chip back to its power-on state on resume (Linux it87 and nct6683 have
@@ -120,6 +122,46 @@ protected:
         if (i < 0 || i >= voltageCount) return;
         voltageCodes[i] = code;
         voltageFlags[i] = (uint8_t)(voltageFlags[i] | kVOLTAGE_SAMPLED);
+    }
+
+public:
+    // ------------------------------------------------------------------
+    // Board temperatures (Linux nct6775-core.c NCT6798/6799 + SB-TSI).
+    //
+    // Signed 0.1 C units (deci-C); INT16_MIN marks invalid/unsampled.
+    // Kept at the end of the class so existing vtable slots stay intact.
+    // ------------------------------------------------------------------
+    static constexpr int kMAX_TEMPS = 12;
+    static constexpr uint8_t kTEMP_SAMPLED   = 0x01;
+    static constexpr uint8_t kTEMP_VALID     = 0x02;
+    static constexpr uint8_t kTEMP_DUPLICATE = 0x04;
+    static constexpr int16_t kTEMP_DECI_INVALID = (int16_t)-32768;
+
+    virtual void updateTemperatures() {}
+
+    int getNumberOfTemperatures() const { return tempCount; }
+    int16_t getTemperatureDeciC(int input) const {
+        return (input >= 0 && input < tempCount) ? tempDeciC[input] : kTEMP_DECI_INVALID;
+    }
+    uint8_t getTemperatureFlags(int input) const {
+        return (input >= 0 && input < tempCount) ? tempFlags[input] : 0;
+    }
+    const char *getTemperatureName(int input) const {
+        if (input < 0 || input >= tempCount || !tempNames[input]) return "";
+        return tempNames[input];
+    }
+
+protected:
+    int tempCount = 0;
+    int16_t tempDeciC[kMAX_TEMPS]{};
+    uint8_t tempFlags[kMAX_TEMPS]{};
+    const char *tempNames[kMAX_TEMPS]{};
+
+    void storeTemperature(int i, int16_t deciC, bool valid) {
+        if (i < 0 || i >= tempCount) return;
+        const uint8_t persist = (uint8_t)(tempFlags[i] & kTEMP_DUPLICATE);
+        tempDeciC[i] = valid ? deciC : kTEMP_DECI_INVALID;
+        tempFlags[i] = (uint8_t)(persist | kTEMP_SAMPLED | (valid ? kTEMP_VALID : 0));
     }
 };
 

@@ -30,6 +30,7 @@ final class ProcessorFeed: ObservableObject {
         var table: AMDSmuPMTable.Decoded?
         var powerHistory: [Double] = []
         var temperatureHistory: [Double] = []
+        var threads: [Thread] = []
         var fallback = Fallback()
     }
 
@@ -60,23 +61,22 @@ final class ProcessorFeed: ObservableObject {
 
     private func update(table: AMDSmuPMTable.Decoded?, power: [Double], temperature: [Double],
                         snapshot: SystemSnapshot) {
+        let threads = snapshot.cores.map {
+            Thread(id: $0.id, isLogical: $0.isLogical, load: Double(min(100, max(0, $0.loadPct))))
+        }
         let next: Slice
         if let table, table.coversPackageAndCores {
-            // With a table the kernel's view is not shown: its cores are not
-            // even read, and its 1 Hz changes never reach the views. A layout
-            // without socket power or per-core rows (Raphael, for now) keeps
-            // the kernel view, which has both.
-            next = Slice(table: table, powerHistory: power, temperatureHistory: temperature)
+            // Show the 16-core SMU table alongside the live OS logical-thread
+            // load grid so all hardware threads (e.g. 32 on 5950X) stay visible.
+            next = Slice(table: table, powerHistory: power, temperatureHistory: temperature, threads: threads)
         } else {
-            next = Slice(fallback: Fallback(
+            next = Slice(threads: threads, fallback: Fallback(
                 usage: snapshot.cpuUsage,
                 history: snapshot.cpuHistory,
                 temperature: snapshot.cpuTemperature,
                 frequencyGHz: snapshot.cpuFreqHistory.last,
                 power: snapshot.cpuPower,
-                threads: snapshot.cores.map {
-                    Thread(id: $0.id, isLogical: $0.isLogical, load: Double(min(100, max(0, $0.loadPct))))
-                }))
+                threads: threads))
         }
         if next != slice { slice = next }
     }
@@ -183,6 +183,38 @@ struct ProcessorSection: View {
         } label: {
             Label(strings.cores, systemImage: "square.grid.3x3")
                 .font(.headline)
+        }
+
+        if !feed.slice.threads.isEmpty {
+            GroupBox {
+                let physCount = SystemMonitor.hostPhysicalCoreCount
+                let smtActive = physCount > 0 && feed.slice.threads.count == physCount * 2
+                let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: smtActive ? 8 : 4)
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                    ForEach(feed.slice.threads) { thread in
+                        let label = smtActive
+                            ? "C\(thread.id / 2) T\(thread.id % 2)"
+                            : (thread.isLogical ? "T\(thread.id + 1)" : "C\(thread.id + 1)")
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 2) {
+                                Text(label)
+                                    .foregroundStyle(.secondary)
+                                Spacer(minLength: 2)
+                                Text(MetricFormat.fixed(thread.load, decimals: 0, unit: "%"))
+                                    .monospacedDigit()
+                            }
+                            .font(.caption2)
+                            LevelIndicator(value: thread.load, maximum: 100, warning: 50, critical: 85)
+                                .frame(height: 8)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(4)
+            } label: {
+                Label("Logical Threads (\(feed.slice.threads.count))", systemImage: "cpu.fill")
+                    .font(.headline)
+            }
         }
     }
 

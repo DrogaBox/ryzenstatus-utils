@@ -351,7 +351,9 @@ uint64_t pmRyzen_machine_idle(uint64_t maxDur){
 // of the processor set being scheduled, or return preferredCPU unchanged.
 // Prefer an awake CPU so a wakeup does not have to leave hlt.
 int pmRyzen_choose_cpu(int startCPU, int endCPU, int preferredCPU){
-    if (preferredCPU >= 0 && preferredCPU < XNU_MAX_CPU
+    // Honor [startCPU, endCPU] pset window (important with AMDCCDScheduler 2 psets).
+    if (preferredCPU >= startCPU && preferredCPU <= endCPU
+        && preferredCPU >= 0 && preferredCPU < XNU_MAX_CPU
         && pmRyzen_cpunum_to_lcpu[preferredCPU]
         && pmRyzen_cpus[preferredCPU].cpu_awake)
         return preferredCPU;

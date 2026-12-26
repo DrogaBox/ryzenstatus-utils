@@ -254,6 +254,20 @@ enum AMDKextSelector: UInt32, CaseIterable {
     case superIOVoltageRead = 105
     /// The chip's own name for input N (1 scalar in, string out).
     case superIOVoltageName = 106
+    /// One UInt64 per board temperature channel (NCT6798D/NCT6799D + SB-TSI):
+    /// bits 15:0 signed Int16 deci-C (0.1 C), bit 16 sampled, bit 17 valid.
+    case superIOTempRead    = 107
+    /// The chip's label for temperature channel N (1 scalar in, string out).
+    case superIOTempName    = 108
+    /// Read-only JC42.4 DDR4 DIMM temperatures via AMD FCH SMBus (1022:790b).
+    /// Each UInt64 packs deci-C (bits 0..15), flags (bits 16..23), SMBus addr (24..31), port (32..39).
+    case dimmTempRead       = 112
+    /// Read-only JC42.4 DDR4 DIMM label for channel N (scalar 0).
+    case dimmTempName       = 113
+    /// Read-only AMD FCH SMBus (1022:790b) + SPD/JC42/SPD5118 diagnostics (2 scalars).
+    case dimmSMBusInfo      = 114
+    /// Read-only AMD FCH S5_RESET_STATUS (0xFED803C0) & SP5100 WDT state (3 scalars).
+    case fchResetStatus     = 115
 
     // MARK: — Curve Optimizer
 

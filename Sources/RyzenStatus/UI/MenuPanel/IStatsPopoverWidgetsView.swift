@@ -348,12 +348,15 @@ struct IStatsPopoverWidgetsView: View {
                 }
                 
                 let cores = monitor.snapshot.cores
+                let physCount = SystemMonitor.hostPhysicalCoreCount
+                let smtActive = physCount > 0 && cores.count == physCount * 2
                 let cols = Array(repeating: GridItem(.flexible(), spacing: 6), count: 4)
                 LazyVGrid(columns: cols, spacing: 6) {
                     ForEach(cores) { core in
                         let load = Double(core.loadPct) / 100
+                        let label = smtActive ? "C\(core.id / 2)T\(core.id % 2)" : "C\(core.id)"
                         IStatsDonutMeter(
-                            title: "C\(core.id)",
+                            title: label,
                             value: String(format: "%.0f%%", load * 100),
                             values: [load, Double(max(0, core.loadPct - core.systemPct)) / 100],
                             inks: [.secondary, .primary]

@@ -351,6 +351,7 @@ private struct MenuBarGraphThemeSettings: View {
     @AppStorage(DefaultsKey.menuBarGraphLightBackground) private var lightBackground = MenuBarGraphLightBackground.filled.rawValue
     @AppStorage(DefaultsKey.menuBarGraphHistoryWidth) private var historyWidth = MenuBarGraphHistoryWidth.standard.rawValue
     @AppStorage(DefaultsKey.menuBarGraphHistorySpaced) private var historySpaced = false
+    @AppStorage(DefaultsKey.menuBarGraphShowThreads) private var showThreads = false
     @AppStorage(DefaultsKey.menuBarNetworkGraphLayout) private var networkLayout = MenuBarNetworkGraphLayout.mirrored.rawValue
 
     var body: some View {
@@ -375,6 +376,7 @@ private struct MenuBarGraphThemeSettings: View {
             }
             .pickerStyle(.segmented)
             Toggle(strings.spacedColumns, isOn: $historySpaced)
+            Toggle("Show all logical threads", isOn: $showThreads)
             Picker(strings.networkLayout, selection: $networkLayout) {
                 Text(strings.networkMirrored).tag(MenuBarNetworkGraphLayout.mirrored.rawValue)
                 Text(strings.networkSplit).tag(MenuBarNetworkGraphLayout.split.rawValue)

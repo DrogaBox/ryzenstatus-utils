@@ -886,6 +886,23 @@ actor ProcessorModel {
         return Array(output.prefix(valid))
     }
 
+    /// Reads up to `count` scalar `UInt64` outputs from a userclient selector that
+    /// writes `arguments->scalarOutput[]` (e.g. selectors 62, 114, 115).
+    nonisolated func kernelGetScalars(count: Int, selector: UInt32) -> [UInt64] {
+        if isTerminating || Task.isCancelled || count <= 0 { return [] }
+        var scalars = [UInt64](repeating: 0, count: count)
+        var scalarOutCount = UInt32(count)
+        let status = scalars.withUnsafeMutableBufferPointer { buf -> kern_return_t in
+            guard let base = buf.baseAddress else { return kIOReturnNoMemory }
+            return safeIOConnectCallMethod(selector, nil, 0, nil, 0,
+                                           base, &scalarOutCount, nil, nil)
+        }
+        guard status == KERN_SUCCESS else {
+            return []
+        }
+        return Array(scalars.prefix(min(count, Int(scalarOutCount))))
+    }
+
     nonisolated func kernelGetUInt16s(count: Int, selector: UInt32) -> [UInt16] {
         if isTerminating || Task.isCancelled { return [] }
         var scalarOut: UInt64 = 0
@@ -1931,6 +1948,103 @@ actor ProcessorModel {
             chipID: UInt16(truncatingIfNeeded: info[1]),
             step10uV: UInt16(truncatingIfNeeded: info[2]),
             inputs: (0..<count).map { SuperIOVoltageInput(index: $0, raw: raw[$0], pin: pins[$0]) })
+    }
+
+    struct SuperIOTempChannel: Equatable, Identifiable {
+        let index: Int
+        let name: String
+        let celsius: Double?
+        let sampled: Bool
+        let valid: Bool
+        let isDuplicate: Bool
+        var id: Int { index }
+    }
+
+    struct DIMMTempChannel: Equatable, Identifiable {
+        let index: Int
+        let name: String
+        let celsius: Double?
+        let sampled: Bool
+        let valid: Bool
+        let port: UInt8
+        let address: UInt8
+        let alarmCrit: Bool
+        var id: Int { index }
+    }
+
+    /// Super I/O motherboard + SB-TSI temperatures (selectors 107/108).
+    /// Returns nil when the loaded kext does not implement selector 107.
+    nonisolated func getSuperIOTemperatures(knownNames: [String] = []) -> [SuperIOTempChannel]? {
+        let maxChannels = 12
+        var raw = [UInt64](repeating: 0, count: maxChannels)
+        var outCount = raw.count * MemoryLayout<UInt64>.stride
+        let kr = raw.withUnsafeMutableBytes { buf -> kern_return_t in
+            guard let base = buf.baseAddress else { return kIOReturnNoMemory }
+            return safeIOConnectCallMethod(AMDKextSelector.superIOTempRead.id, nil, 0, nil, 0,
+                                           nil, nil, base, &outCount)
+        }
+        guard kr == kIOReturnSuccess else { return nil }
+        let count = outCount / MemoryLayout<UInt64>.stride
+        guard count > 0 else { return nil }
+        let names = knownNames.count == count
+            ? knownNames
+            : (0..<count).map { kernelGetString(selector: AMDKextSelector.superIOTempName.id, args: [UInt64($0)]) }
+        return (0..<count).map { i in
+            let entry = raw[i]
+            let deciC = Int16(bitPattern: UInt16(truncatingIfNeeded: entry & 0xFFFF))
+            let sampled = (entry & (1 << 16)) != 0
+            let valid = (entry & (1 << 17)) != 0
+            let isDup = (entry & (1 << 18)) != 0
+            let label = names[i].isEmpty ? "TEMP\(i)" : names[i]
+            return SuperIOTempChannel(
+                index: i,
+                name: label,
+                celsius: (sampled && valid) ? Double(deciC) / 10.0 : nil,
+                sampled: sampled,
+                valid: valid,
+                isDuplicate: isDup
+            )
+        }
+    }
+
+    /// Read-only JC42.4 DDR4 DIMM temperatures via AMD FCH SMBus (selectors 112/113).
+    /// Returns nil when the kext does not implement selector 112 or no sensors were found.
+    nonisolated func getDIMMTemperatures(knownNames: [String] = []) -> [DIMMTempChannel]? {
+        let maxChannels = 8
+        var raw = [UInt64](repeating: 0, count: maxChannels)
+        var outCount = raw.count * MemoryLayout<UInt64>.stride
+        let kr = raw.withUnsafeMutableBytes { buf -> kern_return_t in
+            guard let base = buf.baseAddress else { return kIOReturnNoMemory }
+            return safeIOConnectCallMethod(AMDKextSelector.dimmTempRead.id, nil, 0, nil, 0,
+                                           nil, nil, base, &outCount)
+        }
+        guard kr == kIOReturnSuccess else { return nil }
+        let count = outCount / MemoryLayout<UInt64>.stride
+        guard count > 0 else { return nil }
+        let names = knownNames.count == count
+            ? knownNames
+            : (0..<count).map { kernelGetString(selector: AMDKextSelector.dimmTempName.id, args: [UInt64($0)]) }
+        return (0..<count).map { i in
+            let entry = raw[i]
+            let deciC = Int16(bitPattern: UInt16(truncatingIfNeeded: entry & 0xFFFF))
+            let flags = UInt8(truncatingIfNeeded: (entry >> 16) & 0xFF)
+            let addr = UInt8(truncatingIfNeeded: (entry >> 24) & 0xFF)
+            let port = UInt8(truncatingIfNeeded: (entry >> 32) & 0xFF)
+            let sampled = (flags & 0x01) != 0
+            let valid = (flags & 0x02) != 0
+            let alarmCrit = (flags & 0x40) != 0
+            let label = names[i].isEmpty ? String(format: "DIMM%d (0x%02X)", i, addr) : names[i]
+            return DIMMTempChannel(
+                index: i,
+                name: label,
+                celsius: (sampled && valid) ? Double(deciC) / 10.0 : nil,
+                sampled: sampled,
+                valid: valid,
+                port: port,
+                address: addr,
+                alarmCrit: alarmCrit
+            )
+        }
     }
 
     // MARK: - SMC Fan Control

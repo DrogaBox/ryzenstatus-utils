@@ -1287,13 +1287,13 @@ enum MenuBarRenderer {
     private static func coreHistogramBlock(cores: [CoreSnapshot],
                                            valueText: String?,
                                            settings: MenuBarRenderSettings) -> MenuBarSegment {
-        let totals = MenuBarGraphGeometry.physicalCoreLoads(cores)
-        let systems = MenuBarGraphGeometry.physicalCoreLoads(cores, percent: { $0.systemPct })
+        let totals = MenuBarGraphGeometry.coreLoads(cores, showThreads: settings.showThreads)
+        let systems = MenuBarGraphGeometry.coreLoads(cores, showThreads: settings.showThreads, percent: { $0.systemPct })
         let layout = GraphBlockLayout(boxWidth: MenuBarGraphGeometry.coreBoxWidth(coreCount: totals.count))
         let loads = snapped(totals, plotHeight: layout.plotHeight)
         let userLoads = snapped(MenuBarGraphGeometry.userShares(total: totals, system: systems),
                                 plotHeight: layout.plotHeight)
-        let key = ["cores", sampleKey(loads), sampleKey(userLoads), valueText ?? "",
+        let key = ["cores", settings.showThreads ? "T" : "C", sampleKey(loads), sampleKey(userLoads), valueText ?? "",
                    settings.graphToken, "\(settings.graphMonochrome)", settings.appearanceName].joined(separator: "|")
         return graphSegment(key: key, size: layout.imageSize, settings: settings) { graphStyle in
             drawStackedLabel("CPU", width: layout.labelWidth, height: layout.height)

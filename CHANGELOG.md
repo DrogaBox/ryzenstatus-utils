@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.96.1] — 2026-12-26 — kexts 3.46.0
+
+Cleanroom hardware enablement, telemetry, and scheduler fixes verified on an AMD Ryzen 9 5950X (Zen 3 Vermeer, 16C/32T) + ASUSTeK PRIME X570-P (AMD X570, Nuvoton NCT6798D `0xD42B`) running macOS 15.8.3 (24H241). Cross-referenced against Apple `24H241` kernel collection (`X86PlatformPlugin`, `ACPI_SMC_PlatformPlugin`, `AppleSMBusPCI`, `AppleSMBusControllerICH`) and Linux `7.3.4` (`nct6775`, `i2c-piix4`, `jc42`, `spd5118`, `amd-pstate`, `k10temp`, `sp5100_tco`).
+
+### AMD CPU & Power Management Kext (`AMDRyzenCPUPowerManagement.kext` 3.46.0)
+
+- **Per-thread `APERF`/`MPERF` clock sampling & Selector `100` ordering**: samples all 32 logical CPUs instead of skipping SMT siblings, deriving each physical core clock from the busiest sibling and aligning Selector `100` to XNU's thread-adjacent topology `(0,1) … (30,31)`.
+- **`pmRyzen_choose_cpu` CCD pset bounds**: honors `[startCPU, endCPU]` before returning an awake `preferredCPU`, preventing cross-CCD wakeup ping-pong when `AMDCCDScheduler` runs with 2 processor sets.
+- **Fast CPPC & `CPPC_REQ2` Floor Perf discovery**: reads `CPUID 0x80000007 EDX[15]/[16]` and `MSR_AMD_CPPC_CAP1[39:32]` (`floor_perf_cnt`), exposed append-only in Selector `62` (`caps` bits `14`/`15`, optional 6th/7th scalar outputs).
+- **AMD FCH `S5_RESET_STATUS` (`0xFED803C0`) & SP5100 Watchdog (`0xFED80B00`)**: read-only boot probe (does not write-1-to-clear, preserving dual-boot reset history) exposed via append-only Selector `115` (`fchResetStatus`).
+- **Read-only AMD FCH SMBus (`1022:790b`) + JC42.4 (DDR4) & SPD5118 (DDR5) DIMM temperatures**: MMIO `0xFED80300` on Kerncz `rev >= 0x51` (PIO `0xCD6/0xCD7` fallback), sleeping `IOSleep(1) × 500` semaphore wait, port-select save/restore, DDR4 SPD (`0x50..0x57`) & DDR5 `SPD5118` (`MR0:MR1 == 0x5118`) detection, exposed via append-only Selectors `112`/`113` (`dimmTempRead`/`dimmTempName`) and `114` (`dimmSMBusInfo`).
+- **NCT6798D (`0xD42B`) upgrades**: live auto-mode PWM duty read-back (`kFAN_PWMREAD_REGS`), `nct6798FanInputMask()` / `nct6798PWMOutputMask()` pin-mux helpers, `SIO_REG_ENABLE` (`0x30`) save/restore on `resume()`, 8 board + 2 `SB-TSI` temperature channels (Selectors `107`/`108`), and duplicate temperature-source detection (`kTEMP_DUPLICATE = 0x04`, bit `18`).
+- **S3 wake & linker safety**: resets `tempLastMs` and `dimmTempLastMs` on wake; adds inline default bodies in `ISSuperIOSMCFamily.hpp` eliminating an undefined `__ZTV18ISSuperIOSMCFamily` vtable symbol; fixes `updatePackageEnergy()` wrap timestamp handling.
+
+### SMC Plugin (`SMCAMDProcessor.kext` 3.46.0)
+
+- Added lock-free SoC voltage (`VC0S`), label-based motherboard/socket/ambient temperatures (`TM0P` → `SYSTIN`, `TM0S` → `CPUTIN`, `TA0P` → `AUXTIN0`), dynamic JC42/SPD5118 DIMM temperatures (`Tm0P`–`Tm3P`), and fan range keys (`F0Mn`–`F6Mn` / `F0Mx`–`F6Mx`, `fpe2`, matching Apple `X86PlatformPlugin`).
+
+### RyzenStatus App & Build
+
+- Full 32-thread visibility (`Logical Threads (32)` dashboard grid, optional `menuBarGraphShowThreads` menu bar toggle, `C0T0..C15T1` popover labels).
+- Added `SensorsBoardTempsGroup` (hides `[dup]` channels), `SensorsDIMMTempsGroup`, and `--sensors` output for `CPPC extra`, `FCH reset reason`, `SMBus` diagnostics, `board temps`, and `dimm temps` (using new `ProcessorModel.kernelGetScalars` helper for scalar selectors `62`, `114`, and `115`).
+- Upgraded `build.sh` to compile across all logical threads (`sysctl -n hw.ncpu`).
+
 ## [1.95.9] — 2026-12-15 — kexts 3.46.0
 
 The app now reads 1.95.9 and is ready for macOS Tahoe 26.7.4 (25G429). The AMD processor kexts stay at 3.46.0, so the CPU kexts on your EFI need no change.

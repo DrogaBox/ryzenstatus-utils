@@ -2454,6 +2454,13 @@ struct MetricsTests {
             CoreSnapshot(id: 2, freqMHz: 4000, loadPct: 10, isLogical: false),
             CoreSnapshot(id: 3, freqMHz: 4000, loadPct: 30, isLogical: true),
         ]
+        let threadLoads = MenuBarGraphGeometry.coreLoads(smtCores, showThreads: true)
+        expect(threadLoads.count == 4, "showThreads keeps every logical thread bar")
+        expectClose(threadLoads[0], 0.8, "thread 0 keeps its own load")
+        expectClose(threadLoads[1], 0.2, "thread 1 keeps its own load")
+        let foldedLoads = MenuBarGraphGeometry.coreLoads(smtCores, showThreads: false)
+        expect(foldedLoads.count == 2, "folded mode keeps one bar per physical core")
+
         let physicalLoads = MenuBarGraphGeometry.physicalCoreLoads(smtCores)
         expect(physicalLoads.count == 2, "SMT siblings fold into their physical core")
         expectClose(physicalLoads.first ?? -1, 0.5, "a physical core averages its own threads")
