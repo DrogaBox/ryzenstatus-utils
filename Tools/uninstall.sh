@@ -42,13 +42,14 @@ echo "▸ Resetting permissions (Accessibility, Screen Recording)…"
 tccutil reset All "$BUNDLE" >/dev/null 2>&1 || true
 
 echo "▸ Removing app, preferences and saved state…"
+# The New File extension's switch in System Settings: macOS only finds the
+# extension while the app is there.
+pluginkit -e ignore -i "$BUNDLE.finder-new-file" >/dev/null 2>&1 || true
 rm -rf "$APP" "$LEGACY_APP"
 defaults delete "$BUNDLE" >/dev/null 2>&1 || true
 rm -f "$HOME/Library/Preferences/$BUNDLE.plist"
-# The menu the New File extension of the Finder reads, and its switch in
-# System Settings.
+# The menu the New File extension of the Finder reads.
 defaults delete "$BUNDLE.finder-new-file-menu" >/dev/null 2>&1 || true
-pluginkit -e ignore -i "$BUNDLE.finder-new-file" >/dev/null 2>&1 || true
 rm -rf "$HOME/Library/Saved Application State/$BUNDLE.savedState"
 # the private data container (PrivateFileStore) holds the
 # clipboard history, shelf items, scratchpad and snippet library — the
