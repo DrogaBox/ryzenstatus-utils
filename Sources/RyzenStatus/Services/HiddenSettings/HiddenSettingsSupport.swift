@@ -271,9 +271,12 @@ struct HiddenSettingTrial {
     }
 }
 
-/// Everything saved, under one key, so a change and its trial are written
+/// Everything saved, in one piece, so a change and its trial are written
 /// together or not at all.
 struct HiddenSettingsJournal {
+    /// Nothing changed, as opposed to nothing that can be read.
+    static let empty: [String: Any] = ["records": [String: Any]()]
+
     enum Saved {
         case nothing
         case record(HiddenSettingRecord)
@@ -300,7 +303,7 @@ struct HiddenSettingsJournal {
             ?? Dictionary(uniqueKeysWithValues: HiddenSetting.allCases.map { ($0.rawValue, false) })
     }
 
-    /// Nil when nothing is owed, which removes the key.
+    /// Nil when nothing is owed, which takes the file away.
     var encoded: [String: Any]? {
         guard !records.isEmpty || savedTrial != nil else { return nil }
         var fields: [String: Any] = ["records": records]

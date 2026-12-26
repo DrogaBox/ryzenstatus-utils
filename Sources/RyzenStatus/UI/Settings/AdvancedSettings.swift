@@ -190,7 +190,7 @@ struct AdvancedSettings: View {
                 }
             }
         } message: {
-            if HiddenSettingsEngine.owesAnything(in: .standard) {
+            if HiddenSettingsEngine.owesAnything(in: .live) {
                 Text(l10n.s.advancedUninstallConfirmBody + "\n\n"
                      + FeatureStrings.hiddenSettings(l10n.language).uninstallNotice)
             } else {

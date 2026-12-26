@@ -149,8 +149,6 @@ enum SettingsBackupSupport {
             // owed, belong to this Mac's Dock.
             DefaultsKey.spacesOrderRestore,
             DefaultsKey.spacesOrderRestartPending,
-            // So does how each hidden macOS option was before it was changed.
-            DefaultsKey.hiddenSettingsJournal,
             // A Bluetooth restore owed by one sleeping Mac means nothing on another.
             DefaultsKey.bluetoothSleepRestorePending,
             DefaultsKey.micMuteActive,

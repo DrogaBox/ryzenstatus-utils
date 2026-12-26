@@ -36,8 +36,8 @@ enum Uninstaller {
                   ? "UNINSTALL: Space rearranging restored"
                   : "UNINSTALL: Space arrangement restoration could not be confirmed")
         }
-        if HiddenSettingsEngine.owesAnything(in: .standard) {
-            print(HiddenSettingsCommand.run(HiddenSettingsEngine(defaults: .standard, system: .live), removing: true)
+        if HiddenSettingsEngine.owesAnything(in: .live) {
+            print(HiddenSettingsCommand.run(HiddenSettingsEngine(defaults: .standard, store: .live, system: .live), removing: true)
                   ? "UNINSTALL: hidden macOS options restored"
                   : "UNINSTALL: some hidden macOS options could not be put back")
         }

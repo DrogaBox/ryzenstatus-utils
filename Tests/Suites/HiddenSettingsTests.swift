@@ -25,6 +25,8 @@ enum HiddenSettingsTests {
         keeping(suite)
         countdown(suite)
         closedAtEachStep(suite)
+        powerCut(suite)
+        savedInAFile(suite)
         managed(suite)
         versions(suite)
         inEitherOrder(suite)
@@ -40,20 +42,6 @@ enum HiddenSettingsTests {
 
     // MARK: A made-up Mac
 
-    /// Preferences that can stop taking what is saved. On a full disk macOS
-    /// answers that it saved, and the old text is what comes back.
-    private final class Disk: UserDefaults {
-        var isFull = false
-
-        override func set(_ value: Any?, forKey key: String) {
-            if !isFull { super.set(value, forKey: key) }
-        }
-
-        override func removeObject(forKey key: String) {
-            if !isFull { super.removeObject(forKey: key) }
-        }
-    }
-
     private final class Mac {
         /// What is left if the app dies: what is on disk and what runs.
         struct Moment {
@@ -63,7 +51,9 @@ enum HiddenSettingsTests {
             let runs: [SystemUIProcess: [HiddenSetting: Any]]
         }
 
-        let defaults: Disk
+        let defaults: UserDefaults
+        private let file: URL
+        var diskIsFull = false
         var stored: [HiddenSetting: Any] = [:]
         var managed: [HiddenSetting: Any] = [:]
         var unreadable: Set<HiddenSetting> = []
@@ -90,11 +80,13 @@ enum HiddenSettingsTests {
         private var nextProcess: pid_t = 1_000
 
         init(_ name: String = "hidden-settings", stored: [HiddenSetting: Any] = [:]) {
-            _ = ScratchDefaults.make(name)
-            defaults = Disk(suiteName: ScratchDefaults.domain(name))!
+            defaults = ScratchDefaults.make(name)
+            file = URL(fileURLWithPath: ScratchDefaults.domain(name + "-files"), isDirectory: true)
+                .appendingPathComponent(HiddenSettingsStore.fileName)
             defaults.set(true, forKey: AppFeature.hiddenSettings.availabilityKey)
             self.stored = stored
             for process in SystemUIProcess.allCases { runs[process] = stored }
+            journal = nil
         }
 
         /// The Mac as it was at `moment`, with the app opened again. macOS
@@ -108,13 +100,48 @@ enum HiddenSettingsTests {
         }
 
         var journal: Any? {
-            get { defaults.object(forKey: DefaultsKey.hiddenSettingsJournal) }
-            set { defaults.set(newValue, forKey: DefaultsKey.hiddenSettingsJournal) }
+            get { HiddenSettingsStore(url: file).load() }
+            set {
+                guard let newValue else {
+                    try? FileManager.default.removeItem(at: file)
+                    return
+                }
+                do {
+                    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+                                                            withIntermediateDirectories: true)
+                    let data = try newValue as? Data ?? PropertyListSerialization.data(
+                        fromPropertyList: newValue, format: .binary, options: 0)
+                    try data.write(to: file)
+                } catch {
+                    fatalError("no saved values for the test: \(error)")
+                }
+            }
+        }
+
+        /// The real file, without waiting for the drive each time.
+        var store: HiddenSettingsStore {
+            HiddenSettingsStore(url: file) { [self] data, file in
+                recorded { !diskIsFull && PrivateFileStore.write(data, to: file) }
+            }
+        }
+
+        private var later: [() -> Void] = []
+
+        /// Half a minute goes by.
+        func reachesTheDisk() {
+            let work = later
+            later = []
+            work.forEach { $0() }
+        }
+
+        var savesNothing: Bool {
+            reachesTheDisk()
+            return journal == nil
         }
 
         var saved: HiddenSettingsJournal { HiddenSettingsJournal(encoded: journal) }
 
-        var engine: HiddenSettingsEngine { HiddenSettingsEngine(defaults: defaults, system: system) }
+        var engine: HiddenSettingsEngine { HiddenSettingsEngine(defaults: defaults, store: store, system: system) }
 
         func owed(_ setting: HiddenSetting) -> HiddenSettingRow.Owed? { engine.rows()[setting]?.owed }
 
@@ -177,7 +204,8 @@ enum HiddenSettingsTests {
                 processID: { [self] process in recorded { running[process] } },
                 macOS: { [self] in version },
                 now: { [self] in clock },
-                pause: { [self] seconds in wait(seconds) }
+                pause: { [self] seconds in wait(seconds) },
+                onceOnDisk: { [self] work in later.append(work) }
             )
         }
     }
@@ -238,8 +266,11 @@ enum HiddenSettingsTests {
                         && AppFeature.optInFeatures.contains(.hiddenSettings)
                         && AppFeature.availabilityDefaults[AppFeature.hiddenSettings.availabilityKey] as? Bool == false,
                      "the feature is off until it is asked for, and has its own page")
-        suite.expect(SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.hiddenSettingsJournal),
-                     "what was saved belongs to this Mac and does not travel with the settings")
+        let mac = Mac("hidden-settings-backup")
+        suite.expect(change(mac, .dockDelay, to: .number(0.5)) && isTrying(mac.engine.apply(.on, to: .finderQuit))
+                        && mac.defaults.persistentDomain(forName: ScratchDefaults.domain("hidden-settings-backup")).map { Array($0.keys) }
+                            == [AppFeature.hiddenSettings.availabilityKey],
+                     "what was saved belongs to this Mac: it is not among the settings, so no copy of them takes it along")
     }
 
     private static func values(_ suite: TestSuite) {
@@ -292,12 +323,12 @@ enum HiddenSettingsTests {
                             && mac.owed(setting) == .undo && mac.saved.savedTrial == nil,
                          "\(setting) is written and can be undone")
             suite.expect(mac.restarted == (setting.restarts.map { [$0] } ?? []), "\(setting) restarts only what reads it, once")
-            suite.expect(mac.engine.undo(setting) == .done && mac.stored.isEmpty && mac.journal == nil,
+            suite.expect(mac.engine.undo(setting) == .done && mac.stored.isEmpty && mac.savesNothing,
                          "undoing \(setting) removes a key that was not there, and nothing stays saved")
             suite.expect(mac.runs[setting.restarts ?? .dock]?.isEmpty == true, "and what reads it runs without it")
         }
         let mac = Mac()
-        suite.expect(mac.engine.apply(.off, to: .finderQuit) == .done && mac.writes == 0 && mac.journal == nil,
+        suite.expect(mac.engine.apply(.off, to: .finderQuit) == .done && mac.writes == 0 && mac.savesNothing,
                      "turning off what is off writes nothing")
         suite.expect(mac.engine.undo(.finderQuit) == .done && mac.writes == 0, "undoing what was never changed neither")
         suite.expect(mac.engine.giveUpTrial() == .done && mac.engine.keep() == .done && mac.writes == 0 && mac.restarted.isEmpty,
@@ -317,12 +348,12 @@ enum HiddenSettingsTests {
             let mac = Mac(stored: [setting: before])
             suite.expect(change(mac, setting, to: value)
                             && same(mac.stored[setting], HiddenSettingsSupport.stored(value, for: setting))
-                            && mac.engine.undo(setting) == .done && same(mac.stored[setting], before) && mac.journal == nil,
+                            && mac.engine.undo(setting) == .done && same(mac.stored[setting], before) && mac.savesNothing,
                          "\(before) comes back to \(setting) with the type it had")
         }
         let odd = Mac(stored: [.dockDelay: "fast", .finderQuit: [1, 2]])
         suite.expect(odd.engine.apply(.number(0.5), to: .dockDelay) == .leftAlone
-                        && odd.engine.apply(.on, to: .finderQuit) == .leftAlone && odd.writes == 0 && odd.journal == nil,
+                        && odd.engine.apply(.on, to: .finderQuit) == .leftAlone && odd.writes == 0 && odd.savesNothing,
                      "a value nobody understands is left alone")
     }
 
@@ -358,14 +389,14 @@ enum HiddenSettingsTests {
         mac.stored[.dockDelay] = 1
         let writes = mac.writes
         suite.expect(mac.owed(.dockDelay) == .nothing && mac.engine.undo(.dockDelay) == .done && mac.writes == writes
-                        && mac.journal == nil, "put back by hand, there is nothing to undo")
+                        && mac.savesNothing, "put back by hand, there is nothing to undo")
     }
 
     private static func backToWhatItHad(_ suite: TestSuite) {
         let mac = Mac(stored: [.dockSizeLocked: 1])
         suite.expect(change(mac, .dockSizeLocked, to: .off), "the lock goes off")
         suite.expect(mac.engine.apply(.on, to: .dockSizeLocked) == .done && same(mac.stored[.dockSizeLocked], 1)
-                        && mac.journal == nil && mac.restarted == [.dock, .dock],
+                        && mac.savesNothing && mac.restarted == [.dock, .dock],
                      "turning a switch back is undoing it, type and all, and leaves nothing waiting")
     }
 
@@ -395,12 +426,12 @@ enum HiddenSettingsTests {
         let mac = Mac(stored: [.dockDelay: 0.5])
         for trial in ["text", ["setting": "dockDelay"], ["setting": "unknown", "change": wrote]] as [Any] {
             mac.journal = ["records": ["dockDelay": HiddenSettingRecord(before: 1, wrote: 0.5).encoded], "trial": trial]
-            suite.expect(HiddenSettingsEngine.hasTrial(in: mac.defaults) && mac.engine.giveUpTrial() == .done
+            suite.expect(HiddenSettingsEngine.hasTrial(in: mac.store) && mac.engine.giveUpTrial() == .done
                             && mac.writes == 0 && mac.saved.savedTrial == nil && mac.owed(.dockDelay) == .undo,
                          "a waiting change that cannot be read writes nothing, and the option can still be undone")
         }
         mac.journal = ["records": ["later": ["before": 3], "dockDelay": HiddenSettingRecord(before: 1, wrote: 0.5).encoded]]
-        suite.expect(mac.engine.undo(.dockDelay) == .done && mac.saved.encoded != nil
+        suite.expect(mac.engine.undo(.dockDelay) == .done && !mac.savesNothing
                         && ((mac.journal as? [String: Any])?["records"] as? [String: Any])?.keys.sorted() == ["later"],
                      "an option from a newer version stays saved")
     }
@@ -409,14 +440,14 @@ enum HiddenSettingsTests {
         for setting in [HiddenSetting.dockDelay, .noNetworkStores] {
             let value = newValue(setting)
             let full = Mac()
-            full.defaults.isFull = true
+            full.diskIsFull = true
             suite.expect(full.engine.apply(value, to: setting) == .notSaved && full.writes == 0 && full.restarted.isEmpty,
                          "\(setting) is not written when how it was cannot be saved")
 
             let refusing = Mac(stored: [setting: 1])
             refusing.refusesToWrite = true
             suite.expect(refusing.engine.apply(setting == .dockDelay ? value : .off, to: setting) == .notWritten
-                            && same(refusing.stored[setting], 1) && refusing.restarted.isEmpty && refusing.journal == nil,
+                            && same(refusing.stored[setting], 1) && refusing.restarted.isEmpty && refusing.savesNothing,
                          "a write that fails leaves \(setting) as it was, and nothing saved")
 
             for (name, instead) in [("nothing", { _ in nil }), ("another type", { ($0 as? NSNumber).map { "\($0)" } })]
@@ -427,12 +458,12 @@ enum HiddenSettingsTests {
                 // Going back from another type takes a write that lands.
                 suite.expect(outcome == (name == "nothing" ? .notWritten : .stuck) && mac.restarted.isEmpty,
                              "\(setting) is read back after writing (\(name): \(outcome))")
-                suite.expect(name == "nothing" ? mac.journal == nil : mac.journal != nil,
+                suite.expect(name == "nothing" ? mac.savesNothing : mac.journal != nil,
                              "what is owed stays saved only while it is owed (\(name))")
                 mac.storesInstead = nil
                 mac.stored[setting] = HiddenSettingsSupport.stored(value, for: setting)
                 if name != "nothing" {
-                    suite.expect(mac.engine.undoAll().failed.isEmpty && mac.stored.isEmpty && mac.journal == nil,
+                    suite.expect(mac.engine.undoAll().failed.isEmpty && mac.stored.isEmpty && mac.savesNothing,
                                  "and is put back once writing works")
                 }
             }
@@ -444,7 +475,7 @@ enum HiddenSettingsTests {
                 return writes == 1 ? 1.5 : value
             }
             suite.expect(once.engine.apply(setting == .dockDelay ? value : .off, to: setting) == .notWritten
-                            && same(once.stored[setting], 1) && once.journal == nil && once.restarted.isEmpty,
+                            && same(once.stored[setting], 1) && once.savesNothing && once.restarted.isEmpty,
                          "\(setting) goes back when what was stored is not what was written")
         }
 
@@ -460,7 +491,7 @@ enum HiddenSettingsTests {
                         && mac.engine.rows()[.noNetworkStores]?.state == .unreadable,
                      "what cannot be read is not written, and stays owed")
         mac.unreadable = []
-        mac.defaults.isFull = true
+        mac.diskIsFull = true
         suite.expect(mac.engine.undo(.noNetworkStores) == .done && mac.stored.isEmpty && mac.owed(.noNetworkStores) == .nothing,
                      "a full disk does not stop an undo")
     }
@@ -469,27 +500,33 @@ enum HiddenSettingsTests {
     private static func otherCopy(_ suite: TestSuite) {
         for setting in [HiddenSetting.dockDelay, .noNetworkStores] {
             let mac = Mac(stored: [setting: 1])
-            mac.beforeWriting = { [unowned mac] in _ = mac.engine.undoAll() }
+            mac.beforeWriting = { [unowned mac] in
+                _ = mac.engine.undoAll(removing: true)
+                mac.engine.tidy()
+            }
             suite.expect(mac.engine.apply(setting == .dockDelay ? .number(0.5) : .off, to: setting) == .notWritten
-                            && same(mac.stored[setting], 1) && mac.journal == nil,
+                            && same(mac.stored[setting], 1) && mac.savesNothing,
                          "\(setting) is not left changed when another copy took away what was saved")
 
             let more = Mac()
             suite.expect(change(more, .finderFullPath, to: .on) && change(more, setting, to: newValue(setting)), "two change")
             let kept = more.stored[setting]
-            more.beforeWriting = { [unowned more] in _ = more.engine.undoAll() }
+            more.beforeWriting = { [unowned more] in
+                _ = more.engine.undoAll()
+                more.engine.tidy()
+            }
             suite.expect(more.engine.apply(setting == .dockDelay ? .number(1.5) : .off, to: setting)
                             == (setting == .dockDelay ? .notWritten : .done)
                             && more.stored[.finderFullPath] == nil && more.saved.entry(for: .finderFullPath) == nil,
                          "nor is anything saved again for what the other copy put back")
             suite.expect(setting == .dockDelay
                             ? same(more.stored[setting], kept) && more.owed(setting) == .undo && more.engine.undo(setting) == .done
-                            : more.stored.isEmpty && more.journal == nil,
+                            : more.stored.isEmpty && more.savesNothing,
                          "and what is left of \(setting) can be undone")
         }
         let mac = Mac()
         suite.expect(isTrying(mac.engine.apply(.on, to: .finderQuit)) && mac.engine.undoAll().restored == [.finderQuit]
-                        && mac.engine.keep() == .done && mac.stored.isEmpty && mac.journal == nil,
+                        && mac.engine.keep() == .done && mac.stored.isEmpty && mac.savesNothing,
                      "keeping a change another copy has undone keeps nothing")
     }
 
@@ -501,7 +538,7 @@ enum HiddenSettingsTests {
             gone.comesBackAfter = nil
             let began = gone.clock
             suite.expect(gone.engine.apply(setting == .dockSpeed ? value : .off, to: setting) == .notRestarted
-                            && same(gone.stored[setting], 1) && gone.journal == nil,
+                            && same(gone.stored[setting], 1) && gone.savesNothing,
                          "\(process.rawValue) does not come back: \(setting) is undone")
             suite.expect(gone.clock.timeIntervalSince(began) < HiddenSettingsSupport.restartLimit + 1,
                          "after a wait that ends (\(gone.clock.timeIntervalSince(began)) s)")
@@ -509,14 +546,14 @@ enum HiddenSettingsTests {
             let busy = Mac(stored: [setting: 1])
             busy.refusesToRestart = true
             suite.expect(busy.engine.apply(setting == .dockSpeed ? value : .off, to: setting) == .notRestarted
-                            && same(busy.stored[setting], 1) && busy.journal == nil && busy.restarted.isEmpty,
+                            && same(busy.stored[setting], 1) && busy.savesNothing && busy.restarted.isEmpty,
                          "\(process.rawValue) refuses to restart: \(setting) is undone")
 
             let mac = Mac()
             suite.expect(change(mac, setting, to: value), "\(setting) changes")
             mac.refusesToRestart = true
             let before = mac.clock
-            suite.expect(mac.engine.undo(setting) == .restartOwed && mac.stored.isEmpty && mac.journal == nil
+            suite.expect(mac.engine.undo(setting) == .restartOwed && mac.stored.isEmpty && mac.savesNothing
                             && mac.clock == before,
                          "\(setting) goes back, says that \(process.rawValue) has to restart, and does not wait for it")
             let missing = Mac()
@@ -531,11 +568,11 @@ enum HiddenSettingsTests {
     private static func keeping(_ suite: TestSuite) {
         let mac = Mac(stored: [.dockDelay: 1])
         let outcome = mac.engine.apply(.number(0.5), to: .dockDelay)
-        suite.expect(outcome == .trying(.dockDelay, deadline: mac.clock + 20) && HiddenSettingsEngine.hasTrial(in: mac.defaults)
+        suite.expect(outcome == .trying(.dockDelay, deadline: mac.clock + 20) && HiddenSettingsEngine.hasTrial(in: mac.store)
                         && same(mac.runs[.dock]?[.dockDelay], 0.5),
                      "the twenty seconds start when the Dock is back")
-        suite.expect(mac.engine.keep() == .done && !HiddenSettingsEngine.hasTrial(in: mac.defaults)
-                        && HiddenSettingsEngine.owesAnything(in: mac.defaults) && same(mac.stored[.dockDelay], 0.5),
+        suite.expect(mac.engine.keep() == .done && !HiddenSettingsEngine.hasTrial(in: mac.store)
+                        && HiddenSettingsEngine.owesAnything(in: mac.store) && same(mac.stored[.dockDelay], 0.5),
                      "kept, it stays and can still be undone")
         let writes = mac.writes, restarted = mac.restarted
         suite.expect(mac.engine.giveUpTrial() == .done && mac.writes == writes && mac.restarted == restarted,
@@ -557,11 +594,11 @@ enum HiddenSettingsTests {
 
         let full = Mac()
         suite.expect(isTrying(full.engine.apply(.on, to: .dockSizeLocked)), "the lock is tried")
-        full.defaults.isFull = true
+        full.diskIsFull = true
         suite.expect(full.engine.keep() == .notSaved && full.stored.isEmpty,
                      "a change that cannot be kept goes back in sight, not at the next launch")
-        full.defaults.isFull = false
-        suite.expect(full.engine.giveUpTrial() == .done && full.stored.isEmpty && full.journal == nil,
+        full.diskIsFull = false
+        suite.expect(full.engine.giveUpTrial() == .done && full.stored.isEmpty && full.savesNothing,
                      "and leaves nothing behind")
 
         let outside = Mac(stored: [.dockDelay: 1])
@@ -616,18 +653,18 @@ enum HiddenSettingsTests {
             var launch: [Int] = [], command: [Int] = []
             for (index, moment) in moments.enumerated() {
                 let opened = Mac("hidden-settings-crash", after: moment)
-                if HiddenSettingsEngine.hasTrial(in: opened.defaults) { opened.engine.giveUpTrial() }
+                opened.engine.recover()
                 // What was not a trial is undone from the page.
                 let undone = opened.engine.undoAll()
                 settle(opened)
                 let runs = !reread || SystemUIProcess.allCases.allSatisfy {
                     opened.running[$0] != nil && same(opened.runs[$0], original)
                 }
-                if !(runs && same(opened.stored, original) && opened.journal == nil
+                if !(runs && same(opened.stored, original) && opened.savesNothing
                         && undone.failed.isEmpty && undone.leftAlone.isEmpty) { launch.append(index) }
                 let terminal = Mac("hidden-settings-crash", after: moment)
                 _ = terminal.engine.undoAll()
-                if !(same(terminal.stored, original) && terminal.journal == nil) { command.append(index) }
+                if !(same(terminal.stored, original) && terminal.savesNothing) { command.append(index) }
             }
             suite.expect(moments.count > 4 && launch.isEmpty, "\(what), closed at any of \(moments.count) moments: undone (\(launch))")
             suite.expect(command.isEmpty, "\(what): also from the command line (\(command))")
@@ -665,6 +702,81 @@ enum HiddenSettingsTests {
             return !(same(opened.stored[.dockDelay], 0.5) && opened.owed(.dockDelay) == .undo)
         }
         suite.expect(lost.isEmpty, "closed during a second change, the first one is still there and can be undone (\(lost.count))")
+    }
+
+    /// The power goes after an option went back and before the disk has it:
+    /// it is found changed again, and what to put back is still there.
+    private static func powerCut(_ suite: TestSuite) {
+        let ways: [(String, (Mac) -> Void)] = [
+            ("undone", { _ = $0.engine.undo(.finderQuit) }), ("all undone", { _ = $0.engine.undoAll() }),
+            ("turned back", { _ = $0.engine.apply(.off, to: .finderQuit) }),
+        ]
+        for (name, goBack) in ways {
+            let mac = Mac(stored: [.finderQuit: "NO"])
+            suite.expect(change(mac, .finderQuit, to: .on), "the option changes")
+            let onDisk = mac.stored
+            goBack(mac)
+            suite.expect(same(mac.stored[.finderQuit], "NO") && mac.owed(.finderQuit) == .nothing, "\(name), it is as it was")
+            let cut = Mac("hidden-settings-cut", stored: onDisk)
+            cut.journal = mac.journal
+            suite.expect(cut.owed(.finderQuit) == .undo && cut.engine.undoAll().restored == [.finderQuit]
+                            && same(cut.stored[.finderQuit], "NO") && cut.savesNothing,
+                         "\(name), and without power before the disk has it, it can still go back")
+            suite.expect(mac.savesNothing, "\(name), with nothing saved once it has")
+        }
+        let trying = Mac()
+        suite.expect(isTrying(trying.engine.apply(.on, to: .finderQuit)), "the option is tried")
+        let onDisk = trying.stored
+        trying.engine.giveUpTrial()
+        let cut = Mac("hidden-settings-cut", stored: onDisk)
+        cut.journal = trying.journal
+        suite.expect(trying.stored.isEmpty && !HiddenSettingsEngine.hasTrial(in: trying.store)
+                        && cut.engine.undo(.finderQuit) == .done && cut.stored.isEmpty,
+                     "so can one that nobody kept")
+        // Tried again right away, it is still one that was never there.
+        suite.expect(isTrying(trying.engine.apply(.on, to: .finderQuit)) && trying.engine.undoAll().restored == [.finderQuit]
+                        && trying.stored.isEmpty, "tried twice in a row, it goes back too")
+        // The app closes before the disk has it. The next launch tidies.
+        trying.engine.recover()
+        suite.expect(trying.journal == nil, "a launch lets go of what is as it was")
+    }
+
+    /// What was there before is on the disk, or nothing is changed.
+    private static func savedInAFile(_ suite: TestSuite) {
+        let folder = URL(fileURLWithPath: ScratchDefaults.domain("hidden-settings-store"), isDirectory: true)
+        let file = folder.appendingPathComponent(HiddenSettingsStore.fileName)
+        let store = HiddenSettingsStore(url: file)
+        let fields: [String: Any] = ["records": ["dockDelay": HiddenSettingRecord(before: 1, wrote: 0.35).encoded]]
+        func lock(_ locked: Bool) { try? FileManager.default.setAttributes([.immutable: locked], ofItemAtPath: folder.path) }
+
+        suite.expect(store.load() == nil && !HiddenSettingsEngine.owesAnything(in: store) && store.save(nil)
+                        && !FileManager.default.fileExists(atPath: folder.path),
+                     "without a file nothing is owed, and none is made")
+        suite.expect(store.save(fields) && same(store.load(), fields) && HiddenSettingsEngine.owesAnything(in: store)
+                        && (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? Int == 0o600,
+                     "what was saved comes back from the file, which only this user reads")
+        lock(true)
+        suite.expect(!store.save(["records": ["finderQuit": [String: Any]()]]) && same(store.load(), fields),
+                     "a folder that takes nothing says so, and keeps what it had")
+        suite.expect(!store.save(nil) && same(store.load(), fields), "also when there is nothing left to save")
+        let mac = Mac(stored: [.noNetworkStores: 1])
+        let blocked = HiddenSettingsEngine(defaults: mac.defaults, store: store, system: mac.system)
+        suite.expect(blocked.apply(.off, to: .noNetworkStores) == .notSaved && mac.writes == 0,
+                     "so nothing of macOS is changed")
+        lock(false)
+        suite.expect(store.save(nil) && store.load() == nil && !FileManager.default.fileExists(atPath: file.path),
+                     "with nothing left to put back the file goes away")
+        suite.expect(!HiddenSettingsStore(url: nil).save(fields), "nor is anything saved without a place for it")
+
+        guard store.save(fields), let whole = try? Data(contentsOf: file) else { return suite.expect(false, "the file is there") }
+        for (name, bytes) in [("cut short", whole.prefix(whole.count / 2)), ("empty", Data()), ("something else", Data("text".utf8))] {
+            try? bytes.write(to: file)
+            let cut = Mac(stored: [.dockDelay: 0.35])
+            let engine = HiddenSettingsEngine(defaults: cut.defaults, store: store, system: cut.system)
+            suite.expect(HiddenSettingsEngine.owesAnything(in: store) && engine.rows()[.dockDelay]?.owed == .lost
+                            && engine.apply(.number(1), to: .dockDelay) == .leftAlone && cut.writes == 0,
+                         "a file that is \(name) is not taken for one that owes nothing")
+        }
     }
 
     // MARK: What is not ours to write
@@ -726,7 +838,7 @@ enum HiddenSettingsTests {
                     let changed = change(mac, first, to: newValue(first)) && change(mac, second, to: newValue(second))
                     let half = mac.engine.undo(order[0]) == .done && mac.owed(order[0]) == .nothing && mac.owed(order[1]) == .undo
                     let whole = mac.engine.undo(order[1]) == .done
-                    suite.expect(changed && half && whole && same(mac.stored, original) && mac.journal == nil,
+                    suite.expect(changed && half && whole && same(mac.stored, original) && mac.savesNothing,
                                  "\(first) then \(second), undone starting with \(order[0])")
                 }
             }
@@ -741,7 +853,7 @@ enum HiddenSettingsTests {
         }, "all nine change")
         mac.restarted = []
         let report = mac.engine.undoAll()
-        suite.expect(report == .init(restored: HiddenSetting.allCases) && same(mac.stored, original) && mac.journal == nil,
+        suite.expect(report == .init(restored: HiddenSetting.allCases) && same(mac.stored, original) && mac.savesNothing,
                      "everything goes back, types included (\(report))")
         suite.expect(mac.restarted == [.dock, .finder], "with one restart of each (\(mac.restarted))")
         suite.expect(mac.engine.undoAll() == .init() && mac.restarted.count == 2, "a second time there is nothing to do")
@@ -773,9 +885,9 @@ enum HiddenSettingsTests {
         mac.defaults.set(false, forKey: AppFeature.hiddenSettings.availabilityKey)
         let report = mac.engine.undoAll(removing: true)
         suite.expect(report.failed.isEmpty && report.restored == [.noNetworkStores] && report.leftAlone == [.dockDelay, .screenshotsWithoutDate]
-                        && same(mac.stored[.dockDelay], 0.9) && mac.journal == nil,
+                        && same(mac.stored[.dockDelay], 0.9) && mac.savesNothing,
                      "taking the feature out puts back its own changes and lets go of the others (\(report))")
-        suite.expect(!HiddenSettingsEngine.owesAnything(in: mac.defaults), "so nothing keeps the app from being removed")
+        suite.expect(!HiddenSettingsEngine.owesAnything(in: mac.store), "so nothing keeps the app from being removed")
 
         let stuck = Mac()
         suite.expect(change(stuck, .noNetworkStores, to: .on), "the option changes")
@@ -845,7 +957,7 @@ enum HiddenSettingsTests {
                         && service.question == nil && mac.journal != nil, "without an answer it goes back by itself")
 
         service.undoAll()
-        suite.expect(wait { service.notice?.message == .allBack } && mac.stored.isEmpty && !service.owesAnything && mac.journal == nil,
+        suite.expect(wait { service.notice?.message == .allBack } && mac.stored.isEmpty && !service.owesAnything && mac.savesNothing,
                      "and everything goes back from the page")
 
         service.apply(.on, to: .dockSpeed, replacing: false)

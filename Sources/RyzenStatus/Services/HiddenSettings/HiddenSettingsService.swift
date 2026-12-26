@@ -12,7 +12,7 @@ import os
 /// engine's work.
 final class HiddenSettingsService: ObservableObject {
     static let shared = HiddenSettingsService(
-        engine: HiddenSettingsEngine(defaults: .standard, system: .live))
+        engine: HiddenSettingsEngine(defaults: .standard, store: .live, system: .live))
 
     /// A change that restarted the Dock or the Finder, waiting to be kept.
     struct Question: Equatable {
@@ -165,16 +165,16 @@ final class HiddenSettingsService: ObservableObject {
     // MARK: Without the page
 
     /// Undoes a change that nobody answered before the app closed. The only
-    /// thing this feature does at launch.
+    /// thing done at launch, and only when something is saved.
     static func recoverAtLaunch() {
-        guard HiddenSettingsEngine.hasTrial(in: .standard) else { return }
-        shared.worker.async { shared.engine.giveUpTrial() }
+        guard HiddenSettingsEngine.owesAnything(in: .live) else { return }
+        shared.worker.async { shared.engine.recover() }
     }
 
     /// The app quits while a change waits for its answer: it is undone now
     /// instead of at the next launch.
     static func finishBeforeTermination() {
-        guard HiddenSettingsEngine.hasTrial(in: .standard) else { return }
+        guard HiddenSettingsEngine.hasTrial(in: .live) else { return }
         // The reason is there when macOS is logging out, restarting or
         // shutting down. The next Dock and Finder read the value then.
         let reason = NSAppleEventManager.shared().currentAppleEvent?
@@ -185,21 +185,21 @@ final class HiddenSettingsService: ObservableObject {
     /// Uninstalling the feature puts everything back. Installing it, or a
     /// launch with it installed, touches nothing.
     static func syncWithAvailability() {
-        guard !AppFeature.hiddenSettings.isAvailable, HiddenSettingsEngine.owesAnything(in: .standard) else { return }
+        guard !AppFeature.hiddenSettings.isAvailable, HiddenSettingsEngine.owesAnything(in: .live) else { return }
         shared.stopCountdown()
         shared.worker.async {
-            if !shared.restoreForRemoval() { log.error("some options could not be put back") }
+            if !shared.engine.undoAll(removing: true).failed.isEmpty { log.error("some options could not be put back") }
         }
     }
 
     /// Puts everything back before the app's preferences are deleted, waiting
     /// for it. False when something RyzenStatus wrote is still there.
     static func restoreForRemoval() -> Bool {
-        guard HiddenSettingsEngine.owesAnything(in: .standard) else { return true }
-        return shared.restoreForRemoval()
+        guard HiddenSettingsEngine.owesAnything(in: .live) else { return true }
+        let report = shared.engine.undoAll(removing: true)
+        shared.engine.tidy()
+        return report.failed.isEmpty
     }
-
-    private func restoreForRemoval() -> Bool { engine.undoAll(removing: true).failed.isEmpty }
 }
 
 /// `RyzenStatus --restore-hidden-settings`: what "Put Everything Back" does,
@@ -209,7 +209,7 @@ enum HiddenSettingsCommand {
 
     static func runIfRequestedAndExit() {
         guard CommandLine.arguments.contains(argument) else { return }
-        exit(run(HiddenSettingsEngine(defaults: .standard, system: .live), removing: false)
+        exit(run(HiddenSettingsEngine(defaults: .standard, store: .live, system: .live), removing: false)
              ? EXIT_SUCCESS : EXIT_FAILURE)
     }
 
@@ -217,6 +217,7 @@ enum HiddenSettingsCommand {
     /// wrote is still there.
     static func run(_ engine: HiddenSettingsEngine, removing: Bool) -> Bool {
         let report = engine.undoAll(removing: removing)
+        if removing { engine.tidy() }
         for line in lines(report) { print("HIDDEN SETTINGS: \(line)") }
         return report.failed.isEmpty
     }

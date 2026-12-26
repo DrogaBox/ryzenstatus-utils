@@ -16,6 +16,9 @@ struct HiddenSettingsSystem {
     var macOS: () -> HiddenSettingsSupport.MacOSVersion
     var now: () -> Date
     var pause: (TimeInterval) -> Void
+    /// Runs the work, once, when what was written before is on the disk.
+    /// macOS says that it saved up to fifteen seconds before that.
+    var onceOnDisk: (@escaping () -> Void) -> Void
 }
 
 extension HiddenSettingsSystem {
@@ -26,7 +29,8 @@ extension HiddenSettingsSystem {
         processID: { $0.processIdentifier },
         macOS: { .init(ProcessInfo.processInfo.operatingSystemVersion) },
         now: { Date() },
-        pause: { Thread.sleep(forTimeInterval: $0) }
+        pause: { Thread.sleep(forTimeInterval: $0) },
+        onceOnDisk: { DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30, execute: $0) }
     )
 }
 
@@ -35,8 +39,9 @@ extension HiddenSettingsSystem {
 /// The value and its type are saved, and read back, before anything is
 /// written; without that nothing is. What is written is read back too, and
 /// goes back when it does not match. A change that restarts the Dock or the
-/// Finder is a trial until the person keeps it. Nothing is ever applied again
-/// on its own: the only thing done at launch is to undo a trial that nobody
+/// Finder is a trial until the person keeps it. What to go back to stays
+/// saved until the disk has it back, in case the power goes. Nothing is ever
+/// applied again on its own: a launch only undoes a trial that nobody
 /// answered.
 final class HiddenSettingsEngine {
     enum Outcome: Equatable {
@@ -71,25 +76,28 @@ final class HiddenSettingsEngine {
 
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ryzenstatus",
                                     category: "hidden-settings")
+    /// Only says whether the feature is there.
     private let defaults: UserDefaults
+    private let store: HiddenSettingsStore
     private let system: HiddenSettingsSystem
     /// Serial, so a change, an undo and a removal never overlap.
     private let queue = DispatchQueue(label: "com.ryzenstatus.utils.hidden-settings")
 
-    init(defaults: UserDefaults, system: HiddenSettingsSystem) {
+    init(defaults: UserDefaults, store: HiddenSettingsStore, system: HiddenSettingsSystem) {
         self.defaults = defaults
+        self.store = store
         self.system = system
     }
 
     // MARK: Looking
 
     /// Whether anything is saved, without making an engine.
-    static func owesAnything(in defaults: UserDefaults) -> Bool {
-        defaults.object(forKey: DefaultsKey.hiddenSettingsJournal) != nil
+    static func owesAnything(in store: HiddenSettingsStore) -> Bool {
+        HiddenSettingsJournal(encoded: store.load()).encoded != nil
     }
 
-    static func hasTrial(in defaults: UserDefaults) -> Bool {
-        HiddenSettingsJournal(encoded: defaults.object(forKey: DefaultsKey.hiddenSettingsJournal)).savedTrial != nil
+    static func hasTrial(in store: HiddenSettingsStore) -> Bool {
+        HiddenSettingsJournal(encoded: store.load()).savedTrial != nil
     }
 
     var version: HiddenSettingsSupport.MacOSVersion { system.macOS() }
@@ -125,7 +133,7 @@ final class HiddenSettingsEngine {
 
             var before = current
             switch HiddenSettingRow.owed(current, saved, for: setting) {
-            case .nothing: break
+            case .nothing: journal.set(nil, for: setting)
             case .lost: return .leftAlone
             case .changedOutside: guard replacing else { return .changedOutside }
             case .undo:
@@ -191,6 +199,23 @@ final class HiddenSettingsEngine {
 
     // MARK: Undoing
 
+    /// What a launch owes: a change nobody answered goes back.
+    func recover() {
+        tidy()
+        giveUpTrial()
+    }
+
+    /// Takes out what is saved for the options that are as they were: once the
+    /// disk has them so, at the next launch, or when the app goes away.
+    func tidy() {
+        queue.sync {
+            for setting in HiddenSetting.allCases {
+                if case .value(let current) = system.read(setting),
+                   HiddenSettingRow.owed(current, load()[setting], for: setting) == .nothing { forget(setting) }
+            }
+        }
+    }
+
     /// Works on any macOS version. `replacing` says that the person agreed to
     /// write over a value something else left, or to take out one whose
     /// earlier value was lost.
@@ -219,15 +244,17 @@ final class HiddenSettingsEngine {
         queue.sync {
             var report = Report()
             var restarts = Set<SystemUIProcess>()
-            let tried = load().trial?.setting
+            let tried = load().trial
             switch revertTrial() {
             case .stuck(let setting): report.failed.append(setting)
             case .settled(let process):
                 if let process { restarts.insert(process) }
                 // Without an earlier change of its own it is already done.
-                if let tried, case .nothing = load()[tried] { report.restored.append(tried) }
+                if let tried, tried.earlier == nil, has(tried.setting, tried.change.before) {
+                    report.restored.append(tried.setting)
+                }
             }
-            for setting in HiddenSetting.allCases where !report.failed.contains(setting) {
+            for setting in HiddenSetting.allCases where !(report.failed + report.restored).contains(setting) {
                 let saved = load()[setting]
                 if case .nothing = saved { continue }
                 switch system.read(setting) {
@@ -238,7 +265,7 @@ final class HiddenSettingsEngine {
                     if removing { forget(setting) }
                 case .value(let current):
                     switch HiddenSettingRow.owed(current, saved, for: setting) {
-                    case .nothing: forget(setting)
+                    case .nothing: tidyLater()
                     case .changedOutside, .lost:
                         report.leftAlone.append(setting)
                         if removing { forget(setting) }
@@ -268,8 +295,14 @@ final class HiddenSettingsEngine {
 
     private func putBack(_ setting: HiddenSetting, to value: Any?) -> PutBack {
         guard write(value, to: setting) else { return .failed }
-        forget(setting)
+        tidyLater()
         return .put(setting.restarts)
+    }
+
+    /// Without power before the disk has it, the option comes back changed,
+    /// and what is saved is the only way back.
+    private func tidyLater() {
+        system.onceOnDisk { [self] in tidy() }
     }
 
     private func restarting(_ result: PutBack) -> Outcome {
@@ -346,7 +379,10 @@ final class HiddenSettingsEngine {
             }
         }
         journal.trial = nil
-        if putsRecordBack { journal.set(trial.earlier, for: setting) }
+        if putsRecordBack {
+            journal.set(trial.earlier ?? trial.change.encoded, for: setting)
+            tidyLater()
+        }
         save(journal)
         // One that was there before the change was written has not read it.
         guard putsRecordBack, let process = setting.restarts,
@@ -367,26 +403,18 @@ final class HiddenSettingsEngine {
     // MARK: Saving
 
     private func load() -> HiddenSettingsJournal {
-        HiddenSettingsJournal(encoded: defaults.object(forKey: DefaultsKey.hiddenSettingsJournal))
+        HiddenSettingsJournal(encoded: store.load())
     }
 
-    /// Reads back what it saved: on a full disk the synchronization answers
-    /// yes and the old text comes back.
     @discardableResult
     private func save(_ journal: HiddenSettingsJournal) -> Bool {
-        if let encoded = journal.encoded {
-            defaults.set(encoded, forKey: DefaultsKey.hiddenSettingsJournal)
-        } else {
-            defaults.removeObject(forKey: DefaultsKey.hiddenSettingsJournal)
-        }
-        let saved = isStillSaved(journal)
+        let saved = store.save(journal.encoded)
         if !saved { Self.log.error("the saved values were not written") }
         return saved
     }
 
     private func isStillSaved(_ journal: HiddenSettingsJournal) -> Bool {
-        defaults.synchronize() && HiddenSettingsSupport.isExactly(
-            defaults.object(forKey: DefaultsKey.hiddenSettingsJournal), journal.encoded)
+        HiddenSettingsSupport.isExactly(store.load(), journal.encoded)
     }
 
     /// Takes out what a change that did not happen saved. The rest is read
