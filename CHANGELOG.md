@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.98.0] — 2026-12-25 — kexts 3.50.0
+## [1.98.0] — 2026-12-26 — kexts 3.51.0
 
 Monitors and TVs connected by HDMI or DisplayPort now have a volume. With the volume mixer on, the slider and the volume keys work on them, and nothing runs in the background while they are at full volume.
 
@@ -20,11 +20,11 @@ Cleaning the logs used to throw away the folder where macOS keeps crash reports,
 
 Tosh, the capybara, is now the face of the app: its icon, the menu bar, the welcome window and the installer.
 
-This version comes with new kexts, so the ones on your EFI need an update too: 3.50.0 for the AMD processor kexts and 0.10.2 for GPUSensors. If you use the video parts of the GPU package, those are new too: 1.5.9 for the Encoding fix, 1.0.4 for the JPEG decoder, 0.3.17 for the AV1 and VP9 decoders and 1.1.6 for the loader that goes with them. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
+This version comes with new kexts, so the ones on your EFI need an update too: 3.51.0 for the AMD processor kexts and 0.10.2 for GPUSensors. If you use the video parts of the GPU package, those are new too: 1.5.9 for the Encoding fix, 1.0.4 for the JPEG decoder, 0.3.17 for the AV1 and VP9 decoders and 1.1.6 for the loader that goes with them. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
 
 The two processor kexts go together, so replace both. If only one of them is new, SMCAMDProcessor now stays off instead of reading wrong values. The app keeps working, but iStat Menus and other apps like it lose the processor's temperature and power until both are the same version.
 
-If you have a fan curve that follows the temperature of the graphics card and the app hangs, the fans no longer stay at the last temperature it sent. After 15 seconds the curve uses the processor's temperature. The fans also go back to the BIOS when the Mac sleeps or shuts down right after waking, where they could be left at a fixed speed. And if you set a fixed clock and the processor gets too hot, all its cores slow down now, not only some of them.
+If you have a fan curve that follows the temperature of the graphics card and the app hangs, the fans no longer stay at the last temperature it sent. After 15 seconds the curve uses the processor's temperature. The fans also go back to the BIOS when the Mac sleeps or shuts down right after waking, where they could be left at a fixed speed. On boards with an ITE sensors chip, the driver now always makes sure it is looking at the right page of the chip before it reads or moves a fan. And if you set a fixed clock and the processor gets too hot, all its cores slow down now, not only some of them.
 
 If the video engine of a Radeon hangs, the new Encoding fix starts it again, so the desktop no longer freezes with it. If it keeps hanging, video on the card stays off until you restart and the rest goes on. It also no longer hands a video engine that hasn't finished turning off to the next program, which is most likely what froze my Mac in December. I tried this with Apple's driver code on a simulated card and never on a real hang, so if yours hangs, please tell me what happened.
 
