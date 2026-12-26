@@ -4,7 +4,6 @@
 import AppKit
 import Combine
 import Foundation
-import os
 
 /// What the hidden settings page shows and does. It holds nothing at rest:
 /// the rows are read when the page asks, and the only clock is the one that
@@ -41,8 +40,6 @@ final class HiddenSettingsService: ObservableObject {
     @Published private(set) var question: Question?
     @Published private(set) var notice: Notice?
 
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ryzenstatus",
-                                    category: "hidden-settings")
     private let engine: HiddenSettingsEngine
     private let worker = DispatchQueue(label: "com.ryzenstatus.utils.hidden-settings.page", qos: .userInitiated)
     private var watch: HiddenSettingWatch?
@@ -164,8 +161,9 @@ final class HiddenSettingsService: ObservableObject {
 
     // MARK: Without the page
 
-    /// Undoes a change that nobody answered before the app closed. The only
-    /// thing done at launch, and only when something is saved.
+    /// Undoes a change that nobody answered before the app closed, and what a
+    /// feature that is no longer there left behind. The only thing done at
+    /// launch, and only when there is something to put back.
     static func recoverAtLaunch() {
         guard HiddenSettingsEngine.owesAnything(in: .live) else { return }
         shared.worker.async { shared.engine.recover() }
@@ -182,14 +180,13 @@ final class HiddenSettingsService: ObservableObject {
         shared.engine.giveUpTrial(restarting: reason == nil)
     }
 
-    /// Uninstalling the feature puts everything back. Installing it, or a
-    /// launch with it installed, touches nothing.
+    /// Uninstalling the feature puts everything back, and the next launch
+    /// goes on with what is left. Installing it, or a launch with it
+    /// installed, touches nothing.
     static func syncWithAvailability() {
         guard !AppFeature.hiddenSettings.isAvailable, HiddenSettingsEngine.owesAnything(in: .live) else { return }
         shared.stopCountdown()
-        shared.worker.async {
-            if !shared.engine.undoAll(removing: true).failed.isEmpty { log.error("some options could not be put back") }
-        }
+        shared.worker.async { shared.engine.recover() }
     }
 
     /// Puts everything back before the app's preferences are deleted, waiting

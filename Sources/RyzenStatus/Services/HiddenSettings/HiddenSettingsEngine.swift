@@ -41,8 +41,8 @@ extension HiddenSettingsSystem {
 /// goes back when it does not match. A change that restarts the Dock or the
 /// Finder is a trial until the person keeps it. What to go back to stays
 /// saved until the disk has it back, in case the power goes. Nothing is ever
-/// applied again on its own: a launch only undoes a trial that nobody
-/// answered.
+/// applied again on its own: a launch only puts back, a trial that nobody
+/// answered or what is left of a feature that was taken out.
 final class HiddenSettingsEngine {
     enum Outcome: Equatable {
         case done
@@ -197,10 +197,17 @@ final class HiddenSettingsEngine {
 
     // MARK: Undoing
 
-    /// What a launch owes: a change nobody answered goes back.
+    /// What a launch owes. A change nobody answered goes back. So does
+    /// everything when the feature was taken out and the app closed before it
+    /// was done, or a restored backup took it out: there is no page left to
+    /// do it from.
     func recover() {
-        tidy()
-        giveUpTrial()
+        if AppFeature.hiddenSettings.isAvailable(in: defaults) {
+            tidy()
+            giveUpTrial()
+        } else if !undoAll(removing: true).failed.isEmpty {
+            Self.log.error("some options could not be put back")
+        }
     }
 
     /// Takes out what is saved for the options that are as they were: once the

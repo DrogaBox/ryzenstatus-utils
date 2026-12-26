@@ -726,6 +726,10 @@ enum HiddenSettingsTests {
         let ways: [(String, (Mac) -> Void)] = [
             ("undone", { _ = $0.engine.undo(.finderQuit) }), ("all undone", { _ = $0.engine.undoAll() }),
             ("turned back", { _ = $0.engine.apply(.off, to: .finderQuit) }),
+            ("taken out", {
+                $0.defaults.set(false, forKey: AppFeature.hiddenSettings.availabilityKey)
+                $0.engine.recover()
+            }),
         ]
         for (name, goBack) in ways {
             let mac = Mac(stored: [.finderQuit: "NO"])
@@ -910,6 +914,19 @@ enum HiddenSettingsTests {
         stuck.refusesToWrite = true
         suite.expect(stuck.engine.undoAll(removing: true).failed == [.noNetworkStores] && stuck.owed(.noNetworkStores) == .undo,
                      "one that could not be put back is still saved")
+        stuck.refusesToWrite = false
+        stuck.engine.recover()
+        suite.expect(same(stuck.stored[.noNetworkStores], true), "a launch with the feature leaves a kept change alone")
+        stuck.defaults.set(false, forKey: AppFeature.hiddenSettings.availabilityKey)
+        stuck.refusesToWrite = true
+        stuck.engine.recover()
+        suite.expect(stuck.owed(.noNetworkStores) == .undo, "without it, one that still cannot be put back stays saved")
+        stuck.refusesToWrite = false
+        stuck.engine.recover()
+        suite.expect(stuck.stored.isEmpty && stuck.savesNothing, "and goes back at the next launch that can")
+        let writes = stuck.writes
+        stuck.engine.recover()
+        suite.expect(stuck.writes == writes, "which is the last one that does anything")
     }
 
     // MARK: The page
