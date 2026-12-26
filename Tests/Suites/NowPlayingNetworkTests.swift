@@ -23,15 +23,13 @@ enum NowPlayingNetworkTests {
     }
 
     private static func forgetsOnce(_ suite: TestSuite) {
-        let name = "NowPlayingNetworkTests.\(UUID().uuidString)"
-        guard let defaults = UserDefaults(suiteName: name),
-              let url = URL(string: "https://example.invalid/album"),
+        let defaults = ScratchDefaults.make("now-playing-network")
+        guard let url = URL(string: "https://example.invalid/album"),
               let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                                              headerFields: ["Cache-Control": "max-age=3600"]) else {
             suite.expect(false, "the cleanup can be tried")
             return
         }
-        defer { defaults.removePersistentDomain(forName: name) }
         let cache = URLCache(memoryCapacity: 1 << 20, diskCapacity: 0)
         let request = URLRequest(url: url)
         let answer = CachedURLResponse(response: response, data: Data("album".utf8))

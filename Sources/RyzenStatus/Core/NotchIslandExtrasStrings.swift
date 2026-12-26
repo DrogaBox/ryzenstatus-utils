@@ -76,8 +76,8 @@ extension FeatureStrings {
             transport: "Spôsob cesty",
             car: "Autom", walking: "Pešo", transit: "MHD",
             timeToLeave: "Čas vyraziť", travelMinutes: "%d min",
-            focus: "Sústredenie",
-            focusHint: "Zobrazí, keď sa režim sústredenia zapne alebo vypne.",
+            focus: "Môj čas",
+            focusHint: "Zobrazí, keď sa režim Môj čas zapne alebo vypne.",
             focusOn: "Zapnuté", focusOff: "Vypnuté",
             doNotDisturb: "Nerušiť",
             thermalAlert: "Teplotné upozornenie CPU", fanAlert: "Ventilátor stojí")
@@ -209,7 +209,7 @@ extension FeatureStrings {
             focus: "專注模式",
             focusHint: "在專注模式開啟或關閉時顯示。",
             focusOn: "已開啟", focusOff: "已關閉",
-            doNotDisturb: "勿擾模式",
+            doNotDisturb: "請勿打擾",
             thermalAlert: "CPU 溫度警告", fanAlert: "風扇已停轉")
         case .uk: return NotchIslandExtrasStrings(
             progressiveBlur: "Розмиття за відкритим островом",

@@ -130,12 +130,12 @@ extension FeatureStrings {
                          relaunch: "重新启动 RyzenStatus")
         case .zhTW:
             return .init(title: "修復權限",
-                         description: "更新後，macOS 可能讓某項權限保持開啟，但它已不適用於新版本：麥克風、系統音訊、相機、行事曆或自動化會停止運作。此功能會把你已授予的權限重新綁定到已安裝的版本。它絕不會授予任何新權限。需要完整磁碟取用權限。",
+                         description: "更新後，macOS 可能讓某項權限保持開啟，但它已不適用於新版本：麥克風、系統音訊、相機、行事曆或自動化會停止運作。此功能會把你已授予的權限重新綁定到已安裝的版本。它絕不會授予任何新權限。需要「完全取用磁碟」權限。",
                          button: "修復權限",
                          repairedFormat: "已重新綁定的權限：%d。重新啟動 RyzenStatus 後生效。",
                          nothingToRepair: "無需修復：你授予的所有權限都適用於此版本。",
-                         needsFullDiskAccess: "RyzenStatus 需要完整磁碟取用權限才能讀取權限列表。請開啟它，重新啟動 App 後再試一次。",
-                         openFullDiskAccess: "打開完整磁碟取用權限",
+                         needsFullDiskAccess: "RyzenStatus 需要「完全取用磁碟」權限才能讀取權限列表。請開啟它，重新啟動 App 後再試一次。",
+                         openFullDiskAccess: "打開「完全取用磁碟」",
                          failed: "無法修復權限。",
                          relaunch: "重新啟動 RyzenStatus")
         case .zhHK:

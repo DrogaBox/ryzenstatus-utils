@@ -608,7 +608,7 @@ extension Strings {
         mixerSection: "Mezclador de volumen",
         mixerEmpty: "Las apps que usan audio aparecen aquí",
         mixerUnavailable: "Disponible en macOS 14.4 y posteriores",
-        mixerPermissionBody: "Para ajustar el volumen por app, permite «Grabación de pantalla y audio del sistema» en Ajustes del Sistema. El audio nunca se graba.",
+        mixerPermissionBody: "Para ajustar el volumen por app, permite «Grabación de pantalla y del audio del sistema» en Ajustes del Sistema. El audio nunca se graba.",
         mixerMuteTooltip: "Silenciar",
         mixerUnmuteTooltip: "Reactivar sonido",
         mixerResetTooltip: "Restablecer al 100 %",
@@ -665,7 +665,7 @@ extension Strings {
         permissionRequest: "Conceder acceso",
         permissionRestartNote: "macOS puede pedir que vuelvas a abrir la app tras concederlo.",
 
-        aboutDescription: "Un centro de utilidades para tu Mac.\nEnergía, monitor del sistema, desplazamiento y un selector de ventanas, directamente en la barra de menús.",
+        aboutDescription: "Telemetría y control de AMD Ryzen para macOS.\nSensores, ventiladores, energía y herramientas de todos los días, en la barra de menús.",
         versionPrefix: "Versión",
         reviewIntro: "Ver la introducción",
         viewOnGitHub: "Ver en GitHub",

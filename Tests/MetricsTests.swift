@@ -15049,6 +15049,7 @@ struct MetricsTests {
                 ("AppUpdatePackagesTests", AppUpdatePackagesTests.run),
                 ("ShelfImageDropTests", ShelfImageDropTests.run),
                 ("PermissionPromptTests", PermissionPromptTests.run),
+                ("TextLanguageTests", TextLanguageTests.run),
                 ("NowPlayingNetworkTests", NowPlayingNetworkTests.run),
                 ("NetworkAppsReadingTests", NetworkAppsReadingTests.run),
                 ("CaptureAgeTests", CaptureAgeTests.run),

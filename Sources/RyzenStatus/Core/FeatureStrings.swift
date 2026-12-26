@@ -500,7 +500,7 @@ struct SettingsCategoryStrings {
         files: "ファイル",
         utilities: "ユーティリティ",
         app: "App",
-        appManagement: "Gestione delle app"
+        appManagement: "アプリ管理"
     )
 
     static let zhHans = SettingsCategoryStrings(
@@ -1405,7 +1405,7 @@ struct ClipboardFeatureStrings {
         cardCharacterCountFormat: "%d 个字符",
         fileCountFormat: "%d 个文件",
         pasteImageAsFile: "将拷贝的图片粘贴为文件",
-        pasteImageAsFileCaption: "Finder 处于活动状态时，按 ⌘V 会将拷贝的图片以 PNG 格式存储到当前文件夹。",
+        pasteImageAsFileCaption: "访达处于活动状态时，按 ⌘V 会将拷贝的图片以 PNG 格式存储到当前文件夹。",
         previewLabel: "预览",
         edit: "编辑",
         cancel: "取消",
