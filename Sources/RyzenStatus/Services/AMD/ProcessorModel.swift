@@ -1035,9 +1035,8 @@ actor ProcessorModel {
         // metric[1] = CPU Package Temperature (°C) — update the thread-safe cache
         if outputStr.count > 1 {
             let temp = Double(outputStr[1])
-            if temp > 0 && temp <= 125.0 {
-                powerCache.setCPUTemp(temp)
-            }
+            // An impossible reading clears it, as a failed one does.
+            powerCache.setCPUTemp(temp > 0 && temp <= 125.0 ? temp : 0)
         }
 
         // Single-owner SMU PM-table refresh on the telemetry tick. The
