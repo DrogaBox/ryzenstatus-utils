@@ -53,6 +53,15 @@ enum ClipboardImageFormatsTests {
                          "with the colors it had (\(type.rawValue))")
         }
 
+        // Making the PNG has to end well before the read's deadline.
+        let screen = capture(4200, 2800, bits: 16)?.tiffRepresentation.flatMap { copy($0, as: .tiff) }
+        suite.expect(screen?.width == 4200 && screen.flatMap { NSBitmapImageRep(data: $0.data) }?.bitsPerSample == 8,
+                     "a deep picture of a whole large screen goes straight to 8 bits")
+        guard let vast = capture(6000, 4000, bits: 8)?.representation(using: .png, properties: [:])
+        else { return suite.expect(false, "the check makes a vast PNG") }
+        suite.expect(copy(vast, as: .png)?.data == vast && copy(vast, as: .heic) == nil,
+                     "a vast picture is kept only when no PNG has to be made of it")
+
         guard let wide = capture(2600, 2300, bits: 8, noise: true)?.representation(using: .png, properties: [:])
         else { return suite.expect(false, "the check makes a large PNG") }
         suite.expect(wide.count > ClipboardImageCopy.maxBytes && copy(wide, as: .png) == nil,
