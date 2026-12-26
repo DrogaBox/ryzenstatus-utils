@@ -2483,7 +2483,8 @@ final class ShelfService: ObservableObject {
         let pinned = pinnedIDs
         let persisted = items.map { Self.persistedItem(from: $0, pinnedIDs: pinned) }
         Self.persistQueue.async {
-            guard let data = try? JSONEncoder().encode(persisted) else { return }
+            let stored = UserDefaults.standard.data(forKey: DefaultsKey.shelfItems)
+            guard let data = ShelfPersistenceSupport.encode(persisted, replacing: stored) else { return }
             UserDefaults.standard.set(data, forKey: DefaultsKey.shelfItems)
         }
     }
@@ -2493,10 +2494,10 @@ final class ShelfService: ObservableObject {
     /// anything added in the meantime, then sweeps payload files that lost
     /// their item (crash between write and save, or dropped at sanitizing).
     /// A blob this build cannot read whole — one that will not decode at all,
-    /// and one that decoded with entries dropped — skips both the save-back
-    /// and the sweep: it is a store this build cannot read, not a shelf the
-    /// user emptied, and the entries it dropped still own payload files that
-    /// the blob it kept still points at.
+    /// and one that decoded with entries dropped — skips the sweep: it is a
+    /// store this build cannot read, not a shelf the user emptied, and the
+    /// entries it dropped still own payload files that every later save still
+    /// points at.
     private func restoreItems() {
         let sweepCutoff = Date()
         let data = UserDefaults.standard.data(forKey: DefaultsKey.shelfItems)
@@ -2528,9 +2529,7 @@ final class ShelfService: ObservableObject {
             DispatchQueue.main.async {
                 let restored = sanitized.compactMap { self.restoredItem(from: $0) }
                 let liveItemCount = self.itemCount
-                // Putting the items in place saves them, so a store that was
-                // not read whole keeps its saves shut until that is done.
-                if case .items = store { self.restoreCompleted = true }
+                self.restoreCompleted = true
                 if !restored.isEmpty {
                     var remaining = max(0, ShelfPersistenceSupport.maxLeaves - self.itemCount)
                     let keptRestored = restored.filter { item in
@@ -2545,16 +2544,14 @@ final class ShelfService: ObservableObject {
                     self.startContentThumbnails(for: keptRestored)
                 }
                 // A store this build could not read whole is not an empty
-                // shelf, and it is not the shelf either. Saving over it and
-                // sweeping the payload files it still references would turn
-                // entries this build cannot read into permanent loss — the
-                // dropped entry's file is still there and still referenced,
-                // unlike a `sanitized` drop, whose file is gone by definition.
-                // Both wait for a launch that can read the store again.
-                guard case .items = store else {
-                    self.restoreCompleted = true
-                    return
-                }
+                // shelf, and it is not the shelf either. Sweeping the payload
+                // files it still references would turn entries this build
+                // cannot read into permanent loss — the dropped entry's file is
+                // still there and still referenced, unlike a `sanitized` drop,
+                // whose file is gone by definition. The sweep waits for a
+                // launch that can read the store again; the saves until then
+                // carry those entries along (`ShelfPersistenceSupport.encode`).
+                guard case .items = store else { return }
                 if ShelfPersistenceSupport.needsPersistAfterRestore(
                     restoredIsEmpty: restored.isEmpty,
                     liveItemCount: liveItemCount) {

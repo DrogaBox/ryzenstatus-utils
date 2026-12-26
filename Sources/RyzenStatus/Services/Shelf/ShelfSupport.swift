@@ -1299,6 +1299,33 @@ enum ShelfPersistenceSupport {
         return stored == readEntryCount(items) ? .items(items) : .partial(items)
     }
 
+    /// The blob to save for `items`. What this build cannot read in `stored`,
+    /// the blob it replaces, goes along after them: any change saves the shelf,
+    /// a thumbnail that arrives too, and a build that can read those entries
+    /// must still find them. One from inside a pile is kept on its own, since
+    /// the pile may be gone by now.
+    static func encode(_ items: [ShelfPersistedItem], replacing stored: Data?) -> Data? {
+        guard let encoded = try? JSONEncoder().encode(items) else { return nil }
+        guard let stored else { return encoded }
+        if case .items = load(stored) { return encoded }
+        let kept = unreadEntries(try? JSONSerialization.jsonObject(with: stored))
+        guard !kept.isEmpty,
+              let readable = (try? JSONSerialization.jsonObject(with: encoded)) as? [Any] else { return encoded }
+        return try? JSONSerialization.data(withJSONObject: readable + kept)
+    }
+
+    /// The entries this build cannot read at every depth, as they were found.
+    private static func unreadEntries(_ json: Any?) -> [Any] {
+        guard let entries = json as? [Any] else { return [] }
+        return entries.flatMap { entry -> [Any] in
+            // A number too large to be written reads as infinity, and asking for its JSON ends the app.
+            guard JSONSerialization.isValidJSONObject([entry]),
+                  let data = try? JSONSerialization.data(withJSONObject: [entry]) else { return [] }
+            guard (try? JSONDecoder().decode([ShelfPersistedItem].self, from: data)) != nil else { return [entry] }
+            return unreadEntries((entry as? [String: Any])?["children"])
+        }
+    }
+
     /// Entries the blob describes at every depth, readable or not.
     private static func storedEntryCount(_ json: Any?) -> Int {
         guard let entries = json as? [Any] else { return 0 }

@@ -4250,6 +4250,39 @@ struct MetricsTests {
                    == ShelfPersistenceSupport.maxLeaves,
                "shelf restore caps the number of items")
 
+        // A newer version's kind of entry, on the shelf and inside a pile.
+        let newerKind = #"{"kind":"hologram","title":"later","path":"/tmp/later.holo"}"#
+        let newerInPile = newerKind.replacingOccurrences(of: "later", with: "inside")
+        func shelfJSON(_ items: [ShelfPersistedItem]) -> String {
+            (try? JSONEncoder().encode(items)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        }
+        func shelfTitles(_ blob: Data?) -> [String] {
+            let list = blob.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]]
+            return list?.compactMap { $0["title"] as? String } ?? []
+        }
+        let pileJSON = shelfJSON([shelfBatch]).dropFirst().dropLast()
+            .replacingOccurrences(of: #""children":["#, with: #""children":["# + newerInPile + ",")
+        let mixedShelf = Data("[\(newerKind),\(shelfJSON([shelfText]).dropFirst().dropLast()),\(pileJSON)]".utf8)
+        if case let .partial(read) = ShelfPersistenceSupport.load(mixedShelf) {
+            let saved = ShelfPersistenceSupport.encode(read, replacing: mixedShelf)
+            expect(shelfTitles(saved) == ["Hello", "batch", "later", "inside"],
+                   "saving a shelf keeps the entries this version cannot read, those inside a pile too")
+            let again = ShelfPersistenceSupport.encode([shelfLink], replacing: saved)
+            expect(shelfTitles(again) == ["example.com", "later", "inside"],
+                   "they are kept once in every save after it, whatever happens to the rest")
+            let emptied = ShelfPersistenceSupport.encode([], replacing: again)
+            expect(shelfTitles(emptied) == ["later", "inside"] && ShelfPersistenceSupport.load(emptied) == .unreadable,
+                   "emptying the shelf does not drop them either")
+        } else {
+            expect(false, "a shelf with entries of a newer version is read in part")
+        }
+        let healthyShelf = try? JSONEncoder().encode([shelfText, shelfBatch])
+        expect(shelfTitles(ShelfPersistenceSupport.encode([shelfLink], replacing: healthyShelf)) == ["example.com"]
+                   && shelfTitles(ShelfPersistenceSupport.encode([shelfLink], replacing: nil)) == ["example.com"]
+                   && shelfTitles(ShelfPersistenceSupport.encode([shelfLink], replacing: Data("no list".utf8))) == ["example.com"]
+                   && shelfTitles(ShelfPersistenceSupport.encode([shelfLink], replacing: Data(#"[{"kind":1e999}]"#.utf8))) == ["example.com"],
+               "a list that was read whole, none, and one that is no list leave nothing behind")
+
         expect(ClipboardHistoryBatch.listOwnsCopyShortcut(batchCount: 2)
                    && !ClipboardHistoryBatch.listOwnsCopyShortcut(batchCount: 0),
                "the list only claims command-C over an explicit selection")
