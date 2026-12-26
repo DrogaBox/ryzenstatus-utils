@@ -687,7 +687,7 @@ extension Strings {
         obStepAccessibilityTitle: "輔助使用",
         obStepAccessibilityBody: "用於反轉滑鼠捲動，並讓視窗切換器響應鍵盤操作。",
         obAccessibilityWhy: "App 只會監看滑鼠滾輪和切換器快速鍵。不會錄製任何內容，也不會傳送到任何地方。",
-        obStepRecordingTitle: "螢幕錄製",
+        obStepRecordingTitle: "螢幕錄影",
         obStepRecordingBody: "讓切換器顯示真實的視窗縮圖，而不僅是圖示。",
         obRecordingWhy: "縮圖會即時產生，僅保留在記憶體中，絕不會離開你的 Mac。即使沒有此權限，切換器仍可用圖示運作。",
         obStepMonitorTitle: "系統監控",

@@ -173,7 +173,7 @@ extension WallpaperFeatureStrings {
         sourceUnavailable: "No disponible",
         addImagePrompt: "Elige imágenes para la lista de RyzenStatus",
         addFolderPrompt: "Elige una carpeta de imágenes para la lista de RyzenStatus",
-        openSystemSettings: "Abrir ajustes de fondo",
+        openSystemSettings: "Abrir ajustes de Fondo de pantalla",
         emptyAll: "No se encontraron fondos",
         emptyOwn: "Aún no hay imágenes añadidas",
         emptyApple: "No se encontraron fondos de Apple",

@@ -3026,7 +3026,7 @@ extension ScreenshotFeatureStrings {
         pinClickThrough: "클릭 무시",
         pinCloseAll: "고정된 항목 모두 닫기",
         backdropPaddingLabel: "여백",
-        backdropWallpaperLabel: "배경 화면",
+        backdropWallpaperLabel: "배경화면",
         backdropImageButton: "이미지…",
         backdropSolidLabel: "단색",
         backdropGradientLabel: "그라데이션",

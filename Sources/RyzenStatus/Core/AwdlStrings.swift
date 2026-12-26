@@ -202,7 +202,7 @@ extension AwdlStrings {
     )
 
     static let zhHans = AwdlStrings(
-        rowTitle: "AWDL / AirDrop",
+        rowTitle: "AWDL / 隔空投送",
         idle: "空闲",
         peersFormat: "对等设备：%d",
         channelFormat: "信道 %d",
@@ -210,9 +210,9 @@ extension AwdlStrings {
         ledOff: "关闭",
         ledStatus: "状态",
         ledSteady: "常亮",
-        notifyToggle: "AWDL / AirDrop 变为活跃",
+        notifyToggle: "AWDL / 隔空投送 变为活跃",
         notifyHint: "附近的设备开始通过 AWDL 交换数据时通知（隔空投送、随航、连续互通）。适用于会报告 AWDL 活动的 Wi-Fi 驱动程序。",
-        notificationTitle: "AWDL / AirDrop 活跃"
+        notificationTitle: "AWDL / 隔空投送 活跃"
     )
 
     static let zhTW = AwdlStrings(

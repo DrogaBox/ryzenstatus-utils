@@ -583,7 +583,7 @@ extension Strings {
         shelfItemImage: "图像",
         shelfActionOpen: "打开",
         shelfActionOpenWith: "打开方式",
-        shelfActionAirDrop: "通过 AirDrop 共享",
+        shelfActionAirDrop: "通过隔空投送共享",
 
         detachedNoticeTitle: "独立面板",
         detachedNoticeSubtitle: "系统监视器正在浮动窗口中运行。",
@@ -686,7 +686,7 @@ extension Strings {
         obStepAccessibilityTitle: "辅助功能",
         obStepAccessibilityBody: "用于反转鼠标滚动，并让窗口切换器响应键盘操作。",
         obAccessibilityWhy: "App 只会监视鼠标滚轮和切换器快捷键。不会录制任何内容，也不会发送到任何地方。",
-        obStepRecordingTitle: "屏幕录制",
+        obStepRecordingTitle: "录屏",
         obStepRecordingBody: "让切换器显示真实的窗口缩略图，而不仅是图标。",
         obRecordingWhy: "缩略图实时生成，仅保留在内存中，绝不会离开你的 Mac。即使没有它，切换器仍可用图标工作。",
         obStepMonitorTitle: "系统监视",
