@@ -1137,7 +1137,7 @@ extension Strings {
         highlightsCaptionSnippetLibrary: "Un menú de fragmentos con búsqueda escribe cualquier fragmento en el cursor",
         highlightsCaptionCapturePalette: "Un solo atajo abre ahora una paleta flotante para capturas, grabaciones, texto en pantalla y colores con ajustes al alcance.",
         highlightsCaptionClipboardRedesign: "El historial ahora se abre como una paleta compacta con filas limpias y una vista previa a demanda para leer o editar el elemento completo.",
-        highlightsCaptionWindowLayout: "Coloque ventanas con el anillo direccional mediante atajo y puntero, o arrastre a los bordes de la pantalla para ajustar con márgenes personalizados.",
+        highlightsCaptionWindowLayout: "Coloca ventanas con el anillo direccional mediante atajo y puntero, o arrastra a los bordes de la pantalla para ajustar con márgenes personalizados.",
         highlightsCaptionQuitProtection: "Evite cerrar apps o ventanas por error manteniendo presionada la tecla, pulsando dos veces o con un modificador extra, configurable por app.",
         highlightsCaptionRecorderBlur: "Oculte datos confidenciales, contraseñas y detalles privados en cualquier tramo de su video grabado antes de guardarlo o compartirlo.",
         switcherCurrentSpaceOnly: "Mostrar solo el escritorio actual",
