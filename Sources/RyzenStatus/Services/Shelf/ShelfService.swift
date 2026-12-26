@@ -2257,10 +2257,15 @@ final class ShelfService: ObservableObject {
     private func retireOwnedPayloads(in removed: [Item]) {
         let urls = removed.flatMap { ownedPayloadURLs(in: $0) }
         guard !urls.isEmpty else { return }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .seconds(10 * 60)) {
-            let fm = FileManager.default
-            for url in urls where self.isShelfOwnedFile(url) {
-                try? fm.removeItem(at: url)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(10 * 60)) {
+            // One that was dropped back on the shelf since then is in use again.
+            let referencedPaths = Set(self.items.flatMap { self.ownedPayloadURLs(in: $0) }
+                .map { $0.standardizedFileURL.path })
+            let discardable = urls.filter {
+                self.isShelfOwnedFile($0) && !referencedPaths.contains($0.standardizedFileURL.path)
+            }
+            DispatchQueue.global(qos: .utility).async {
+                for url in discardable { try? FileManager.default.removeItem(at: url) }
             }
         }
     }
@@ -2523,7 +2528,9 @@ final class ShelfService: ObservableObject {
             DispatchQueue.main.async {
                 let restored = sanitized.compactMap { self.restoredItem(from: $0) }
                 let liveItemCount = self.itemCount
-                self.restoreCompleted = true
+                // Putting the items in place saves them, so a store that was
+                // not read whole keeps its saves shut until that is done.
+                if case .items = store { self.restoreCompleted = true }
                 if !restored.isEmpty {
                     var remaining = max(0, ShelfPersistenceSupport.maxLeaves - self.itemCount)
                     let keptRestored = restored.filter { item in
@@ -2544,7 +2551,10 @@ final class ShelfService: ObservableObject {
                 // dropped entry's file is still there and still referenced,
                 // unlike a `sanitized` drop, whose file is gone by definition.
                 // Both wait for a launch that can read the store again.
-                guard case .items = store else { return }
+                guard case .items = store else {
+                    self.restoreCompleted = true
+                    return
+                }
                 if ShelfPersistenceSupport.needsPersistAfterRestore(
                     restoredIsEmpty: restored.isEmpty,
                     liveItemCount: liveItemCount) {
