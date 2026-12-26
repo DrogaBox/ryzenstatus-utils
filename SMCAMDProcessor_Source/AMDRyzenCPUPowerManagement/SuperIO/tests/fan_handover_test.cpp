@@ -177,6 +177,64 @@ static void testStartDuty() {
     CHECK(gChip.monitor[r.duty] == 20, "a turning fan keeps the duty asked for");
 }
 
+// MARK: the duty of a fan the firmware drives
+
+// Linux nct6775 REG_PWM_READ: where each chip says what it drives the fan with.
+static uint16_t liveDuty(uint16_t id, int fan) {
+    static const uint16_t k6106[] = { 0x04A, 0x04B, 0x04C, 0x0D8, 0x0D9 };
+    static const uint16_t k6775[] = { 0x001, 0x003, 0x011, 0x013, 0x015, 0xA09, 0xB09 };
+    const auto kind = NCT67XXModel::kindOf(id);
+    const bool small = kind == NCT67XXModel::Kind::NCT6106 || kind == NCT67XXModel::Kind::NCT6116
+        || kind == NCT67XXModel::Kind::NCT6126;
+    return small ? k6106[fan] : k6775[fan];
+}
+
+static void testLiveDuty() {
+    for (uint16_t id : kNuvotonIds) {
+        resetNuvoton(id);
+        const int fans = probe()->getNumberOfFans();
+        for (int fan = 0; fan < fans; fan++) {
+            resetNuvoton(id);
+            const FanRegisters r = nuvotonFan(id, fan);
+            const uint16_t live = liveDuty(id, fan);
+            // Fans 5 and 6 have one register for both, which holds the live duty.
+            const bool shared = live == r.duty;
+            gChip.monitor[r.mode] = 0x47;       // Smart Fan IV
+            gChip.monitor[r.duty] = 0x99;       // the manual duty nobody applies
+            gChip.monitor[live] = 0x5C;
+            const Chip chip = probe();
+            chip->updateFanControl();
+            CHECK(chip->getFanThrottle(fan) == 0x5C, "%04X fan %d: automatic, the chip gives it 0x5C, not 0x%02X", id,
+                  fan, chip->getFanThrottle(fan));
+
+            // Ours: what we set is what counts, whatever the other register says.
+            chip->overrideFanControl(fan, 0xC0);
+            if (!shared) gChip.monitor[live] = 0x5C;
+            chip->updateFanControl();
+            CHECK(chip->getFanThrottle(fan) == 0xC0, "%04X fan %d: manual, the duty that was set", id, fan);
+
+            // And the firmware gets its own duty back, not the live one.
+            chip->setDefaultFanControl(fan);
+            CHECK(gChip.monitor[r.duty] == (shared ? 0x5C : 0x99) && gChip.monitor[r.mode] == 0x47,
+                  "%04X fan %d goes back as it was", id, fan);
+        }
+    }
+}
+
+// The start of a hand-over is not the place to learn that the chip answers 0.
+static void testLiveDutyZero() {
+    resetNuvoton(0xD42B);
+    const FanRegisters r = nuvotonFan(0xD42B, 0);
+    gChip.monitor[r.mode] = 0x47;
+    const uint16_t rpm = NCT67XXModel::fanRpmRegs(NCT67XXModel::kindOf(0xD42B))[0];
+    const Chip chip = probe();
+    gChip.monitor[rpm] = 1000 >> 8;
+    gChip.monitor[(uint16_t)(rpm + 1)] = 1000 & 0xFF;
+    chip->updateFanRPMS();
+    chip->updateFanControl();
+    CHECK(chip->getFanThrottle(0) == 255, "a turning fan with a duty of 0 keeps the estimate from its speed");
+}
+
 // MARK: reading writes nothing
 
 static void testSensorPass() {
@@ -276,6 +334,8 @@ int main() {
     testSleepAndShutdown(0xD42B, [] { resetNuvoton(0xD42B); }, nuvotonFan);
     testSleepAndShutdown(0x8665, [] { resetITE(0x8665, 0x75); }, iteFan);
     testStartDuty();
+    testLiveDuty();
+    testLiveDutyZero();
     testSensorPass();
     testNuvotonEC();
     printf("fan handover: %d checks, %d failures\n", gChecks, gFailures);

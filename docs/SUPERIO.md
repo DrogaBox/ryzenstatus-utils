@@ -239,6 +239,12 @@ duty. It reads 0 even though the fan is spinning. So:
   register reads 0 while the tachometer says the fan is spinning, the driver
   falls back to estimating duty as `RPM / peakRPM × 255`.
 
+On the NCT67xx family, while the BIOS runs a fan its duty is read from the
+register the chip itself puts out (`REG_PWM_READ` in Linux's `nct6775`), and
+the commanded one only while the driver holds the fan. The estimate remains for
+a live register that reads 0. Channels 5 and 6 of the NCT6106, NCT6116 and
+NCT6126 have one register for both, there and here.
+
 The estimate is a display convenience, not a control input. Two consequences
 worth knowing:
 

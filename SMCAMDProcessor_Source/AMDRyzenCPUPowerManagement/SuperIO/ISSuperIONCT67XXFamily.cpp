@@ -434,10 +434,11 @@ void ISSuperIONCT67XXFamily::updateFanControl(){
     for (int i = 0; i < activeFansOnSystem; i++) {
         fanControlMode[i] = readByte(fanModeRegs[i]);
 
-        // fanPwmRegs contains the manual PWM duty cycle.
-        // In SmartFan mode (auto), the chip may not update this register
-        // with the actual duty cycle being applied.
-        fanThrottles[i] = readByte(fanPwmRegs[i]);
+        // fanPwmRegs contains the manual PWM duty cycle. In an automatic mode
+        // the chip keeps the duty it works out in a register of its own
+        // (Linux show_pwm() makes the same choice).
+        fanThrottles[i] = readByte(NCT67XXModel::fanAutoMode(fanControlMode[i])
+                                   ? NCT67XXModel::fanLivePwmRegs(chipKind)[i] : fanPwmRegs[i]);
 
         // Fallback: if the register reports 0 but fan is spinning,
         // estimate throttle from RPM/peakRPM ratio.
