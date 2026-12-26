@@ -6388,6 +6388,25 @@ struct MetricsTests {
             identity: UninstallerSupport.spotlightIdentity(for: "/Users/test/Library/Application Support/Sample",
                                                            identity: uninstallerIdentity)) == .related,
                "outside the technical folders the same display name is a related leftover")
+        for (report, match) in [
+            ("com.example.sample_2026-12-26-101500_Mac.crash", UninstallerSupport.LeftoverMatch.exact),
+            ("com.example.Sample-2026-12-26-101500.ips", .exact),
+            ("com.example.sample_0B5C7E1A-12AB-4C3D-9E8F-001122334455.plist", .exact),
+            ("com.example.sample2_2026-12-26-101500_Mac.crash", .none),
+            ("com.example.sample-beta_2026-12-26-101500_Mac.crash", .none),
+            ("com.example.samplepro-2026-12-26-101500.ips", .none),
+        ] {
+            expect(UninstallerSupport.leftoverMatch(report, identity: uninstallerIdentity,
+                                                    crashReporter: true) == match,
+                   "a crash report belongs to the app its whole identifier names: \(report)")
+        }
+        for (folder, match) in [
+            (".com.example.sample", UninstallerSupport.LeftoverMatch.exact),
+            (".Sample", .related), (".sample2", .none), (".ssh", .none), ("sample", .none),
+        ] {
+            expect(UninstallerSupport.hiddenHomeFolderMatch(folder, identity: uninstallerIdentity) == match,
+                   "a hidden home folder starts checked only by identifier: \(folder)")
+        }
         let groupIdentity = UninstallerSupport.spotlightIdentity(
             for: "/Users/test/Library/Group Containers/ABCDE12345.com.example.shared",
             identity: uninstallerIdentity)
