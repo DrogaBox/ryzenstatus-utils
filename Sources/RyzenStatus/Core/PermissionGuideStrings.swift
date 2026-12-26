@@ -123,7 +123,7 @@ extension PermissionGuideStrings {
         startOver: "Baştan başla",
         relaunch: "Uygulamak için yeniden başlat",
         inputMonitoring: "Giriş İzleme",
-        inputMonitoringOff: "macOS bastığınız tuşları RyzenStatus’a iletmiyor, bu yüzden ⌘Tab macOS’te kalıyor. Bu listede RyzenStatus’u açın."
+        inputMonitoringOff: "macOS bastığınız tuşları RyzenStatus’e iletmiyor, bu yüzden ⌘Tab macOS’te kalıyor. Bu listede RyzenStatus’i açın."
     )
 
     static let ru = PermissionGuideStrings(
@@ -166,7 +166,7 @@ extension PermissionGuideStrings {
         closeHelp: "Zavrieť",
         staleHint: "Je to v zozname už zapnuté? Táto položka patrí staršej kópii aplikácie. Začnite znova, aby ste ju nahradili.",
         startOver: "Začať znova",
-        relaunch: "Reštartovať na použitie",
+        relaunch: "Reštartovať a použiť",
         inputMonitoring: "Monitorovanie vstupu",
         inputMonitoringOff: "macOS neodovzdáva stlačené klávesy aplikácii RyzenStatus, preto ⌘Tab zostáva systému macOS. Zapnite RyzenStatus v tomto zozname."
     )
