@@ -533,7 +533,7 @@ points to them (`FirmwareBoard.hpp`). The log says which board was found:
 /usr/bin/log show --last boot --predicate 'eventMessage BEGINSWITH "MB: "'
 ```
 
-## Memory modules with a sensor (kext after 3.51.0, `-amddimm`)
+## Memory modules with a sensor (kext 3.52.0+, `-amddimm`)
 
 Some memory modules have a temperature sensor: most DDR5 ones, in their hub,
 and few DDR4 ones for desktops. They sit on the chipset's SMBus

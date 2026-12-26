@@ -2002,7 +2002,7 @@ actor ProcessorModel {
         return BoardTemperature.parse(Array(bytes.prefix(size))) ?? []
     }
 
-    // MARK: - Memory modules (kext after 3.51.0)
+    // MARK: - Memory modules (kext 3.52.0+)
 
     /// The memory modules that have a sensor (selector 116), nil when there is
     /// nothing to ask for again: an older kext, no boot argument -amddimm, or

@@ -274,7 +274,7 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// when it started (`RestartDiagnostics`). Read only.
     case resetStatusRead = 109
 
-    // MARK: — Memory modules (kext after 3.51.0, boot argument -amddimm)
+    // MARK: — Memory modules (kext 3.52.0+, boot argument -amddimm)
 
     /// 1 × UInt64: 1 while it reads; 16 bytes per module that has a sensor
     /// (`MemoryModuleTemperature`). Read only. The kext reads the memory bus
