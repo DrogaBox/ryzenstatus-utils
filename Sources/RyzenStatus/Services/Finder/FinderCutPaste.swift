@@ -734,7 +734,7 @@ final class FinderCutPaste: ObservableObject {
         scheduleResultDismiss()
     }
 
-    enum MoveOutcome {
+    enum MoveOutcome: Equatable {
         /// Where the file is now.
         case moved(URL)
         case failed
