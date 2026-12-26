@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// The kext version gate (batch 84, job 259): a kext outside
+/// The kext version gate: a kext outside
 /// `GPUControlCurveRules.checkedReleases`, or one that publishes no
 /// `VersionInfo`, is sent no value — the six controls that send one, "Load
 /// profile", the remembered setting after launch and the wake re-ask. The way

@@ -28,7 +28,7 @@ enum GPUControlChannelTests {
 
     // MARK: Fixtures
 
-    /// The curve run on the card with 0.7.1 (plan 7.3).
+    /// The curve run on the card with 0.7.1.
     static let testedCurve = [(30, 20), (40, 36), (44, 52), (46, 68), (48, 100)]
         .map { GPUControlFanPoint(temperatureC: $0.0, speedPercent: $0.1) }
 
@@ -1250,7 +1250,7 @@ enum GPUControlChannelTests {
 
         // The source: the real channel is made in one place only, inside
         // applicationDidFinishLaunching, and only the service gives the
-        // controller a channel (plan 11.1).
+        // controller a channel.
         let root = FileManager.default.currentDirectoryPath + "/Sources/RyzenStatus"
         let files = (FileManager.default.enumerator(atPath: root)?.allObjects as? [String] ?? [])
             .filter { $0.hasSuffix(".swift") }

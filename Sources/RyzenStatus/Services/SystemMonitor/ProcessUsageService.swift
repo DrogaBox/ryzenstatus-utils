@@ -99,8 +99,7 @@ final class ProcessUsageService {
     private let networkSamplerLock = NSLock()
     private var networkSamplerRunning = false
     private var networkSamplerGeneration = 0
-    /// BUG-08 fix: leakingPIDs is now read-only publicly. All mutations go through
-    /// cacheLock to prevent the data race with InsightEngine.evaluate on arbitrary threads.
+    /// Written only under cacheLock: InsightEngine.evaluate reads it on any thread.
     private var _leakingPIDs: Set<pid_t> = []
     /// Thread-safe snapshot of PIDs whose memory footprint appears to be leaking.
     func leakingPIDsCopy() -> Set<pid_t> {

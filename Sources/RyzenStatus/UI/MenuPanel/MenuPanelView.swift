@@ -132,9 +132,8 @@ struct MenuPanelView: View {
             syncMonitorSampling()
         }
         .onDisappear {
-            // BUG-11 fix: Always stand down the monitor when the panel disappears.
-            // The previous guard skipped this when isSwitchingMetricAnchor was true,
-            // causing the monitor to sample at full rate indefinitely if the view was destroyed mid-transition.
+            // Always, also with isSwitchingMetricAnchor: a view destroyed in the middle of
+            // a switch would leave the monitor sampling at full rate for good.
             SystemMonitor.shared.setMenuPanelNeeds(.none)
         }
         .onChange(of: monitorNeeds) { _, _ in
