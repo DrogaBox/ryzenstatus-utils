@@ -236,12 +236,6 @@ Every part runs only on the macOS builds it was checked against and stays off on
 - **Displays.** Brightness and on/off for each display from the panel, hardware control on external screens when available, your own names for monitors, extra brightness on XDR displays, and dimming for virtual displays.
 - **Bluetooth.** Turn Bluetooth off when the Mac sleeps. On a Hackintosh with a slow or missing Bluetooth controller, **Use Bluetooth** in Settings › General stops the app's own Bluetooth queries.
 
-## Coming in the next release
-
-These are in open pull requests and are **not** in the current release yet:
-
-- Interface text with consistent capitalization in English and wording in Spanish.
-
 ## Private by default
 
 RyzenStatus has no backend, no account, no analytics and no tracking. The network is used only by things you can see or switch on: update checks, the speed test, the optional public IP lookup, lyrics and animated covers, Homebrew and MacPorts actions you start, the transcription model download, travel time for calendar events, and feedback you choose to send through GitHub. The AI agents section and calendar events only read data already on your Mac. The full list is in the [privacy notes](docs/PRIVACY.md).
