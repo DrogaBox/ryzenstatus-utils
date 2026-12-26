@@ -517,7 +517,7 @@ final class FanCurveController: ObservableObject {
                 continue
             }
             anySucceeded = true
-            if let held = FanKextWritePlan.heldCurve(after: write) {
+            if let held = FanKextWritePlan.heldCurve(after: write, kext: AmdKextVersionCheck.loadedVersion) {
                 kextMappings[held.fan] = held.curve
             }
         }

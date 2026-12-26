@@ -205,6 +205,32 @@ static void testSensorPass() {
             CHECK(gChip.bankRegister == 0x46, "%04X: bank register back after a pass", id);
             CHECK(gChip.sharedAccesses == 0, "%04X: the EC is kept out during the pass", id);
             CHECK(gChip.config[0x04F3] == ec, "%04X: and has its access back", id);
+            // The firmware left bank 2, with or without SMBus access to take.
+            for (uint16_t reg : gChip.reads) CHECK(reg < 0x100, "%04X: the pass reads 0x%03X, not of bank 0", id, reg);
+        }
+    }
+}
+
+// What the driver writes outside a pass goes to bank 0 too, with the EC kept out, and where the firmware has the
+// EC's access off nobody touches its register.
+static void testITELoneWrites() {
+    for (uint16_t id : { 0x8665, 0x8686, 0x8688, 0x8689 }) {
+        for (bool smbus : { true, false }) {
+            resetITE(id, 0x70, smbus);
+            gChip.monitor[0x00C] = 0x00;
+            const Chip chip = probe();
+            for (int what = 0; what < 2; what++) {
+                gChip.monitor[0x00C] = 0x00;        // the firmware put the counters back to 8 bits
+                gChip.forgetHistory();
+                if (what == 0) chip->resume();
+                else if (!chip->feedCPUTemperature(50)) continue;
+                const char *name = what == 0 ? "after a wake" : "a CPU temperature";
+                CHECK(!gChip.writes.empty(), "%04X, %s: something is written", id, name);
+                for (const auto &w : gChip.writes) CHECK(w.first < 0x100, "%04X, %s: 0x%03X is not of bank 0", id, name, w.first);
+                CHECK(gChip.sharedAccesses == 0, "%04X, %s: the EC is kept out", id, name);
+                CHECK(gChip.bankRegister == 0x46, "%04X, %s: bank register back", id, name);
+                if (!smbus) CHECK(gChip.configWrites.empty(), "%04X, %s: the EC's access is left alone", id, name);
+            }
         }
     }
 }
@@ -242,9 +268,10 @@ int main() {
         testFanGoesBack(id, [id] { resetNuvoton(id); }, nuvotonFan);
     }
     for (uint16_t id : { 0x8665, 0x8686, 0x8688, 0x8689 }) {
-        testFanGoesBack(id, [id] { resetITE(id, 0x70); }, iteFan);
+        for (bool smbus : { true, false }) testFanGoesBack(id, [id, smbus] { resetITE(id, 0x70, smbus); }, iteFan);
         testITEMainControlBit(id);
     }
+    testITELoneWrites();
     testUnreadableChipKeepsTheLastReading();
     testSleepAndShutdown(0xD42B, [] { resetNuvoton(0xD42B); }, nuvotonFan);
     testSleepAndShutdown(0x8665, [] { resetITE(0x8665, 0x75); }, iteFan);

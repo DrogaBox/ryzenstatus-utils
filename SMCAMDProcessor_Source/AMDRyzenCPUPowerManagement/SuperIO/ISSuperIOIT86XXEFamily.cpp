@@ -55,9 +55,7 @@ ISSuperIOIT86XXEFamily::ISSuperIOIT86XXEFamily(int psel, uint16_t addr, uint16_t
     // (Linux it87 FEAT_10_9MV_ADC / FEAT_12MV_ADC, adc_lsb()).
     {
         const bool is8665 = chipIntel == CHIP_IT8665E;
-        const uint8_t bank = enterBank0();
         const uint8_t temp456 = is8665 ? 0 : readByte(kTEMP456_ENABLE_REG);
-        leaveBank0(bank);
         voltageCount = kVOLTAGE_INPUTS;
         voltageStep = is8665 ? 1090 : 1200;
         for (int i = 0; i < voltageCount; i++) {
@@ -207,17 +205,15 @@ ISSuperIOIT86XXEFamily* ISSuperIOIT86XXEFamily::getDevice(uint16_t* chipIntel, b
     return nullptr;
 }
 
-// Takes the chip from the embedded controller: SMBus access off, then the
-// bank register saved and set to bank 0, where every register this driver
-// uses lives. Linux it87 smbus_disable().
+// Takes the chip from the embedded controller: SMBus access off where the
+// firmware has it on, then the bank register saved and set to bank 0, where
+// every register this driver uses lives. Linux it87 smbus_disable().
 void ISSuperIOIT86XXEFamily::beginAccess()
 {
-    if (accessDepth++ > 0 || !smbusBitmap)
+    if (accessDepth++ > 0)
         return;
-    enterConfig(ISLPCPort::kREGISTER_PORTS[lpcPortSel]);
-    ISLPCPort::select(lpcPortSel, CHIP_ENVIRONMENT_CONTROLLER_LDN);
-    ISLPCPort::writeByte(lpcPortSel, kSPECIAL_CFG_REG, static_cast<uint8_t>(ecSpecialConfig & ~smbusBitmap));
-    exitConfig(lpcPortSel);
+    if (smbusBitmap)
+        setSMBusAccess(false);
     savedBank = readByte(kBANK_REG);
     if (savedBank & 0x60)
         writeByte(kBANK_REG, static_cast<uint8_t>(savedBank & 0x1f));
@@ -227,15 +223,20 @@ void ISSuperIOIT86XXEFamily::beginAccess()
 // Linux it87 smbus_enable().
 void ISSuperIOIT86XXEFamily::endAccess()
 {
-    if (accessDepth <= 0)
-        return;
-    if (--accessDepth > 0 || !smbusBitmap)
+    if (accessDepth <= 0 || --accessDepth > 0)
         return;
     if (savedBank & 0x60)
         writeByte(kBANK_REG, savedBank);
+    if (smbusBitmap)
+        setSMBusAccess(true);
+}
+
+void ISSuperIOIT86XXEFamily::setSMBusAccess(bool on)
+{
     enterConfig(ISLPCPort::kREGISTER_PORTS[lpcPortSel]);
     ISLPCPort::select(lpcPortSel, CHIP_ENVIRONMENT_CONTROLLER_LDN);
-    ISLPCPort::writeByte(lpcPortSel, kSPECIAL_CFG_REG, ecSpecialConfig);
+    ISLPCPort::writeByte(lpcPortSel, kSPECIAL_CFG_REG,
+                         on ? ecSpecialConfig : static_cast<uint8_t>(ecSpecialConfig & ~smbusBitmap));
     exitConfig(lpcPortSel);
 }
 
@@ -475,38 +476,20 @@ void ISSuperIOIT86XXEFamily::setDefaultFanControl(int fan)
     noteFanGivenBack(fan);
 }
 
-uint8_t ISSuperIOIT86XXEFamily::enterBank0()
-{
-    const uint8_t found = readByte(kBANK_REG);
-    if (found & 0x60)
-        writeByte(kBANK_REG, static_cast<uint8_t>(found & 0x9f));
-    return found;
-}
-
-void ISSuperIOIT86XXEFamily::leaveBank0(uint8_t found)
-{
-    if (found & 0x60)
-        writeByte(kBANK_REG, found);
-}
-
 // One byte per input, inside one hand-over of the chip (SMBus access off,
 // bank saved) and in bank 0. An input that is not present is not read.
 void ISSuperIOIT86XXEFamily::updateVoltages()
 {
     ChipAccess access(*this);
-    const uint8_t bank = enterBank0();
     for (int i = 0; i < voltageCount; i++) {
         if (voltageFlags[i] & kVOLTAGE_PRESENT)
             storeVoltage(i, readByte(kVOLTAGE_REGS[i]));
     }
-    leaveBank0(bank);
 }
 
 void ISSuperIOIT86XXEFamily::updateTemperatures()
 {
     ChipAccess access(*this);
-    const uint8_t bank = enterBank0();
     for (int i = 0; i < temperatureCount; i++)
         storeTemperature(i, readByte(temperatureRegs[i]));
-    leaveBank0(bank);
 }

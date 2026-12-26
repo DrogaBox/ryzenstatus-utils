@@ -4379,10 +4379,16 @@ void AMDRyzenCPUPowerManagement::evaluateFanCurves() {
             if (manualCurve >= 0 && manualCurve < MAX_FAN_CURVES) continue;   // curve fan
             if (fanOwner[fanIdx] == nullptr) continue;                         // nobody owns it
             if (superIO->getFanAutoControlMode(fanIdx)) continue;              // released to BIOS
-            if (superIO->getFanThrottle(fanIdx) >= kTHERMAL_GUARD_PWM) continue;
+            // At duty 0 with the rotor still turning the chip drivers work the
+            // duty out from its speed, so what was written counts as well.
+            const uint8_t duty = superIO->getFanThrottle(fanIdx);
+            if (duty >= kTHERMAL_GUARD_PWM
+                && (!superIO->isFanHeld(fanIdx) || superIO->getHeldDuty(fanIdx) >= kTHERMAL_GUARD_PWM)) continue;
+            // Never below what the chip gives the fan now.
+            const uint8_t guard = duty > kTHERMAL_GUARD_PWM ? duty : kTHERMAL_GUARD_PWM;
             if (!chipTaken) { superIO->beginAccess(); chipTaken = true; }
-            superIO->overrideFanControl(fanIdx, kTHERMAL_GUARD_PWM);
-            lastAppliedPWM[fanIdx] = kTHERMAL_GUARD_PWM;
+            superIO->overrideFanControl(fanIdx, guard);
+            lastAppliedPWM[fanIdx] = guard;
             lastPWMUpdateTime[fanIdx] = now;
         }
     }
