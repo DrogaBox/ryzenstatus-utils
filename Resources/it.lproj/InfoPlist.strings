@@ -1,5 +1,5 @@
 /* macOS Automation permission prompt. */
-"NSAppleEventsUsageDescription" = "RyzenStatus usa l'automazione per spostare file nel Finder, spostare elementi nel Cestino ed eseguire comandi da Terminale per le azioni Homebrew.";
+"NSAppleEventsUsageDescription" = "RyzenStatus usa l’automazione per sapere cosa riproduce Musica, Spotify o Kaset, spostare file e vuotare il Cestino nel Finder, e riavviare, spegnere, uscire dalla sessione o aprire comandi nel Terminale quando lo chiedi.";
 
 /* macOS Screen & System Audio Recording permission prompt. */
 "NSAudioCaptureUsageDescription" = "RyzenStatus usa l’audio delle app per il mixer del volume e le barre musicali di Dynamic Island. Decidi tu se includere l’audio del Mac nelle registrazioni di solo audio o dello schermo, trasmetterlo tramite AirPlay o condividere una registrazione.";
@@ -16,3 +16,13 @@
 
 /* macOS Bluetooth permission prompt. */
 "NSBluetoothAlwaysUsageDescription" = "RyzenStatus usa il Bluetooth per mostrare la batteria dei tuoi accessori, avvisarti nella Dynamic Island quando se ne collega uno e spegnere il Bluetooth mentre il Mac è in stop, se lo chiedi. Nulla lascia il tuo Mac.";
+
+/* macOS Calendars permission prompt. */
+"NSCalendarsFullAccessUsageDescription" = "RyzenStatus mostra i tuoi prossimi appuntamenti nel Dynamic Island. Gli eventi del calendario restano su questo Mac.";
+
+/* macOS prompts for Desktop, Documents, Downloads, network and removable volumes. */
+"NSDesktopFolderUsageDescription" = "RyzenStatus usa questi file solo per ciò che chiedi, come salvare le tue acquisizioni, organizzare i download di WhatsApp che confermi o trovare screenshot dimenticati.";
+"NSDocumentsFolderUsageDescription" = "RyzenStatus usa questi file solo per ciò che chiedi, come salvare le tue acquisizioni, organizzare i download di WhatsApp che confermi o trovare screenshot dimenticati.";
+"NSDownloadsFolderUsageDescription" = "RyzenStatus usa questi file solo per ciò che chiedi, come salvare le tue acquisizioni, organizzare i download di WhatsApp che confermi o trovare screenshot dimenticati.";
+"NSNetworkVolumesUsageDescription" = "RyzenStatus usa questi file solo per ciò che chiedi, come salvare le tue acquisizioni, organizzare i download di WhatsApp che confermi o trovare screenshot dimenticati.";
+"NSRemovableVolumesUsageDescription" = "RyzenStatus usa questi file solo per ciò che chiedi, come salvare le tue acquisizioni, organizzare i download di WhatsApp che confermi o trovare screenshot dimenticati.";

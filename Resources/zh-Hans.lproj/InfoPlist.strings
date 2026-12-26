@@ -1,5 +1,5 @@
 /* macOS Automation permission prompt. */
-"NSAppleEventsUsageDescription" = "RyzenStatus 使用自动化在访达中移动文件、移到废纸篓并在请求 Homebrew 操作时打开终端命令。";
+"NSAppleEventsUsageDescription" = "RyzenStatus 使用自动化来获知“音乐”、Spotify 或 Kaset 正在播放的内容，在访达中移动文件和清倒废纸篓，并在你要求时重新启动、关机、退出登录或打开终端命令。";
 
 /* macOS Screen & System Audio Recording permission prompt. */
 "NSAudioCaptureUsageDescription" = "RyzenStatus 使用各个 App 的音频来调节混音器中的音量，并让 Dynamic Island 的音乐音柱随音乐跳动。你可以决定是否在录音或屏幕录制中加入 Mac 的声音、通过 AirPlay 播放声音或共享录制内容。";
@@ -16,3 +16,13 @@
 
 /* macOS Bluetooth permission prompt. */
 "NSBluetoothAlwaysUsageDescription" = "RyzenStatus 使用蓝牙来显示配件的电量、在配件连接时于 Dynamic Island 通知你，以及在你开启相关设置时于 Mac 睡眠期间关闭蓝牙。任何数据都不会离开你的 Mac。";
+
+/* macOS Calendars permission prompt. */
+"NSCalendarsFullAccessUsageDescription" = "RyzenStatus 会在灵动岛中显示你即将到来的日程。日历日程只保留在这台 Mac 上。";
+
+/* macOS prompts for Desktop, Documents, Downloads, network and removable volumes. */
+"NSDesktopFolderUsageDescription" = "RyzenStatus 仅将这些文件用于你要求的操作，例如存储你的截屏和录制、整理你确认的 WhatsApp 下载或查找被遗忘的截屏。";
+"NSDocumentsFolderUsageDescription" = "RyzenStatus 仅将这些文件用于你要求的操作，例如存储你的截屏和录制、整理你确认的 WhatsApp 下载或查找被遗忘的截屏。";
+"NSDownloadsFolderUsageDescription" = "RyzenStatus 仅将这些文件用于你要求的操作，例如存储你的截屏和录制、整理你确认的 WhatsApp 下载或查找被遗忘的截屏。";
+"NSNetworkVolumesUsageDescription" = "RyzenStatus 仅将这些文件用于你要求的操作，例如存储你的截屏和录制、整理你确认的 WhatsApp 下载或查找被遗忘的截屏。";
+"NSRemovableVolumesUsageDescription" = "RyzenStatus 仅将这些文件用于你要求的操作，例如存储你的截屏和录制、整理你确认的 WhatsApp 下载或查找被遗忘的截屏。";
