@@ -45,7 +45,10 @@ final class SoftwareOutputEngine: SoftwareOutputPath {
         let claims = SoftwareOutputClaims.shared
         claims.setProcessors(SystemWideAudioProcessors.processorObjects(in: AppVolumeMixer.allAudioProcessObjects()))
         let left = claims.current
-        let description = CATapDescription(excludingProcesses: [own] + left, deviceUID: uid, stream: 0)
+        // The Swift name of this initializer came with macOS 15, and an app that asks for it
+        // does not open on macOS 14. The Objective-C one underneath is in both.
+        let description = CATapDescription(__excludingProcesses: ([own] + left).map { NSNumber(value: $0) },
+                                           andDeviceUID: uid, withStream: 0)
         // Muted for as long as the tap exists, and not only while it is read:
         // a break must be a silence, never the full level.
         description.muteBehavior = .muted
