@@ -41,6 +41,8 @@ enum FinderNewFileCreator {
                        writeStaged: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .withoutOverwriting) },
                        publish: (URL, URL) throws -> Void = publishExclusively) throws -> URL {
         guard FinderNewFileRequest.isLocalDirectoryURL(directory) else { throw CocoaError(.fileWriteInvalidFileName) }
+        // A folder opened through a symbolic link is the folder it leads to.
+        let directory = directory.resolvingSymlinksInPath()
         let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
         guard values.isDirectory == true, values.isPackage != true else {
             throw CocoaError(.fileWriteInvalidFileName)

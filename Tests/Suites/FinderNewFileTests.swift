@@ -751,6 +751,14 @@ enum FinderNewFileTests {
             suite.expect(try entries() == ["Untitled 2.xlsx", "Untitled.xlsx"], "exhausted names clean staging")
             suite.expect(try Data(contentsOf: first) == competing, "exhaustion preserves pre-existing documents")
 
+            let folder = directory.appendingPathComponent("Folder", isDirectory: true)
+            let link = directory.appendingPathComponent("Link", isDirectory: true)
+            try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+            try manager.createSymbolicLink(at: link, withDestinationURL: folder)
+            _ = try FinderNewFileCreator.create(payload, filename: "Untitled", suffix: "xlsx", in: link)
+            suite.expect(try manager.contentsOfDirectory(atPath: folder.path) == ["Untitled.xlsx"],
+                         "a folder opened through a symbolic link gets the document")
+
             // exFAT has neither an exclusive rename nor hard links.
             let reserved = try FinderNewFileCreator.create(payload, filename: "Untitled", suffix: "xlsx", in: directory,
                                                            publish: FinderNewFileCreator.publishReserving)
