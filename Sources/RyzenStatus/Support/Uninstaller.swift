@@ -37,9 +37,15 @@ enum Uninstaller {
                   : "UNINSTALL: Space arrangement restoration could not be confirmed")
         }
         if HiddenSettingsEngine.owesAnything(in: .live) {
-            print(HiddenSettingsCommand.run(HiddenSettingsEngine(defaults: .standard, store: .live, system: .live), removing: true)
-                  ? "UNINSTALL: hidden macOS options restored"
-                  : "UNINSTALL: some hidden macOS options could not be put back")
+            _ = HiddenSettingsCommand.run(HiddenSettingsEngine(defaults: .standard, store: .live, system: .live),
+                                          removing: true)
+            // How they were is only known here, so the app stays, login item
+            // included. `Tools/uninstall.sh` stops there too.
+            guard !HiddenSettingsEngine.owesAnything(in: .live) else {
+                print("UNINSTALL: some hidden macOS options could not be put back")
+                exit(EXIT_FAILURE)
+            }
+            print("UNINSTALL: hidden macOS options restored")
         }
         do {
             try SMAppService.mainApp.unregister()
@@ -47,9 +53,8 @@ enum Uninstaller {
         } catch {
             print("UNINSTALL: login item was not registered")
         }
-        // A login item that was never registered is not a failure, and sleep,
-        // Space rearranging and the hidden options are settings the caller can
-        // read back itself.
+        // A login item that was never registered is not a failure, and sleep
+        // and Space rearranging are settings the caller can read back itself.
         exit(EXIT_SUCCESS)
     }
 }

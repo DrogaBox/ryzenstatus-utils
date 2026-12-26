@@ -27,6 +27,17 @@ for candidate in "$APP/Contents/MacOS/RyzenStatus" "$LEGACY_APP/Contents/MacOS/R
     fi
 done
 
+# What the hidden macOS options were before RyzenStatus changed them. It goes
+# away once they are all back, and the app is what puts them back.
+OWED="$HOME/Library/Application Support/$BUNDLE/hidden-settings.plist"
+if [[ -e "$OWED" ]]; then
+    echo "✗ Some hidden macOS options could not be put back, so nothing was removed."
+    echo "  Open RyzenStatus, use Put Everything Back in Hidden macOS settings and run this again."
+    echo "  To remove it anyway and leave them as they are now, delete this file first:"
+    echo "  $OWED"
+    exit 1
+fi
+
 echo "▸ Resetting permissions (Accessibility, Screen Recording)…"
 tccutil reset All "$BUNDLE" >/dev/null 2>&1 || true
 

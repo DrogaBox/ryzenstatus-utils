@@ -32,6 +32,7 @@ enum HiddenSettingsTests {
         inEitherOrder(suite)
         everythingBack(suite)
         removal(suite)
+        uninstallScript(suite)
         page(suite)
         service(suite)
         realPreferences(suite)
@@ -927,6 +928,32 @@ enum HiddenSettingsTests {
         let writes = stuck.writes
         stuck.engine.recover()
         suite.expect(stuck.writes == writes, "which is the last one that does anything")
+    }
+
+    /// Only the part that decides whether to go on is run, on a home folder
+    /// of its own: the rest would remove the app of this Mac.
+    private static func uninstallScript(_ suite: TestSuite) {
+        let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Tools/uninstall.sh")
+        let lines = ((try? String(contentsOf: script, encoding: .utf8)) ?? "").components(separatedBy: "\n")
+        guard let detach = lines.firstIndex(where: { $0.contains("--uninstall") }),
+              let start = lines.firstIndex(where: { $0.hasPrefix("OWED=") }),
+              let end = lines[start...].firstIndex(of: "fi"),
+              let removes = lines.firstIndex(where: { $0.hasPrefix("rm ") || $0.hasPrefix("tccutil ") }) else {
+            return suite.expect(false, "the uninstall script looks for what is still owed")
+        }
+        suite.expect(detach < start && end < removes, "after the app had its chance and before anything is removed")
+        let home = URL(fileURLWithPath: ScratchDefaults.domain("hidden-settings-home"), isDirectory: true)
+        let store = HiddenSettingsStore(url: home.appendingPathComponent("Library/Application Support/app/\(HiddenSettingsStore.fileName)"))
+        let code = "HOME=\"$1\" BUNDLE=app\n" + lines[start...end].joined(separator: "\n") + "\necho removed"
+        func goesOn() -> Bool {
+            let result = Shell.run("/bin/zsh", ["-f", "-c", code, "uninstall", home.path])
+            return result.status == 0 && result.output == "removed\n"
+        }
+        suite.expect(goesOn(), "with nothing owed the app is removed")
+        suite.expect(store.save(["records": ["noNetworkStores": HiddenSettingRecord(before: nil, wrote: true).encoded]]) && !goesOn(),
+                     "with something owed the app stays, and so does how it was")
+        suite.expect(store.save(nil) && goesOn(), "and it goes once that is back")
     }
 
     // MARK: The page

@@ -193,9 +193,10 @@ final class HiddenSettingsService: ObservableObject {
     /// for it. False when something RyzenStatus wrote is still there.
     static func restoreForRemoval() -> Bool {
         guard HiddenSettingsEngine.owesAnything(in: .live) else { return true }
-        let report = shared.engine.undoAll(removing: true)
+        _ = shared.engine.undoAll(removing: true)
         shared.engine.tidy()
-        return report.failed.isEmpty
+        // Also what a newer version changed, which this one cannot put back.
+        return !HiddenSettingsEngine.owesAnything(in: .live)
     }
 }
 
