@@ -158,7 +158,7 @@ The kext used to refuse power changes while the package was above 75 °C. That w
 
 `AMDCCDScheduler.kext` keeps the threads of each app on one CCD while that CCD has a free physical core, so they share its L3 cache instead of crossing the Infinity Fabric. When the CCD is full, the app spreads to the other one as before. On a Ryzen 9 5900XT a Node worker pool ran 12 to 18% faster depending on the boot, and an all-core zstd job ran at the same speed. It does not choose which CCD an app gets. Two more rules come with 0.4.0 and are off until you switch them on: starting threads on the best cores by the firmware's ranking (`debug.ccd_rank`), and letting an app leave a busy CCD after a rest (`debug.ccd_rest`). They have not been measured on a real machine yet.
 
-It hooks only the kernels it was checked against, byte for byte: macOS 14.8.9, 15.8.2/15.8.3 and 26.7.2/26.7.3. On any other kernel it stays off and says why. So far it has been booted on one 5900XT with macOS 26.7.3. Its state and counters are in **Settings › AMD Ryzen Power › CCD Scheduler**. How it works and every measurement: [docs/CCD_SCHEDULER.md](docs/CCD_SCHEDULER.md).
+It hooks only the kernels it was checked against, byte for byte: macOS 14.8.9, 15.8.2/15.8.3, 26.7.2/26.7.3 and 26.7.4. On any other kernel it stays off and says why. So far it has been booted on one 5900XT with macOS 26.7.3 and 26.7.4. Its state and counters are in **Settings › AMD Ryzen Power › CCD Scheduler**. How it works and every measurement: [docs/CCD_SCHEDULER.md](docs/CCD_SCHEDULER.md).
 
 ### AMD Radeon RX 6000 graphics
 
@@ -240,11 +240,7 @@ Every part runs only on the macOS builds it was checked against and stays off on
 
 These are in open pull requests and are **not** in the current release yet:
 
-- Hardware Validation checks for the USB port map, the audio path and sleep and wake, reading only what macOS already uses.
-- Zen 4 desktop (Ryzen 7000) power table values in the app, clocks for each CCD, and the 3D V-Cache CCD named on two-CCD X3D processors.
-- AMD kexts 3.43.0: on Nuvoton NCT6799D boards, fan channels the board does not wire are no longer listed, and the CPU kext also publishes the `TCAD` and `PCPT` SMC keys.
 - Interface text with consistent capitalization in English and wording in Spanish.
-- AMD kexts 3.44.0: motherboard voltages from the Super I/O chip in Settings › Sensors, with a menu of 112 AMD boards that names each rail and applies the board's dividers. MSI boards with the Nuvoton NCT6687D get fan speeds (read-only) and voltages.
 
 ## Private by default
 
