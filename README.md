@@ -84,7 +84,7 @@ Every permission is optional. RyzenStatus asks for one only when a feature you s
 | Permission | Used by | Without it |
 |---|---|---|
 | Accessibility | Switcher, Dock features, window controls, mouse and keyboard features, snippets, cut and paste | Those features stay off |
-| Screen Recording | Switcher and Dock Preview thumbnails, copy text from screen, screen recordings | Previews fall back or stay off |
+| Screen Recording | Switcher and Dock Preview thumbnails, screenshots, copy text from screen, screen recordings | Previews fall back or stay off |
 | System Audio Recording | Per app volume, pan, effects and output routing in the mixer | Apps stay on normal system audio |
 | Microphone | Recordings with your voice | Recordings have no voice track |
 | Camera | Camera preview mirror | The preview window stays off |
@@ -94,9 +94,10 @@ Every permission is optional. RyzenStatus asks for one only when a feature you s
 | Bluetooth | Accessory notices in the Dynamic Island and Bluetooth sleep | Those features stay off |
 | Files and folders | WhatsApp Downloads organizer, the cleaner's screenshot sweep | Those folders are not scanned |
 | Full Disk Access | Deeper cleaner and uninstaller scans, Repair permissions | Only reachable places are scanned |
-| Automation | Now Playing (Music, Spotify), Finder cut and paste, the uninstaller, the Homebrew Terminal handoff | Those players, Finder or Terminal steps stay out of reach |
+| Automation | Now Playing (Music, Spotify, Kaset), Finder cut and paste, the uninstaller, restarting or shutting down from the command bar, the Homebrew Terminal handoff | Those steps stay out of reach |
 | Administrator, once | Password free closed lid toggling | A password prompt per toggle |
 | Administrator, until restart | Allow GPU Changes | The GPU Control page stays read only |
+| Administrator, for one action | Closing another user's process, some updates, One CCD per app | That action does not happen |
 
 The shelf and almost every quick toggle need no permission at all. After an update, **Repair permissions** (Settings › Advanced) ties the permissions you already gave back to the new version without granting anything new. Every permission in detail: [docs/PERMISSIONS.md](docs/PERMISSIONS.md).
 
