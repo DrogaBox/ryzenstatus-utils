@@ -4,7 +4,7 @@
 
 The HEVC reader refuses more of what the standard forbids. Before, a damaged file could make it read two bytes past its own memory or work with numbers that no real film has. The readers of all seven formats were fed thousands of damaged copies of small films, under the compiler's memory checks.
 
-Uninstalling the GPU sensors leaves `/usr/local/bin` alone, also when nothing is left in it.
+Uninstalling the GPU sensors leaves `/Library/PrivilegedHelperTools` alone, also when nothing is left in it. That folder belongs to macOS.
 
 The decoders changed, so the loader kext has to be installed with them.
 
