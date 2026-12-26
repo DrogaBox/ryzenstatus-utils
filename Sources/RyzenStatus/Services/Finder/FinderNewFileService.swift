@@ -22,6 +22,7 @@ enum FinderNewFileService {
     private static var tearingDown = false
     private static var quitting = false
     private static var destinationPanel: NSOpenPanel?
+    private static var endedOldExtensions = false
 
     static var enabled: Bool {
         !tearingDown && AppFeature.finderNewFile.isAvailable
@@ -33,7 +34,12 @@ enum FinderNewFileService {
     }
 
     static func syncWithPreferences() {
+        let enabled = Self.enabled
         publish(enabled: enabled)
+        // Once per launch: an update opens the app again.
+        guard enabled, !endedOldExtensions else { return }
+        endedOldExtensions = true
+        DispatchQueue.global(qos: .utility).async { FinderNewFileOldExtension.end() }
     }
 
     static func suspend() {
@@ -251,26 +257,68 @@ enum FinderNewFileSender {
         guard let event = NSAppleEventManager.shared().currentAppleEvent,
               let token = event.attributeDescriptor(forKeyword: AEKeyword(keySenderAuditTokenAttr))?.data,
               token.count == 32,
-              let plugIns = Bundle.main.builtInPlugInsURL else { return false }
+              let requirement = embeddedRequirement() else { return false }
+        return isValid(kSecGuestAttributeAudit, token, requirement)
+    }
+
+    /// Only the extension inside this copy of the app meets it.
+    static func embeddedRequirement() -> SecRequirement? {
+        guard let plugIns = Bundle.main.builtInPlugInsURL else { return nil }
         let extensionURL = plugIns.appendingPathComponent("RyzenStatusNewFile.appex", isDirectory: true)
         let flags = SecCSFlags(rawValue: 0)
         var expected: SecStaticCode?
         guard SecStaticCodeCreateWithPath(extensionURL as CFURL, flags, &expected) == errSecSuccess,
               let expected,
-              SecStaticCodeCheckValidity(expected, flags, nil) == errSecSuccess else { return false }
+              SecStaticCodeCheckValidity(expected, flags, nil) == errSecSuccess else { return nil }
         var info: CFDictionary?
         guard SecCodeCopySigningInformation(expected, SecCSFlags(rawValue: kSecCSSigningInformation),
                                              &info) == errSecSuccess,
               let hash = (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data,
-              !hash.isEmpty else { return false }
+              !hash.isEmpty else { return nil }
         let hex = hash.map { String(format: "%02x", $0) }.joined()
         var requirement: SecRequirement?
-        guard SecRequirementCreateWithString(("cdhash H\"\(hex)\"" as CFString), flags, &requirement) == errSecSuccess,
-              let requirement else { return false }
+        guard SecRequirementCreateWithString(("cdhash H\"\(hex)\"" as CFString), flags,
+                                             &requirement) == errSecSuccess else { return nil }
+        return requirement
+    }
+
+    static func isValid(_ attribute: CFString, _ value: Any, _ requirement: SecRequirement) -> Bool {
+        let flags = SecCSFlags(rawValue: 0)
         var sender: SecCode?
-        let attributes = [kSecGuestAttributeAudit as String: token] as CFDictionary
-        guard SecCodeCopyGuestWithAttributes(nil, attributes, flags, &sender) == errSecSuccess,
+        guard SecCodeCopyGuestWithAttributes(nil, [attribute as String: value] as CFDictionary, flags,
+                                             &sender) == errSecSuccess,
               let sender else { return false }
         return SecCodeCheckValidity(sender, flags, requirement) == errSecSuccess
+    }
+}
+
+/// Finder keeps the extension it started, so after an update the menu still
+/// comes from the copy that was replaced, and its requests are refused above.
+/// Ending that one lets Finder start the new one.
+enum FinderNewFileOldExtension {
+    static let processName = "RyzenStatusNewFile"
+
+    static func end() {
+        guard let requirement = FinderNewFileSender.embeddedRequirement() else { return }
+        for pid in old(among: running(named: processName), isCurrent: {
+            FinderNewFileSender.isValid(kSecGuestAttributePid, $0, requirement)
+        }) { kill(pid, SIGTERM) }
+    }
+
+    static func old(among pids: [pid_t], isCurrent: (pid_t) -> Bool) -> [pid_t] {
+        pids.filter { $0 > 1 && !isCurrent($0) }
+    }
+
+    /// This user's processes of that name. An updated copy may no longer have a path to go by.
+    static func running(named name: String) -> [pid_t] {
+        var pids = [pid_t](repeating: 0, count: max(1, Int(proc_listallpids(nil, 0))) + 64)
+        let count = pids.withUnsafeMutableBytes { proc_listallpids($0.baseAddress, Int32($0.count)) }
+        return pids.prefix(max(0, Int(count))).filter { pid in
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
+            guard pid > 1, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+                  info.pbi_uid == getuid() else { return false }
+            return withUnsafeBytes(of: info.pbi_name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } == name
+        }
     }
 }
