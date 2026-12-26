@@ -166,9 +166,7 @@ final class HiddenSettingsEngine {
                 return .notWritten
             }
             guard let process = setting.restarts, var trial = journal.trial else { return .done }
-            guard system.restart(process), hasReturned(process, after: trial.processID) else {
-                return endTrial() ? .notRestarted : .stuck
-            }
+            guard restart(process) else { return endTrial() ? .notRestarted : .stuck }
             // The wait starts when the Dock or the Finder is there to be
             // looked at. Without this second save the first deadline stands.
             trial.deadline = system.now() + Double(HiddenSettingsSupport.trialSeconds)

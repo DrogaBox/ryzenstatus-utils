@@ -195,6 +195,11 @@ enum HiddenSettingsTests {
                 restart: { [self] process in
                     recorded {
                         if refusesToRestart { return false }
+                        // There is no Dock to end, and macOS starts it.
+                        if process == .dock, running[process] == nil {
+                            comingBack[process] = comingBack[process] ?? comesBackAfter
+                            return false
+                        }
                         restarted.append(process)
                         running[process] = nil
                         comingBack[process] = comesBackAfter
@@ -561,6 +566,12 @@ enum HiddenSettingsTests {
             suite.expect(isTrying(missing.engine.apply(value, to: setting)) && missing.running[process] != nil,
                          "\(process.rawValue) that was closed is waited for")
         }
+        // The first one goes back and the Dock is still on its way.
+        let twice = Mac()
+        suite.expect(isTrying(twice.engine.apply(.on, to: .dockSizeLocked))
+                        && isTrying(twice.engine.apply(.number(0.5), to: .dockDelay))
+                        && twice.stored[.dockSizeLocked] == nil && same(twice.runs[.dock]?[.dockDelay], 0.5),
+                     "a second change while the Dock comes back from the first waits for it")
     }
 
     // MARK: Keeping it
