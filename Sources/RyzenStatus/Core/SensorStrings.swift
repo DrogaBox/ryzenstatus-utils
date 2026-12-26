@@ -72,6 +72,8 @@ final class SensorStrings: Sendable {
     let ssdSensorFormat: String
     let ramSensorFormat: String
     let airSensorFormat: String
+    /// Under the inputs of the Super I/O chip that only have the chip's name.
+    let boardInputsCaption: String
     let fanSensorFormat: String
     let voltageSensorFormat: String
     let powerSensorFormat: String
@@ -185,6 +187,7 @@ final class SensorStrings: Sendable {
         ssdSensorFormat: String,
         ramSensorFormat: String,
         airSensorFormat: String,
+        boardInputsCaption: String,
         fanSensorFormat: String,
         voltageSensorFormat: String,
         powerSensorFormat: String,
@@ -297,6 +300,7 @@ final class SensorStrings: Sendable {
         self.ssdSensorFormat = ssdSensorFormat
         self.ramSensorFormat = ramSensorFormat
         self.airSensorFormat = airSensorFormat
+        self.boardInputsCaption = boardInputsCaption
         self.fanSensorFormat = fanSensorFormat
         self.voltageSensorFormat = voltageSensorFormat
         self.powerSensorFormat = powerSensorFormat
@@ -453,6 +457,7 @@ private extension SensorStrings {
         ssdSensorFormat: "SSD sensor (%@)",
         ramSensorFormat: "RAM sensor (%@)",
         airSensorFormat: "Air sensor (%@)",
+        boardInputsCaption: "Names like CPUTIN or Thermistor 1 are inputs of the motherboard’s own chip. One with nothing connected to it can show a number too.",
         fanSensorFormat: "Fan sensor (%@)",
         voltageSensorFormat: "Voltage sensor (%@)",
         powerSensorFormat: "Power sensor (%@)",
@@ -567,6 +572,7 @@ private extension SensorStrings {
         ssdSensorFormat: "Sensor de SSD (%@)",
         ramSensorFormat: "Sensor de RAM (%@)",
         airSensorFormat: "Sensor de ar (%@)",
+        boardInputsCaption: "Nomes como CPUTIN ou Thermistor 1 são entradas do próprio chip da placa-mãe. Uma entrada sem nada conectado também pode mostrar um número.",
         fanSensorFormat: "Sensor de ventoinha (%@)",
         voltageSensorFormat: "Sensor de tensão (%@)",
         powerSensorFormat: "Sensor de potência (%@)",
@@ -681,6 +687,7 @@ private extension SensorStrings {
         ssdSensorFormat: "SSD sensörü (%@)",
         ramSensorFormat: "RAM sensörü (%@)",
         airSensorFormat: "Hava sensörü (%@)",
+        boardInputsCaption: "CPUTIN veya Thermistor 1 gibi adlar, anakartın kendi yongasının girişleridir. Hiçbir şey bağlı olmayan bir giriş de sayı gösterebilir.",
         fanSensorFormat: "Fan sensörü (%@)",
         voltageSensorFormat: "Gerilim sensörü (%@)",
         powerSensorFormat: "Güç sensörü (%@)",
@@ -795,6 +802,7 @@ private extension SensorStrings {
         ssdSensorFormat: "Датчик SSD (%@)",
         ramSensorFormat: "Датчик ОЗУ (%@)",
         airSensorFormat: "Датчик воздуха (%@)",
+        boardInputsCaption: "Названия вроде CPUTIN или Thermistor 1 — это входы микросхемы самой материнской платы. Вход, к которому ничего не подключено, тоже может показывать число.",
         fanSensorFormat: "Датчик вентилятора (%@)",
         voltageSensorFormat: "Датчик напряжения (%@)",
         powerSensorFormat: "Датчик мощности (%@)",
@@ -909,6 +917,7 @@ private extension SensorStrings {
         ssdSensorFormat: "Sensor de SSD (%@)",
         ramSensorFormat: "Sensor de RAM (%@)",
         airSensorFormat: "Sensor de aire (%@)",
+        boardInputsCaption: "Los nombres como CPUTIN o Thermistor 1 son entradas del propio chip de la placa base. Una entrada sin nada conectado también puede mostrar un número.",
         fanSensorFormat: "Sensor de ventilador (%@)",
         voltageSensorFormat: "Sensor de voltaje (%@)",
         powerSensorFormat: "Sensor de potencia (%@)",
@@ -1023,6 +1032,7 @@ private extension SensorStrings {
         ssdSensorFormat: "SSD-Sensor (%@)",
         ramSensorFormat: "RAM-Sensor (%@)",
         airSensorFormat: "Luftsensor (%@)",
+        boardInputsCaption: "Namen wie CPUTIN oder Thermistor 1 sind Eingänge des Chips auf dem Mainboard. Auch ein Eingang, an dem nichts angeschlossen ist, kann eine Zahl anzeigen.",
         fanSensorFormat: "Lüftersensor (%@)",
         voltageSensorFormat: "Spannungssensor (%@)",
         powerSensorFormat: "Leistungssensor (%@)",
@@ -1137,6 +1147,7 @@ private extension SensorStrings {
         ssdSensorFormat: "Capteur SSD (%@)",
         ramSensorFormat: "Capteur RAM (%@)",
         airSensorFormat: "Capteur d’air (%@)",
+        boardInputsCaption: "Les noms comme CPUTIN ou Thermistor 1 sont des entrées de la puce de la carte mère. Une entrée où rien n’est branché peut aussi afficher un nombre.",
         fanSensorFormat: "Capteur de ventilateur (%@)",
         voltageSensorFormat: "Capteur de tension (%@)",
         powerSensorFormat: "Capteur de puissance (%@)",
@@ -1251,6 +1262,7 @@ private extension SensorStrings {
         ssdSensorFormat: "Sensore SSD (%@)",
         ramSensorFormat: "Sensore RAM (%@)",
         airSensorFormat: "Sensore aria (%@)",
+        boardInputsCaption: "I nomi come CPUTIN o Thermistor 1 sono ingressi del chip della scheda madre. Anche un ingresso a cui non è collegato nulla può mostrare un numero.",
         fanSensorFormat: "Sensore ventola (%@)",
         voltageSensorFormat: "Sensore di tensione (%@)",
         powerSensorFormat: "Sensore di potenza (%@)",
@@ -1365,6 +1377,7 @@ private extension SensorStrings {
         ssdSensorFormat: "SSD センサー（%@）",
         ramSensorFormat: "RAM センサー（%@）",
         airSensorFormat: "空気センサー（%@）",
+        boardInputsCaption: "CPUTINやThermistor 1などの名前は、マザーボードのチップが持つ入力です。何も接続されていない入力にも数値が表示されることがあります。",
         fanSensorFormat: "ファンセンサー（%@）",
         voltageSensorFormat: "電圧センサー（%@）",
         powerSensorFormat: "電力センサー（%@）",
@@ -1479,6 +1492,7 @@ private extension SensorStrings {
         ssdSensorFormat: "SSD 센서(%@)",
         ramSensorFormat: "RAM 센서(%@)",
         airSensorFormat: "공기 센서(%@)",
+        boardInputsCaption: "CPUTIN, Thermistor 1 같은 이름은 메인보드 칩의 입력입니다. 아무것도 연결되지 않은 입력에도 숫자가 표시될 수 있습니다.",
         fanSensorFormat: "팬 센서(%@)",
         voltageSensorFormat: "전압 센서(%@)",
         powerSensorFormat: "전력 센서(%@)",
@@ -1593,6 +1607,7 @@ private extension SensorStrings {
         ssdSensorFormat: "SSD 传感器（%@）",
         ramSensorFormat: "内存传感器（%@）",
         airSensorFormat: "空气传感器（%@）",
+        boardInputsCaption: "CPUTIN、Thermistor 1 这类名称是主板芯片自身的输入。没有连接任何东西的输入也可能显示数值。",
         fanSensorFormat: "风扇传感器（%@）",
         voltageSensorFormat: "电压传感器（%@）",
         powerSensorFormat: "功率传感器（%@）",
@@ -1707,6 +1722,7 @@ private extension SensorStrings {
         ssdSensorFormat: "SSD 感測器（%@）",
         ramSensorFormat: "記憶體感測器（%@）",
         airSensorFormat: "空氣感測器（%@）",
+        boardInputsCaption: "CPUTIN、Thermistor 1 這類名稱是主機板晶片本身的輸入。沒有連接任何東西的輸入也可能顯示數值。",
         fanSensorFormat: "風扇感測器（%@）",
         voltageSensorFormat: "電壓感測器（%@）",
         powerSensorFormat: "功率感測器（%@）",
@@ -1823,6 +1839,7 @@ private extension SensorStrings {
         ssdSensorFormat: "Senzor SSD (%@)",
         ramSensorFormat: "Senzor RAM (%@)",
         airSensorFormat: "Senzor vzduchu (%@)",
+        boardInputsCaption: "Názvy ako CPUTIN alebo Thermistor 1 sú vstupy čipu základnej dosky. Číslo môže ukazovať aj vstup, ku ktorému nie je nič pripojené.",
         fanSensorFormat: "Senzor ventilátora (%@)",
         voltageSensorFormat: "Senzor napätia (%@)",
         powerSensorFormat: "Senzor výkonu (%@)",
@@ -1937,6 +1954,7 @@ private extension SensorStrings {
         ssdSensorFormat: "Датчик SSD (%@)",
         ramSensorFormat: "Датчик ОЗП (%@)",
         airSensorFormat: "Датчик повітря (%@)",
+        boardInputsCaption: "Назви на кшталт CPUTIN або Thermistor 1 — це входи мікросхеми самої материнської плати. Вхід, до якого нічого не під’єднано, теж може показувати число.",
         fanSensorFormat: "Датчик вентилятора (%@)",
         voltageSensorFormat: "Датчик напруги (%@)",
         powerSensorFormat: "Датчик потужності (%@)",

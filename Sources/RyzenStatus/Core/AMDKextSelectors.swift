@@ -255,6 +255,12 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// The chip's own name for input N (1 scalar in, string out).
     case superIOVoltageName = 106
 
+    // MARK: — Board temperatures (via SuperIO, kext 3.47.0+)
+
+    /// 24 bytes per input of the chip: its name, °C and role
+    /// (`BoardTemperature`). Read only.
+    case boardTemperatureRead = 107
+
     // MARK: — Board controller (embedded controller of some ASUS boards, kext 3.48.0+)
 
     /// 1 × UInt64: the controller's state; 32 bytes per sensor: AIO pump, CPU

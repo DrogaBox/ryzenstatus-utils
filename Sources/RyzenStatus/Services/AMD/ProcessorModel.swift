@@ -1986,6 +1986,22 @@ actor ProcessorModel {
             inputs: (0..<count).map { SuperIOVoltageInput(index: $0, raw: raw[$0], pin: pins[$0]) })
     }
 
+    // MARK: - Board temperatures (Super I/O, kext 3.47.0+)
+
+    /// Every temperature input of the Super I/O chip (selector 107). Empty
+    /// with an older kext, without a chip, or when the chip has none.
+    nonisolated func getBoardTemperatures() -> [BoardTemperature] {
+        let kextVersion = identityCache.kextVersion
+        guard !isTerminating, !kextVersion.isEmpty,
+              kextVersion.compare("3.47.0", options: .numeric) != .orderedAscending else { return [] }
+        var bytes = [UInt8](repeating: 0, count: BoardTemperature.recordSize * BoardTemperature.maxInputs)
+        var size = bytes.count
+        let status = safeIOConnectCallMethod(AMDKextSelector.boardTemperatureRead.id, nil, 0, nil, 0,
+                                             nil, nil, &bytes, &size)
+        guard status == KERN_SUCCESS, size <= bytes.count else { return [] }
+        return BoardTemperature.parse(Array(bytes.prefix(size))) ?? []
+    }
+
     // MARK: - Board controller (kext 3.48.0+)
 
     /// The sensors of the board's embedded controller (selector 108). The

@@ -14908,6 +14908,7 @@ struct MetricsTests {
                 ("AMDLegacyGPUTests", AMDLegacyGPUTests.run),
                 ("BoardVoltageTests", BoardVoltageTests.run),
                 ("BoardControllerTests", BoardControllerTests.run),
+                ("BoardTemperatureTests", BoardTemperatureTests.run),
                 ("KextSelectorBoundsTests", KextSelectorBoundsTests.run),
                 ("AwdlActivityTests", AwdlActivityTests.run),
                 ("MixerPanTests", MixerPanTests.run),
@@ -15076,8 +15077,8 @@ struct MetricsTests {
 
             if let userClientSrc = try? String(contentsOf: userClientURL, encoding: .utf8) {
                 let selectors = AMDKextSelector.allKnownSelectors
-                expect(selectors.count == 75,
-                       "AMDKextSelector enumerates all 75 app-used IOKit selectors (got \(selectors.count))")
+                expect(selectors.count == 76,
+                       "AMDKextSelector enumerates all 76 app-used IOKit selectors (got \(selectors.count))")
                 expect(AMDKextSelector.corePower.rawValue == 60, "corePower selector is 60")
                 expect(userClientSrc.contains("provider->corePowerW_perCore[i]")
                        && userClientSrc.contains("if (numPhyCores > CPUInfo::MaxCpus) numPhyCores = CPUInfo::MaxCpus;"),
