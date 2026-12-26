@@ -15,6 +15,43 @@ enum MixerUnityTapTests {
     }
 
     static func run(_ suite: TestSuite) {
+        // An app at 0 is kept silent by a tap with no output behind it.
+        func eligible(_ volume: Double = 0, bypassed: Bool = false, objects: Bool = true,
+                      target: String? = "speakers") -> Bool {
+            MixerRoutingSupport.muteOnlyEligible(volume: volume, isBypassed: bypassed,
+                                                 hasAudioObjects: objects, targetOutputDeviceUID: target)
+        }
+        suite.expect(eligible(), "an app at 0 needs no output")
+        suite.expect(eligible(target: nil), "nor does it when its output is gone")
+        suite.expect(!eligible(target: AirPlayRouteManager.airPlaySentinelUID), "an AirPlay route keeps its own engine at 0")
+        suite.expect(!eligible(0.01), "a quiet app is still played")
+        suite.expect(!eligible(bypassed: true) && !eligible(objects: false),
+                     "a call app left alone, or one with no sound, has nothing to mute")
+
+        let wait = MixerRoutingSupport.muteOnlyWait
+        suite.expect(MixerRoutingSupport.muteOnlyDelay(mutedAt: 100, now: 100) == wait
+                        && MixerRoutingSupport.muteOnlyDelay(mutedAt: 100, now: 101) == wait - 1,
+                     "an app just muted keeps its engine for a while, so taking it back is heard at once")
+        suite.expect(MixerRoutingSupport.muteOnlyDelay(mutedAt: 100, now: 100 + wait) == nil
+                        && MixerRoutingSupport.muteOnlyDelay(mutedAt: 100, now: 1000) == nil,
+                     "one that stays at 0 lets its output rest")
+        suite.expect(MixerRoutingSupport.muteOnlyDelay(mutedAt: 100, now: 40) == wait,
+                     "a clock set back does not make the wait longer")
+
+        func accepts(_ isMuteOnly: Bool, wants: Bool, replaces: Bool) -> Bool {
+            MixerRoutingSupport.acceptsEngine(isMuteOnly: isMuteOnly, wantsMuteOnly: wants, replacesMuteOnly: replaces)
+        }
+        suite.expect(accepts(true, wants: true, replaces: false) && accepts(true, wants: true, replaces: true),
+                     "a tap without output lands on an app at 0")
+        suite.expect(!accepts(true, wants: false, replaces: false) && !accepts(true, wants: false, replaces: true),
+                     "one that comes late does not silence an app that was raised")
+        suite.expect(accepts(false, wants: false, replaces: true) && accepts(false, wants: false, replaces: false),
+                     "an engine lands on an app that is heard")
+        suite.expect(accepts(false, wants: true, replaces: false),
+                     "an app muted while its first engine was built gets that engine, not a moment at full level")
+        suite.expect(!accepts(false, wants: true, replaces: true),
+                     "an app muted again before it was heard stays with its tap")
+
         suite.expect(keeps(), "a playing app keeps its tap at 100%, so the sound does not drop")
         suite.expect(!keeps(hasHeardSound: false), "a tap that only gave silence hands the app back at 100%")
         suite.expect(!keeps(isPlaying: false), "a quiet app gets its own output back, where nobody hears the switch")
