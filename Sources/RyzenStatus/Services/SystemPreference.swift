@@ -34,6 +34,24 @@ enum SystemPreference {
                               domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         return CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
     }
+
+    /// `write`, and then asks another process what is stored. When the file
+    /// cannot be written, because the person or a tool locked it, this process
+    /// goes on reading what it wrote and only the others know better. It then
+    /// goes back to reading what they do.
+    static func writeConfirmed(_ value: Any?, for key: String, in domain: String) -> Bool {
+        guard write(value, for: key, in: domain), let stored = storedForOthers(in: domain) else { return false }
+        if HiddenSettingsSupport.isExactly(stored[key], value) { return true }
+        _ = write(stored[key], for: key, in: domain)
+        return false
+    }
+
+    private static func storedForOthers(in domain: String) -> [String: Any]? {
+        let result = Shell.run("/usr/bin/defaults", ["export", domain, "-"], maxOutputBytes: 64 * 1024 * 1024)
+        guard result.status == 0 else { return nil }
+        return (try? PropertyListSerialization.propertyList(from: Data(result.output.utf8), format: nil))
+            as? [String: Any]
+    }
 }
 
 /// The system programs that read their preferences only when they start. The

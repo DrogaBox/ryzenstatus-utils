@@ -24,7 +24,7 @@ struct HiddenSettingsSystem {
 extension HiddenSettingsSystem {
     static let live = HiddenSettingsSystem(
         read: { SystemPreference.read($0.preference.key, in: $0.preference.domain) },
-        write: { SystemPreference.write($1, for: $0.preference.key, in: $0.preference.domain) },
+        write: { SystemPreference.writeConfirmed($1, for: $0.preference.key, in: $0.preference.domain) },
         restart: { $0.restart() },
         processID: { $0.processIdentifier },
         macOS: { .init(ProcessInfo.processInfo.operatingSystemVersion) },

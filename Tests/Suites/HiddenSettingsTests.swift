@@ -990,6 +990,21 @@ enum HiddenSettingsTests {
                          "\(value) reads back as it was written, type included")
         }
         suite.expect(SystemPreference.write(nil, for: "key", in: domain) && stored("key") == nil, "and nil removes the key")
+
+        for value in [true, 2, 0.35, "text ñ"] as [Any] {
+            suite.expect(SystemPreference.writeConfirmed(value, for: "key", in: domain) && same(stored("key"), value),
+                         "another process finds \(value) too")
+        }
+        // Locked, the file stays as it was while this process reads back what
+        // it wrote.
+        let file = domain + ".plist"
+        func lock(_ locked: Bool) { try? FileManager.default.setAttributes([.immutable: locked], ofItemAtPath: file) }
+        lock(true)
+        suite.expect(!SystemPreference.writeConfirmed(7, for: "key", in: domain), "a locked file is noticed")
+        suite.expect(!SystemPreference.writeConfirmed(nil, for: "key", in: domain), "also when a key has to go")
+        lock(false)
+        suite.expect(same(stored("key"), "text ñ"), "and what is read is what the others have (\(stored("key") ?? "nothing"))")
+        suite.expect(SystemPreference.writeConfirmed(nil, for: "key", in: domain) && stored("key") == nil, "unlocked, it is written")
     }
 
     // MARK: The Finder
