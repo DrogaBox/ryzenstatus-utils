@@ -510,16 +510,26 @@ enum NowPlayingLyricsImport {
     /// "corazón" into Chinese characters.
     static func decode(_ data: Data) -> String? {
         if let text = String(data: data, encoding: .utf8) { return text }
-        let gb18030 = CFStringConvertEncodingToNSStringEncoding(
-            CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))
-        let likely = [gb18030, String.Encoding.shiftJIS.rawValue,
-                      String.Encoding.windowsCP1251.rawValue, String.Encoding.windowsCP1252.rawValue]
+        // Notepad's "Unicode": the file starts with a mark of its byte order.
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
+            return String(data: data, encoding: .utf16)
+        }
+        // Traditional Chinese and Korean are on the list too: without them their
+        // files would pass for Japanese or Western ones.
+        let chineseAndKorean: [CFStringEncodings] = [.GB_18030_2000, .big5_HKSCS_1999, .dosKorean]
+        let likely = chineseAndKorean.map {
+            CFStringConvertEncodingToNSStringEncoding(CFStringEncoding($0.rawValue))
+        } + [String.Encoding.shiftJIS, .windowsCP1251, .windowsCP1252].map(\.rawValue)
         var text: NSString?
         _ = NSString.stringEncoding(for: data,
                                     encodingOptions: [.suggestedEncodingsKey: likely,
                                                       .useOnlySuggestedEncodingsKey: true,
                                                       .allowLossyKey: false],
                                     convertedString: &text, usedLossyConversion: nil)
-        return text as String?
+        // Almost any bytes are letters in one of them; no lyrics have control characters.
+        guard let guess = text as String?, !guess.unicodeScalars.contains(where: {
+            $0.properties.generalCategory == .control && !"\t\r\n".unicodeScalars.contains($0)
+        }) else { return nil }
+        return guess
     }
 }

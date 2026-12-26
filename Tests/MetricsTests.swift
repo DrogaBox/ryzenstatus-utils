@@ -10310,17 +10310,22 @@ struct MetricsTests {
                    "Lyrics import: plain files import untimed")
             expect(NowPlayingLyricsImport.payload(from: Data(count: NowPlayingLyricsImport.maximumBytes + 1)) == nil,
                    "Lyrics import: oversized files are refused")
-            let gb18030 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
-                CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+            func named(_ name: CFStringEncodings) -> String.Encoding {
+                String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(name.rawValue)))
+            }
+            let gb18030 = named(.GB_18030_2000)
             for (line, encoding) in [("你好", gb18030), ("月亮代表我的心", gb18030),
                                      ("こんにちは世界", String.Encoding.shiftJIS), ("Привет мир", .windowsCP1251),
                                      ("corazón", .isoLatin1), ("La canción más triste", .windowsCP1252),
-                                     ("schön für dich", .isoLatin1)] {
+                                     ("schön für dich", .isoLatin1), ("月亮代表我的心", named(.big5)),
+                                     ("사랑해요 그대를", named(.EUC_KR)), ("corazón", .utf16)] {
                 let imported = "[00:01.00]\(line)\n".data(using: encoding).flatMap(NowPlayingLyricsImport.payload)
                 expect(imported?.isTimed == true && imported?.lines.first?.text == line,
                        "Lyrics import: a file that is not UTF-8 keeps its letters: \(line)")
             }
-            expect(NowPlayingLyricsImport.payload(from: Data([0x81])) == nil,
+            expect(NowPlayingLyricsImport.payload(from: Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10,
+                                                              0x4A, 0x46, 0x49, 0x46, 0x00, 0x01])) == nil
+                   && NowPlayingLyricsImport.payload(from: Data([0xE9, 0x00, 0x6E])) == nil,
                    "Lyrics import: bytes that are no text are refused")
 
             // Scripting dictionaries
