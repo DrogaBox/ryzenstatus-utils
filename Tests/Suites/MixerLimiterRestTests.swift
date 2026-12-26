@@ -21,7 +21,8 @@ enum MixerLimiterRestTests {
             delay = [Float](repeating: 0, count: look * channels)
         }
 
-        mutating func process(_ input: [Float], release: Float) -> [Float] {
+        mutating func process(_ signal: [Float], release: Float) -> [Float] {
+            let input = signal.map { $0.isFinite ? $0 : 0 }
             var output = input
             for frame in 0..<(input.count / channels) {
                 var peak: Float = 0
@@ -154,5 +155,34 @@ enum MixerLimiterRestTests {
             }
         }
         suite.expect(hidden == 0 && differing == 0, "a sample that is not a number never lets a peak through")
+
+        // And one that has no end does not silence what comes after it.
+        for bad in [Float.infinity, -.infinity, .nan] {
+            var signal = tone([(0.3, 2 * look + 300)], channels: 2)
+            signal[4 * look] = bad
+            let clean = signal.map { $0.isFinite ? $0 : 0 }
+            let long = play(signal, widths: [2], block: 100, release: release,
+                            on: BoostLookaheadBufferListLimiter(channelCapacity: 2)).samples
+            let wanted = play(clean, widths: [2], block: 100, release: release,
+                              on: BoostLookaheadBufferListLimiter(channelCapacity: 2)).samples
+            suite.expect(same(long, wanted), "the mixer plays \(bad) as silence, and the rest as it was")
+
+            var recorded = signal, streamed = signal, streamedClean = clean, spread = signal
+            var recorder = BoostLimiter()
+            recorder.process(&recorded, frames: recorded.count / 2, channels: 2, release: release)
+            suite.expect(same(recorded, clean), "so does the recorder")
+            BoostLookaheadLimiter(channels: 2).process(&streamed, frames: streamed.count / 2, channels: 2, release: release)
+            BoostLookaheadLimiter(channels: 2).process(&streamedClean, frames: streamed.count / 2, channels: 2, release: release)
+            suite.expect(same(streamed, streamedClean), "and AirPlay")
+            let frames = spread.count / 2
+            spread.withUnsafeMutableBufferPointer { samples in
+                let list = AudioBufferList.allocate(maximumBuffers: 1)
+                defer { free(list.unsafeMutablePointer) }
+                list[0] = AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(samples.count * 4), mData: samples.baseAddress)
+                var fallback = BoostBufferListLimiter()
+                fallback.process(list, frames: frames, release: release)
+            }
+            suite.expect(same(spread, clean), "and an output of an unexpected shape")
+        }
     }
 }
