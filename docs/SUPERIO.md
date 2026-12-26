@@ -522,6 +522,14 @@ it has turned is a valid 0.
 45 C) and the chipset (48 to 49 C), also after a sleep. They have not been
 compared with the BIOS screen yet.
 
+## The enable register after a sleep (NCT6791 and later)
+
+Register `0x30` of the logical device says which parts of the chip run. The
+driver keeps what it read there when it found the chip. After a wake it compares,
+and logs when something is missing. With the boot argument `-amdsioenable` it
+also switches on again what was on before, and never switches anything off. It
+does that before it takes a fan again. Not tried on hardware.
+
 ### The board's name
 
 The driver takes it from OpenCore's `oem-board` variable, which exists only with

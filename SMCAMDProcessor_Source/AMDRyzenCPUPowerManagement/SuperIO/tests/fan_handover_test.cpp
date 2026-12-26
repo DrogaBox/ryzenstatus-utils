@@ -235,6 +235,46 @@ static void testLiveDutyZero() {
     CHECK(chip->getFanThrottle(0) == 255, "a turning fan with a duty of 0 keeps the estimate from its speed");
 }
 
+// MARK: the chip after a sleep
+
+static void testEnableRegisterAfterAWake() {
+    for (bool allowed : { false, true }) {
+        for (bool changed : { false, true }) {
+            resetNuvoton(0xD42B);
+            gChip.config[0x0B30] = 0xE1;
+            const Chip chip = probe();
+            ISSuperIONCT67XXFamily::restoreEnableRegister = allowed;
+            if (changed) gChip.config[0x0B30] = 0x01;       // what the firmware set up on wake
+            gChip.config[0xFF28] = 0x10;
+            gChip.log.clear();
+            gChip.forgetHistory();
+            chip->resume();
+            CHECK(gChip.config[0x0B30] == (changed && !allowed ? 0x01 : 0xE1), "the enable register, changed %d, allowed %d",
+                  changed, allowed);
+            CHECK(gChip.config[0xFF28] == 0x00, "the I/O-space lock is open again");
+            CHECK(gChip.configWrites.size() == (changed && allowed ? 2u : 1u), "%zu configuration writes",
+                  gChip.configWrites.size());
+            CHECK(gChip.log.size() == (changed ? 1u : 0u), "a change is said once (%zu lines)", gChip.log.size());
+            CHECK(!gChip.configOpen, "the configuration is closed again");
+            chip->resume();
+            CHECK(gChip.log.size() == (changed && allowed ? 1u : changed ? 1u : 0u), "and not at every wake");
+        }
+    }
+    // What was not there before is left alone, and so is a chip that did not
+    // answer the probe or does not answer now.
+    struct { uint8_t probed, woke, after; } kCases[] = {
+        { 0x01, 0xE1, 0xE1 }, { 0x00, 0x01, 0x01 }, { 0xFF, 0x01, 0x01 }, { 0xE1, 0xFF, 0xFF }, { 0x21, 0x41, 0x61 } };
+    for (const auto &c : kCases) {
+        resetNuvoton(0xD42B);
+        gChip.config[0x0B30] = c.probed;
+        const Chip chip = probe();
+        gChip.config[0x0B30] = c.woke;
+        chip->resume();
+        CHECK(gChip.config[0x0B30] == c.after, "probed 0x%02X, woke 0x%02X: 0x%02X", c.probed, c.woke, gChip.config[0x0B30]);
+    }
+    ISSuperIONCT67XXFamily::restoreEnableRegister = false;
+}
+
 // MARK: reading writes nothing
 
 static void testSensorPass() {
@@ -336,6 +376,7 @@ int main() {
     testStartDuty();
     testLiveDuty();
     testLiveDutyZero();
+    testEnableRegisterAfterAWake();
     testSensorPass();
     testNuvotonEC();
     printf("fan handover: %d checks, %d failures\n", gChecks, gFailures);

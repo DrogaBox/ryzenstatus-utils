@@ -656,6 +656,7 @@ bool AMDRyzenCPUPowerManagement::start(IOService *provider){
     }
 
     disablePrivilegeCheck = checkKernelArgument("-amdpnopchk");
+    ISSuperIONCT67XXFamily::restoreEnableRegister = checkKernelArgument("-amdsioenable");
 
     // amdcstate=1 forbids CC6 idle; absent or 0 lets the app switch it on.
     uint32_t amdcstateVal = 0;

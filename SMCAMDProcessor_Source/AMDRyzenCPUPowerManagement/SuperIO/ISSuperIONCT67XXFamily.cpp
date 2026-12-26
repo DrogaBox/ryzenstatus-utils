@@ -200,7 +200,7 @@ ISSuperIONCT67XXFamily* ISSuperIONCT67XXFamily::getDevice(uint16_t *chipIntel, b
     // before the close. A channel counts as wired when its tachometer input
     // or its PWM output is; a fan run without a tachometer stays controllable.
     NCTPinConfig pins{};
-    pins.sioEnable = ISLPCPort::readByte(portSel, 0x30);
+    pins.sioEnable = ISLPCPort::readByte(portSel, CHIP_ENABLE_REG);
     pins.cr1a = ISLPCPort::readByte(portSel, 0x1A);
     pins.cr1b = ISLPCPort::readByte(portSel, 0x1B);
     pins.cr1c = ISLPCPort::readByte(portSel, 0x1C);
@@ -240,23 +240,41 @@ ISSuperIONCT67XXFamily* ISSuperIONCT67XXFamily::getDevice(uint16_t *chipIntel, b
     outb(regport, 0xaa);
 
     ISSuperIONCT67XXFamily *device = new ISSuperIONCT67XXFamily(portSel, devAddr, *chipIntel, presentMask);
-    if (device) device->ioSpaceUnlockRequested = unlockRequested;
+    if (device) {
+        device->ioSpaceUnlockRequested = unlockRequested;
+        device->enableRegister = pins.sioEnable;
+    }
     return device;
 }
 
+bool ISSuperIONCT67XXFamily::restoreEnableRegister = false;
+
 // The probe's unlock again, after a wake: enter config mode, select the
-// hardware monitor, clear the lock bit if firmware set it, close.
+// hardware monitor, clear the lock bit if firmware set it, close. The enable
+// register is compared on the way (see the header).
 void ISSuperIONCT67XXFamily::resume(){
     if (!ioSpaceUnlockRequested) return;
     const i386_ioport_t regport = ISLPCPort::kREGISTER_PORTS[lpcPortSel];
     outb(regport, CHIP_SIO_OPEN);
     outb(regport, CHIP_SIO_OPEN);
     ISLPCPort::select(lpcPortSel, CHIP_HWM_LDN);
+    const uint8_t enable = ISLPCPort::readByte(lpcPortSel, CHIP_ENABLE_REG);
+    const bool changed = enable != enableRegister;
+    // Only what is missing goes back on: a bit the firmware set since is its
+    // own business, and 0xFF is a chip that did not answer.
+    const uint8_t whole = (uint8_t)(enable | enableRegister);
+    const bool restore = restoreEnableRegister && whole != enable && whole != 0xFF;
+    if (restore) ISLPCPort::writeByte(lpcPortSel, CHIP_ENABLE_REG, whole);
     const uint8_t conf = ISLPCPort::readByte(lpcPortSel, CHIP_IO_SPACE_LOCK);
     if (conf & 0x10) {
         ISLPCPort::writeByte(lpcPortSel, CHIP_IO_SPACE_LOCK, (uint8_t)(conf & ~0x10));
     }
     outb(regport, CHIP_SIO_CLOSE);
+    if (changed && !enableRegisterChanged) {
+        enableRegisterChanged = true;
+        IOLog("NCT67XX: register 0x30 was 0x%02X and is 0x%02X after a wake%s\n", enableRegister, enable,
+              restore ? ", put back" : "");
+    }
 }
 
 // Every register access selects its own bank. The bank register is put back

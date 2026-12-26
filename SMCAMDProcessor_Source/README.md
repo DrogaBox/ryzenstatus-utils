@@ -77,6 +77,7 @@ The prebuilt pair ships inside every RyzenStatus release, in the disk image and 
 - **`-amdnoidle`**: leaves the idle loop to macOS (`hlt` only), for troubleshooting.
 - **`amdwakecore=1`**: starts with the wake choice used until 3.46 (`debug.amd_wake_core`).
 - **`-amdnoec`**: leaves the embedded controller of ASUS boards alone.
+- **`-amdsioenable`**: after a sleep, switches back on the parts of a Nuvoton NCT67xx chip that the BIOS left off (register `0x30`). Not tried on hardware yet. Without it the driver only logs the difference.
 - **`amdpp1ratio=<percent>`**: on Zen 1 and Zen 2, sets the P1 state as a percentage of P0 (80 by default).
 - **`-amdpdbg`**: verbose driver logging, for troubleshooting.
 
