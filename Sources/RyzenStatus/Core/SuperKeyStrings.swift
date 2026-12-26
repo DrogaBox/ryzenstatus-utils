@@ -142,7 +142,7 @@ extension SuperKeyStrings {
         hubDescription: "Превращает одну клавишу в выбранное сочетание клавиш-модификаторов.",
         enableToggle: "Использовать эту клавишу как суперклавишу",
         enableCaption: "Удерживайте её и нажмите любую клавишу. Выберите ниже один или несколько модификаторов.",
-        modifierKeysNote: "Оставьте для этой клавиши действие по умолчанию в Системных настройках › Клавиатура › Клавиши-модификаторы.",
+        modifierKeysNote: "Оставьте для этой клавиши действие по умолчанию в Системных настройках › Клавиатура › Клавиши модификации.",
         sourceKey: "Клавиша для удержания",
         capsLockKey: "Caps Lock",
         rightKeyFormat: "Правая %@",
@@ -358,7 +358,7 @@ extension SuperKeyStrings {
         hubDescription: "把一個按鍵變成你選擇的修飾鍵組合。",
         enableToggle: "將此鍵用作 Super 鍵",
         enableCaption: "按住它再按任何鍵。請在下方選擇一個或多個修飾鍵。",
-        modifierKeysNote: "請在系統設定 › 鍵盤 › 輔助按鍵中將此按鍵保留為預設動作。",
+        modifierKeysNote: "請在系統設定 › 鍵盤 › 變更鍵中將此按鍵保留為預設動作。",
         sourceKey: "要按住的按鍵",
         capsLockKey: "大寫鎖定",
         rightKeyFormat: "右側%@",
@@ -382,7 +382,7 @@ extension SuperKeyStrings {
         hubDescription: "將一個按鍵變成你揀嘅修飾鍵組合。",
         enableToggle: "將此鍵用作 Super 鍵",
         enableCaption: "按住佢再撳任何鍵。喺下面揀一個或多個修飾鍵。",
-        modifierKeysNote: "請喺系統設定 › 鍵盤 › 輔助按鍵入面將呢個按鍵保留為預設動作。",
+        modifierKeysNote: "請喺系統設定 › 鍵盤 › 變更鍵入面將呢個按鍵保留為預設動作。",
         sourceKey: "要按住嘅按鍵",
         capsLockKey: "大寫鎖定",
         rightKeyFormat: "右側%@",
@@ -398,7 +398,7 @@ extension SuperKeyStrings {
         soloInputSource: "切換輸入法；長撳切換大寫鎖定",
         mappingForeignMapping: "另一個 App 嘅按鍵對應用咗所選按鍵。請喺嗰個 App 度移除對應：淨係結束佢唔夠。",
         mappingSystemRefused: "macOS 拒絕咗按鍵對應。請重新接駁鍵盤或者重新啟動 Mac，然後重新開啟呢個功能。",
-        keyboardTapRefused: "macOS 唔俾 RyzenStatus 監聽鍵盤。請喺系統設定 › 隱私權與安全性 › 輔助使用入面關閉再開啟 RyzenStatus，然後重新開啟呢個功能。"
+        keyboardTapRefused: "macOS 唔俾 RyzenStatus 監聽鍵盤。請喺系統設定 › 私隱與保安 › 輔助使用入面關閉再開啟 RyzenStatus，然後重新開啟呢個功能。"
     )
     static let uk = SuperKeyStrings(
         pageTitle: "Супер-клавіша",

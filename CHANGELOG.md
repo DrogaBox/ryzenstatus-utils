@@ -24,6 +24,8 @@ When a process can't be closed, Kill Process says so instead of leaving it in th
 
 When macOS asks whether the app may use your calendar, your folders or another app, the reason now comes in your language. Some of those texts only existed in English, and Slovak and Ukrainian had none.
 
+A few texts were in the wrong language: two of the window switcher's options were in Portuguese when the app was in English, and the messages about supporting the project were in Spanish in eleven languages. They are translated now, and the panes, folders and switches of macOS are called what macOS calls them in each language.
+
 The uninstall script for the Terminal left behind the recent captures and the service that allows GPU changes after a restart. It removes both now, and if something can't be put back it says what and leaves the app where it was.
 
 Tosh, the capybara, is now the face of the app: its icon, the menu bar, the welcome window and the installer.
