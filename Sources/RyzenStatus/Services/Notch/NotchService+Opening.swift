@@ -28,10 +28,6 @@ extension NotchService {
         return (selected, false, false)
     }
 
-    var reopeningModule: NotchModule {
-        reopeningDestination.module
-    }
-
     /// A compact strip opens its activity's page, as opening the island does:
     /// unless the user turned off opening the visible activity, in which case
     /// the reopening choice decides here too.

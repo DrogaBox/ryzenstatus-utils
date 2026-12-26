@@ -169,11 +169,6 @@ final class CleaningModeManager: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + CleaningMouseReleaseGate.releaseWaitLimit, execute: work)
     }
 
-    /// Permission teardown must remove the tap before Accessibility is reset.
-    func deactivateForSystemTeardown() {
-        deactivate(restoreSuspendedFeatures: true)
-    }
-
     private func deactivate(restoreSuspendedFeatures: Bool) {
         guard isActive else { return }
         // Session/tap failure paths cannot wait for another input event. They

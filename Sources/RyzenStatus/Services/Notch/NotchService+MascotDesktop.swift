@@ -172,16 +172,6 @@ extension NotchService {
         mutatePresentation { mascotFriendOut = false }
     }
 
-    /// Both go back into the island, one after the other, so neither is
-    /// left out on the desktop on its own: the friend follows the companion
-    /// home, or the companion the friend.
-    func dismissBothToIsland() {
-        mascotGang.cancel()
-        mascotFriendWork?.cancel(); mascotFriendWork = nil
-        if mascotOnDesktop { mascotDesktop.goHome() }
-        if mascotFriendOut { mascotFriend.goHome() }
-    }
-
     func dismissMascotFriend() {
         mascotGang.wentIn()
         mascotFriendWork?.cancel(); mascotFriendWork = nil

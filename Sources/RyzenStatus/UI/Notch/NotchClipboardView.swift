@@ -479,32 +479,6 @@ struct NotchClipboardView: View {
         }
     }
 
-    private func entryFooter(entry: ClipboardHistoryEntry, place: Int) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: entry.kind == .image ? "photo" : entry.kind == .files ? "doc" : "text.alignleft")
-                .font(.system(size: 10)).foregroundStyle(.secondary)
-            Text(entry.copiedAt, style: .time)
-                .font(.system(size: 9.5)).foregroundStyle(.tertiary).lineLimit(1)
-            Spacer(minLength: 0)
-            if place < 9, service.panelIsKey {
-                Text("⌘\(place + 1)")
-                    .font(.system(size: 9.5, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
-            }
-            if entry.kind == .image, AppFeature.screenshot.isAvailable {
-                NotchIconButton(symbol: "pencil", title: text.edit) { history.editImage(entry) }
-            }
-            NotchIconButton(symbol: copiedID == entry.id ? "checkmark" : "doc.on.doc",
-                            title: copiedID == entry.id ? text.copied : text.copy) { copy(entry) }
-            NotchIconButton(symbol: entry.isPinned ? "pin.fill" : "pin",
-                            title: entry.isPinned ? text.unpin : text.pin) {
-                history.togglePin(entry)
-            }
-            NotchIconButton(symbol: "trash", title: text.delete) { remove(entry) }
-        }
-    }
-
     /// The quick panel's row menu: paste when the app may type, copy, case
     /// transforms for text, pin, move within the list and delete.
     @ViewBuilder private func actions(_ entry: ClipboardHistoryEntry) -> some View {

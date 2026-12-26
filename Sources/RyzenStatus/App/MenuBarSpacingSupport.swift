@@ -192,21 +192,6 @@ enum MenuBarUsageBarSupport {
               highPercent: defaults.integer(forKey: DefaultsKey.menuBarUsageBarHighThreshold))
     }
 
-    static func currentColorHex(for level: Level,
-                                defaults: UserDefaults = .standard) -> String {
-        switch level {
-        case .normal:
-            return sanitizedColorHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarNormalColor),
-                                     fallback: defaultNormalColor)
-        case .elevated:
-            return sanitizedColorHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarElevatedColor),
-                                     fallback: defaultElevatedColor)
-        case .critical:
-            return sanitizedColorHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarCriticalColor),
-                                     fallback: defaultCriticalColor)
-        }
-    }
-
     static func sanitizedColorHex(_ raw: String?, fallback: String) -> String {
         let fallback = normalizedColorHex(fallback) ?? defaultNormalColor
         guard let raw, let normalized = normalizedColorHex(raw) else { return fallback }
@@ -248,15 +233,6 @@ enum MenuBarSpacingSupport {
     /// made the whole bar wobble on every crossing. Two digits cover 0-99
     /// without ever moving.
     static let compactMinimumDigits = 2
-
-    /// A finite Keep Awake countdown is the only menu-bar content whose text
-    /// changes just because time passed. Everything else refreshes from its
-    /// publisher or preference change, so no timer should live at rest.
-    static func needsTitleRefreshTimer(keepAwakeActive: Bool,
-                                       showsCountdown: Bool,
-                                       hasEndDate: Bool) -> Bool {
-        keepAwakeActive && showsCountdown && hasEndDate
-    }
 
     static func compactFloor(currentDigits: Int, highWater: Int?) -> Int {
         max(currentDigits, compactMinimumDigits, highWater ?? 0)
@@ -330,13 +306,6 @@ enum MenuBarSpacingSupport {
             && metricsEnabled
             && renderedTitleLength > 0
             && !mustShowForSignal
-    }
-
-    /// Whether a running Keep Awake session needs the glyph that metrics
-    /// hide: the tinted or swapped glyph is the session's only mark there.
-    /// Untinted, the app's own mark looks the same idle and active.
-    static func keepAwakeSignals(active: Bool, tint: KeepAwakeIconTint, style: KeepAwakeActiveIcon) -> Bool {
-        active && (tint != .none || style != .ryzenstatus)
     }
 
     /// Whether the whole main status item may hide in the separate-items
@@ -458,17 +427,6 @@ enum StatusItemPlacementSupport {
         defaults.set(nextGen, forKey: DefaultsKey.statusItemPlacementGeneration)
         let nextName = mainAutosaveName(in: defaults)
         clearAllRememberedState(of: nextName, in: defaults)
-    }
-
-    /// Whether a status item's window frame says the icon is actually in a
-    /// menu bar. Intersecting a screen is not enough: an item macOS declines
-    /// to place at all (macOS 26 with the app switched off under System
-    /// Settings > Menu Bar > "Allow in the Menu Bar") keeps its window at the
-    /// bottom-left origin of the main display, sized like a real item, which
-    /// intersects that screen and used to pass for "appeared". Only a
-    /// frame sitting in the menu bar band of an attached screen counts.
-    static func isPlacedStatusFrame(_ frame: CGRect, screenFrames: [CGRect]) -> Bool {
-        StatusItemAnchorSupport.isTrustworthyStatusFrame(frame, screenFrames: screenFrames)
     }
 
     /// While macOS is still settling a newborn status window, recovery must

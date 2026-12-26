@@ -48,7 +48,6 @@ extension BrightnessService {
         .sanitized(UserDefaults.standard.string(forKey: DefaultsKey.brightnessKeyStep))
     }
 
-
     func syncKeyTap() {
         guard !tapsAreSuspended() else { return }
         let defaults = UserDefaults.standard
@@ -141,27 +140,6 @@ extension BrightnessService {
         keyTap = nil
         keyOwnership = BrightnessSupport.BrightnessKeyOwnership()
         swallowedMediaKeys.removeAll()
-    }
-
-
-    /// Stops only the media-key and ordinary-function-key event taps before a
-    /// permission reset. This intentionally leaves display routes, observers,
-    /// OSD state, disabled displays and gamma curves untouched. The guard
-    /// keeps session/rebuild callbacks from bringing either tap back while
-    /// the reset is in progress. MUST run on the main thread.
-    func suspendInputTaps() {
-        keyThreadLock.withLock { inputTapsSuspended = true }
-        removeKeyTap()
-        removeFunctionKeyTap()
-    }
-
-    /// Ends the reset-only guard after TCC work has completed (or an
-    /// uninstall aborts before TCC is touched), then lets the normal
-    /// preference and permission checks decide whether to reinstall the taps.
-    /// MUST run on the main thread.
-    func resumeInputTaps() {
-        keyThreadLock.withLock { inputTapsSuspended = false }
-        syncKeyTap()
     }
 
     private func installFunctionKeyTap() {

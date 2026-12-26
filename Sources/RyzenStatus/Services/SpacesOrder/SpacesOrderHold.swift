@@ -300,16 +300,6 @@ final class SpacesOrderHold {
         }
     }
 
-    /// Lets go when the user has turned rearranging back on while the feature
-    /// held it off. It never turns rearranging off itself, so a hold still
-    /// waiting for its sync is left to that sync. True when it let go or
-    /// handed the let-go to the main thread.
-    @discardableResult
-    func letGoIfRearrangingReturned() -> Bool {
-        let generation = currentRequest()
-        return onQueue { letGoIfRearrangingReturnedOnQueue(generation: generation) }
-    }
-
     private func letGoIfRearrangingReturnedOnQueue(generation: UInt64) -> Bool {
         guard generation == currentRequest() else { return false }
         guard isWanted, let marker = defaults.string(forKey: DefaultsKey.spacesOrderRestore) else { return false }

@@ -68,7 +68,6 @@ final class ProcessUsageService {
     }
     private var cacheFreshSeconds: TimeInterval { configuredCacheFreshSeconds }
     private var staleCacheSeconds: TimeInterval { max(60.0, configuredCacheFreshSeconds * 10.0) }
-    private let minimumGPUSampleInterval: TimeInterval = 0.8
     private let maximumCachedRows = 60
     private var cpuCache: CachedRows?
     /// Every app's CPU and memory from one listing, for a table that shows

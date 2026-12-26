@@ -42,11 +42,6 @@ enum CommandBarUnitCatalog {
                 && angle == 0 && current == 0
         }
 
-        var isNegated: Bool {
-            length < 0 && mass < 0 && time < 0 && temperature < 0 && data < 0
-                && angle < 0 && current < 0
-        }
-
         static func * (left: Dimensions, right: Dimensions) -> Dimensions {
             Dimensions(length: left.length + right.length,
                        mass: left.mass + right.mass,

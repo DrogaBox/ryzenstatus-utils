@@ -143,13 +143,6 @@ enum NotchAgentSupport {
         NotchAgentLimitFocus(rawValue: defaults.string(forKey: DefaultsKey.notchAgentsLimitFocus) ?? "") ?? .mostUsed
     }
 
-    /// The allowance the closed island shows: the window the person chose,
-    /// or the one closest to running out while the account reports no such
-    /// window. A model's own allowance is never the chosen one.
-    static func focusedLimit(_ limits: AgentLimits?, focus: NotchAgentLimitFocus, now: Date) -> AgentLimitWindow? {
-        chosenLimit(limits, focus: focus, now: now) ?? AgentLimitSupport.binding(limits, now: now)
-    }
-
     /// The plan-wide window of the chosen kind; nil for the most used one or
     /// while the account reports no such window.
     private static func chosenLimit(_ limits: AgentLimits?, focus: NotchAgentLimitFocus, now: Date) -> AgentLimitWindow? {

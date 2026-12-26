@@ -394,20 +394,6 @@ extension AppFeature {
         }
     }
 
-    /// Broad grants worth explaining during first run. Permissions used only
-    /// by an optional sub-feature stay contextual, at the moment that control
-    /// is actually used.
-    var onboardingPermissions: [AppPermission] {
-        switch self {
-        case .keepAwake, .brightness, .radialMenu, .quickToggles, .cleaner,
-             .uninstaller, .homebrew, .appUpdates, .mixer, .cameraPreview,
-             .micMute:
-            return []
-        default:
-            return permissions.filter { $0 == .accessibility || $0 == .screenRecording }
-        }
-    }
-
     static func features(in group: FeatureGroup) -> [AppFeature] {
         allCases.filter { $0.group == group }
     }

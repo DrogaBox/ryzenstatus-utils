@@ -32,7 +32,6 @@ struct QuitProtectionStrings {
     let extraQuitHUDFormat: String
     let extraCloseHUDFormat: String
     let cancelHint: String
-    let releaseHint: String
     let shiftKey: String
     let optionKey: String
     let controlKey: String
@@ -106,7 +105,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "Use %@ to quit",
         extraCloseHUDFormat: "Use %@ to close",
         cancelHint: "Esc cancels",
-        releaseHint: "Release to confirm",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"
@@ -141,7 +139,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "Use %@ para encerrar",
         extraCloseHUDFormat: "Use %@ para fechar",
         cancelHint: "Esc cancela",
-        releaseHint: "Solte para confirmar",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"
@@ -176,7 +173,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "Usa %@ para salir",
         extraCloseHUDFormat: "Usa %@ para cerrar",
         cancelHint: "Esc cancela",
-        releaseHint: "Suelta para confirmar",
         shiftKey: "Mayúsculas",
         optionKey: "Opción",
         controlKey: "Control"
@@ -211,7 +207,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "Použite %@ na ukončenie",
         extraCloseHUDFormat: "Použite %@ na zatvorenie",
         cancelHint: "Esc zruší",
-        releaseHint: "Uvoľnením potvrdíte",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"
@@ -246,7 +241,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "%@ verwenden zum Beenden",
         extraCloseHUDFormat: "%@ verwenden zum Schließen",
         cancelHint: "Esc bricht ab",
-        releaseHint: "Loslassen zum Bestätigen",
         shiftKey: "Umschalttaste",
         optionKey: "Wahltaste",
         controlKey: "Control"
@@ -281,7 +275,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "Utilisez %@ pour quitter",
         extraCloseHUDFormat: "Utilisez %@ pour fermer",
         cancelHint: "Échap pour annuler",
-        releaseHint: "Relâchez pour confirmer",
         shiftKey: "Maj",
         optionKey: "Option",
         controlKey: "Contrôle"
@@ -316,7 +309,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "Usa %@ per uscire",
         extraCloseHUDFormat: "Usa %@ per chiudere",
         cancelHint: "Esc annulla",
-        releaseHint: "Rilascia per confermare",
         shiftKey: "Maiuscole",
         optionKey: "Opzione",
         controlKey: "Controllo"
@@ -351,7 +343,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "Çıkmak için %@ kullanın",
         extraCloseHUDFormat: "Kapatmak için %@ kullanın",
         cancelHint: "Esc iptal eder",
-        releaseHint: "Onaylamak için bırakın",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"
@@ -386,7 +377,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "Используйте %@ для выхода",
         extraCloseHUDFormat: "Используйте %@ для закрытия",
         cancelHint: "Esc отменяет",
-        releaseHint: "Отпустите для подтверждения",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"
@@ -421,7 +411,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "終了するには %@ を使用",
         extraCloseHUDFormat: "閉じるには %@ を使用",
         cancelHint: "Esc でキャンセル",
-        releaseHint: "離して確認",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"
@@ -456,7 +445,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "종료하려면 %@ 사용",
         extraCloseHUDFormat: "닫으려면 %@ 사용",
         cancelHint: "Esc 취소",
-        releaseHint: "손을 떼어 확인",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"
@@ -491,7 +479,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "使用 %@ 以退出",
         extraCloseHUDFormat: "使用 %@ 以关闭",
         cancelHint: "Esc 取消",
-        releaseHint: "松开以确认",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"
@@ -526,7 +513,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "使用 %@ 以結束",
         extraCloseHUDFormat: "使用 %@ 以關閉",
         cancelHint: "Esc 取消",
-        releaseHint: "放開以確認",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"
@@ -561,7 +547,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "使用 %@ 以結束",
         extraCloseHUDFormat: "使用 %@ 以關閉",
         cancelHint: "Esc 取消",
-        releaseHint: "放開以確認",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"
@@ -596,7 +581,6 @@ extension QuitProtectionStrings {
         extraQuitHUDFormat: "Використайте %@, щоб завершити програму",
         extraCloseHUDFormat: "Використайте %@, щоб закрити вікно",
         cancelHint: "Esc скасовує",
-        releaseHint: "Відпустіть для підтвердження",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"

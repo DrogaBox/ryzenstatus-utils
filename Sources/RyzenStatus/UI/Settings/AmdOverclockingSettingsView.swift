@@ -62,8 +62,6 @@ struct AmdOverclockingSettingsView: View {
     @State private var ocVoltageDraftMV: Double = 1250
     @State private var boostLimitDraftMHz: Double = 4500
     @State private var limitsSeeded = false
-    @State private var extraStatusMessage: String?
-    @State private var extraStatusIsError = false
 
     /// What the kext accepts on this CPU (selector 62).
     private var caps: AMDPowerCapabilities { controls.powerCapabilities }

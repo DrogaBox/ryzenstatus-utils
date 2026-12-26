@@ -223,10 +223,6 @@ extension NotchService {
         if toggle { detailHasPage = false }
     }
 
-    /// Fan Control is a single card, so its detail fits the card instead of
-    /// opening a tall, mostly empty page. A taller card still scrolls in it.
-    func updateFanDetailHeight(_ height: CGFloat) {}
-
     func goBack() {
         let changesPresentation = selectedMetric != nil || showingAppPanel
         mutatePresentation(transitionContent: changesPresentation ? .replace : .none) { selectedMetric = nil; showingAppPanel = false }

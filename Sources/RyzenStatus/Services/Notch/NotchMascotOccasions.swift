@@ -61,14 +61,6 @@ enum NotchMascotOccasion: String, CaseIterable, Equatable {
         }
     }
 
-    /// Whether the calendar brings it, rather than the Mac.
-    var isDay: Bool {
-        switch self {
-        case .birthday, .halloween, .christmas, .newYear, .aprilFools: return true
-        default: return false
-        }
-    }
-
     /// How it shows resting in the closed island: its reactions, a burst
     /// and the marker, on the one it happens to.
     func islandBeats(byLeader: Bool) -> [NotchMascotIslandPlay.Beat] {

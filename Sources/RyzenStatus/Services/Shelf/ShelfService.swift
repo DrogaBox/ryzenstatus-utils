@@ -995,14 +995,6 @@ final class ShelfService: ObservableObject {
         scheduleDockedSync()
     }
 
-    func toggleDocked() {
-        if dockedVisible, dockedExpanded {
-            collapseDocked()
-        } else {
-            expandDocked()
-        }
-    }
-
     /// Shows the docked shelf exactly when the option is on and there is a
     /// reason to (items to keep, a drag to catch, or an explicit open), keeps
     /// it anchored under the menu bar icon, and hides it the moment the shelf
@@ -1260,26 +1252,6 @@ final class ShelfService: ObservableObject {
             appendDragLeaves(from: item, to: &result, seen: &seen)
         }
         return result
-    }
-
-    /// Drag leaves whose payload can actually land somewhere: text and links
-    /// always qualify, and a file whose path died gets one chance to heal
-    /// through its bookmark (the file may only have been moved or renamed).
-    /// A healed tile is updated in place; what stays dead never joins a
-    /// session, because every destination would refuse the dead URL.
-    ///
-    /// Thin, synchronous wrapper over `ShelfFileResolution` for callers that
-    /// already run off the main thread.
-    func livingDragItems(in items: [Item]) -> [Item] {
-        let resolution = ShelfFileResolution.resolve(Self.resolutionCandidates(items))
-        let applied = Self.applying(resolution, to: items)
-        // The tile swap rebuilds the tiles view; deferring it keeps the
-        // rebuild away from the drag session or menu being built around the
-        // old tile right now.
-        for healed in applied.healed {
-            DispatchQueue.main.async { [weak self] in self?.replaceItem(healed) }
-        }
-        return applied.living
     }
 
     private static func resolutionCandidates(_ items: [Item]) -> [ShelfFileResolution.Candidate] {
@@ -1667,7 +1639,6 @@ final class ShelfService: ObservableObject {
         guard !additions.isEmpty else { return false }
         return append(additions.count == 1 ? additions[0] : batchItem(children: additions))
     }
-
 
     /// Native destinations call this synchronously from performDragOperation,
     /// while the sender can still fulfill legacy file promises.

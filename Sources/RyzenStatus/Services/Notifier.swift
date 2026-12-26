@@ -6,12 +6,6 @@ import os.log
 import UserNotifications
 
 enum Notifier {
-    static let whatsAppOrganizerUndoActionIdentifier =
-        "com.ryzenstatus.notification.whatsapp-organizer.undo"
-    private static let whatsAppOrganizerTransactionKey =
-        "com.ryzenstatus.notification.whatsapp-organizer.transaction"
-    private static let whatsAppOrganizerCategoryIdentifier =
-        "com.ryzenstatus.notification.whatsapp-organizer"
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ryzenstatus",
                                     category: "notifications")
 
@@ -31,31 +25,6 @@ enum Notifier {
     /// Reports on the main queue whether Notification Center accepted the request.
     static func post(title: String, body: String, completion: ((Bool) -> Void)? = nil) {
         post(title: title, body: body, categoryIdentifier: nil, userInfo: [:], completion: completion)
-    }
-
-    static func postWhatsAppOrganization(title: String,
-                                         body: String,
-                                         undoTitle: String,
-                                         transactionID: UUID) {
-        let center = UNUserNotificationCenter.current()
-        let undo = UNNotificationAction(
-            identifier: whatsAppOrganizerUndoActionIdentifier,
-            title: undoTitle,
-            options: [.foreground])
-        center.setNotificationCategories([
-            UNNotificationCategory(identifier: whatsAppOrganizerCategoryIdentifier,
-                                   actions: [undo], intentIdentifiers: [], options: []),
-        ])
-        post(title: title, body: body,
-             categoryIdentifier: whatsAppOrganizerCategoryIdentifier,
-             userInfo: [whatsAppOrganizerTransactionKey: transactionID.uuidString])
-    }
-
-    static func whatsAppOrganizerTransactionID(from response: UNNotificationResponse) -> UUID? {
-        guard response.actionIdentifier == whatsAppOrganizerUndoActionIdentifier,
-              let raw = response.notification.request.content.userInfo[
-                whatsAppOrganizerTransactionKey] as? String else { return nil }
-        return UUID(uuidString: raw)
     }
 
     private static func post(title: String,

@@ -7,7 +7,6 @@ import Foundation
 /// Audio so the tests can exercise it: which spectrum bins form each band,
 /// how a band's energy becomes a bar height, and how heights move over time.
 enum NotchAudioLevelSupport {
-    static let bandCount = 7
     /// Band edges in hertz, roughly a third of an octave apart from the bass
     /// up to the air, which is what a seven-bar meter usually shows.
     static let bandEdgesHz: [Double] = [50, 120, 250, 500, 1000, 2000, 4500, 12_000]
@@ -83,18 +82,6 @@ enum NotchAudioLevelSupport {
     }
 
     /// Remembers the single play a silent tap was given up on.
-    struct SilentFallbackRecord: Equatable {
-        let pid: Int32
-        let bundle: String?
-        let title: String?
-        let artist: String?
-
-        func matches(pid: Int32, bundle: String?, title: String?, artist: String?) -> Bool {
-            self.pid == pid && self.bundle == bundle && self.title == title && self.artist == artist
-        }
-    }
-
-    /// Remembers the single play a silent tap was given up on.
     struct SilenceMemory: Equatable {
         private var givenUp: NowPlayingTrackIdentity?
 
@@ -127,11 +114,6 @@ enum NotchAudioLevelSupport {
             ranges.append(lower..<upper)
         }
         return ranges
-    }
-
-    /// Bin ranges for each band.
-    static func bandBins(sampleRate: Double, fftSize: Int) -> [Range<Int>] {
-        bandRanges(sampleRate: sampleRate, size: fftSize)
     }
 
     /// Each band's mean magnitude on a decibel scale with a floor, as a

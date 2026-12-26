@@ -72,7 +72,6 @@ struct MenuPanelView: View {
     @AppStorage(DefaultsKey.monitorShowNetwork) private var showNetwork = true
     @AppStorage(DefaultsKey.monitorShowDisk) private var showDisk = true
     @AppStorage(DefaultsKey.monitorShowPower) private var showPower = true
-    @AppStorage(DefaultsKey.monitorShowFanControlBeta) private var showFanControlBeta = false
     @AppStorage(DefaultsKey.panelShowAmdPower) private var showAmdPower = true
     @AppStorage(DefaultsKey.panelShowKeepAwake) private var showKeepAwake = true
     @AppStorage(DefaultsKey.panelShowNowPlaying) private var showNowPlaying = true
@@ -90,7 +89,6 @@ struct MenuPanelView: View {
     @State private var updateBannerHeight: CGFloat = 0
     @State private var selectedSection: PanelSectionID = .system
     @State private var selectedMetric: MetricDetailKind?
-    @FocusState private var focusedSection: PanelSectionID?
     let isDetachedWindow: Bool
     var notchSize: CGSize? = nil
 
@@ -2428,7 +2426,6 @@ struct UtilityActionButton: View {
     }
 }
 
-
 struct PanelToggleRow: View {
     let title: String
     let caption: String
@@ -2682,8 +2679,6 @@ struct PanelBetaBadge: View {
             .accessibilityLabel(text)
     }
 }
-
-
 
 // MARK: - Overlay scroll container
 

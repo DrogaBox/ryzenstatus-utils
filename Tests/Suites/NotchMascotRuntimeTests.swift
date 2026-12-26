@@ -272,7 +272,7 @@ enum NotchMascotRuntimeTests {
         let dismiss = body(of: "func dismiss()", in: desktop)
         suite.expect(dismiss.contains("encounterStage?.close()") && dismiss.contains("occasionStage?.close()"),
                      "dismissed, the companion puts its stages away at once")
-        suite.expect(body(of: "private func finishHome(", in: desktop).contains("self.outing == outing"),
+        suite.expect(body(of: "func finishHome(", in: desktop).contains("self.outing == outing"),
                      "a fade-out cut short by a dismissal does not report a homecoming")
     }
 
@@ -294,7 +294,7 @@ enum NotchMascotRuntimeTests {
     private static func displayLinkGoesWithTheOuting(_ suite: TestSuite) {
         let desktop = SourceText.type("Services/Notch/NotchMascotDesktop.swift")
         suite.expect(body(of: "func dismiss()", in: desktop).contains("invalidateTicking()")
-                     && body(of: "private func finishHome(", in: desktop).contains("invalidateTicking()"),
+                     && body(of: "func finishHome(", in: desktop).contains("invalidateTicking()"),
                      "going in invalidates the display link")
     }
 

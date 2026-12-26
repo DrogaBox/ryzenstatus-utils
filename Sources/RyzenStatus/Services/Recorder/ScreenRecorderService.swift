@@ -444,12 +444,6 @@ final class ScreenRecorderService: ObservableObject {
         WindowActivationPolicy.release()
     }
 
-    func closeEditors(ownedBy owner: AppFeature) {
-        guard owner == .mediaTools else { return }
-        let targets = editors.filter { mediaOwnedEditorIDs.contains(ObjectIdentifier($0)) }
-        for editor in targets { editor.close() }
-    }
-
     // MARK: - Entry
 
     /// The one control the shortcut, the panel tile and the command bar all

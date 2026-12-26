@@ -122,10 +122,6 @@ struct SystemSnapshot {
         ccdTemperatures.indices.contains(0) ? ccdTemperatures[0] : nil
     }
 
-    /// Temperature for CCD1 (°C) if reported by kext, nil otherwise
-    var ccd1Temperature: Float? {
-        ccdTemperatures.indices.contains(1) ? ccdTemperatures[1] : nil
-    }
 }
 
 /// What parts of the menu panel are actually visible right now. The popover can
@@ -286,7 +282,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
     private var lastSyncedPlan: SamplingPlan?
     private var lastCPUUsage: Double?
     private var lastCPUSystemUsage: Double?
-    private var lastMemoryReading: (used: UInt64, appUsed: UInt64, total: UInt64, pressure: MemoryPressure)?
     private var cores: [CoreSnapshot] = []
     private var ccdTemperatures: [Double] = []
     private var cpuVoltages: (core: Double?, soc: Double?) = (nil, nil)
@@ -824,8 +819,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
         }
     }
 
-
-
     private struct CachedMemoryReading {
         var used: UInt64
         var appUsed: UInt64
@@ -839,7 +832,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
         var updatedAt: TimeInterval
         var missedSamples: Int
     }
-
 
     private func currentPlan(defaults: UserDefaults) -> SamplingPlan {
         var plan = SamplingPlan()
@@ -1185,7 +1177,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
                     next.memoryPressure = cached.pressure
                 }
             }
-
 
             if plan.needMemory || plan.needGPUUsage {
                 if take(.memory) {
@@ -1564,7 +1555,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
         return (held, false)
     }
 
-
     // MARK: - Sensor preparation
 
     /// Opens the SMC lazily. Temperature key discovery is heavier (it enumerates
@@ -1754,31 +1744,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
     }
 
     // MARK: - GPU usage
-
-    /// "Device Utilization %" published by the graphics accelerator
-    /// (AGXAccelerator on Apple Silicon).
-    private static func extractUtilization(from stats: [String: Any]) -> Double? {
-        let keys = [
-            "Device Utilization %",
-            "GPU Activity",
-            "GPU Core Utilization",
-            "GPU Busy",
-            "Hardware Activity",
-            "Utilization",
-            "gpu-usage"
-        ]
-        for key in keys {
-            if let val = stats[key] {
-                if let num = val as? NSNumber {
-                    let d = num.doubleValue
-                    return MetricFormat.normalizedGPUUtilization(rawValue: d, key: key)
-                } else if let str = val as? String, let d = Double(str) {
-                    return MetricFormat.normalizedGPUUtilization(rawValue: d, key: key)
-                }
-            }
-        }
-        return nil
-    }
 
     /// `kextUtil` is the last kext snapshot's GPU utilisation, captured on the
     /// monitor queue by the caller: the snapshot is queue state and this runs

@@ -77,12 +77,6 @@ actor IOAcceleratorCache {
         return stats
     }
 
-    /// Synchronous access to the last snapshot — for use from non-async contexts
-    /// (e.g. ProcessUsageService background queues). Never triggers a refresh.
-    nonisolated func cachedStatsSync() -> GPUStatsSnapshot {
-        return _stats.withLock { $0 }
-    }
-
     // MARK: - Refresh
 
     func refreshIfNeeded() async {

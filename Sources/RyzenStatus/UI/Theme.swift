@@ -126,11 +126,6 @@ extension View {
         modifier(PanelCardModifier(interactive: interactive, padded: padded))
     }
 
-    /// A restrained glass base for the menu panel: still translucent, but with a
-    /// stable tint so text and controls do not depend too much on the wallpaper.
-    func panelGlassSurface(cornerRadius: CGFloat = 18) -> some View {
-        background(PanelGlassSurface(cornerRadius: cornerRadius))
-    }
 }
 
 private struct PanelCardModifier: ViewModifier {
@@ -154,24 +149,6 @@ private struct PanelCardModifier: ViewModifier {
                     .strokeBorder(PanelSurface.border(for: colorScheme), lineWidth: 0.7)
             )
         }
-    }
-}
-
-private struct PanelGlassSurface: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let cornerRadius: CGFloat
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(.regularMaterial)
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(PanelSurface.baseFill(for: colorScheme))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(PanelSurface.border(for: colorScheme), lineWidth: 0.8)
-            )
     }
 }
 

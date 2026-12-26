@@ -817,20 +817,6 @@ enum RadialMenuSupport {
         return legacy.buttonNumber.map { [$0] } ?? []
     }
 
-    /// Whether any wheel opens from a mouse button or the trackpad tap, the
-    /// triggers that keep an input tap running while the menu is on. Read
-    /// like `claimedMouseButtons`, from the stored triggers alone and with
-    /// the same legacy fallback, so the Features hub never decodes icons.
-    static func opensFromMouseOrTrackpad(_ data: Data?, defaults: UserDefaults = .standard) -> Bool {
-        if let data, let decoded = try? JSONDecoder().decode([RadialMenuProfileTriggers].self, from: data) {
-            return decoded.contains {
-                RadialMenuMouseTrigger.sanitized($0.mouseButton) != .off || $0.trackpadTap
-            }
-        }
-        return RadialMenuMouseTrigger.sanitized(
-            defaults.string(forKey: DefaultsKey.radialMenuMouseButton)) != .off
-    }
-
     /// Decodes profiles from JSON blob. If missing, checks for legacy
     /// items / shortcut / mouse button to migrate existing users, or creates
     /// the starter profile.

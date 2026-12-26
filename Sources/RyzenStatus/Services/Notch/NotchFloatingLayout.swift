@@ -28,12 +28,6 @@ enum NotchFloatingLayout {
         screen.maxY - (barHeight.isFinite ? max(0, barHeight) : 0)
     }
 
-    /// The visible top edge of the open island. Compact activities stay in
-    /// the bar and do not use it.
-    static func islandTop(screen: CGRect, barHeight: CGFloat) -> CGFloat {
-        menuBarBottom(screen: screen, barHeight: barHeight) - menuBarGap
-    }
-
     /// The window of an island of `size`, centred on the display.
     static func windowFrame(screen: CGRect, barHeight: CGFloat, margin: CGFloat, size: CGSize,
                             expanded: Bool = true) -> CGRect {

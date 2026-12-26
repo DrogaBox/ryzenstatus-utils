@@ -375,13 +375,6 @@ enum SettingsSearchSupport {
         builder.suggestions.append(suggestion)
     }
 
-    /// Every former screen-tool page remains discoverable after those settings
-    /// move behind the single Screen capture destination.
-    static func screenCaptureKeywords(_ strings: Strings,
-                                       language: AppLanguage) -> [String] {
-        screenCaptureFeatureKeywords(strings, language: language).flatMap(\.titles)
-    }
-
     static func screenCaptureFeatureKeywords(_ strings: Strings,
                                               language: AppLanguage)
         -> [(feature: AppFeature, titles: [String])] {
@@ -405,15 +398,6 @@ enum SettingsSearchSupport {
                           "OCR", "Recognize text", "Copy text", "Text recognition"]),
             (.colorPicker, [strings.colorPickerName, strings.colorPickerFormatLabel]),
         ]
-    }
-
-    /// Keeps only the sections that still have items for the query, so an
-    /// empty section never renders just its header.
-    static func filteredIndices(query: String,
-                                sections: [[String]]) -> [[Int]] {
-        sections.map { titles in
-            titles.indices.filter { matches(query: query, title: titles[$0]) }
-        }
     }
 
     private static func fold(_ value: String) -> String {
@@ -518,37 +502,6 @@ enum SettingsWindowSupport {
         }
         let height = min(preferredContentHeight, max(availableHeight, minContentHeight))
         return (minContentWidth, height)
-    }
-
-    /// Keep both full presentations intact. Small displays use a movable cascade
-    /// rather than squeezing content or pushing a window outside the work area.
-    static func tourPlacement(settingsSize: CGSize, tourSize: CGSize,
-                              visibleFrame: CGRect) -> (settings: CGRect, tour: CGRect) {
-        let area = visibleFrame.insetBy(dx: 20, dy: 20)
-        let gap: CGFloat = 16
-        var settings = CGRect(origin: area.origin, size: settingsSize)
-        var tour = CGRect(origin: area.origin, size: tourSize)
-        if settings.width + gap + tour.width <= area.width {
-            settings.origin.x = area.midX - (settings.width + gap + tour.width) / 2
-            tour.origin.x = settings.maxX + gap
-            settings.origin.y = area.midY - settings.height / 2
-            tour.origin.y = area.midY - tour.height / 2
-        } else if settings.height + gap + tour.height <= area.height {
-            settings.origin.y = area.midY - (settings.height + gap + tour.height) / 2
-            tour.origin.y = settings.maxY + gap
-            settings.origin.x = area.midX - settings.width / 2
-            tour.origin.x = area.midX - tour.width / 2
-        } else {
-            tour.origin.x = area.maxX - tour.width
-            tour.origin.y = area.maxY - tour.height
-        }
-        func contained(_ frame: CGRect) -> CGRect {
-            var result = frame
-            result.origin.x = max(area.minX, min(frame.minX, area.maxX - frame.width))
-            result.origin.y = min(max(area.minY, frame.minY), area.maxY - frame.height)
-            return result
-        }
-        return (contained(settings), contained(tour))
     }
 
     static func panelPlacement(preferredFrame: CGRect,

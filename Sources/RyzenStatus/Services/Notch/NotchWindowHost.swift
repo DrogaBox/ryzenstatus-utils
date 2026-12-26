@@ -847,8 +847,6 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
                                     now: ProcessInfo.processInfo.systemUptime)
     }
 
-    var watchesMissionControlByTimer: Bool { missionControlTimer != nil }
-
     private func updateMissionControlTimer() {
         guard panel.isVisible || concealedForMissionControl,
               overviewWatch.polls(overviewUp: overviewWasVisible || concealedForMissionControl,
@@ -997,19 +995,6 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     func probeOnNextLayout(_ action: @escaping () -> Void) {
         quickAccessContainer?.nextProbeLayout = action
         quickAccessContainer?.needsLayout = true
-    }
-
-    func probePresentDuringLayout(size: CGSize, geometry: NotchGeometry) -> Bool {
-        guard let container = quickAccessContainer else { return false }
-        var backingReady = false
-        container.nextProbeLayout = { [weak self] in
-            guard let self else { return }
-            self.present(size: size, geometry: geometry, animated: true, quickAccess: .initial)
-            backingReady = self.contentCanvasSize.height + 0.5 >= size.height
-        }
-        container.needsLayout = true
-        container.layoutSubtreeIfNeeded()
-        return backingReady
     }
 
     var contentProbeOpacity: Float { canvas.contentProbeOpacity }

@@ -250,10 +250,6 @@ enum HardwareValidation {
         /// so the page has to be able to say how stale they are.
         var capturedAt: Date? = nil
 
-        /// Where the probes in the runbook are expected to be run.
-        var onReferenceSuperIO: Bool {
-            HardwareValidation.superIOFamily(for: fans) == HardwareValidation.referenceSuperIOFamily
-        }
     }
 
     // MARK: - Gate evaluation
