@@ -7,6 +7,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Permission | Optional | Powers |
 |---|---|---|
 | Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions |
+| Input Monitoring | Yes | The switcher's ⌘Tab, snippets and Finder cut and paste, only if it was switched off |
 | Screen Recording | Yes | Window titles and thumbnails in the switcher and Dock Preview, screenshots, copy text from screen, screen recordings |
 | System Audio Recording | Yes | Per app volume, pan, effects, level meters and output routing in the mixer |
 | Microphone | Yes | Screen recordings with microphone audio |
@@ -43,6 +44,16 @@ You can review or change every grant in System Settings, under Privacy and Secur
 **If you say no.** These features stay off. RyzenStatus sees the moment you grant the permission and brings them to life with no relaunch.
 
 **Optional.** Yes. macOS shows its prompt the first time a feature needs it, and you can also grant it later in System Settings, under Privacy and Security, Accessibility.
+
+## Input Monitoring
+
+**Why it comes up.** macOS keeps a list of the apps that may receive the keys you press. Accessibility is enough while RyzenStatus is not decided on in that list, so the app never asks for this one. If RyzenStatus appears there switched off, macOS stops handing it the keyboard.
+
+**What uses it.** The features that watch the keyboard: the app and window switcher, for ⌘Tab, text snippets, and Finder cut and paste.
+
+**If you say no.** ⌘Tab goes on opening the macOS switcher, and the switcher's page in Settings says why, with a button that opens the list. Snippets do not expand, and ⌘X and ⌘V in Finder do what macOS does.
+
+**Optional.** Yes. The keys are compared in memory with your shortcuts and snippet triggers. They are never saved or sent anywhere.
 
 ## Screen Recording
 

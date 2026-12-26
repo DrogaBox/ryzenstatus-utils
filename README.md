@@ -92,7 +92,7 @@ Every permission is optional. RyzenStatus asks for one only when a feature you s
 | Calendars | Upcoming events in the Dynamic Island | The island shows no events |
 | Location | "Time to leave" for calendar events with a place | No travel time is shown |
 | Bluetooth | Accessory notices in the Dynamic Island and Bluetooth sleep | Those features stay off |
-| Files and folders | WhatsApp Downloads organizer, the cleaner's screenshot sweep | Those folders are not scanned |
+| Files and folders | WhatsApp Downloads organizer, the cleaner's screenshot sweep, New File in Finder | Those folders are not scanned and get no new files |
 | Full Disk Access | Deeper cleaner and uninstaller scans, Repair permissions | Only reachable places are scanned |
 | Automation | Now Playing (Music, Spotify, Kaset), Finder cut and paste, the uninstaller, restarting or shutting down from the command bar, the Homebrew Terminal handoff | Those steps stay out of reach |
 | Administrator, once | Password free closed lid toggling | A password prompt per toggle |
