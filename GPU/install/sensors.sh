@@ -623,10 +623,10 @@ tools_link() {
   return 0
 }
 # Removes the commands that are ours: the link in /usr/local/bin, an older copy there, and
-# the real file in $TOOL_DIR. Anything else under those names stays. The folder goes too when
-# nothing is left in it (only the one the tools made).
+# the real file in $TOOL_DIR. Anything else under those names stays. The system's shared
+# folder stays too: tools_install does not record that it made it.
 tools_uninstall() {
-  local name dst t left
+  local name dst t
   for name in $TOOLS; do
     dst=$LINK_DIR/$name
     [[ -e $dst || -L $dst ]] || continue
@@ -649,10 +649,6 @@ tools_uninstall() {
       print -r -- "Left $dst alone: it is not ours."
     fi
   done
-  if [[ -d $TOOL_DIR && ! -L $TOOL_DIR ]]; then
-    left=$(/bin/ls -A "$TOOL_DIR" 2>/dev/null | head -1)
-    [[ -z $left ]] && /bin/rmdir "$TOOL_DIR" 2>/dev/null && print -r -- "Removed $TOOL_DIR."
-  fi
 }
 
 do_tools() {

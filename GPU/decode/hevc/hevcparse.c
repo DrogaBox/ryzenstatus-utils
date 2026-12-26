@@ -74,6 +74,9 @@ int hevc_split_nals(const uint8_t* buf, size_t size, HEVCNal* nals, int max,
       }
     while (end > start && buf[end - 1] == 0) end--;  // trailing zeros of the code
     if (end > start && n < max) {
+      // The NAL header below needs two bytes after used; a full arena ends
+      // the split instead of reading past it.
+      if (used + 2 > arena_size) break;
       // copy, dropping emulation prevention bytes
       size_t t = used;
       for (size_t r = start; r < end && t + 1 < arena_size; r++) {
@@ -169,7 +172,14 @@ static void st_ref_pic_set(BR* b, int idx, int num_sets, const HEVCStrps* sets, 
   s->inter_pred = inter;
   if (inter) {
     int delta_idx_minus1 = 0;
-    if (idx == num_sets) delta_idx_minus1 = ue(b);  // a slice's own set names a delta
+    if (idx == num_sets) {
+      uint32_t di = ue(b);
+      if (di >= (uint32_t)idx || di > INT32_MAX) {
+        b->overrun = true;
+        return;
+      }
+      delta_idx_minus1 = (int)di;  // a slice's own set names a delta
+    }
     s->delta_idx_minus1 = delta_idx_minus1;
     int ref = idx - (delta_idx_minus1 + 1);
     if (ref < 0 || ref >= num_sets || ref >= HEVC_MAX_STRPS) {
@@ -177,7 +187,12 @@ static void st_ref_pic_set(BR* b, int idx, int num_sets, const HEVCStrps* sets, 
       return;
     }
     s->delta_rps_sign = f(b, 1);
-    s->abs_delta_rps_minus1 = ue(b);
+    uint32_t abs_minus1 = ue(b);
+    if (abs_minus1 > INT32_MAX - 1) {
+      b->overrun = true;
+      return;
+    }
+    s->abs_delta_rps_minus1 = (int)abs_minus1;
     int dRPS = (s->delta_rps_sign ? -1 : 1) * (s->abs_delta_rps_minus1 + 1);
     int n = sets[ref].num_delta_pocs;
     if (n > 16) n = 16;
@@ -211,18 +226,29 @@ static void st_ref_pic_set(BR* b, int idx, int num_sets, const HEVCStrps* sets, 
     for (int i = 0; i < s->num_negative_pics; i++) s->used[i] = s->used_s0[i];
     for (int i = 0; i < s->num_positive_pics; i++) s->used[s->num_negative_pics + i] = s->used_s1[i];
   } else {
-    s->num_negative_pics = ue(b);
-    s->num_positive_pics = ue(b);
-    if (s->num_negative_pics + s->num_positive_pics > 16) {  // the set's own list is sixteen
+    uint32_t neg = ue(b), pos = ue(b);
+    if (neg > 16 || pos > 16 || neg + pos > 16) {  // the set's own list is sixteen
       b->overrun = true;
       return;
     }
+    s->num_negative_pics = (int)neg;
+    s->num_positive_pics = (int)pos;
     for (int i = 0; i < s->num_negative_pics; i++) {
-      s->delta_poc_s0[i] = -(int32_t)(ue(b) + 1);
+      uint32_t d = ue(b);
+      if (d >= INT32_MAX) {
+        b->overrun = true;
+        return;
+      }
+      s->delta_poc_s0[i] = -(int32_t)(d + 1);
       s->used_s0[i] = f(b, 1);
     }
     for (int i = 0; i < s->num_positive_pics; i++) {
-      s->delta_poc_s1[i] = ue(b) + 1;
+      uint32_t d = ue(b);
+      if (d >= INT32_MAX) {
+        b->overrun = true;
+        return;
+      }
+      s->delta_poc_s1[i] = (int32_t)(d + 1);
       s->used_s1[i] = f(b, 1);
     }
     s->num_delta_pocs = s->num_negative_pics + s->num_positive_pics;
@@ -263,11 +289,13 @@ static void scaling_list_data(BR* b, HEVCScaling* sc) {
         if (sizeId > 1) {
           int dc = se(b);
           sc->dc[sizeId][matrixId] = dc;
-          next = dc + 16;
+          next = (dc & 0xff) + 16;
         }
         for (int i = 0; i < coefNum; i++) {
           int delta = se(b);
-          next = (next + delta + 256) % 256;
+          int rem = delta % 256;
+          if (rem < 0) rem += 256;
+          next = (next + rem) % 256;
           sc->list[sizeId][matrixId][i] = next;
         }
       }
