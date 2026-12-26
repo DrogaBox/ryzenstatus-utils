@@ -111,7 +111,7 @@ To wipe RyzenStatus's granted permissions and let macOS ask again from scratch, 
 
 ## Clean uninstall
 
-The bundled script takes out everything RyzenStatus added, the app itself, its preferences and saved state, the login item, its privacy grants, and the optional closed lid `sudoers` rule.
+The bundled script takes out everything RyzenStatus added, the app itself, its preferences, saved state and caches, the login item, its privacy grants, the optional closed lid `sudoers` rule and the service behind **Allow changes after restart too**. It asks for your password only if one of those last two is there, or if sleep was left off.
 
 ```sh
 ./Tools/uninstall.sh
