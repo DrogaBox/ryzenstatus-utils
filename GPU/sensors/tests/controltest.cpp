@@ -1969,6 +1969,8 @@ static void builds() {
   check(strcmp(name, "REL-0101-2026-12-24") == 0, "0.10.1: the same");
   buildName("0.10.2", "REL-01.-2026-12-25", name, sizeof(name));
   check(strcmp(name, "REL-0102-2026-12-25") == 0, "0.10.2: the same");
+  buildName("0.10.3", "REL-01.-2026-12-26", name, sizeof(name));
+  check(strcmp(name, "REL-0103-2026-12-26") == 0, "0.10.3: the same");
   buildName("0.10.0", "DBG-01.-2026-12-23", name, sizeof(name));
   check(strcmp(name, "DBG-0100-2026-12-23") == 0, "a debug build says so");
   char small[8];

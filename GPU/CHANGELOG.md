@@ -1,5 +1,11 @@
 # Changelog
 
+## GPU sensors 0.10.3
+
+When the driver keeps sending a power limit above the one held with an undervolt, the undervolt stays now. 0.10.2 answered three times and then took both back, so the program lost what it had asked for. Nobody has seen a driver do that, and giving up was not what the program wanted. The kext now sends the held limit four times a second for as long as the driver goes on, and before any new change of the program. That is no load for the card and no endless loop.
+
+Tested against the model of the card, not on a card.
+
 ## Decoders 0.3.18 and loader 1.1.7: damaged HEVC files
 
 The HEVC reader refuses more of what the standard forbids. Before, a damaged file could make it read two bytes past its own memory or work with numbers that no real film has. The readers of all seven formats were fed thousands of damaged copies of small films, under the compiler's memory checks.

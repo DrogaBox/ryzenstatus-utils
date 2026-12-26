@@ -1739,9 +1739,10 @@ inline Part nextBack(const Held& h, uint32_t bootW, uint32_t skip) {
 // limit is above the one held with it, the kext answers (0.10.2):
 //  - The held limit goes out again. It is one message, it breaks nothing the
 //    program asked for, and a limit that came once is over with that.
-//  - When the driver does it again each time, the hold is let go: OD8 to
-//    stock, then the limit. The driver may have a reason, two that overrule
-//    each other are a loop, and the undervolt is the part that needs the limit.
+//  - When the driver does it again each time, the held limit goes out four
+//    times a second from then on (0.10.3), and before anything new. That is no
+//    loop, and what the program holds stays. 0.10.2 took both back instead,
+//    which no card ever needed.
 // A limit at or below the held one is left alone: that may be macOS cooling
 // the card, and an undervolt is stable with less. It also counts for what the
 // kext sends afterwards (driverTop).
@@ -1751,9 +1752,11 @@ constexpr uint64_t kOutdoneCalmMs = 60000;
 // many tries; then the way back takes over.
 constexpr uint32_t kOutdoneTries = 25;
 constexpr uint64_t kOutdoneRetryMs = 20;
+// How long an answer waits once the driver did it more than kOutdoneTimes.
+constexpr uint64_t kOutdonePaceMs = 250;
 class Outdone {
  public:
-  // The driver put a higher limit. True: send the held one again. False: it
+  // The driver put a higher limit. True: send the held one at once. False: it
   // did so more than kOutdoneTimes, never kOutdoneCalmMs apart.
   bool again(uint64_t nowMs) {
     if (times_ == 0 || nowMs < lastMs_ || nowMs - lastMs_ >= kOutdoneCalmMs)

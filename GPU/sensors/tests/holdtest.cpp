@@ -185,6 +185,18 @@ uint64_t longestAbove() {
   for (auto& a : card.above) most = std::max(most, a.ms());
   return most;
 }
+// The driver had insisted by the end of `a`: the kext answers at its own pace.
+bool insisted(const Card::Above& a) {
+  uint32_t times = 0;
+  uint64_t last = 0;
+  for (uint64_t t : card.higherMs) {
+    if (t > a.toMs) break;
+    if (t - last >= kOutdoneCalmMs) times = 0;
+    times++;
+    last = t;
+  }
+  return times > kOutdoneTimes;
+}
 void noRuleBroken() {
   for (auto& b : card.broken) check(false, b);
   for (auto& a : card.above) {
@@ -198,6 +210,7 @@ void noRuleBroken() {
                    : card.driverLimits != 0 ? kAnswerLaterMs
                    : card.dropsLimit        ? kUploadMs
                                             : 0;
+    if (insisted(a)) may = kOutdonePaceMs + kAnswerLaterMs;
     check(a.ms() <= may, "for " + std::to_string(a.ms()) + " ms " + what);
   }
   for (auto& a : card.hotter) {
@@ -1011,6 +1024,11 @@ void driversLimit() {
       check(longestAbove() <= kAnswerMs,
             "at once: " + std::to_string(longestAbove()) + " ms");
     };
+    // The same for a driver that insists: the pace, and the answer itself.
+    auto paced = [] {
+      check(longestAbove() <= kOutdonePaceMs + kAnswerMs,
+            "at the pace: " + std::to_string(longestAbove()) + " ms");
+    };
     // What is held, what the driver sends, and what the card has afterwards.
     struct Case {
       const char* words;
@@ -1101,37 +1119,80 @@ void driversLimit() {
       wait(5000);
       backAtStock("at the end");
     });
-    // The driver has the last word each time: no loop.
+    // The driver has the last word each time: what is held stays, and the kext
+    // answers at its own pace.
     for (const char* words : {"UP", "V", "UR"})
       add(std::string("the driver insists on a higher limit: ") + words + on,
           [=] {
             begin();
             Client c;
+            Rules rules;
             for (const char* w = words; *w != 0; w++) {
               sayTo(c, *w);
+              rules.say(*w);
               wait(kGap);
             }
             size_t from = card.calls.size();
             card.insistsW = high + 10;
             card.driverSends(high + 10);
-            wait(5000);
+            wait(10000, &c);
             auto w = writes(from);
             size_t limits = 0;
             for (auto& k : w) limits += isLimit(k);
-            check(limits <= kOutdoneTimes + 3 && w.size() == limits + 1,
-                  "a few limits and one OD8 call: " + std::to_string(w.size()));
-            check(card.od8Stock(), "the undervolt is let go");
-            Status s = c.status();
-            check(!s.flag(kFlagOwned) && !s.flag(kFlagOff) && s.od8() == 0 &&
-                      c.alive() == Reply::NotOwner,
-                  "the program has to ask again");
-            size_t calls = card.calls.size();
-            wait(600000);
-            check(card.calls.size() == calls, "and that is the end of it");
+            check(w.size() == limits, "only limits: the undervolt stays");
+            check(limits > kOutdoneTimes + 5 &&
+                      limits <= kOutdoneTimes + 1 + 10000 / kOutdonePaceMs,
+                  "some at once, then at the pace: " + std::to_string(limits));
+            check(c.status().flag(kFlagMine) && !c.status().flag(kFlagOff) &&
+                      c.alive() == Reply::Ok,
+                  "the program has what it asked for");
             card.insistsW = 0;
-            holdBoth(c);
-            check(holdsBoth(c, low), "both can be held again");
+            wait(2 * kOutdonePaceMs, &c);
+            check(rules.hold(c), "the held limit is on the card again");
+            from = card.calls.size();
+            wait(20000, &c);
+            check(writes(from).empty(), "and that is the end of it");
+            paced();
+            c.release();
+            wait(3000);
+            backAtStock("after the release");
           });
+    // Another undervolt while an answer waits: the held limit goes out first.
+    add("the driver insists and the program changes its undervolt" + on, [=] {
+      begin();
+      Client c;
+      holdBoth(c);
+      card.insistsW = stock;
+      card.driverSends(stock);
+      wait(3000, &c);
+      card.insistsW = 0;
+      wait(20, &c);
+      size_t from = card.calls.size();
+      check(c.od8(onlyVolt()) == Reply::Ok, "the other one is taken");
+      auto w = writes(from);
+      check(w.size() >= 2 && isLimit(w[0]) && w[0].watts == low &&
+                !isLimit(w[1]),
+            "the limit, then the undervolt");
+      wait(3000, &c);
+      check(holdsBoth(c, low), "both are held");
+    });
+    // Given back while an answer waits.
+    add("the driver insists and the program gives everything back" + on, [=] {
+      begin();
+      Client c;
+      holdBoth(c);
+      card.insistsW = stock;
+      card.driverSends(stock);
+      wait(3500, &c);
+      card.insistsW = 0;
+      c.release();
+      wait(5000);
+      backAtStock("after the release");
+      paced();
+      size_t from = card.calls.size();
+      wait(60000);
+      check(writes(from).empty(), "no answer comes late");
+    });
     // Writing is off with an OD8 state that never went back.
     for (bool insists : {false, true})
       add(std::string("the driver sends a higher limit after OD8 did not go "

@@ -143,9 +143,10 @@
 //  12. 0.10.2. The same when the limit comes from the driver. wrapSetLimit
 //     keeps the last limit that somebody else sent (gOthersLimit) and, if it is
 //     above what the OD8 state on the card may have (gOd8Top), signals the
-//     worker, which sends the held one again or lets go of the hold (Outdone
-//     in control_logic.hpp, answerDriver). The kext's own sends do not count,
-//     so it never answers itself. With no OD8 state held nothing is done.
+//     worker, which sends the held one again: at once, or four times a second
+//     when the driver does not stop (Outdone in control_logic.hpp, answerDriver).
+//     The kext's own sends do not count, so it never answers itself. With no
+//     OD8 state held nothing is done.
 //     The other way round, a limit of the driver below the kext's is macOS
 //     keeping the card cooler: gDriver keeps the last one asked for, and
 //     sendLimit never sends more than that, whatever for, the way back included.
@@ -302,6 +303,7 @@ bool gTornDown{false};       // no driver call ever again
 bool gInFlight{false};       // a ppCWDDE call is running
 gpuctl::Held gHeld;          // everything that is not at its start-up state
 gpuctl::Outdone gOutdone;    // how often the driver put a higher limit
+uint64_t gAnswerAt{0};       // the answer that waits (kOutdonePaceMs), or 0
 uint64_t gOthersSeen{0};     // the gOthersLimit that gHeld knows of
 uint64_t gChanges{0}, gReverts{0};
 gpuctl::Reply gLastReply{gpuctl::Reply::Ok};
@@ -1563,12 +1565,13 @@ gpuctl::TryResult heldAgain() {
 }
 
 // Somebody else put a limit above the one held with the OD8 state on the card
-// (0.10.2): Outdone says whether the held one goes out again or the hold is let
-// go. workerPass calls this with no way back running.
-void answerDriver() {
+// (0.10.2): Outdone says whether the held one goes out now or a moment later.
+// workerPass calls this with no way back running; `due`: that moment is over.
+void answerDriver(bool due) {
   IOLockLock(gStateLock);
-  bool off = gOwner.isOff(), again = gOutdone.again(nowMs());
-  bool quiet = off && gOutdone.known();
+  bool off = gOwner.isOff(), again = due ? !off : gOutdone.again(nowMs());
+  bool quiet = due || gOutdone.known();
+  gAnswerAt = again || off ? 0 : nowMs() + gpuctl::kOutdonePaceMs;
   uint32_t top = gHeld.top(bootW()), got = gHeld.unsureW;
   if (off && again && !gReadOnlyCard) {
     // OD8 never went back, so there is no hold to let go of: the off-back once
@@ -1582,10 +1585,10 @@ void answerDriver() {
            got, top,
            again ? "sending that again"
            : off ? "it keeps doing so, nothing more is sent"
-                 : "it keeps doing so, all goes back");
-  if (off) return;
+                 : "it keeps doing so, that goes out 4 times a second");
+  if (off || !again) return;
   gpuctl::TryResult r = gpuctl::TryResult::Transient;
-  for (uint32_t tryNo = 1; again; tryNo++) {
+  for (uint32_t tryNo = 1;; tryNo++) {
     IOLockLock(gStateLock);
     bool still = gHeld.od8 && gPendingRevert == 0 && !gOwner.isOff();
     IOLockUnlock(gStateLock);
@@ -1930,15 +1933,17 @@ uint64_t workerPass() {
     bool over = noteOthersLocked();  // a way back sees it in gHeld
     bool revert = gPendingRevert != 0;
     bool set = gSlot.waiting();
-    uint64_t deadline = gOwner.deadline();
+    // A change that waits goes out under the held limit, so that one is first.
+    bool due = gAnswerAt != 0 && (set || gAnswerAt <= nowMs());
+    uint64_t deadline = earliest(gOwner.deadline(), gAnswerAt);
     IOLockUnlock(gStateLock);
     if (id != 0) SYSLOG("gpuctl", "30 s without word: going back");
     if (revert) {
       runRevert();
       continue;
     }
-    if (over) {
-      answerDriver();
+    if (over || due) {
+      answerDriver(due);
       continue;
     }
     if (set) {
