@@ -1248,9 +1248,9 @@ void driversLimit() {
     for (bool drops : {false, true})
       for (const char* words : {"P", "R", "U", "PU", "UP", "RU", "UR"})
         for (uint32_t cool : {low - 53, low - 30}) {
-          std::string name = std::string("the driver wants ") + watts(cool) +
-                             (drops ? ", the OD8 call drops the limit: " : ": ") +
-                             words + on;
+          std::string name =
+              std::string("the driver wants ") + watts(cool) +
+              (drops ? ", the OD8 call drops the limit: " : ": ") + words + on;
           auto hold = [=](Client& c, Rules& rules) {
             card.uploadDropsLimit = drops;
             for (const char* w = words; *w != 0; w++) {
@@ -1415,7 +1415,8 @@ void driversLimit() {
     // The driver's limit crosses the kext's and is on the card first, and the
     // card is busy when the kext sends again: the kext's own is there.
     for (const char* words : {"R", "UR", "UPR", "VP"})
-      add(std::string("the card is busy after a limit of the driver crossed: ") +
+      add(std::string(
+              "the card is busy after a limit of the driver crossed: ") +
               words + on,
           [=] {
             begin();
