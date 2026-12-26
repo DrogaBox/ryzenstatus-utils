@@ -14,6 +14,24 @@ enum AppUpdatePackagesTests {
         excluded(suite)
         builds(suite)
         staleCheck(suite)
+        catalog(suite)
+    }
+
+    private static func catalog(_ suite: TestSuite) {
+        func parsed(_ entries: [String]) -> [String]? {
+            Support.parseOnlineCatalog(Data("[\(entries.joined(separator: ","))]".utf8))?.map(\.token)
+        }
+        let good = (1...10).map {
+            #"{"token":"app\#($0)","version":"1.0","artifacts":[{"app":["App\#($0).app"]}]}"#
+        }
+        let odd = #"{"token":"odd","version":"1.0","artifacts":[{"app":[{"source":"Odd.app"}]}]}"#
+        let tokens = (1...10).map { "app\($0)" }
+        suite.expect(parsed(good) == tokens, "every entry of a known shape is read")
+        suite.expect(parsed(good + [odd]) == tokens, "one entry of an unknown shape is left out by itself")
+        suite.expect(parsed(Array(good.prefix(3)) + [odd]) == nil,
+                     "a list where many entries cannot be read is no catalog")
+        suite.expect(parsed([]) == [] && Support.parseOnlineCatalog(Data("{}".utf8)) == nil,
+                     "an empty list is empty and another document is no catalog")
     }
 
     private static let path = "/Applications/Karabiner-Elements.app"

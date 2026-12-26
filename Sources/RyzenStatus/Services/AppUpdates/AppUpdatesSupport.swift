@@ -591,9 +591,13 @@ enum AppUpdatesSupport {
     /// a comparable version and macOS compatibility. Unknown fields remain
     /// ignored, while an unknown macOS constraint makes that entry ineligible.
     static func parseOnlineCatalog(_ data: Data) -> [CatalogEntry]? {
-        guard let rawEntries = try? JSONDecoder().decode([RawCatalogEntry].self, from: data) else {
+        // An entry in a shape this version does not know is left out by itself.
+        // When more than one in ten is, the catalog itself changed.
+        guard let listed = try? JSONDecoder().decode([ReadableCatalogEntry].self, from: data) else {
             return nil
         }
+        let rawEntries = listed.compactMap(\.entry)
+        guard rawEntries.count * 10 >= listed.count * 9 else { return nil }
         return rawEntries.compactMap { raw in
             var appNames: [String] = []
             var bundleIDs: [String] = []
@@ -905,6 +909,12 @@ enum AppUpdatesSupport {
     private static func uniqueNonempty(_ values: [String]) -> [String] {
         var seen = Set<String>()
         return values.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    private struct ReadableCatalogEntry: Decodable {
+        let entry: RawCatalogEntry?
+
+        init(from decoder: Decoder) throws { entry = try? RawCatalogEntry(from: decoder) }
     }
 
     private struct RawCatalogEntry: Decodable {
