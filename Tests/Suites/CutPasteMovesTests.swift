@@ -98,8 +98,15 @@ enum CutPasteMovesTests {
         }
         let arrived = (try? FileManager.default.contentsOfDirectory(at: target, includingPropertiesForKeys: nil)) ?? []
         let texts = Set(arrived.compactMap { try? String(contentsOf: $0, encoding: .utf8) })
-        suite.expect(outcomes.allSatisfy { $0 == .moved } && arrived.count == count && texts.count == count,
+        suite.expect(Set(outcomes.compactMap(place).map(\.lastPathComponent)) == Set(arrived.map(\.lastPathComponent))
+                     && arrived.count == count && texts.count == count,
                      "\(count) files with one name all arrive (\(arrived.count), \(texts.count) different)")
+    }
+
+    /// Where a move left its file, or nil when it did not move.
+    private static func place(_ outcome: FinderCutPaste.MoveOutcome) -> URL? {
+        if case .moved(let url) = outcome { return url }
+        return nil
     }
 
     private static func nothingReplaced(_ suite: TestSuite, _ folder: URL) {
@@ -108,7 +115,8 @@ enum CutPasteMovesTests {
         let target = folder.appendingPathComponent("busy", isDirectory: true)
         write("old", target.appendingPathComponent("a.txt"))
         write("new", folder.appendingPathComponent("a.txt"))
-        suite.expect(FinderCutPaste.move(folder.appendingPathComponent("a.txt"), into: target, names: names) == .moved
+        suite.expect(FinderCutPaste.move(folder.appendingPathComponent("a.txt"), into: target, names: names)
+                        == .moved(target.appendingPathComponent("a 2.txt"))
                      && (try? String(contentsOf: target.appendingPathComponent("a.txt"), encoding: .utf8)) == "old"
                      && (try? String(contentsOf: target.appendingPathComponent("a 2.txt"), encoding: .utf8)) == "new",
                      "a file already there stays as it was")
@@ -117,7 +125,7 @@ enum CutPasteMovesTests {
         try? fm.createSymbolicLink(at: target.appendingPathComponent("b.txt"),
                                    withDestinationURL: folder.appendingPathComponent("gone"))
         write("b", folder.appendingPathComponent("b.txt"))
-        suite.expect(FinderCutPaste.move(folder.appendingPathComponent("b.txt"), into: target, names: names) == .moved
+        suite.expect(place(FinderCutPaste.move(folder.appendingPathComponent("b.txt"), into: target, names: names)) != nil
                      && (try? fm.destinationOfSymbolicLink(atPath: target.appendingPathComponent("b.txt").path)) != nil,
                      "and so does a link that leads nowhere")
 
@@ -129,8 +137,8 @@ enum CutPasteMovesTests {
                      "a move that fails leaves the file where it was")
         // A folder into itself.
         write("d", folder.appendingPathComponent("d/inside/d.txt"))
-        suite.expect(FinderCutPaste.move(folder.appendingPathComponent("d"),
-                                         into: folder.appendingPathComponent("d/inside"), names: names) != .moved
+        suite.expect(place(FinderCutPaste.move(folder.appendingPathComponent("d"),
+                                               into: folder.appendingPathComponent("d/inside"), names: names)) == nil
                      && fm.fileExists(atPath: folder.appendingPathComponent("d/inside/d.txt").path),
                      "a folder is not moved into itself")
     }
