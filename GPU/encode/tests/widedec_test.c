@@ -251,7 +251,7 @@ int main(void) {
   CHECK(!widedec_build("00000000-0000-0000-0000-000000000000"),
         "an unknown UUID matched");
   CHECK(!widedec_build("C637BF67-BF58-39FE-937A-827486BE9BFB"),
-        "14.8.9 was not checked and must stay off");
+        "14.8.9 and 14.8.10 were not checked and must stay off");
   static const uint8_t cmpFlag[] = {0x80, 0xbb, 0x78, 0xb3, 0x00, 0x00, 0x01},
                        cmp8192[] = {0x44, 0x3b, 0x9b, 0x24, 0xb3, 0x00, 0x00};
   size_t builds = 0;
@@ -269,7 +269,7 @@ int main(void) {
               !memcmp(m, kWidedecDpbRepl + 9, 3),
           "%s: the size write is not the same instructions", b->macos);
   }
-  CHECK(builds == 4, "%zu builds in the table", builds);
+  CHECK(builds == 5, "%zu builds in the table", builds);
 
   const char* images = getenv("WIDEDEC_IMAGES");
   if (images && *images) {

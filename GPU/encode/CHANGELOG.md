@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.9: macOS 15.8.4, 15.8.5, 14.8.10 and 26.7.5
+
+The service patches Apple's files only when it knows them, and in 15.8.4 (24H326) and 15.8.5 (24H350) it knew none of the ones it touches, so every part would have stayed off after that update. The two versions share the same files. Their code was compared with 15.8.3: the encoder, the video driver and VideoToolbox have the same instructions, and in VideoProcessing one function changed, away from everything the service uses. All eight parts find their place there now: preset, wide, async, cc, hevc10, llrc, widedec and encode-controls.
+
+26.7.5 (25G450) brings the same four files as 26.7.4, and everything worked already except `--llrc`. macOS keeps these libraries together in one big file, and there VideoToolbox moved by one page while its data did not, so one instruction that `--llrc` looks for has another distance in it. The service now knows both forms. 14.8.10 (23J643) has the files of 14.8.9 and what works there is the same: preset, wide, llrc and encode-controls.
+
+The kext is the same as in 1.5.8. The driver functions it uses have not changed in any of the four. All of this was checked against Apple's update files, before anybody updated, and not on a card.
+
 ## 1.5.8: the video engine is not handed over half way
 
 The hang of 2026-12-23 started before the job that hung. An encoder closed, the video engine did not turn off, and Apple's driver waited five seconds, gave up and left it marked as ready. The next encoder got it like that, waited five more seconds, and its work went to an engine that was not listening.

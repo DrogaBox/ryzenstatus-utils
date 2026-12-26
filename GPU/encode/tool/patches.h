@@ -244,7 +244,7 @@ bool async_make(const AsyncBuild* b, uint64_t image, uint64_t cave,
 // the encoder configuration id 3 request; the driver then sends VCN packet 0x10
 // (intra refresh) with the mode, offset and region size.
 enum {
-  kControlsBuildCount = 5,
+  kControlsBuildCount = 6,
   kControlsCodeLen = 0x2E4,  // code page: setter stub, wrapper, original copy
   kControlsDataOff = 0x1000, // data page: keys + values + CFStrings
   kControlsDataLen = 0x1000,
@@ -284,8 +284,8 @@ bool controls_make(const ControlsBuild* b, uint64_t image, uint64_t cave,
 //           of rate control "none", and send the rate control setup again when
 //           the target changes. Two caves in header slack, one 5-byte jump and
 //           one vtable slot.
-// Validated builds: macOS 14.8.9, 15.8.2/15.8.3, 26.7.3 and 26.7.4 (all four
-// images must match).
+// Validated builds: macOS 14.8.9/14.8.10, 15.8.2 to 15.8.5, 26.7.3, 26.7.4 and
+// 26.7.5 (all four images must match).
 enum { kLlrcImages = 4 };  // VideoToolbox, VideoProcessing, AppleGVA, driver
 extern const char* const kLlrcImage[kLlrcImages];
 enum { kLlrcClientSites = 2, kLlrcFindLen = 24, kLlrcTgtLen = 5 };
@@ -324,7 +324,13 @@ typedef struct {
   uint64_t scpVm;  // its SetConfigParam (slot +0x18, checked)
   uint32_t caveB;  // cave B: header slack, offset in the driver's __TEXT
 } LlrcBuild;
-const LlrcBuild* llrc_build(const char* const uuid[kLlrcImages]);  // all four
+// The first entry with these four UUIDs, or the next one past `after`; NULL
+// when there is none. A macOS update can leave the four images as they were and
+// still place one somewhere else in the cache, which changes the distances to
+// its data and so its bytes: then the same UUIDs have one entry per place, and
+// llrc_locate says which one it is.
+const LlrcBuild* llrc_build(const char* const uuid[kLlrcImages],
+                            const LlrcBuild* after);
 const LlrcBuild* llrc_build_at(size_t i);  // the table, for the tests
 // Reads `len` bytes at address `addr` of this process (the shared cache maps
 // every image at the same address in every process); NULL if not readable.

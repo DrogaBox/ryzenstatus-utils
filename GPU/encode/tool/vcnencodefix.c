@@ -702,7 +702,7 @@ static void locate_llrc(void) {
       return;
     }
   }
-  const LlrcBuild* b = llrc_build(uuids);
+  const LlrcBuild* b = llrc_build(uuids, NULL);
   if (!b) {
     const LlrcBuild* v = llrc_build_at(0);
     for (int k = 0; k < kLlrcImages; k++)
@@ -716,8 +716,10 @@ static void locate_llrc(void) {
     return;
   }
   char why[200];
-  if (!llrc_locate(b, img, slide, own_map, NULL, &gLlrc.sites, why,
-                   sizeof(why))) {
+  while (b && !llrc_locate(b, img, slide, own_map, NULL, &gLlrc.sites, why,
+                           sizeof(why)))
+    b = llrc_build(uuids, b);
+  if (!b) {
     snprintf(gLlrc.reason, sizeof(gLlrc.reason), "%s", why);
     return;
   }
