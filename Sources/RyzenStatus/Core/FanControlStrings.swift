@@ -181,7 +181,7 @@ extension FanControlFeatureStrings {
         maxSpeedButton: "Velocidad máxima",
         allAutoButton: "Todo en automático",
         maxSpeedConfirmationTitle: "¿Ajustar todos los ventiladores al máximo?",
-        maxSpeedConfirmationMessage: "Esto pondrá todos los ventiladores del sistema al 100% de potencia.",
+        maxSpeedConfirmationMessage: "Todos los ventiladores girarán al máximo (100% de PWM).",
         confirmButton: "Ajustar al máximo",
         cancelButton: "Cancelar",
         fanCurvesSection: "Curvas de ventilador",
@@ -231,7 +231,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Ventiladores y refrigeración",
         sensorsSidebarTitle: "Sensores",
         pumpBadge: "BOMBA",
-        pumpWarning: "Cabezal de bomba AIO / líquida: operar por debajo del umbral seguro o detenerla puede causar problemas térmicos",
+        pumpWarning: "Conector de la bomba (AIO o líquida): si gira por debajo del mínimo seguro o se detiene, el procesador puede sobrecalentarse sin control y la bomba puede dañarse",
         gpuFanReadOnly: "El driver de la propia tarjeta gráfica controla este ventilador. macOS puede leer su velocidad, pero no cambiarla."
     )
 
@@ -298,7 +298,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Ventiladores e refrigeração",
         sensorsSidebarTitle: "Sensores",
         pumpBadge: "BOMBA",
-        pumpWarning: "Conector de bomba AIO / líquida: operar abaixo do limite seguro ou parar pode causar superaquecimento",
+        pumpWarning: "Conector da bomba (AIO ou líquida): abaixo do mínimo seguro ou parada, o processador pode superaquecer sem controle e a bomba pode ser danificada",
         gpuFanReadOnly: "O driver da própria placa de vídeo controla esta ventoinha. O macOS pode ler a velocidade, mas não alterá-la."
     )
 
@@ -365,7 +365,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Lüfter & Kühlung",
         sensorsSidebarTitle: "Sensoren",
         pumpBadge: "PUMPE",
-        pumpWarning: "AIO- / Wasserpumpen-Anschluss: Ein Betrieb unterhalb der Sicherheitsschwelle kann zu Überhitzung führen",
+        pumpWarning: "AIO- / Wasserpumpen-Anschluss: Unterhalb der sicheren Mindestdrehzahl oder bei Stillstand drohen unkontrollierte Überhitzung und Schäden an der Pumpe",
         gpuFanReadOnly: "Diesen Lüfter steuert der Treiber der Grafikkarte selbst. macOS kann seine Drehzahl lesen, aber nicht ändern."
     )
 
@@ -432,7 +432,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Ventilateurs & refroidissement",
         sensorsSidebarTitle: "Capteurs",
         pumpBadge: "POMPE",
-        pumpWarning: "Connecteur de pompe AIO / liquide : fonctionner en dessous du seuil de sécurité peut provoquer une surchauffe",
+        pumpWarning: "Connecteur de pompe AIO / liquide : sous le minimum sûr ou à l'arrêt, elle peut provoquer une surchauffe incontrôlée et s'abîmer",
         gpuFanReadOnly: "Ce ventilateur est piloté par le pilote de la carte graphique elle-même. macOS peut lire sa vitesse, mais pas la modifier."
     )
 
@@ -499,7 +499,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Ventole e raffreddamento",
         sensorsSidebarTitle: "Sensori",
         pumpBadge: "POMPA",
-        pumpWarning: "Connettore pompa AIO / liquido: operare sotto la soglia di sicurezza può causare surriscaldamento o danni",
+        pumpWarning: "Connettore pompa AIO / liquido: sotto il minimo sicuro o da ferma può causare un surriscaldamento incontrollato e danni alla pompa",
         gpuFanReadOnly: "Questa ventola è gestita dal driver della scheda grafica. macOS può leggerne la velocità, ma non modificarla."
     )
 
@@ -566,7 +566,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Вентиляторы и охлаждение",
         sensorsSidebarTitle: "Датчики",
         pumpBadge: "ПОМПА",
-        pumpWarning: "Разъем помпы СЖО: работа ниже безопасного порога или остановка может привести к перегреву",
+        pumpWarning: "Разъём помпы СЖО: работа ниже безопасного минимума или остановка может привести к неконтролируемому перегреву и повреждению помпы",
         gpuFanReadOnly: "Этим вентилятором управляет драйвер самой видеокарты. macOS может читать его скорость, но не менять её."
     )
 
@@ -633,7 +633,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Fanlar ve Soğutma",
         sensorsSidebarTitle: "Sensörler",
         pumpBadge: "POMPA",
-        pumpWarning: "Sıvı soğutma / AIO pompa başlığı: Güvenli eşiğin altında çalıştırma aşırı ısınmaya yol açabilir",
+        pumpWarning: "Sıvı soğutma / AIO pompa başlığı: Güvenli alt sınırın altında çalışması veya durması, kontrolsüz aşırı ısınmaya ve pompanın hasar görmesine yol açabilir",
         gpuFanReadOnly: "Bu fanı ekran kartının kendi sürücüsü yönetir. macOS hızını okuyabilir ama değiştiremez."
     )
 
@@ -700,7 +700,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "ファンと冷却",
         sensorsSidebarTitle: "センサー",
         pumpBadge: "ポンプ",
-        pumpWarning: "AIO / 水冷ポンプヘッダー: 安全下限未満での動作や停止は急激な温度上昇を招く恐れがあります",
+        pumpWarning: "AIO / 水冷ポンプヘッダー: 安全下限未満での動作や停止は、急激な温度上昇やポンプの損傷を招くおそれがあります",
         gpuFanReadOnly: "このファンはグラフィックカード自身のドライバが制御しています。macOS は回転数を読み取れますが、変更はできません。"
     )
 
@@ -767,7 +767,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "팬 및 냉각",
         sensorsSidebarTitle: "센서",
         pumpBadge: "펌프",
-        pumpWarning: "AIO / 수랭 펌프 헤더: 안전 기준치 미만으로 구동하거나 중지하면 급격한 과열이 발생할 수 있습니다",
+        pumpWarning: "AIO / 수랭 펌프 헤더: 안전 하한 미만으로 구동하거나 멈추면 급격한 과열이나 펌프 손상이 발생할 수 있습니다",
         gpuFanReadOnly: "이 팬은 그래픽 카드 자체 드라이버가 제어합니다. macOS는 속도를 읽을 수 있지만 변경할 수는 없습니다."
     )
 
