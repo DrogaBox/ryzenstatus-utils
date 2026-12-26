@@ -205,6 +205,8 @@ static void testSensorPass() {
             CHECK(gChip.bankRegister == 0x46, "%04X: bank register back after a pass", id);
             CHECK(gChip.sharedAccesses == 0, "%04X: the EC is kept out during the pass", id);
             CHECK(gChip.config[0x04F3] == ec, "%04X: and has its access back", id);
+            // The firmware left bank 2, with or without SMBus access to take.
+            for (uint16_t reg : gChip.reads) CHECK(reg < 0x100, "%04X: the pass reads 0x%03X, not of bank 0", id, reg);
         }
     }
 }
@@ -242,7 +244,7 @@ int main() {
         testFanGoesBack(id, [id] { resetNuvoton(id); }, nuvotonFan);
     }
     for (uint16_t id : { 0x8665, 0x8686, 0x8688, 0x8689 }) {
-        testFanGoesBack(id, [id] { resetITE(id, 0x70); }, iteFan);
+        for (bool smbus : { true, false }) testFanGoesBack(id, [id, smbus] { resetITE(id, 0x70, smbus); }, iteFan);
         testITEMainControlBit(id);
     }
     testUnreadableChipKeepsTheLastReading();
