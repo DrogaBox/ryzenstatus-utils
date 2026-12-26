@@ -210,7 +210,9 @@ final class ClipboardHistoryService: ObservableObject {
         writeToPasteboard(selectedEntries) { [weak self] changeCount in
             if changeCount != nil {
                 self?.touch(selectedEntries.map(\.id))
-                self?.latestPasteboardEntry = selectedEntries.count == 1 ? selectedEntries[0] : nil
+                // One deleted while the write ran must not come back in the preview.
+                self?.latestPasteboardEntry = selectedEntries.count == 1
+                    ? self?.entries.first { $0.id == selectedEntries[0].id } : nil
             }
             completion(changeCount)
         }
@@ -1095,14 +1097,16 @@ final class ClipboardHistoryService: ObservableObject {
             return
         }
 
-        let existing = entries.first(where: { $0.kind == .text && $0.text == text })
+        // Editing can leave two entries with one text; joining them keeps the
+        // pin and the note, whichever of them had it.
+        let same = entries.filter { $0.kind == .text && $0.text == text }
         entries.removeAll { $0.kind == .text && $0.text == text }
-        if let existing {
+        if let existing = same.first {
             insertPromoted(ClipboardHistoryEntry(id: existing.id,
                                                  text: text,
                                                  copiedAt: Date(),
-                                                 pinnedAt: existing.pinnedAt,
-                                                 note: existing.note),
+                                                 pinnedAt: same.compactMap(\.pinnedAt).first,
+                                                 note: same.compactMap(\.note).first),
                            source: keepsSource ? existing.sourceBundleID : source)
         } else {
             insertPromoted(ClipboardHistoryEntry(text: text), source: source)
