@@ -267,6 +267,10 @@ enum CutPasteMovesTests {
         suite.expect(!full.moved && whole(full.source) && !fm.fileExists(atPath: full.destination.path),
                      "a full disk keeps the original and no half copy, not even a locked one")
 
+        // That half copy was locked against removal and may still be there:
+        // unlock it so the temporary folder goes when this test ends.
+        chflags(full.destination.appendingPathComponent("a.txt").path, 0)
+
         let taken = attempt { _, destination in
             write("theirs", destination.appendingPathComponent("a.txt"))
             throw CocoaError(.fileWriteFileExists)
