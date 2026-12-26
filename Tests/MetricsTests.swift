@@ -15051,6 +15051,8 @@ struct MetricsTests {
                 ("PermissionPromptTests", PermissionPromptTests.run),
                 ("NetworkAppsReadingTests", NetworkAppsReadingTests.run),
                 ("CaptureAgeTests", CaptureAgeTests.run),
+                ("ClipboardMovedFilesTests", ClipboardMovedFilesTests.run),
+                ("ClipboardImageFormatsTests", ClipboardImageFormatsTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks
