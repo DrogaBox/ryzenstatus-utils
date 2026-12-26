@@ -175,12 +175,15 @@ enum NotchMascotAlarmSounds {
         }
         guard (try? FileManager.default.copyItem(at: url, to: target)) != nil else { return nil }
         // The copy must play before it is offered.
-        guard (try? AVAudioPlayer(contentsOf: target)) != nil else {
+        guard plays(target) else {
             try? FileManager.default.removeItem(at: target)
             return nil
         }
         return "custom:" + target.lastPathComponent
     }
+
+    /// Whether the file at `url` has a sound that can be played.
+    static func plays(_ url: URL) -> Bool { (try? AVAudioPlayer(contentsOf: url)) != nil }
 
     /// Takes an added sound off the list.
     static func remove(_ id: String) {
@@ -272,8 +275,6 @@ final class NotchMascotAlarmPlayer {
     var rangOut: (() -> Void)?
 
     private init() {}
-
-    var isRinging: Bool { ringing != nil }
 
     func ring(_ id: String) {
         stop()
