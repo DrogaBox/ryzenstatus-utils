@@ -220,6 +220,13 @@ driver UUID: Tahoe 26.7.2 has the same video driver as 26.7.3 and is still
 `"encode": false`. A build needs an entry in each table below. The service matches by
 `LC_UUID`. The kext has no such table (see [below](#vcnjpeg-and-vcnencodefloor)).
 
+The same `LC_UUID` does not promise the same bytes. macOS 26.7.5 has the four libraries of
+llrc of 26.7.4, but its shared cache holds VideoToolbox one page further while the data stayed
+in place, so an instruction that reads that data holds another distance. The service looked for
+the old bytes, found none and left llrc off. For that, `kLlrcBuilds` may have two entries with
+the same four UUIDs, and the service takes the one whose bytes are there. The other tables have
+no such distance in their bytes, or the library did not move.
+
 | Table | File | For |
 |---|---|---|
 | `kPresetBuilds` | `encode/tool/patches.c` | `AMDRadeonVADriver2`: the UUID and the bytes of the preset site |
@@ -232,7 +239,8 @@ Then set `"encode": true` for the build in `install/validated-builds.json`.
 So far each build was checked by reading the code (the same fields and offsets as 26.7.3)
 and by running the wide patch on the CPU at that build's call site
 (`encode/build.sh` runs `wide_test`). Only 26.7.3 has run on a card here; a user reported
-15.8.3 on an RX 6900 XT. Sonoma 14.8.9 and Sequoia 15.8.2 have not run on a card.
+15.8.3 on an RX 6900 XT. Sonoma 14.8.9 and 14.8.10, Sequoia 15.8.2, 15.8.4 and 15.8.5 and
+Tahoe 26.7.5 have not run on a card.
 
 On a Mac running the new build, `install/encoder.sh check` shows in "Encoder files match"
 whether the service's tables cover its files (`vcnencodefix status` says which build is not
@@ -255,7 +263,8 @@ decode/build/tests/loadertest entries.txt
 ```
 
 `tests/run.sh` does the same with the running Mac's own collection. Checked so far:
-14.8.9, 15.8.2, 26.7.2 and 26.7.3. Not checked: 15.8.3 and 26.7.1. Not booted on Sequoia.
+14.8.9, 14.8.10, 15.8.2 to 15.8.5 and 26.7.2 to 26.7.5. Not checked: 26.7.1. Not booted on
+Sequoia.
 
 The kext's own list is of plug-in builds, not macOS builds: see the end of the decoders'
 section above.
@@ -326,9 +335,13 @@ for t in jpeg/kext/jpeg_code encode/kext/encode_code encode/kext/recover_code; d
     --build "26.7.3 (25G342)" <SystemKernelExtensions.kc of 25G342> \
     --build "26.7.4 (25G422)" <SystemKernelExtensions.kc of 25G422> \
     --build "26.7.4 (25G429)" <SystemKernelExtensions.kc of 25G429> \
+    --build "26.7.5 (25G450)" <SystemKernelExtensions.kc of 25G450> \
     --build "15.8.2 (24H232)" <SystemKernelExtensions.kc of 24H232> \
     --build "15.8.3 (24H241)" <SystemKernelExtensions.kc of 24H241> \
-    --build "14.8.9 (23J631)" <SystemKernelExtensions.kc of 23J631>
+    --build "15.8.4 (24H326)" <SystemKernelExtensions.kc of 24H326> \
+    --build "15.8.5 (24H350)" <SystemKernelExtensions.kc of 24H350> \
+    --build "14.8.9 (23J631)" <SystemKernelExtensions.kc of 23J631> \
+    --build "14.8.10 (23J643)" <SystemKernelExtensions.kc of 23J643>
 done
 ```
 

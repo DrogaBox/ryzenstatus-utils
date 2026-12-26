@@ -17,6 +17,8 @@ running on a GPU: compared in a disassembler, run on the CPU, or tested with fil
 | Driver of 15.8.3 and 26.7.3 | same binary (same UUID) as 15.8.2 and 26.7.2 | static | |
 | Driver of 26.7.4 (25G422) | new UUID `F7D8F5849EC139DB857C769697294957`, read from the installer's cryptex (`rawpatch`) before updating: all 2760 functions identical to 26.7.3 (`dscdiff.py diff`), every section identical except one Apple build path in `__cstring`; listed as `untested-on-gpu` | static | macOS 26.7.4 RC, 2026-11-24 |
 | Driver of 26.7.4 final (25G429) | new UUID `888CDD0AD9483FA094F446D6B4CB01CA`, read from the installer's cryptex (`rawpatch`) before updating: all 2760 functions identical to 25G422 and 26.7.3 (`dscdiff.py diff`); listed as `untested-on-gpu`, and as tested for AV1 and VP9 since the runs below | static | macOS 26.7.4 final, 2026-12-14 |
+| Driver of 15.8.4 (24H326) and 15.8.5 (24H350) | one binary, new UUID `942B1F75A90A3C92A5B6FA125FBB6AB4`, read from the installers' cryptexes before anybody updated: all 2760 functions identical to 15.8.3 (`dscdiff.py diff`), only a build path differs; listed as `untested-on-gpu` | static | 2026-12-25 |
+| Driver of 26.7.5 (25G450) and of 14.8.10 (23J643) | the same binaries as 26.7.4 final and 14.8.9 (same UUIDs) | static | 2026-12-25 |
 | libaom and libvpx test vectors (`tools/diag/fetch_vectors.sh`: 244 AV1 and 318 VP9 streams, each with the per-frame MD5 list its project publishes), the installed 0.3.13 through VideoToolbox with hardware required | AV1 237 bit-exact, 5 wrong (the spatial-layer `svc` streams), 2 refused (monochrome); VP9 285 bit-exact, 19 wrong (every stream that starts small and grows), 13 refused (profile 1 and 3, 12-bit, a width over the limit, references more than 2x smaller), `vp90-2-15-fuzz-flicker` differs (damaged on purpose); no hang | 0.3.13 | RX 6800 XT, Tahoe 26.7.4 (25G429), 2026-12-18 |
 | The same vectors, 0.3.14 built and loaded in the test process only (`tools/diag/decode.py --built`) | AV1 242 of 244 bit-exact, 2 refused (monochrome); VP9 304 of 318 bit-exact, the same 13 refused and `fuzz-flicker`; no hang | 0.3.14 | RX 6800 XT, Tahoe 26.7.4 (25G429), 2026-12-18 |
 | Parser reads the public test streams as 0.2 did | identical digests | 0.3.0 | static, `tests/run.sh` |
@@ -63,7 +65,7 @@ user's report (the last row of the table); the paragraph above is otherwise unch
 | Check | Result |
 |---|---|
 | What each value of the driver's PMLog is | Read in the driver (the filler, its printer and the reader behind PerformanceStatistics); they agree with AMD's ADL_PMLOG numbering |
-| First bytes of the routed function, AMDRadeonX6000HWLibs and AMDRadeonX6800HWLibs, 15.8.2, 15.8.3, 26.7.2, 26.7.3 and this Mac | Identical, accepted |
+| First bytes of the routed function, AMDRadeonX6000HWLibs and AMDRadeonX6800HWLibs, 15.8.2 to 15.8.5, 26.7.2 to 26.7.5 and this Mac | Identical, accepted |
 | Imports of the kext | All found in this kernel or in Lilu |
 | Booted, RX 6800 XT, Tahoe 26.7.3, 2026-11-18 | Loaded from OpenCore on the first boot, active, about one reading a second at idle. The driver fills 12 of the table's values (ids 1, 2, 8, 14, 15, 19, 20, 21, 23, 27, 40, 41); memory and VR temperatures, SOC and memory voltages, throttler status and the video and fabric clocks come back empty |
 | Against PerformanceStatistics | The same values for memory clock, fan, board power and hotspot; PCIe generation 3 and 8 lanes, the same as the root port's link |
@@ -83,7 +85,7 @@ user's report (the last row of the table); the paragraph above is otherwise unch
 
 | Check | Result | Version | Where |
 |---|---|---|---|
-| The functions VCNJpeg uses (47 of `AMDRadeonX6000HWLibs`, 5 of `AMDRadeonX6000`) and the one VCNEncodeFloor uses in both HWLibs, compared whole in 14.8.9 (23J631), 15.8.2 (24H232), 15.8.3 (24H241), 26.7.3 (25G342) and 26.7.4 (25G422, 25G429) | the same code in all six, found by symbol and by code alone; three functions of `AMDRadeonX6000` have another shape in 14.8.9 that does the same (`kextcheck/check_build`) | 1.0.4, encoding fix 1.5.7 | static |
+| The functions VCNJpeg uses (47 of `AMDRadeonX6000HWLibs`, 5 of `AMDRadeonX6000`) and the one VCNEncodeFloor uses in both HWLibs, compared whole in 14.8.9 (23J631), 14.8.10 (23J643), 15.8.2 (24H232), 15.8.3 (24H241), 15.8.4 (24H326), 15.8.5 (24H350), 26.7.3 (25G342), 26.7.4 (25G422, 25G429) and 26.7.5 (25G450) | the same code in all ten, found by symbol and by code alone; three functions of `AMDRadeonX6000` have another shape in 14.8.9 and 14.8.10 that does the same (`kextcheck/check_build`) | 1.0.4, encoding fix 1.5.7 | static |
 | JPEG kext on a card | one product test on RX 6800 XT, Tahoe 26.7.3 (1.0.2 code); no other build or card run | 1.0.2 | RX 6800 XT, Tahoe 26.7.3 |
 
 ## Encoding fix
@@ -96,7 +98,7 @@ user's report (the last row of the table); the paragraph above is otherwise unch
 | Service | installed and running | 1.2.2 | RX 6800 XT, Tahoe 26.7.3 |
 | Service reopens its log after a rotation | the line after a rename goes to a new file | 1.2.3 | run as a user process, not installed |
 | Test script (preset, floor, wide) | 4K60 at 104 fps, 3840x4320 p50 19.6 ms, 5120x2160 at 72 fps | 1.2.1 | RX 6900 XT, Sequoia 15.8.3, reported by a user |
-| Wide patch run on the CPU at the call site of each validated build (14.8.9, 15.8.2/15.8.3, 26.7.3), widths up to 16384 | pass | 1.2.3 | static, `encode/tests` |
+| Wide patch run on the CPU at the call site of each validated build (14.8.9/14.8.10, 15.8.2/15.8.3, 15.8.4/15.8.5, 26.7.3 to 26.7.5), widths up to 16384 | pass | 1.2.3 | static, `encode/tests` |
 | OpenCore config editing (23 cases) | pass | 1.2.3 | static |
 | `install/encoder.sh install --efi` as root, then a reboot | kext 1.2.3 loaded from the EFI, service 1.2.3 running and patching each new encoder | 1.2.3 | RX 6800 XT, Tahoe 26.7.3, 2026-11-18 |
 | Test script (preset, floor) | 4K60 at 101.6 fps, 3840x4320 p50 21.7 ms, 0 errors, no GPU messages | 1.2.3 | RX 6800 XT, Tahoe 26.7.3, 2026-11-18 |
@@ -106,7 +108,7 @@ user's report (the last row of the table); the paragraph above is otherwise unch
 | cc, decoder part: Continuity Camera with a real iPhone camera (VCNEncodeFix 1.3.0 upstream, same sites) | "Created HW video decoder", HEVC 1920x1088 decoded in 5 to 9 ms a frame | 1.3.0 | RX 6900 XT, Sequoia 15.8.2, reported by a user, 2026-11-22 |
 | cc, encoder part: `encode/tests/ftenc_test.c` (FaceTime's encoder session, usage 42, hardware required, in a test process) | before: H.264 reported unsupported, session -18 ("No bridgeOS device available"); after: H.264 supported, "Created video encoder with usage 42 on macOS", 30 frames | 1.3.0 | RX 6800 XT, Tahoe 26.7.3, MacPro7,1 SMBIOS, 2026-11-24 |
 | cc sites on the CPU and in each validated VideoProcessing (15.8.2, 26.7.2/26.7.3) | pass | 1.3.0 | static, `encode/tests/cc_test.c` |
-| llrc sites on the CPU and in the extracted images for 14.8.9, 15.8.2/15.8.3, 26.7.3, 26.7.4 (25G422, 25G429) | pass | 1.5.2 | static, `encode/tests/llrc_test.c`; run on a GPU only on 26.7.3 |
+| llrc sites on the CPU and in the shared caches for 14.8.9, 14.8.10, 15.8.2 to 15.8.5, 26.7.3, 26.7.4 (25G422, 25G429) and 26.7.5 | pass | 1.5.2 | static, `encode/tests/llrc_test.c`; run on a GPU only on 26.7.3 |
 | Clock floor packets, selector 258, thermal guard, watcher and Navi 21/23 tables with a mock transport | pass | 1.5.3 | static, `encode/tests/clock_floor_test.c`; never sent to a GPU |
 | Public VideoToolbox encoder controls probe (temporal layers, QP map, reference buffers) | private keys -12900, one temporal layer | 1.5.3 | RX 6800 XT, Tahoe 26.7.4 25G429 |
 | HEVC intra refresh control (`--encode-controls`), 300 frames 1080p | one IDR, no later IDR; output changes with mode/offset/region; switch-off byte-identical | 1.5.4 | RX 6800 XT, Tahoe 26.7.4 25G429; unit test covers 5 plug-in builds |

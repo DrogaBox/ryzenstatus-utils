@@ -110,14 +110,19 @@ static const char* const kValidatedDrivers[] = {
     "5D90FED3BCBF34759F4B8FC00026D3AB",  // macOS 15.8.2 (24H232) and 15.8.3
                                          // (24H241, same binary): compared in
                                          // IDA against 26.7.1, same AV1 path
+    "942B1F75A90A3C92A5B6FA125FBB6AB4",  // macOS 15.8.4 (24H326) and 15.8.5
+                                         // (24H350, same binary): same code as
+                                         // 15.8.3 (2760/2760 functions
+                                         // identical, only a build path)
     "1181E2CA31B33DF090E23AE70552D753",  // macOS 26.7.2 (25G332) and 26.7.3
                                          // (25G342, same binary): compared in
                                          // IDA against 26.7.1, same code
     "F7D8F5849EC139DB857C769697294957",  // macOS 26.7.4 (25G422): same code
                                          // as 26.7.3 (2760/2760 functions
                                          // identical, only a build path)
-    "888CDD0AD9483FA094F446D6B4CB01CA",  // macOS 26.7.4 (25G429): same code
-                                         // as 25G422 (2760/2760 functions
+    "888CDD0AD9483FA094F446D6B4CB01CA",  // macOS 26.7.4 (25G429) and 26.7.5
+                                         // (25G450, same binary): same code as
+                                         // 25G422 (2760/2760 functions
                                          // identical)
 };
 

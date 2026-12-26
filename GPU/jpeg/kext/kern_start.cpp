@@ -11,7 +11,7 @@
 //     it calls, hooks or whose layout it relies on (jpeg_code.txt) by symbol,
 //     or by their code in macOS 14, whose HWLibs is stripped, and compares the
 //     whole code of each with what was studied (jpeg_code.hpp, generated from
-//     the kernel collections of 14.8.9, 15.8.2, 15.8.3, 26.7.3 and 26.7.4 by
+//     the kernel collections of the builds named there, 14.8.9 to 26.7.5, by
 //     kextcheck/gen_table.py). The macOS build is not looked at: an update that
 //     leaves these functions alone changes nothing, and one that touches a
 //     single instruction of them turns the plug-in off. Anything different: it

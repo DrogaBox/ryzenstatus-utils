@@ -329,7 +329,7 @@ changed byte has a new hash, and an older kext refuses it.
 
 The kext routes the function only when its first instructions are a plain prologue (pushes,
 `mov rbp, rsp`, `sub rsp`) and the hash accessor it calls starts with the 13 bytes read in
-the AMFI of 14.8.9, 15.8.2, 26.7.2 and 26.7.3 (`decode/loader/allow_logic.hpp`). The
+the AMFI of 14.8.9 to 26.7.5 (`decode/loader/allow_logic.hpp`). The
 route is a long jump, so another Lilu plug-in can route the same function later; if another
 one got there first, VCNVTLoader stays off. It only starts on Sequoia and Tahoe. Its state
 is in `ioreg -r -c VCNVTLoader -l`: `Status`, `AllowedBuilds` and `Overrides` (plug-ins
@@ -504,7 +504,7 @@ The readings are properties of `DrogaBoxGPUSensors` in the I/O Registry (`Sensor
 property table is read, which is what `ioreg -l` and `sensors/build/gpusensors` do.
 
 The kext routes the function only when its first 17 bytes are the ones seen in both
-libraries of 15.8.2, 15.8.3, 26.7.2 and 26.7.3; otherwise `Status` says
+libraries of 15.8.2 to 15.8.5 and 26.7.2 to 26.7.5; otherwise `Status` says
 `off: function does not start as expected`. It starts on Sequoia and Tahoe only.
 
 ## The installers

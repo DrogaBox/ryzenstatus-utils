@@ -14,6 +14,17 @@
       "encode": true
     },
     {
+      "build": "23J643",
+      "product": "14.8.10",
+      "name": "Sonoma 14.8.10",
+      "driverUUID": "C637BF67BF5839FE937A827486BE9BFB",
+      "av1": false,
+      "vp9": false,
+      "legacy": false,
+      "jpeg": "untested-on-gpu",
+      "encode": true
+    },
+    {
       "build": "24H232",
       "product": "15.8.2",
       "name": "Sequoia 15.8.2",
@@ -29,6 +40,28 @@
       "product": "15.8.3",
       "name": "Sequoia 15.8.3",
       "driverUUID": "5D90FED3BCBF34759F4B8FC00026D3AB",
+      "av1": "untested-on-gpu",
+      "vp9": "untested-on-gpu",
+      "legacy": "untested-on-gpu",
+      "jpeg": "untested-on-gpu",
+      "encode": true
+    },
+    {
+      "build": "24H326",
+      "product": "15.8.4",
+      "name": "Sequoia 15.8.4",
+      "driverUUID": "942B1F75A90A3C92A5B6FA125FBB6AB4",
+      "av1": "untested-on-gpu",
+      "vp9": "untested-on-gpu",
+      "legacy": "untested-on-gpu",
+      "jpeg": "untested-on-gpu",
+      "encode": true
+    },
+    {
+      "build": "24H350",
+      "product": "15.8.5",
+      "name": "Sequoia 15.8.5",
+      "driverUUID": "942B1F75A90A3C92A5B6FA125FBB6AB4",
       "av1": "untested-on-gpu",
       "vp9": "untested-on-gpu",
       "legacy": "untested-on-gpu",
@@ -86,6 +119,17 @@
       "driverUUID": "888CDD0AD9483FA094F446D6B4CB01CA",
       "av1": true,
       "vp9": true,
+      "legacy": "untested-on-gpu",
+      "jpeg": "untested-on-gpu",
+      "encode": true
+    },
+    {
+      "build": "25G450",
+      "product": "26.7.5",
+      "name": "Tahoe 26.7.5",
+      "driverUUID": "888CDD0AD9483FA094F446D6B4CB01CA",
+      "av1": "untested-on-gpu",
+      "vp9": "untested-on-gpu",
       "legacy": "untested-on-gpu",
       "jpeg": "untested-on-gpu",
       "encode": true

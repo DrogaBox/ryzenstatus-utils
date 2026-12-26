@@ -1,5 +1,15 @@
 # Changelog
 
+## Decoders 0.3.17, loader 1.1.6 and encoding fix 1.5.9: macOS 15.8.4, 15.8.5, 14.8.10 and 26.7.5
+
+The package knows macOS 15.8.4 (24H326), 15.8.5 (24H350), 14.8.10 (23J643) and 26.7.5 (25G450). They were read from Apple's update files and nobody has run them on a card yet, so the lists say so.
+
+The video driver of 15.8.4 and 15.8.5 is one file with the same code as in 15.8.3. The decoders accept drivers by name and refused it, so AV1 and VP9 would have gone back to the processor after that update. The drivers of 14.8.10 and 26.7.5 are the files of 14.8.9 and 26.7.4. As on 14.8.9, only the encoding fix works on 14.8.10.
+
+The decoders changed, so the loader kext has to be installed with them: 1.1.5 does not know them and macOS would keep them out of Safari. VCNJpeg and the sensors do not change. VCNJpeg compares the driver's code by itself and the sensors look at the start of one function; both are the same in the four new versions.
+
+The encoding fix keeps its own history in `encode/CHANGELOG.md`.
+
 ## Encoding fix 1.5.8
 
 The encoding fix's kext keeps the video engine of a Radeon from being handed to a program when it is not listening, which is how the hang of 2026-12-23 began. An engine that does not turn off when its last program closes is turned off anyway and loaded again for the next one, and a program that cannot have it is told so. `-vcnpoweroff` in boot-args leaves this part to Apple's driver. It has not run on a card yet; `encode/CHANGELOG.md` has the details.

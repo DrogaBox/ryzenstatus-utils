@@ -23,7 +23,7 @@
 //  Their PEM_CWDDEPM_PMRequest is the same code, so the plugin hooks whichever
 //  loads. It only routes the function when its whole code is the one the
 //  payload layout was read from in IDA (encode_code.hpp, made from the kernel
-//  collections of 14.8.9, 15.8.2, 15.8.3, 26.7.3 and 26.7.4). The macOS build
+//  collections of 14.8.9 to 26.7.5 named there). The macOS build
 //  is not looked at: an update that leaves the function alone changes nothing,
 //  and one that touches it leaves the plugin off. The function is found by its
 //  symbol, or by its code in Sonoma 14.8.9, which ships both libraries

@@ -20,7 +20,7 @@ Cleaning the logs used to throw away the folder where macOS keeps crash reports,
 
 Tosh, the capybara, is now the face of the app: its icon, the menu bar, the welcome window and the installer.
 
-This version comes with new kexts, so the ones on your EFI need an update too: 3.50.0 for the AMD processor kexts and 0.10.2 for GPUSensors. If you use the video parts of the GPU package, those are new too: 1.5.8 for the Encoding fix, 1.0.4 for the JPEG decoder and 1.1.5 for the decoder loader. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
+This version comes with new kexts, so the ones on your EFI need an update too: 3.50.0 for the AMD processor kexts and 0.10.2 for GPUSensors. If you use the video parts of the GPU package, those are new too: 1.5.9 for the Encoding fix, 1.0.4 for the JPEG decoder, 0.3.17 for the AV1 and VP9 decoders and 1.1.6 for the loader that goes with them. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
 
 The two processor kexts go together, so replace both. If only one of them is new, SMCAMDProcessor now stays off instead of reading wrong values. The app keeps working, but iStat Menus and other apps like it lose the processor's temperature and power until both are the same version.
 
@@ -31,6 +31,8 @@ If the video engine of a Radeon hangs, the new Encoding fix starts it again, so 
 The Encoding fix can also let the card decode HEVC videos wider than 4096, like 5K, 6K and 8K, which macOS leaves to the processor. It is off unless you turn it on from the command line, and I only ran it on an RX 6800 XT. The Encoding fix and the JPEG decoder also keep working after a macOS update that leaves the parts of Apple's driver they use as they were, and the JPEG decoder takes 48 MB of memory instead of 128.
 
 The rest is a long list of small fixes.
+
+The GPU package now knows macOS 15.8.4, 15.8.5, 14.8.10 and 26.7.5. On 15.8.4 and 15.8.5 the older one turned itself off, because Apple's video driver there is a new file. Its code is the same as in 15.8.3. I compared the files Apple ships in those updates and haven't run any of the four on a card yet, so if you do, tell me how it goes. After any macOS update the decoders have to be installed again.
 
 The GPU installer no longer replaces a part of your Mac with an older one. If what you have is newer than what comes with the app, it says so and leaves it alone.
 
@@ -47,6 +49,8 @@ On a laptop, a Keep Awake session without an end stops when you unplug it, if yo
 GIFs last as long as the video they come from, and photos taken with the camera turned stay upright. Pictures dragged from Chrome land on the Shelf at once. App Updates no longer picks an update meant for another copy of an app, and the uninstaller offers an app again if you took it out of the Trash and threw it away a second time. The network list no longer says that nothing uses the network when it couldn't measure it.
 
 The question macOS asks for sound used to say that nothing is recorded or leaves your Mac. That isn't true if you record your screen with sound, use AirPlay or share a recording, so now it says what the app really does with it.
+
+On macOS 14, the sound output button of the island shows its icon.
 
 Running RyzenStatus with `--sensors` or `--selftest` in Terminal no longer undoes the mouse acceleration setting of the app that is open, and a mistyped option no longer starts the app a second time.
 

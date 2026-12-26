@@ -106,8 +106,9 @@ int main(void) {
   static const char* const kUuids[] = {
       "1181E2CA-31B3-3DF0-90E2-3AE70552D753",  // 26.7.3
       "F7D8F584-9EC1-39DB-857C-769697294957",  // 26.7.4 (25G422)
-      "888CDD0A-D948-3FA0-94F4-46D6B4CB01CA",  // 26.7.4 (25G429)
+      "888CDD0A-D948-3FA0-94F4-46D6B4CB01CA",  // 26.7.4 (25G429), 26.7.5
       "5D90FED3-BCBF-3475-9F4B-8FC00026D3AB",  // 15.8.2 and 15.8.3
+      "942B1F75-A90A-3C92-A5B6-FA125FBB6AB4",  // 15.8.4 and 15.8.5
   };
   for (size_t u = 0; u < sizeof(kUuids) / sizeof(kUuids[0]); u++) {
     const Hevc10Build* e = hevc10_build(kUuids[u]);

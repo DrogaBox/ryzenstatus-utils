@@ -2,7 +2,8 @@
 //  jpeg_layout.hpp - offsets inside AMDRadeonX6000HWLibs' objects. The
 //  addresses named below are those of 25G342. The functions have the same
 //  instructions and offsets in 14.8.9, 15.8.2/15.8.3 and 25G422/25G429
-//  (checked function by function in IDA).
+//  (checked function by function in IDA), and the same code in 14.8.10,
+//  15.8.4, 15.8.5 and 26.7.5 (kextcheck/check_build).
 //
 //  Each offset names the function whose Hex-Rays output shows it; addresses are
 //  those of the KDK binary. The maintainer's static check compares this file

@@ -200,7 +200,7 @@ extension FanControlFeatureStrings {
         showAllHiddenFormat: "Mostrar todos (%d ocultos)",
         hideFanTooltip: "Ocultar este ventilador",
         bootArgNote: "Nota: El control de ventiladores requiere el boot-arg -amdpnopchk en config.plist de OpenCore y AMDRyzenCPUPowerManagement.kext v1.0.0+.",
-        privilegeRequiredBanner: "Se requieren privilegios de administrador. Ejecute como root o añada el boot-arg -amdpnopchk.",
+        privilegeRequiredBanner: "Se requieren privilegios de administrador. Ejecuta como root o añade el boot-arg -amdpnopchk.",
         dynamicCurvesTitle: "Curvas dinámicas de ventilador",
         dynamicCurvesSubtitle: "Evaluadas nativamente en el kernel con LUT de 256 puntos, histéresis y aceleración suave.",
         dynamicCurvesFooter: "Activar esto permite crear y asignar curvas a ventiladores. Los ventiladores solo cambiarán de velocidad al asignarles una curva.",

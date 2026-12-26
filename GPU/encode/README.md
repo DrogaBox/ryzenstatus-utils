@@ -63,10 +63,11 @@ CPU with these cards (*widedec*). It is off unless you turn it on: see
 ## Requirements
 
 - A Navi 21 GPU (device ID 0x73A0-0x73AF or 0x73BF). Tested here on an RX 6800 XT; testers have run it on an RX 6900 XT.
-- macOS **14.8.9 (23J631)**, **15.8.2 (24H232)**, **15.8.3 (24H241)**, **26.7.3 (25G342)** or **26.7.4 (25G422)**. 26.7.3
+- macOS **14.8.9 (23J631)**, **14.8.10 (23J643)**, **15.8.2 (24H232)**, **15.8.3 (24H241)**, **15.8.4 (24H326)**,
+  **15.8.5 (24H350)**, **26.7.3 (25G342)**, **26.7.4 (25G422, 25G429)** or **26.7.5 (25G450)**. 26.7.3
   was run here on a GPU; testers ran preset and wide on 15.8.3 and report async at 5K60 in OBS on Sequoia and Tahoe
   (RX 6900 XT). The rest was checked in IDA (same code and offsets) and with the CPU test of the wide patch. cc stays
-  off on 14.8.9 and 26.7.4 (their VideoProcessing is not in its table). Every part
+  off on 14.8.9, 14.8.10 and 26.7.4's 25G422 (their VideoProcessing is not in its table). Every part
   checks the exact build of the Apple file it changes and stays off on any other build, so a macOS update cannot break
   anything; it only switches the fix off until a new version supports it.
 - OpenCore with **Lilu 1.7.0 or newer** (for the kext).
@@ -210,7 +211,7 @@ says how many hangs there were, when the last one was and how it ended; please s
 
 ## Low-latency H.264 for chosen apps (llrc)
 
-Optional, from 1.5.0. Off unless you turn it on. macOS 14.8.9, 15.8.2, 15.8.3, 26.7.3 and 26.7.4 (25G422, 25G429); only 26.7.3 was run on a GPU.
+Optional, from 1.5.0. Off unless you turn it on. macOS 14.8.9, 14.8.10, 15.8.2 to 15.8.5, 26.7.3, 26.7.4 (25G422, 25G429) and 26.7.5; only 26.7.3 was run on a GPU.
 
 **What it does.** Chrome (WebRTC calls), Discord and WhatsApp ask macOS for a "low-latency" H.264 encoder. On this
 setup (MacPro7,1 SMBIOS, RX 6800 XT) macOS refuses it (error -12902), so these apps encode the call's video on the
@@ -280,7 +281,7 @@ software), press Start, and open `chrome://webrtc-internals` in another tab. The
 
 **Limits.**
 
-- macOS 14.8.9 (23J631), 15.8.2 (24H232), 15.8.3 (24H241), 26.7.3 (25G342) and 26.7.4 (25G422, 25G429). On any other build llrc stays off and `status` says why. Only 26.7.3 was run on a GPU; the other builds are checked in IDA and by the CPU test.
+- macOS 14.8.9 (23J631), 14.8.10 (23J643), 15.8.2 (24H232), 15.8.3 (24H241), 15.8.4 (24H326), 15.8.5 (24H350), 26.7.3 (25G342), 26.7.4 (25G422, 25G429) and 26.7.5 (25G450). On any other build llrc stays off and `status` says why. Only 26.7.3 was run on a GPU; the other builds are checked in IDA and by the CPU test.
 - Chrome always uses software (OpenH264) for constrained baseline H.264 (`profile-level-id` `42e0..`), and did so
   in these tests whenever WebRTC went below 640x360.
 - Below about 1 Mbit/s at 720p the firmware reaches QP 51, the H.264 maximum, and sends more than the target (147 %
@@ -307,7 +308,7 @@ the debugger entitlement, as the user (`tests/llrc_e2e.sh` and the earlier Chrom
 
 ## Hardware decode of wide HEVC (widedec)
 
-Optional, from 1.5.6. Off unless you turn it on. macOS 15.8.2, 15.8.3, 26.7.3 and 26.7.4 (25G422, 25G429).
+Optional, from 1.5.6. Off unless you turn it on. macOS 15.8.2 to 15.8.5, 26.7.3, 26.7.4 (25G422, 25G429) and 26.7.5.
 
 Apple's AMD driver accepts HEVC up to 4096 wide and 4320 high, and 8192 wide only for Apple's own internal apps. A 5K,
 6K or 8K HEVC video is then decoded on the CPU. With widedec every app gets the 8192 limit, 8-bit and 10-bit 4:2:0, up
@@ -339,11 +340,11 @@ source does it on your card.
   process (where macOS runs hardware encoders) it changes a few instructions in that process's memory, the way a
   debugger sets a breakpoint. Files on disk, the system volume and other processes are never touched.
   - *preset*: the driver reads the preset from a field nobody sets; the read becomes the constant "speed".
-  - *hevc10* (26.7.3, 26.7.4, 15.8.2 and 15.8.3; only 26.7.3 was run on a GPU): the AMD library told the video engine the input was 8-bit NV12 for a 10-bit session and never passed the chroma quantizer offset the stream header declares for 10 bits (Cr -3). The service changes those two places in the driver, together or not at all. 8-bit and H.264 sessions are unaffected.
+  - *hevc10* (26.7.3 to 26.7.5 and 15.8.2 to 15.8.5; only 26.7.3 was run on a GPU): the AMD library told the video engine the input was 8-bit NV12 for a 10-bit session and never passed the chroma quantizer offset the stream header declares for 10 bits (Cr -3). The service changes those two places in the driver, together or not at all. 8-bit and H.264 sessions are unaffected.
   - *wide*: just before the statistics job is sent to the GPU, the work is split into more, smaller thread groups
     (for example 2 x 160 threads instead of 1 x 320 for 5120 wide). The total work is the same, and below 4097 pixels
     wide nothing changes at all.
-  - *async* (HEVC; 26.7.3, 26.7.4, 15.8.2 and 15.8.3): Apple's HEVC plug-in hands each frame to its worker and then waits for that
+  - *async* (HEVC; 26.7.3 to 26.7.5 and 15.8.2 to 15.8.5): Apple's HEVC plug-in hands each frame to its worker and then waits for that
     frame to be encoded before returning to the app, so the app prepares frame N+1 only after the GPU finished frame
     N. The patch moves that wait to the start of the next call, and to the flush and the end of the session, so the
     two overlap. Apple's own steps keep their order: each frame's statistics job and encode still run together, and
@@ -365,7 +366,7 @@ source does it on your card.
     went to the T2 too (`err -18`, a black screen on the receiver); from Izzy's vcn-video-decoders. Not run with a real
     AirPlay receiver here. Every other process keeps Apple's code.
 
-  - *llrc* (only with `--llrc`; 14.8.9, 15.8.2, 15.8.3, 26.7.3 and 26.7.4 25G422/25G429): in each process of an app on its list, VideoToolbox and VideoProcessing
+  - *llrc* (only with `--llrc`; 14.8.9, 14.8.10, 15.8.2 to 15.8.5 and 26.7.3 to 26.7.5): in each process of an app on its list, VideoToolbox and VideoProcessing
     ignore `EnableLowLatencyRateControl` (two short jumps), so the app gets the plain hardware encoder. In the
     `VTEncoderXPCService` started for such an app, AppleGVA's per-frame rate-control callback jumps to code in
     AppleGVA's unused header space that asks the driver for CBR with the session's bitrate and frame rate, and one
@@ -373,7 +374,7 @@ source does it on your card.
     stale fields and sends the rate-control setup again when the bitrate changes. That code is written first, then
     the table entry, then the jump. See [Low-latency H.264 for chosen apps](#low-latency-h264-for-chosen-apps-llrc).
 
-  - *widedec* (only with `--widedec`; 15.8.2, 15.8.3, 26.7.3 and 26.7.4), for every `VTDecoderXPCService`, where macOS
+  - *widedec* (only with `--widedec`; 15.8.2 to 15.8.5 and 26.7.3 to 26.7.5), for every `VTDecoderXPCService`, where macOS
     runs hardware decoders. The driver's capability check compares the width with 8192 when a flag for Apple's internal
     apps is set and with 4096 otherwise; the jump to the second comparison becomes a nop. Its height, area and minimum
     size checks stay. The driver also sizes the buffer of 10-bit reference pictures with a 32-bit product that overflows
@@ -404,21 +405,21 @@ source does it on your card.
   first frame about 260 ms after the start (measured with 1.0.1 in OBS: patched 148 ms after the start). If a frame wider than 4096 is sent before the patch, that frame stalls
   the GPU for a few seconds (version 1.0.0 looked for new processes only every 250 ms and lost that race in OBS at
   5120x2160).
-- llrc: macOS 14.8.9, 15.8.2, 15.8.3, 26.7.3 and 26.7.4 (25G422, 25G429), off by default; only 26.7.3 was run on a GPU. Its own limits are listed in
+- llrc: macOS 14.8.9, 14.8.10, 15.8.2 to 15.8.5 and 26.7.3 to 26.7.5, off by default; only 26.7.3 was run on a GPU. Its own limits are listed in
   [its section](#low-latency-h264-for-chosen-apps-llrc).
-- cc knows the VideoProcessing of macOS 15.8.2/15.8.3 (the same file) and 26.7.2/26.7.3 only; elsewhere (26.7.4 included) it stays off and `status` says
+- cc knows the VideoProcessing of macOS 15.8.2/15.8.3 (the same file), 15.8.4/15.8.5 (the same file), 26.7.2/26.7.3 and 26.7.4/26.7.5 (25G429 and 25G450); elsewhere it stays off and `status` says
   why. The decoder part was run with a real iPhone camera on an RX 6900 XT (15.8.2): `Created HW video decoder`, HEVC
   1920x1088 decoded in 5 to 9 ms a frame. The encoder part was run on its exact code in a test process on a
   MacPro7,1 SMBIOS (26.7.3, RX 6800 XT, `tests/ftenc_test.c`): before, H.264 reported unsupported and the session
   failed with -18; after, H.264 supported and the session, with hardware required, encoded 30 frames. No FaceTime
   call was tested. A process already running when the service starts is patched then, and the fix applies to the
   next decoder or encoder it creates (the next call, or stop and start the camera).
-- async knows the HEVC plug-in of 26.7.3 and 26.7.4 (identical code) and the one 15.8.2 and 15.8.3 share, whose
+- async knows the HEVC plug-in of 26.7.3 to 26.7.5 (identical code) and the one of 15.8.2 to 15.8.5, whose
   code is the same apart from addresses; only 26.7.3 was run. Elsewhere it stays off and `status` says why. `--no-async` or stopping the service does not remove it from an encoder process that
   already has it, because removing it with a frame in flight would race with Apple's code: it lasts until that
   process exits. It was run with vtenc and OBS only; other apps (Final Cut Pro, Compressor, HandBrake, FaceTime)
   were not tried.
-- HEVC Main only unless `-vcnhevc10` is set and the `hevc10` service fix applies (26.7.3, 26.7.4, 15.8.2 and 15.8.3; measured on 26.7.3 only, PSNR Y 47.0, U 43.7, V 46.1 dB). Sizes accepted by macOS are unchanged.
+- HEVC Main only unless `-vcnhevc10` is set and the `hevc10` service fix applies (26.7.3 to 26.7.5 and 15.8.2 to 15.8.5; measured on 26.7.3 only, PSNR Y 47.0, U 43.7, V 46.1 dB). Sizes accepted by macOS are unchanged.
 - The wide fix was checked by running its exact code on the CPU for every width up to 16384 (arguments identical
   to the original up to 4096 wide, the same total work above), and on the GPU at 5120x2160 only. Other widths above
   4096 were not encoded, and whether rate control behaves exactly as below 4096 was not checked.
