@@ -64,12 +64,20 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     -I"$OUT" reset_status_test.cpp -o "$OUT/reset_status_test"
 "$OUT/reset_status_test"
 
-cut_out $DRIVER.hpp "    // Sensors of the board's embedded controller" "    // Fan telemetry (tachometers" > "$OUT/board_ec_public.inc"
-cut_out $DRIVER.hpp "    bool findBoardEC();" "    bool serviceInitialized" > "$OUT/board_ec_private.inc"
-cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::initBoardEC(" "#pragma mark - MSR Access" > "$OUT/board_ec_functions.inc"
+cut_out $DRIVER.hpp "    // Sensors of the board's embedded controller" "    // Memory modules that have a temperature sensor" > "$OUT/board_ec_public.inc"
+cut_out $DRIVER.hpp "    bool findBoardEC();" "    static bool anotherMemoryBusDriver();" > "$OUT/board_ec_private.inc"
+cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::initBoardEC(" "#pragma mark - Memory Modules" > "$OUT/board_ec_functions.inc"
 xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -I"$OUT" -I../SuperIO/tests/stub board_ec_worker_test.cpp -o "$OUT/board_ec_worker_test"
 "$OUT/board_ec_worker_test"
+
+cut_out $DRIVER.hpp "    // Memory modules that have a temperature sensor" "    // Fan telemetry (tachometers" > "$OUT/dimm_public.inc"
+cut_out $DRIVER.hpp "    static bool anotherMemoryBusDriver();" "    bool serviceInitialized" > "$OUT/dimm_private.inc"
+cut_out $DRIVER.cpp "#pragma mark - Memory Modules" "#pragma mark - MSR Access" > "$OUT/dimm_functions.inc"
+cut_out ../AMDRyzenCPUPMUserClient.cpp "        case 116: {" "        default: {" > "$OUT/dimm_selector.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" -I../SuperIO/tests/stub dimm_worker_test.cpp -o "$OUT/dimm_worker_test"
+"$OUT/dimm_worker_test"
 
 cut_out $DRIVER.cpp "bool AMDRyzenCPUPowerManagement::matchPropertyTable(" "#pragma mark - PCI & Board Info Helpers" > "$OUT/kext_pair.inc"
 VERSION="$(sed -n 's/^MARKETING_VERSION = //p' ../../Config/Version.xcconfig)"

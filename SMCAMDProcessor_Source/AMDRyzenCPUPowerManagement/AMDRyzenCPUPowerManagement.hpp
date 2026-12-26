@@ -32,6 +32,7 @@
 #include "SuperIO/ISSuperIOIT86XXEFamily.hpp"
 #include "SuperIO/FanHandover.hpp"
 #include "SuperIO/AsusEC.hpp"
+#include "SuperIO/DimmSensors.hpp"
 #include "AMDGPU.hpp"
 #include "FirmwareBoard.hpp"
 #include "KextPair.hpp"
@@ -269,6 +270,30 @@ public:
     void resumeBoardEC();
     void releaseBoardEC();
     uint32_t copyBoardEC(BoardECReading (&out)[AsusEC::kCOUNT]);
+
+    // Memory modules that have a temperature sensor (SuperIO/DimmSensors.hpp),
+    // read by a thread of their own and only while somebody calls selector
+    // 116. Everything here is null without the boot argument -amddimm.
+    enum DimmState : uint32_t {
+        kDIMM_NONE = 0,             // not asked for, or not a processor with that chipset
+        kDIMM_READY = 1,
+        kDIMM_BUS_TAKEN = 2,        // another driver works on the same bus
+        kDIMM_NOTHING = 3,          // no module has a sensor
+        kDIMM_SILENT = 4,           // the bus is never free, or did not finish a read
+    };
+    struct DimmReading {
+        uint32_t slot;              // 0-7, address 0x50 + slot
+        uint32_t kind;              // DDR4 or DDR5
+        int32_t  milliCelsius;      // 0 = no reading
+        uint32_t ageMs;             // 0xFFFFFFFF = never read
+    };
+    static_assert(sizeof(DimmReading) == 16, "selector 116 layout");
+    static constexpr uint64_t kDIMM_DEMAND_MS = 10000;
+    void initDimms();
+    void suspendDimms();
+    void resumeDimms();
+    void releaseDimms();
+    uint32_t copyDimms(DimmReading (&out)[DimmSensors::kSLOTS], uint32_t &count);
 
     // Fan telemetry (tachometers + control mode) is re-read from the Super
     // I/O at most once per kFAN_TELEMETRY_MIN_INTERVAL_MS, from the sensor
@@ -1138,6 +1163,19 @@ private:
     uint64_t boardECDemandMs {0};
     bool boardECArmed {false};
     bool boardECSuspended {false};
+
+    static bool anotherMemoryBusDriver();
+    void dimmPass(IOTimerEventSource *sender);
+    DimmSensors dimms;                      // the worker's, except while it is suspended
+    IOMemoryMap *dimmChipset {nullptr};     // read only
+    IOWorkLoop *dimmLoop {nullptr};
+    IOTimerEventSource *dimmTimer {nullptr};
+    IOLock *dimmLock {nullptr};             // the fields below
+    DimmState dimmState {kDIMM_NONE};
+    DimmSensors::Module dimmModules[DimmSensors::kSLOTS] {};
+    uint64_t dimmDemandMs {0};
+    bool dimmArmed {false};
+    bool dimmSuspended {false};
 
     bool serviceInitialized = false;
 
