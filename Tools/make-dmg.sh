@@ -24,7 +24,7 @@ GPU_ZIP="ReleaseAssets/GPU-Package.zip"
 # Tools/build-gpu-assets.sh prints it; refresh it in the same commit as the zip.
 # The zip's own hash is not pinned: ditto stores modification times, so the same
 # files give another zip (the same lesson as the kext zip below).
-GPU_PAYLOAD_SUMS_SHA256="e9e64706af115d9285601789efc7a50ece7d05cce35a30991a9f56945fb8dd1c"
+GPU_PAYLOAD_SUMS_SHA256="4ff59e6416cda14cc706835afa3bfc76657d03e4598c662d701a09c454898e4d"
 STAGING=""
 WORK=""
 MOUNT=""
