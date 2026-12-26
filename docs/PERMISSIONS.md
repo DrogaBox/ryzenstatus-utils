@@ -7,7 +7,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Permission | Optional | Powers |
 |---|---|---|
 | Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions |
-| Screen Recording | Yes | Window titles and thumbnails in the switcher and Dock Preview, copy text from screen, screen recordings |
+| Screen Recording | Yes | Window titles and thumbnails in the switcher and Dock Preview, screenshots, copy text from screen, screen recordings |
 | System Audio Recording | Yes | Per app volume, pan, effects, level meters and output routing in the mixer |
 | Microphone | Yes | Screen recordings with microphone audio |
 | Camera | Yes | The camera preview mirror |
@@ -19,7 +19,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Full Disk Access | Yes | A deeper uninstaller scan and Repair permissions |
 | Administrator (one time) | Yes | Password free closed lid toggling |
 | Administrator (until restart) | Yes | Allow GPU Changes: the power limit, fan curve and clock on the GPU control page |
-| Automation | Yes | Now Playing from Music and Spotify, Finder cut and paste, moving leftovers to the Trash, emptying the Trash and Homebrew Terminal handoff |
+| Automation | Yes | Now Playing from Music and Spotify, Finder cut and paste, moving leftovers to the Trash, emptying the Trash, restarting, shutting down or logging out from the command bar and Homebrew Terminal handoff |
 
 ## Accessibility
 
@@ -48,9 +48,9 @@ You can review or change every grant in System Settings, under Privacy and Secur
 
 **Why it comes up.** On macOS, reading other windows' titles and grabbing their thumbnails counts as screen recording, as does capturing video of the screen.
 
-**What uses it.** The window switcher and Dock Preview, for live thumbnails and window titles; copy text from screen, to capture the area you select; and the Screen Recorder.
+**What uses it.** The window switcher and Dock Preview, for live thumbnails and window titles; screenshots and copy text from screen, to capture the area you select; and the Screen Recorder.
 
-**If you say no.** The switcher still works and falls back to app icons instead of live thumbnails and titles. Dock Preview, copy text from screen, and screen recordings stay unavailable. Nothing on your screen is ever written to disk or sent anywhere, since the access only feeds local previews and the text recognition runs offline.
+**If you say no.** The switcher still works and falls back to app icons instead of live thumbnails and titles. Dock Preview, screenshots, copy text from screen, and screen recordings stay unavailable. The previews stay in memory, and the text recognition runs offline on a temporary capture that is deleted right after. Only the screenshots and recordings you take are saved, in the folder you choose, and nothing on your screen is sent anywhere.
 
 **Optional.** Yes.
 
@@ -169,16 +169,27 @@ You can review or change every grant in System Settings, under Privacy and Secur
 
 **Optional.** Yes. Changes stay open until the Mac restarts or you close them again, unless Allow changes after restart too is enabled. RyzenStatus never asks for the password on its own.
 
+## Administrator, only for that moment
+
+A few actions ask for your password when you start them, use it for that one command and keep nothing:
+
+- **Kill Process**, when the process belongs to the system or to another user.
+- **Updates**, when RyzenStatus sits in a folder your account cannot write to, or a first try could not replace it.
+- **One CCD per app**, on Ryzen processors with two or more CCDs and the scheduler kext loaded. The change lasts until the Mac restarts.
+
+**If you say no.** That action does not happen and nothing else changes.
+
 ## Automation
 
-**Why it comes up.** A few features ask another app, Music, Spotify, Finder or Terminal, to answer or do something for you, and macOS guards that with an Automation prompt the first time it happens.
+**Why it comes up.** A few features ask another app, Music, Spotify, Kaset, Finder, System Events or Terminal, to answer or do something for you, and macOS guards that with an Automation prompt the first time it happens.
 
 **What uses it.**
 
-- **Now Playing**, which asks Music or Spotify for the current song, its position and artwork. Since macOS 15.4 this is the only way an app can read them.
+- **Now Playing**, which asks Music, Spotify or Kaset for the current song, its position and artwork. Since macOS 15.4 this is the only way an app can read them.
 - **Finder cut and paste**, which reads the current Finder selection and the destination folder, then moves the files.
 - **Uninstaller**, which moves leftover files to the Trash.
 - **Empty the Trash** in Quick Toggles, which asks Finder to empty it. The other quick toggles, dark mode included, need no permission.
+- **Command bar**, which asks System Events to restart, shut down or log out, after you confirm.
 - **Homebrew manager**, which can open Terminal with the exact Homebrew install or setup command when the app should not collect a password itself.
 
 **If you say no.** Now Playing shows nothing for that player, and those Finder or Terminal handoff steps will not go through. You can switch Automation back on in System Settings, under Privacy and Security, Automation.
