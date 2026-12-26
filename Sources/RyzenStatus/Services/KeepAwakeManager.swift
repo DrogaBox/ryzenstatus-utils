@@ -91,7 +91,8 @@ final class KeepAwakeManager: ObservableObject {
     @Published private(set) var clamshellActive = false {
         didSet {
             guard clamshellActive != oldValue else { return }
-            syncLidDimmingObserver()
+            syncLidObserver()
+            syncWakeObserver()
         }
     }
     @Published private(set) var passwordlessClamshell = false
@@ -127,7 +128,7 @@ final class KeepAwakeManager: ObservableObject {
             guard dimScreenOnLidClose != oldValue else { return }
             UserDefaults.standard.set(dimScreenOnLidClose, forKey: DefaultsKey.dimScreenOnLidClose)
             if !dimScreenOnLidClose { applyDimmingAction(LidDimmingSupport.restoring(saved: savedDisplayBrightness)) }
-            syncLidDimmingObserver()
+            syncLidObserver()
         }
     }
 
@@ -166,8 +167,9 @@ final class KeepAwakeManager: ObservableObject {
     private var clamshellSetupID: UUID?
     private var lidSleepGeneration = 0
     private var lidSleepAttemptsRemaining = 0
-    private var lidDimmingNotificationPort: IONotificationPortRef?
-    private var lidDimmingNotification: io_object_t = 0
+    private var lidNotificationPort: IONotificationPortRef?
+    private var lidNotification: io_object_t = 0
+    private var wakeObserver: NSObjectProtocol?
     private var lidClosedForDimming: Bool?
     private var savedDisplayBrightness: Double?
     private static let screenLockNotification = Notification.Name("com.apple.screenIsLocked")
@@ -1196,14 +1198,18 @@ final class KeepAwakeManager: ObservableObject {
         guard let saved = UserDefaults.standard.object(forKey: DefaultsKey.dimmedDisplaySavedBrightness) as? Double
         else { return }
         // Set before attempting, not just on failure: if the write does not
-        // report success until later, `syncLidDimmingObserver` still has to
+        // report success until later, `syncLidObserver` still has to
         // see this as owed right away to arm the lid observer for a retry.
         savedDisplayBrightness = saved
         applyDimmingAction(.restore(saved))
-        syncLidDimmingObserver()
+        syncLidObserver()
     }
 
-    // MARK: - Closed-lid screen dimming
+    // MARK: - Lid events
+
+    /// `kIOPMMessageClamshellStateChange`, a macro Swift does not import. The
+    /// kernel sends it when the lid moves and when power is plugged or pulled.
+    static let clamshellStateChange: UInt32 = 0xe003_4100
 
     /// Runs whenever the closed-lid mode or the dimming preference changes.
     /// An `IOPMrootDomain` general-interest notification is cheaper than
@@ -1213,42 +1219,72 @@ final class KeepAwakeManager: ObservableObject {
     /// different reasons. A restore still owed keeps the observer armed past
     /// the mode ending, the same way `BrightnessService`'s own deferred
     /// display restoration outlives whatever asked for it.
-    private func syncLidDimmingObserver() {
-        let armed = clamshellActive && dimScreenOnLidClose
-        if !armed { applyDimmingAction(LidDimmingSupport.restoring(saved: savedDisplayBrightness)) }
-        guard armed || savedDisplayBrightness != nil else {
-            if lidDimmingNotification != 0 { IOObjectRelease(lidDimmingNotification) }
-            lidDimmingNotification = 0
-            if let lidDimmingNotificationPort { IONotificationPortDestroy(lidDimmingNotificationPort) }
-            lidDimmingNotificationPort = nil
+    private func syncLidObserver() {
+        let dims = clamshellActive && dimScreenOnLidClose
+        if !dims { applyDimmingAction(LidDimmingSupport.restoring(saved: savedDisplayBrightness)) }
+        guard clamshellActive || savedDisplayBrightness != nil else {
+            if lidNotification != 0 { IOObjectRelease(lidNotification) }
+            lidNotification = 0
+            if let lidNotificationPort { IONotificationPortDestroy(lidNotificationPort) }
+            lidNotificationPort = nil
             lidClosedForDimming = nil
             return
         }
-        guard lidDimmingNotificationPort == nil else { return }
+        if lidNotificationPort == nil { startWatchingLid() }
+        // The option can be enabled from an external display while the lid is
+        // already shut. No transition follows registration in that case.
+        if dims, lidClosedForDimming == true, savedDisplayBrightness == nil {
+            applyDimmingAction(LidDimmingSupport.lidClosed(
+                currentBrightness: LidDisplayDimmer.currentBrightness()))
+        }
+    }
+
+    private func startWatchingLid() {
         let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
         guard root != 0 else { return }
         defer { IOObjectRelease(root) }
         guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
         let result = IOServiceAddInterestNotification(
-            port, root, kIOGeneralInterest, { context, _, _, _ in
+            port, root, kIOGeneralInterest, { context, _, message, _ in
                 guard let context else { return }
                 let manager = Unmanaged<KeepAwakeManager>.fromOpaque(context).takeUnretainedValue()
-                DispatchQueue.main.async { [weak manager] in manager?.lidStateMayHaveChangedForDimming() }
-            }, Unmanaged.passUnretained(self).toOpaque(), &lidDimmingNotification)
+                DispatchQueue.main.async { [weak manager] in manager?.powerManagementSent(message) }
+            }, Unmanaged.passUnretained(self).toOpaque(), &lidNotification)
         guard result == KERN_SUCCESS else {
             IONotificationPortDestroy(port)
             return
         }
-        lidDimmingNotificationPort = port
+        lidNotificationPort = port
         IONotificationPortSetDispatchQueue(port, DispatchQueue.main)
-        lidClosedForDimming = BrightnessService.lidClosed()
-        // The option can be enabled from an external display while the lid is
-        // already shut. No transition follows registration in that case.
-        if armed, lidClosedForDimming == true, savedDisplayBrightness == nil {
-            applyDimmingAction(LidDimmingSupport.lidClosed(
-                currentBrightness: LidDisplayDimmer.currentBrightness()))
+        lidClosedForDimming = system.lidClosed()
+    }
+
+    /// macOS and other programs can turn sleep back on during a session. The
+    /// lid, the power cable and a wake are when it matters, and when it tends
+    /// to have happened: look again then instead of when a page is opened.
+    func powerManagementSent(_ message: UInt32) {
+        if message == Self.clamshellStateChange, clamshellActive { refreshPasswordlessStatus() }
+        lidStateMayHaveChangedForDimming()
+    }
+
+    private func syncWakeObserver() {
+        let center = NSWorkspace.shared.notificationCenter
+        if clamshellActive, wakeObserver == nil {
+            wakeObserver = center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
+                                              queue: .main) { [weak self] _ in
+                guard let self, self.clamshellActive else { return }
+                self.refreshPasswordlessStatus()
+            }
+        } else if !clamshellActive, let wakeObserver {
+            center.removeObserver(wakeObserver)
+            self.wakeObserver = nil
         }
     }
+
+    /// Whether anything is listening to the lid or to a wake.
+    var watchesLid: Bool { lidNotificationPort != nil || wakeObserver != nil }
+
+    // MARK: - Closed-lid screen dimming
 
     /// General interest fires on far more than lid transitions, so the
     /// current state is compared against what was last seen rather than
@@ -1257,7 +1293,7 @@ final class KeepAwakeManager: ObservableObject {
     /// as a no-op instead of acting on a mode that already ended.
     private func lidStateMayHaveChangedForDimming() {
         guard (clamshellActive && dimScreenOnLidClose) || savedDisplayBrightness != nil else { return }
-        let closed = BrightnessService.lidClosed() ?? false
+        let closed = system.lidClosed() ?? false
         guard closed != lidClosedForDimming else { return }
         lidClosedForDimming = closed
         if closed {
@@ -1290,7 +1326,7 @@ final class KeepAwakeManager: ObservableObject {
     /// it is not in the online list yet (right as the lid opens) or the
     /// write itself fails. A few retries a half second apart cover that
     /// startup race; if the panel is still not back after those, whatever
-    /// keeps `syncLidDimmingObserver` armed for an owed restore is what
+    /// keeps `syncLidObserver` armed for an owed restore is what
     /// finds the next real lid-open event to try again.
     private func attemptDisplayRestore(_ value: Double, attemptsLeft: Int = 6) {
         guard LidDisplayDimmer.setBrightness(value) else {
@@ -1304,7 +1340,7 @@ final class KeepAwakeManager: ObservableObject {
         savedDisplayBrightness = nil
         UserDefaults.standard.removeObject(forKey: DefaultsKey.dimmedDisplaySavedBrightness)
         Self.log.log("restored the built-in display to \(value)")
-        syncLidDimmingObserver()
+        syncLidObserver()
     }
 
     // MARK: - Battery protection
