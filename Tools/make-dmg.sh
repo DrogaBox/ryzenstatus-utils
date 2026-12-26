@@ -216,6 +216,13 @@ if [[ -d "$KEXT_DRIVER" && -d "$KEXT_PLUGIN" ]]; then
             echo "    $staged.kext is $staged_short ($staged_build), $XCCONFIG says $SOURCE_KEXT_VERSION ($SOURCE_KEXT_BUILD)" >&2
             KEXT_VERSION_OK=""
         fi
+        # The driver compares these two and keeps SMCAMDProcessor off when they
+        # differ. In 3.50.0 to 3.52.0 it compared another value and never let it in.
+        staged_pair="$(/usr/libexec/PlistBuddy -c "Print :IOKitPersonalities:wtf.spinach.$staged:AMDRyzenDriverVersion" "$staged_plist" 2>/dev/null || true)"
+        if [[ "$staged_pair" != "$SOURCE_KEXT_VERSION" ]]; then
+            echo "    $staged.kext names driver version '$staged_pair', $XCCONFIG says $SOURCE_KEXT_VERSION: SMCAMDProcessor would stay off" >&2
+            KEXT_VERSION_OK=""
+        fi
     done
     if [[ -z "$KEXT_SOURCE_LOCAL" ]]; then
         PAIR_SOURCE_NOW="$(kext_source_fingerprint "${KEXT_PAIR_SOURCES[@]}")"

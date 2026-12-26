@@ -20,13 +20,13 @@
 struct KextPair {
     static constexpr const char *kPLUGIN_CLASS = "SMCAMDProcessor";
     /// In the plugin's personality, from 3.50.0 on: the driver it was built with.
+    /// In the driver's own, from 3.52.1 on: its version.
     static constexpr const char *kDRIVER_VERSION_KEY = "AMDRyzenDriverVersion";
 
-    /// className and builtWith come from the personality, nullptr when it has
-    /// none. Anything that is not our plugin is none of this rule's business.
+    /// All three come from the two personalities, nullptr when one has none. Anything that is not our plugin is none of this rule's business.
     static bool mayAttach(const char *className, const char *builtWith, const char *driverVersion) {
         if (!className || !same(className, kPLUGIN_CLASS)) return true;
-        return builtWith && same(builtWith, driverVersion);
+        return builtWith && driverVersion && same(builtWith, driverVersion);
     }
 
 private:
