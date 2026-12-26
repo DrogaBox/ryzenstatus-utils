@@ -215,6 +215,7 @@ enum SettingsBackupSupport {
             DefaultsKey.updateShowcaseIntroVersion,
             DefaultsKey.updateShowcaseMediaOverride,
             DefaultsKey.unifiedScreenCaptureShortcutMigrated,
+            DefaultsKey.nowPlayingDiskAnswersForgotten,
             DefaultsKey.restoredScreenCaptureShortcutsMigrated,
             DefaultsKey.orphanedCaptureShortcutMigrated,
             DefaultsKey.notchAgentsOptInMigrated,

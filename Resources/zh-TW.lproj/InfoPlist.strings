@@ -8,8 +8,11 @@
 "NSCameraUsageDescription" = "RyzenStatus 僅在開啟的預覽視窗中顯示相機，讓您在通話前確認外觀。不會錄製任何內容，也不會有任何資料離開您的 Mac。";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "只有在你為錄音或螢幕錄製開啟麥克風時，RyzenStatus 才會使用麥克風。你可以自行決定是否分享錄製內容。建立暫時連結時，影片會連同你保留的音訊一起上傳。";
+"NSMicrophoneUsageDescription" = "只有在你為錄音或螢幕錄製開啟麥克風時，RyzenStatus 才會使用麥克風。你可以自行決定是否分享錄製內容。";
 
 /* macOS Location permission prompt. */
 "NSLocationUsageDescription" = "RyzenStatus 只會使用你的位置來計算前往即將到來的行程所需的路程時間，讓動態島提醒你何時出發。你的位置不會被儲存。";
 "NSLocationWhenInUseUsageDescription" = "RyzenStatus 只會使用你的位置來計算前往即將到來的行程所需的路程時間，讓動態島提醒你何時出發。你的位置不會被儲存。";
+
+/* macOS Bluetooth permission prompt. */
+"NSBluetoothAlwaysUsageDescription" = "RyzenStatus 使用藍牙來顯示配件的電量、在配件連線時於 Dynamic Island 通知你，以及在你開啟相關設定時於 Mac 睡眠期間關閉藍牙。任何資料都不會離開你的 Mac。";

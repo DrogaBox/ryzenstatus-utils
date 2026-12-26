@@ -763,6 +763,7 @@ final class NowPlayingService: ObservableObject {
         lastArtworkIdentity = ""
         NowPlayingLyricsCenter.shared.clearCache()
         NowPlayingAnimatedArtworkCenter.shared.clearCache()
+        NowPlayingNetwork.session.configuration.urlCache?.removeAllCachedResponses()
         NowPlayingThemeEngine.clearCache()
         queue.async { [weak self] in self?.sessionCover = nil }
         coverQueue.async { [weak self] in

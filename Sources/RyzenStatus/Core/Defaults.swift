@@ -1201,6 +1201,7 @@ enum Defaults {
         DefaultsKey.colorPickerShowCaptureMenuOnShortcut: true,
 
         DefaultsKey.unifiedScreenCaptureShortcutMigrated: false,
+        DefaultsKey.nowPlayingDiskAnswersForgotten: false,
         DefaultsKey.restoredScreenCaptureShortcutsMigrated: false,
         DefaultsKey.recentCapturesShortcutEnabled: false,
         DefaultsKey.recentCapturesShortcut: GlobalShortcut.recentCapturesDefault.storageValue,
