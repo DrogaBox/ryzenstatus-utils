@@ -171,6 +171,7 @@ struct HiddenSettingsView: View {
             if let draft = drafts[setting], let shown = row?.shown,
                !HiddenSettingsSupport.has(shown, .number(draft)) {
                 Button(strings.apply) { ask(.apply(.number(draft)), setting) }
+                    .accessibilityLabel(spoken(strings.apply, setting))
                     .disabled(isBusy || !canBeSet(setting, row))
             }
             if (row?.owed ?? .nothing) != .nothing { undoButton(setting) }
@@ -178,7 +179,14 @@ struct HiddenSettingsView: View {
     }
 
     private func undoButton(_ setting: HiddenSetting) -> some View {
-        Button(strings.undo) { ask(.undo, setting) }.disabled(isBusy)
+        Button(strings.undo) { ask(.undo, setting) }
+            .accessibilityLabel(spoken(strings.undo, setting))
+            .disabled(isBusy)
+    }
+
+    /// VoiceOver reads a button apart from its row, and several say the same.
+    private func spoken(_ action: String, _ setting: HiddenSetting) -> String {
+        "\(action), \(strings.name(of: setting))"
     }
 
     private func canBeSet(_ setting: HiddenSetting, _ row: HiddenSettingRow?) -> Bool {
@@ -246,10 +254,13 @@ struct HiddenSettingsView: View {
         if message == .allBack {
             caption(strings.allBack)
         } else if let text = failure(message) {
-            Text(text)
-                .font(.caption)
-                .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
+            // Orange text this small is hard to read on white.
+            Label {
+                Text(text).fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+            .font(.caption)
         }
     }
 
