@@ -346,5 +346,36 @@ enum SensorDump {
                              (fan.rpmValid ? "" : "  [tach unreliable]") as NSString))
             }
         }
+
+        for input in ProcessorModel.shared.getBoardTemperatures() {
+            print(boardTemperatureLine(input))
+        }
+
+        // The first question only starts the kext's pass over the memory bus.
+        if ProcessorModel.shared.getMemoryModules() != nil {
+            Thread.sleep(forTimeInterval: 1)
+            for module in ProcessorModel.shared.getMemoryModules() ?? [] {
+                print("memory \(module.address)          "
+                    + (module.celsius > 0 ? String(format: "%8.1f °C", module.celsius) : "       — "))
+            }
+        }
+
+        if let register = ProcessorModel.shared.getResetStatus() {
+            let causes = RestartDiagnostics.recordedCauses(register).map { "\($0)" }
+            print(String(format: "reset status         0x%08X  ", register)
+                + (causes.isEmpty ? "no cause of its own" : causes.joined(separator: ", ")))
+        }
+    }
+
+    /// Every input of the Super I/O chip, those without a reading too: a pin
+    /// that answers nothing is what one looks for when porting a board.
+    static func boardTemperatureLine(_ input: BoardTemperature) -> String {
+        let name = input.name.padding(toLength: 12, withPad: " ", startingAt: 0)
+        let value = input.celsius > 0 ? String(format: "%8d °C", input.celsius) : "       — "
+        switch input.role {
+        case .cpu: return "board \(name)  \(value)  [processor]"
+        case .motherboard: return "board \(name)  \(value)  [motherboard]"
+        case .other: return "board \(name)  \(value)"
+        }
     }
 }

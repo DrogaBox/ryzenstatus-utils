@@ -12,7 +12,7 @@ import SwiftUI
 final class ProcessorFeed: ObservableObject {
     struct Thread: Equatable, Identifiable {
         let id: Int
-        let isLogical: Bool
+        let name: String
         let load: Double
     }
 
@@ -28,6 +28,8 @@ final class ProcessorFeed: ObservableObject {
 
     struct Slice: Equatable {
         var table: AMDSmuPMTable.Decoded?
+        /// Under the table, only while the user shows them.
+        var threads: [Thread] = []
         var powerHistory: [Double] = []
         var temperatureHistory: [Double] = []
         var fallback = Fallback()
@@ -35,6 +37,7 @@ final class ProcessorFeed: ObservableObject {
 
     @Published private(set) var slice = Slice()
     private var active = false
+    private var showsThreads = false
     private var subscription: AnyCancellable?
 
     init() {
@@ -52,6 +55,16 @@ final class ProcessorFeed: ObservableObject {
     func setActive(_ active: Bool) {
         guard self.active != active else { return }
         self.active = active
+        refresh()
+    }
+
+    func setShowsThreads(_ shows: Bool) {
+        guard showsThreads != shows else { return }
+        showsThreads = shows
+        refresh()
+    }
+
+    private func refresh() {
         guard active else { return }
         let amd = AmdPowerControlsModel.shared
         update(table: amd.pmTableDecoded, power: amd.packagePowerHistory,
@@ -62,11 +75,13 @@ final class ProcessorFeed: ObservableObject {
                         snapshot: SystemSnapshot) {
         let next: Slice
         if let table, table.coversPackageAndCores {
-            // With a table the kernel's view is not shown: its cores are not
-            // even read, and its 1 Hz changes never reach the views. A layout
-            // without socket power or per-core rows (Raphael, for now) keeps
-            // the kernel view, which has both.
-            next = Slice(table: table, powerHistory: power, temperatureHistory: temperature)
+            // With a table the kernel's view is not shown unless the user
+            // asks for the threads: its cores are not even read, and its 1 Hz
+            // changes never reach the views. A layout without socket power or
+            // per-core rows (Raphael, for now) keeps the kernel view, which
+            // has both.
+            next = Slice(table: table, threads: showsThreads ? Self.threads(snapshot.cores) : [],
+                         powerHistory: power, temperatureHistory: temperature)
         } else {
             next = Slice(fallback: Fallback(
                 usage: snapshot.cpuUsage,
@@ -74,11 +89,15 @@ final class ProcessorFeed: ObservableObject {
                 temperature: snapshot.cpuTemperature,
                 frequencyGHz: snapshot.cpuFreqHistory.last,
                 power: snapshot.cpuPower,
-                threads: snapshot.cores.map {
-                    Thread(id: $0.id, isLogical: $0.isLogical, load: Double(min(100, max(0, $0.loadPct))))
-                }))
+                threads: Self.threads(snapshot.cores)))
         }
         if next != slice { slice = next }
+    }
+
+    private static func threads(_ cores: [CoreSnapshot]) -> [Thread] {
+        zip(cores, CoreSnapshot.shortNames(cores)).map { core, name in
+            Thread(id: core.id, name: name, load: Double(min(100, max(0, core.loadPct))))
+        }
     }
 }
 
@@ -93,6 +112,7 @@ struct ProcessorSection: View {
     @AppStorage(DefaultsKey.showPmCoreVoltage) private var showsVoltage = false
     @AppStorage(DefaultsKey.showPmCoreC0) private var showsC0 = false
     @AppStorage(DefaultsKey.showPmCoreCC6) private var showsCC6 = false
+    @AppStorage(DefaultsKey.showPmThreads) private var showsThreads = false
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnitRaw = TemperatureUnit.celsius.rawValue
 
     private var temperatureUnit: TemperatureUnit { TemperatureUnit(rawValue: temperatureUnitRaw) ?? .celsius }
@@ -110,9 +130,13 @@ struct ProcessorSection: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onAppear { feed.setActive(isVisible) }
+        .onAppear {
+            feed.setShowsThreads(showsThreads)
+            feed.setActive(isVisible)
+        }
         .onDisappear { feed.setActive(false) }
         .onChange(of: isVisible) { _, visible in feed.setActive(visible) }
+        .onChange(of: showsThreads) { _, shows in feed.setShowsThreads(shows) }
     }
 
     // MARK: PM table
@@ -167,6 +191,9 @@ struct ProcessorSection: View {
                     Toggle(strings.voltage, isOn: $showsVoltage).help(dash.pmVoltageHelp)
                     Toggle("C0", isOn: $showsC0).help(dash.pmC0Help)
                     Toggle("CC6", isOn: $showsCC6).help(dash.pmCC6Help)
+                    if SystemMonitor.hostPhysicalCoreCount < ProcessInfo.processInfo.processorCount {
+                        Toggle(strings.threads, isOn: $showsThreads)
+                    }
                 }
                 // Column switches, not actions: checkboxes, as in Activity
                 // Monitor's column choices.
@@ -183,6 +210,10 @@ struct ProcessorSection: View {
         } label: {
             Label(strings.cores, systemImage: "square.grid.3x3")
                 .font(.headline)
+        }
+
+        if !feed.slice.threads.isEmpty {
+            threadGrid(feed.slice.threads, title: strings.threads)
         }
     }
 
@@ -312,13 +343,17 @@ struct ProcessorSection: View {
                   gridLabel: { MetricFormat.fixed($0, decimals: 0, unit: "%") },
                   summaryFormat: { MetricFormat.fixed($0, decimals: 1, unit: "%") })
 
+        threadGrid(fallback.threads, title: MonitorWindowStrings.localized(l10n.language).cores)
+    }
+
+    private func threadGrid(_ threads: [ProcessorFeed.Thread], title: String) -> some View {
         GroupBox {
             let columns = Array(repeating: GridItem(.flexible(), spacing: 16), count: 4)
             LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                ForEach(fallback.threads) { thread in
+                ForEach(threads) { thread in
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
-                            Text(thread.isLogical ? "T\(thread.id + 1)" : "C\(thread.id + 1)")
+                            Text(thread.name)
                                 .foregroundStyle(.secondary)
                             Spacer()
                             Text(MetricFormat.fixed(thread.load, decimals: 0, unit: "%"))
@@ -333,7 +368,7 @@ struct ProcessorSection: View {
             }
             .padding(4)
         } label: {
-            Label(MonitorWindowStrings.localized(l10n.language).cores, systemImage: "square.grid.3x3")
+            Label(title, systemImage: "square.grid.3x3")
                 .font(.headline)
         }
     }

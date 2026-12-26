@@ -423,6 +423,8 @@ enum Defaults {
         DefaultsKey.audioPriorityDeviceNames: [String: String](),
         DefaultsKey.finderRenameEnabled: false,
         DefaultsKey.finderRenameShortcut: GlobalShortcut.finderRenameDefault.storageValue,
+        DefaultsKey.finderNewFileEnabled: false,
+        DefaultsKey.finderNewFileItems: "",
         // Finder never benefits from being "quit" (it just relaunches), so
         // it's excepted out of the box.
         DefaultsKey.autoQuitExceptions: mandatoryAutoQuitExceptionBundleIDs,
@@ -769,6 +771,7 @@ enum Defaults {
         DefaultsKey.menuBarGraphLightBackground: "filled",
         DefaultsKey.menuBarGraphHistoryWidth: "standard",
         DefaultsKey.menuBarGraphHistorySpaced: false,
+        DefaultsKey.menuBarGraphShowThreads: false,
         DefaultsKey.menuBarNetworkGraphLayout: "mirrored",
         DefaultsKey.windowLayoutHiddenActions: "",
         DefaultsKey.menuBarMetricOrder: defaultMenuBarMetricOrder.joined(separator: ","),
@@ -982,6 +985,14 @@ enum Defaults {
         DefaultsKey.windowLayoutShortcutBottomLeftSixth: WindowLayoutAction.clearedShortcutStorageValue,
         DefaultsKey.windowLayoutShortcutBottomCenterSixth: WindowLayoutAction.clearedShortcutStorageValue,
         DefaultsKey.windowLayoutShortcutBottomRightSixth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutTopLeftEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutTopCenterLeftEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutTopCenterRightEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutTopRightEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutBottomLeftEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutBottomCenterLeftEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutBottomCenterRightEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutBottomRightEighth: WindowLayoutAction.clearedShortcutStorageValue,
         // AMD EPP thresholds
         DefaultsKey.autoEppIdleThreshold: 25,
         DefaultsKey.autoEppLoadThreshold: 50,
@@ -1000,6 +1011,7 @@ enum Defaults {
         DefaultsKey.showPmCoreVoltage: false,
         DefaultsKey.showPmCoreC0: false,
         DefaultsKey.showPmCoreCC6: false,
+        DefaultsKey.showPmThreads: false,
         // Classic core grid renders load (the classic fill) until the
         // user switches the card to an SMU metric.
         DefaultsKey.panelCoreGridMetric: "load",
@@ -1049,6 +1061,7 @@ enum Defaults {
         DefaultsKey.dockPreviewKeepDockVisible: false,
         DefaultsKey.dockPreviewQuitAppOnClose: false,
         DefaultsKey.dockPreviewOrderByCreation: false,
+        DefaultsKey.dockPreviewHiddenApps: [String](),
         DefaultsKey.includeBetaUpdates: false,
         DefaultsKey.mixerHideInactiveApps: false,
         DefaultsKey.mixerAppArrangement: "",
@@ -1201,6 +1214,7 @@ enum Defaults {
         DefaultsKey.colorPickerShowCaptureMenuOnShortcut: true,
 
         DefaultsKey.unifiedScreenCaptureShortcutMigrated: false,
+        DefaultsKey.nowPlayingDiskAnswersForgotten: false,
         DefaultsKey.restoredScreenCaptureShortcutsMigrated: false,
         DefaultsKey.recentCapturesShortcutEnabled: false,
         DefaultsKey.recentCapturesShortcut: GlobalShortcut.recentCapturesDefault.storageValue,

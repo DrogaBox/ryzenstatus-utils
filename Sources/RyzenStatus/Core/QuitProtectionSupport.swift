@@ -218,11 +218,15 @@ enum QuitProtectionSupport {
     /// Leaving ⌘Q unprotected for Finder lets macOS handle it natively instead
     /// of showing a quit confirmation HUD and terminating Finder, while keeping
     /// ⌘W window-close protection active for Finder windows.
+    ///
+    /// `finderQuits` says that the Finder has its hidden Quit item: ⌘Q closes
+    /// it like any other app then, so it is confirmed like in any other app.
     static func protects(shortcut: QuitProtectionShortcut,
                          scope: QuitProtectionScope,
                          bundleIdentifier: String?,
-                         exceptions: [String]) -> Bool {
-        if shortcut == .quit, bundleIdentifier == Defaults.finderBundleIdentifier {
+                         exceptions: [String],
+                         finderQuits: Bool = false) -> Bool {
+        if shortcut == .quit, bundleIdentifier == Defaults.finderBundleIdentifier, !finderQuits {
             return false
         }
         return scopeAllows(scope, bundleIdentifier: bundleIdentifier, exceptions: exceptions)

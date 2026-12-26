@@ -453,7 +453,7 @@ enum NowPlayingAutomation {
         let answer = Answer()
         let done = DispatchSemaphore(value: 0)
         let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 3)
-        let task = URLSession.shared.dataTask(with: request) { data, response, _ in
+        let task = NowPlayingNetwork.session.dataTask(with: request) { data, response, _ in
             if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), let data, !data.isEmpty {
                 answer.lock.withLock { answer.data = data }
             }

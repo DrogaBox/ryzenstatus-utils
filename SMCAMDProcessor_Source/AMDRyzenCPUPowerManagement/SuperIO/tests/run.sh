@@ -9,7 +9,7 @@ trap 'rm -rf "$OUT"' EXIT
 FLAGS=(-std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined)
 clang++ $FLAGS nct_model_test.cpp -o "$OUT/nct_model_test"
 "$OUT/nct_model_test"
-for t in fan_handover_test board_temperature_test asus_ec_test; do
+for t in fan_handover_test board_temperature_test asus_ec_test dimm_sensors_test; do
     clang++ $FLAGS -Wno-unused-parameter -Wno-unused-function -Istub $t.cpp -o "$OUT/$t"
     "$OUT/$t"
 done

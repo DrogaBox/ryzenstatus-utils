@@ -46,6 +46,18 @@ struct BoostLimiter {
 
     private var envelope: Float = 0
 
+    /// How far a sample is from zero. One that is not a finite number becomes
+    /// silence first: an infinite one would hold the gain at zero for good.
+    @inline(__always)
+    static func magnitude(_ sample: UnsafeMutablePointer<Float>) -> Float {
+        let magnitude = abs(sample.pointee)
+        guard magnitude.isFinite else {
+            sample.pointee = 0
+            return 0
+        }
+        return magnitude
+    }
+
     /// Limits `frames` frames of `channels` interleaved channels in place.
     /// Samples already inside the ceiling pass through bit-identical.
     mutating func process(_ samples: UnsafeMutablePointer<Float>, frames: Int, channels: Int,
@@ -57,7 +69,7 @@ struct BoostLimiter {
         for _ in 0..<frames {
             var peak: Float = 0
             for channel in 0..<channels {
-                let magnitude = abs(samples[base + channel])
+                let magnitude = Self.magnitude(samples + base + channel)
                 if magnitude > peak { peak = magnitude }
             }
             // Instant attack, exponential decay toward the current level.
@@ -121,7 +133,7 @@ final class BoostLookaheadLimiter {
         for _ in 0..<frames {
             var peak: Float = 0
             for channel in 0..<channels {
-                let magnitude = abs(samples[inputBase + channel])
+                let magnitude = BoostLimiter.magnitude(samples + inputBase + channel)
                 if magnitude > peak { peak = magnitude }
             }
             let requiredGain = peak > ceiling ? ceiling / peak : 1
@@ -269,7 +281,7 @@ final class BoostLookaheadBufferListLimiter {
                 let count = bufferChannels[index]
                 let samples = bufferData[index] + frame * count
                 for channel in 0..<count {
-                    peak = max(peak, abs(samples[channel]))
+                    peak = max(peak, BoostLimiter.magnitude(samples + channel))
                 }
             }
 
@@ -380,7 +392,7 @@ struct BoostBufferListLimiter {
                 guard channels > 0,
                       let samples = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
                 let base = frame * channels
-                for channel in 0..<channels { peak = max(peak, abs(samples[base + channel])) }
+                for channel in 0..<channels { peak = max(peak, BoostLimiter.magnitude(samples + base + channel)) }
             }
             envelope = peak > envelope ? peak : peak + (envelope - peak) * release
             guard envelope > BoostLimiter.ceiling else { continue }

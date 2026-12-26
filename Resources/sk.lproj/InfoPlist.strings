@@ -1,0 +1,28 @@
+/* macOS Automation permission prompt. */
+"NSAppleEventsUsageDescription" = "RyzenStatus používa Automatizáciu, aby zistil, čo hrá v apkách Hudba, Spotify alebo Kaset, presúval súbory a vysypal Kôš vo Finderi a na vašu žiadosť reštartoval alebo vypol Mac, odhlásil vás či otvoril príkazy v Termináli.";
+
+/* macOS Screen & System Audio Recording permission prompt. */
+"NSAudioCaptureUsageDescription" = "RyzenStatus používa zvuk aplikácií pre mixér hlasitosti a hudobné stĺpce v Dynamic Island. Vy rozhodujete, či sa zvuk Macu zahrnie do zvukových nahrávok alebo nahrávok obrazovky, prehrá cez AirPlay alebo či nahrávku zdieľate.";
+
+/* macOS Camera permission prompt. */
+"NSCameraUsageDescription" = "RyzenStatus zobrazuje vašu kameru iba v okne náhľadu, ktoré otvoríte, aby ste si pred hovorom overili, ako vyzeráte. Nič sa nenahráva a nič neopúšťa váš Mac.";
+
+/* macOS Microphone permission prompt. */
+"NSMicrophoneUsageDescription" = "RyzenStatus používa mikrofón iba vtedy, keď ho zapnete pre zvukovú nahrávku alebo nahrávku obrazovky. Vy rozhodujete, či nahrávku zdieľate.";
+
+/* macOS Location permission prompt. */
+"NSLocationUsageDescription" = "RyzenStatus používa vašu polohu iba na výpočet času cesty k nadchádzajúcej udalosti, aby vám Dynamic Island povedal, kedy vyraziť. Vaša poloha sa neukladá.";
+"NSLocationWhenInUseUsageDescription" = "RyzenStatus používa vašu polohu iba na výpočet času cesty k nadchádzajúcej udalosti, aby vám Dynamic Island povedal, kedy vyraziť. Vaša poloha sa neukladá.";
+
+/* macOS Bluetooth permission prompt. */
+"NSBluetoothAlwaysUsageDescription" = "RyzenStatus používa Bluetooth na zobrazenie batérie vášho príslušenstva, na oznámenie v Dynamic Island, keď sa niektoré pripojí, a ak o to požiadate, na vypnutie Bluetooth, kým Mac spí. Nič neopúšťa váš Mac.";
+
+/* macOS Calendars permission prompt. */
+"NSCalendarsFullAccessUsageDescription" = "RyzenStatus zobrazuje vaše nadchádzajúce stretnutia v Dynamic Island. Udalosti kalendára zostávajú na tomto Macu.";
+
+/* macOS prompts for Desktop, Documents, Downloads, network and removable volumes. */
+"NSDesktopFolderUsageDescription" = "RyzenStatus používa tieto súbory len na to, o čo ho požiadate, napríklad na ukladanie vašich snímok a nahrávok, vytváranie dokumentov z Findera, usporiadanie potvrdených stiahnutí z WhatsAppu alebo hľadanie zabudnutých snímok obrazovky.";
+"NSDocumentsFolderUsageDescription" = "RyzenStatus používa tieto súbory len na to, o čo ho požiadate, napríklad na ukladanie vašich snímok a nahrávok, vytváranie dokumentov z Findera, usporiadanie potvrdených stiahnutí z WhatsAppu alebo hľadanie zabudnutých snímok obrazovky.";
+"NSDownloadsFolderUsageDescription" = "RyzenStatus používa tieto súbory len na to, o čo ho požiadate, napríklad na ukladanie vašich snímok a nahrávok, vytváranie dokumentov z Findera, usporiadanie potvrdených stiahnutí z WhatsAppu alebo hľadanie zabudnutých snímok obrazovky.";
+"NSNetworkVolumesUsageDescription" = "RyzenStatus používa tieto súbory len na to, o čo ho požiadate, napríklad na ukladanie vašich snímok a nahrávok, vytváranie dokumentov z Findera, usporiadanie potvrdených stiahnutí z WhatsAppu alebo hľadanie zabudnutých snímok obrazovky.";
+"NSRemovableVolumesUsageDescription" = "RyzenStatus používa tieto súbory len na to, o čo ho požiadate, napríklad na ukladanie vašich snímok a nahrávok, vytváranie dokumentov z Findera, usporiadanie potvrdených stiahnutí z WhatsAppu alebo hľadanie zabudnutých snímok obrazovky.";

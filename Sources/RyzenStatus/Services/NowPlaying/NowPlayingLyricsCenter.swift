@@ -344,7 +344,7 @@ final class NowPlayingLyricsCenter: ObservableObject {
     private func getJSON(url: URL, completion: @escaping (JSONResult) -> Void) {
         var request = URLRequest(url: url)
         request.timeoutInterval = requestTimeout
-        let task = URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+        let task = NowPlayingNetwork.session.dataTask(with: request) { [weak self] data, response, error in
             guard let self else { return }
             self.queue.async {
                 self.inflightTasks.removeAll { $0.state == .completed || $0.state == .canceling }

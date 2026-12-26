@@ -177,6 +177,104 @@ static void testStartDuty() {
     CHECK(gChip.monitor[r.duty] == 20, "a turning fan keeps the duty asked for");
 }
 
+// MARK: the duty of a fan the firmware drives
+
+// Linux nct6775 REG_PWM_READ: where each chip says what it drives the fan with.
+static uint16_t liveDuty(uint16_t id, int fan) {
+    static const uint16_t k6106[] = { 0x04A, 0x04B, 0x04C, 0x0D8, 0x0D9 };
+    static const uint16_t k6775[] = { 0x001, 0x003, 0x011, 0x013, 0x015, 0xA09, 0xB09 };
+    const auto kind = NCT67XXModel::kindOf(id);
+    const bool small = kind == NCT67XXModel::Kind::NCT6106 || kind == NCT67XXModel::Kind::NCT6116
+        || kind == NCT67XXModel::Kind::NCT6126;
+    return small ? k6106[fan] : k6775[fan];
+}
+
+static void testLiveDuty() {
+    for (uint16_t id : kNuvotonIds) {
+        resetNuvoton(id);
+        const int fans = probe()->getNumberOfFans();
+        for (int fan = 0; fan < fans; fan++) {
+            resetNuvoton(id);
+            const FanRegisters r = nuvotonFan(id, fan);
+            const uint16_t live = liveDuty(id, fan);
+            // Fans 5 and 6 have one register for both, which holds the live duty.
+            const bool shared = live == r.duty;
+            gChip.monitor[r.mode] = 0x47;       // Smart Fan IV
+            gChip.monitor[r.duty] = 0x99;       // the manual duty nobody applies
+            gChip.monitor[live] = 0x5C;
+            const Chip chip = probe();
+            chip->updateFanControl();
+            CHECK(chip->getFanThrottle(fan) == 0x5C, "%04X fan %d: automatic, the chip gives it 0x5C, not 0x%02X", id,
+                  fan, chip->getFanThrottle(fan));
+
+            // Ours: what we set is what counts, whatever the other register says.
+            chip->overrideFanControl(fan, 0xC0);
+            if (!shared) gChip.monitor[live] = 0x5C;
+            chip->updateFanControl();
+            CHECK(chip->getFanThrottle(fan) == 0xC0, "%04X fan %d: manual, the duty that was set", id, fan);
+
+            // And the firmware gets its own duty back, not the live one.
+            chip->setDefaultFanControl(fan);
+            CHECK(gChip.monitor[r.duty] == (shared ? 0x5C : 0x99) && gChip.monitor[r.mode] == 0x47,
+                  "%04X fan %d goes back as it was", id, fan);
+        }
+    }
+}
+
+// The start of a hand-over is not the place to learn that the chip answers 0.
+static void testLiveDutyZero() {
+    resetNuvoton(0xD42B);
+    const FanRegisters r = nuvotonFan(0xD42B, 0);
+    gChip.monitor[r.mode] = 0x47;
+    const uint16_t rpm = NCT67XXModel::fanRpmRegs(NCT67XXModel::kindOf(0xD42B))[0];
+    const Chip chip = probe();
+    gChip.monitor[rpm] = 1000 >> 8;
+    gChip.monitor[(uint16_t)(rpm + 1)] = 1000 & 0xFF;
+    chip->updateFanRPMS();
+    chip->updateFanControl();
+    CHECK(chip->getFanThrottle(0) == 255, "a turning fan with a duty of 0 keeps the estimate from its speed");
+}
+
+// MARK: the chip after a sleep
+
+static void testEnableRegisterAfterAWake() {
+    for (bool allowed : { false, true }) {
+        for (bool changed : { false, true }) {
+            resetNuvoton(0xD42B);
+            gChip.config[0x0B30] = 0xE1;
+            const Chip chip = probe();
+            ISSuperIONCT67XXFamily::restoreEnableRegister = allowed;
+            if (changed) gChip.config[0x0B30] = 0x01;       // what the firmware set up on wake
+            gChip.config[0xFF28] = 0x10;
+            gChip.log.clear();
+            gChip.forgetHistory();
+            chip->resume();
+            CHECK(gChip.config[0x0B30] == (changed && !allowed ? 0x01 : 0xE1), "the enable register, changed %d, allowed %d",
+                  changed, allowed);
+            CHECK(gChip.config[0xFF28] == 0x00, "the I/O-space lock is open again");
+            CHECK(gChip.configWrites.size() == (changed && allowed ? 2u : 1u), "%zu configuration writes",
+                  gChip.configWrites.size());
+            CHECK(gChip.log.size() == (changed ? 1u : 0u), "a change is said once (%zu lines)", gChip.log.size());
+            CHECK(!gChip.configOpen, "the configuration is closed again");
+            chip->resume();
+            CHECK(gChip.log.size() == (changed && allowed ? 1u : changed ? 1u : 0u), "and not at every wake");
+        }
+    }
+    // What was not there before is left alone, and so is a chip that did not
+    // answer the probe or does not answer now.
+    struct { uint8_t probed, woke, after; } kCases[] = {
+        { 0x01, 0xE1, 0xE1 }, { 0x00, 0x01, 0x01 }, { 0xFF, 0x01, 0x01 }, { 0xE1, 0xFF, 0xFF }, { 0x21, 0x41, 0x61 } };
+    for (const auto &c : kCases) {
+        resetNuvoton(0xD42B);
+        gChip.config[0x0B30] = c.probed;
+        const Chip chip = probe();
+        gChip.config[0x0B30] = c.woke;
+        chip->resume();
+        CHECK(gChip.config[0x0B30] == c.after, "probed 0x%02X, woke 0x%02X: 0x%02X", c.probed, c.woke, gChip.config[0x0B30]);
+    }
+    ISSuperIONCT67XXFamily::restoreEnableRegister = false;
+}
+
 // MARK: reading writes nothing
 
 static void testSensorPass() {
@@ -276,6 +374,9 @@ int main() {
     testSleepAndShutdown(0xD42B, [] { resetNuvoton(0xD42B); }, nuvotonFan);
     testSleepAndShutdown(0x8665, [] { resetITE(0x8665, 0x75); }, iteFan);
     testStartDuty();
+    testLiveDuty();
+    testLiveDutyZero();
+    testEnableRegisterAfterAWake();
     testSensorPass();
     testNuvotonEC();
     printf("fan handover: %d checks, %d failures\n", gChecks, gFailures);

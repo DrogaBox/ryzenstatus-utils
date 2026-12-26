@@ -228,7 +228,7 @@ extension BrightnessFeatureStrings {
         unmute: "Sesi aç",
         mutedState: "Ses kapalı",
         volumeKeysToggle: "Ses tuşları monitör hoparlörlerine ulaşır",
-        volumeKeysCaption: "Ses bir monitörden çıkarken, klavyedeki ses tuşları macOS’un değiştiremediği bir düzey yerine o monitörü ayarlar.",
+        volumeKeysCaption: "Ses bir monitörden çıkarken, klavyedeki ses tuşları macOS’in değiştiremediği bir düzey yerine o monitörü ayarlar.",
         keyboardBrightnessShortcuts: "Klavye parlaklığı kısayollarını kullan",
         keyboardBrightnessDecrease: "Klavye parlaklığını azalt",
         keyboardBrightnessIncrease: "Klavye parlaklığını artır",

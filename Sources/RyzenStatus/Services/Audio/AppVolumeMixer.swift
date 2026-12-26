@@ -155,6 +155,9 @@ final class AppVolumeMixer: ObservableObject {
     /// above: the wait before letting a tap go has to be measured from the
     /// moment the audio disappeared, not from whenever the tap was built.
     private var objectsLostAt: [String: Double] = [:]
+    /// Rows a tap without output could not keep silent. An engine on their
+    /// output does it instead.
+    private var mutedThroughOutput: Set<String> = []
     /// The last render count seen for each row's engine, so reconciliation
     /// can tell an engine that is rendering from one the HAL quietly stopped
     /// driving after sleep or a device reconfiguration.
@@ -364,6 +367,7 @@ final class AppVolumeMixer: ObservableObject {
         configurationRepairs.removeAll()
         engineChangeAt.removeAll()
         objectsLostAt.removeAll()
+        mutedThroughOutput.removeAll()
         engineRenderProgress.removeAll()
         engineRecovery.clearAll()
         restoreLoweredOutputVolume()
@@ -1576,8 +1580,28 @@ final class AppVolumeMixer: ObservableObject {
             discardEngine(for: app.id)
             return
         }
-        guard let targetOutputDeviceUID = app.effectiveOutputDeviceUID,
-              appNeedsEngine(app) else {
+        let targetOutputDeviceUID = app.effectiveOutputDeviceUID
+        let wantsMuteOnly = self.wantsMuteOnly(app)
+        if !wantsMuteOnly { engines[app.id]?.mutedAt = nil }
+        if wantsMuteOnly, let engine = engines[app.id], engine.tappedObjects == app.audioObjects {
+            if engine.isMuteOnly {
+                // Nothing being built for another volume is wanted any more.
+                builds.invalidate(app.id)
+                return
+            }
+            engine.gain = 0
+            let now = CFAbsoluteTimeGetCurrent()
+            let mutedAt = engine.mutedAt ?? now
+            engine.mutedAt = mutedAt
+            // A slider that only passes through 0, or a mute that is taken
+            // back, finds its engine still there and is heard at once.
+            if engine.outputDeviceUID == targetOutputDeviceUID, !engine.requiresRebuild,
+               let delay = MixerRoutingSupport.muteOnlyDelay(mutedAt: mutedAt, now: now) {
+                scheduleEngineReconcile(after: delay)
+                return
+            }
+        }
+        guard wantsMuteOnly || (targetOutputDeviceUID != nil && appNeedsEngine(app)) else {
             if keepingUnityTap, let engine = engines[app.id], keepsTapAtUnity(app, engine: engine) {
                 engine.gain = 1
                 return
@@ -1587,7 +1611,7 @@ final class AppVolumeMixer: ObservableObject {
             clearPermissionIfNoActiveAdjustments()
             return
         }
-        if let engine = engines[app.id],
+        if !wantsMuteOnly, let engine = engines[app.id], !engine.isMuteOnly,
            engine.tappedObjects == app.audioObjects,
            engine.outputDeviceUID == targetOutputDeviceUID,
            !engine.requiresRebuild {
@@ -1600,18 +1624,20 @@ final class AppVolumeMixer: ObservableObject {
             return
         }
         // A tap needs a volume, per-app output or universal output request.
-        guard rowMayBeTapped(app) else {
-            discardEngine(for: app.id)
-            clearPermissionIfNoActiveAdjustments()
-            return
+        if !wantsMuteOnly {
+            guard rowMayBeTapped(app) else {
+                discardEngine(for: app.id)
+                clearPermissionIfNoActiveAdjustments()
+                return
+            }
         }
         let configuration = MixerEngineRecovery.Configuration(
             objects: app.audioObjects,
-            outputDeviceUID: targetOutputDeviceUID)
-        guard engineRecovery.allowsBuild(app.id, configuration: configuration) else { return }
+            outputDeviceUID: targetOutputDeviceUID ?? "")
+        guard wantsMuteOnly || engineRecovery.allowsBuild(app.id, configuration: configuration) else { return }
         guard #available(macOS 14.4, *), let token = builds.begin(app.id) else { return }
 
-        if MixerRoutingSupport.isAirPlaySentinel(targetOutputDeviceUID) {
+        if let targetOutputDeviceUID, MixerRoutingSupport.isAirPlaySentinel(targetOutputDeviceUID) {
             // Without a listed Mac output to clock it, the engine would count
             // as gone on every pass. A device list without one is a passing
             // state, and the next refresh builds again.
@@ -1650,7 +1676,8 @@ final class AppVolumeMixer: ObservableObject {
         buildQueue.async { [weak self] in
             let engine = TapGainEngine(objects: app.audioObjects,
                                        gain: MixerRoutingSupport.gain(forVolume: app.volume),
-                                       outputDeviceUID: targetOutputDeviceUID)
+                                       outputDeviceUID: targetOutputDeviceUID ?? "",
+                                       muteOnly: wantsMuteOnly)
             // Before the first block is heard, not once the build has landed.
             engine?.pan = Float(app.pan)
             DispatchQueue.main.async {
@@ -1658,9 +1685,18 @@ final class AppVolumeMixer: ObservableObject {
                     engine?.stop()
                     return
                 }
-                self.install(engine, for: app.id, token: token)
+                self.install(engine, for: app.id, token: token, muteOnly: wantsMuteOnly)
             }
         }
+    }
+
+    /// Whether a row at volume 0 is kept silent by a tap that plays nowhere,
+    /// so the output it would play to can rest.
+    private func wantsMuteOnly(_ app: MixerApp) -> Bool {
+        !mutedThroughOutput.contains(app.id) && MixerRoutingSupport.muteOnlyEligible(
+            volume: app.volume, isBypassed: app.isBypassed,
+            hasAudioObjects: !app.audioObjects.isEmpty,
+            targetOutputDeviceUID: app.effectiveOutputDeviceUID)
     }
 
     /// An AirPlay build that could not get a renderer ends here, not in
@@ -1668,6 +1704,9 @@ final class AppVolumeMixer: ObservableObject {
     /// permission hint (which `install` shows for a failed tap) stays hidden.
     private func finishUnavailableAirPlayBuild(for id: String, token: Int) {
         builds.finish(id, token: token)
+        if engines[id]?.isMuteOnly == true, apps.contains(where: { $0.id == id && $0.volume > 0 }) {
+            discardEngine(for: id)
+        }
         // Shown as unavailable from now on, and not retried on every pass.
         AirPlayRouteManager.shared.reportStreamingFailure()
     }
@@ -1681,7 +1720,7 @@ final class AppVolumeMixer: ObservableObject {
     }
 
     /// Lands one finished build on the main thread.
-    private func install(_ engine: (any GainEngine)?, for id: String, token: Int) {
+    private func install(_ engine: (any GainEngine)?, for id: String, token: Int, muteOnly: Bool = false) {
         let isCurrentBuild = builds.isCurrent(id, token: token)
         builds.finish(id, token: token)
         // A build that started before the mixer moved on (feature switched
@@ -1692,6 +1731,15 @@ final class AppVolumeMixer: ObservableObject {
             return
         }
         guard let engine else {
+            if muteOnly {
+                // Muted the long way instead: an engine on its output, at 0.
+                mutedThroughOutput.insert(id)
+                if let app = apps.first(where: { $0.id == id }) { applyRouting(for: app) }
+                return
+            }
+            // Raised from 0 with no engine to play it: silence is no longer
+            // what was asked for.
+            if engines[id]?.isMuteOnly == true { discardEngine(for: id) }
             if retryInvalidatedEngine(for: id) { return }
             // The tap could not be created: keeping the engine that is already
             // running beats leaving the app with none, unless it renders to a
@@ -1715,6 +1763,7 @@ final class AppVolumeMixer: ObservableObject {
         }
         if needsPermission {
             needsPermission = false
+            mutedThroughOutput.removeAll()
         }
         // The slider may have moved (or returned to 100%) while the engine was
         // being built, or the app's audio objects may have changed. Honor the
@@ -1724,8 +1773,11 @@ final class AppVolumeMixer: ObservableObject {
             return
         }
         guard latestApp.audioObjects == engine.tappedObjects,
-              latestApp.effectiveOutputDeviceUID == engine.outputDeviceUID,
-              appNeedsEngine(latestApp) else {
+              MixerRoutingSupport.acceptsEngine(isMuteOnly: engine.isMuteOnly,
+                                                wantsMuteOnly: wantsMuteOnly(latestApp),
+                                                replacesMuteOnly: engines[id]?.isMuteOnly == true),
+              engine.isMuteOnly || (latestApp.effectiveOutputDeviceUID == engine.outputDeviceUID
+                                    && appNeedsEngine(latestApp)) else {
             engine.stop()
             applyRouting(for: latestApp)
             return
@@ -2546,6 +2598,13 @@ final class AppVolumeMixer: ObservableObject {
                 nextPassDelay = min(nextPassDelay ?? recheckAfter, recheckAfter)
             case .stalled(let recheckAfter):
                 nextPassDelay = min(nextPassDelay ?? recheckAfter, recheckAfter)
+            case .wedged where engine.isMuteOnly:
+                // A tap nobody reads mutes nothing. An engine on the app's
+                // output takes over, and this one goes once that is running.
+                engineRenderProgress.removeValue(forKey: id)
+                mutedThroughOutput.insert(id)
+                applyRouting(for: app)
+                continue
             case .wedged:
                 engines.removeValue(forKey: id)?.stop()
                 engineRenderProgress.removeValue(forKey: id)
@@ -2560,6 +2619,19 @@ final class AppVolumeMixer: ObservableObject {
                 continue
             case nil:
                 engineRenderProgress.removeValue(forKey: id)
+            }
+
+            if engine.isMuteOnly {
+                // It has no output, so one that changes or goes away is
+                // nothing to it.
+                if wantsMuteOnly(app), engine.tappedObjects == app.audioObjects {
+                    if let delay = restWhileSilent(engine, for: app, now: now) {
+                        nextPassDelay = min(nextPassDelay ?? delay, delay)
+                    }
+                } else {
+                    applyRouting(for: app)
+                }
+                continue
             }
 
             // Each move to another output is announced to the engine, and
@@ -2578,6 +2650,11 @@ final class AppVolumeMixer: ObservableObject {
                 || engine.outputDeviceUID != app.effectiveOutputDeviceUID
                 || !(appNeedsEngine(app) || keepsAtUnity)
                 || clockIsGone else {
+                if wantsMuteOnly(app) {
+                    // Waits its time, or hands over to a tap without output.
+                    applyRouting(for: app)
+                    continue
+                }
                 if let delay = restWhileSilent(engine, for: app, now: now) {
                     nextPassDelay = min(nextPassDelay ?? delay, delay)
                 }
@@ -2603,8 +2680,10 @@ final class AppVolumeMixer: ObservableObject {
             applyRouting(for: app)
         }
 
-        for app in apps where appNeedsEngine(app) && engines[app.id] == nil {
-            applyRouting(for: app)
+        for app in apps where engines[app.id] == nil {
+            if wantsMuteOnly(app) || appNeedsEngine(app) {
+                applyRouting(for: app)
+            }
         }
         forgetEngineStateOfMissingRows(byId)
         if let delay = softwareOutputs?.check() { nextPassDelay = min(nextPassDelay ?? delay, delay) }
@@ -2676,6 +2755,7 @@ final class AppVolumeMixer: ObservableObject {
             objectsLostAt.removeValue(forKey: id)
             engineRecovery.clear(id)
         }
+        mutedThroughOutput.formIntersection(byId.keys)
     }
 
     // MARK: - Persistence
@@ -3377,6 +3457,9 @@ private protocol GainEngine: AnyObject {
     var capturesOnlyTargetOutput: Bool { get }
     /// Whether the tap has given anything but silence since it was made.
     var hasHeardSound: Bool { get }
+    /// True for a tap read by an aggregate with no output device, kept only
+    /// to mute an app at volume 0.
+    var isMuteOnly: Bool { get }
     /// How many IO callbacks the engine has completed. A count that stops
     /// moving while the tapped app is playing means the aggregate is no
     /// longer rendering, so the tap can only mute.
@@ -3386,6 +3469,8 @@ private protocol GainEngine: AnyObject {
     var io: MixerTapIO { get }
     /// The silence being timed, nil while the app plays. Main thread.
     var silence: MixerRoutingSupport.EngineSilence? { get set }
+    /// When its app was turned down to 0, nil above that. Main thread.
+    var mutedAt: Double? { get set }
     /// Puts the engine back to waiting for its app's next sound, away from the
     /// calling thread. `onFailure` runs when the device would not start again.
     func rest(onFailure: @escaping () -> Void)
@@ -3404,6 +3489,8 @@ private extension GainEngine {
     var outputProbe: MixerOutputProbe? { nil }
     var capturesOnlyTargetOutput: Bool { false }
     var hasHeardSound: Bool { false }
+    var isMuteOnly: Bool { false }
+    var mutedAt: Double? { get { nil } set {} }
 }
 
 /// Keeps a tap's level correct for the outputs its processes play to.
@@ -3992,11 +4079,22 @@ final class TapGainEngine: GainEngine {
     var silence: MixerRoutingSupport.EngineSilence?
     /// Whether the outputs this app gives a level to leave the app to this engine.
     private var claimsObjects = false
+    let isMuteOnly: Bool
+    var mutedAt: Double?
 
-    init?(objects: [AudioObjectID], gain: Float, outputDeviceUID: String) {
+    init?(objects: [AudioObjectID], gain: Float, outputDeviceUID: String, muteOnly: Bool) {
         tappedObjects = objects
         gainBox.value = min(max(gain, 0), Float(AppVolumeMixer.maxVolume))
         self.outputDeviceUID = outputDeviceUID
+        isMuteOnly = muteOnly
+
+        if muteOnly {
+            guard startMuteReader() else {
+                stop()
+                return nil
+            }
+            return
+        }
 
         guard let capture = Self.createTap(objects: objects, outputDeviceUID: outputDeviceUID) else { return nil }
         tapID = capture.id
@@ -4170,6 +4268,41 @@ final class TapGainEngine: GainEngine {
         // only starts with its next sound.
         SoftwareOutputClaims.shared.claim(objects, once: { [io] in !io.isWaiting || !AppVolumeMixer.isPlaying(objects) })
         claimsObjects = true
+    }
+
+    /// A tap mutes its app only while somebody reads it. This reads it and
+    /// plays nothing, with no output in the aggregate, so headphones or a
+    /// monitor nobody else uses can go to sleep.
+    private func startMuteReader() -> Bool {
+        let description = CATapDescription(stereoMixdownOfProcesses: tappedObjects)
+        description.muteBehavior = .mutedWhenTapped
+        description.isPrivate = true
+        guard AudioHardwareCreateProcessTap(description, &tapID) == noErr, tapID != 0 else { return false }
+        let aggregate: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "RyzenStatus Mixer",
+            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: description.uuid.uuidString]],
+            kAudioAggregateDeviceTapAutoStartKey: true,
+        ]
+        guard AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &aggregateID) == noErr,
+              aggregateID != 0 else { return false }
+        guard AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregateID, nil, { [cycleBox, io] _, input, _, _, _ in
+            guard input.pointee.mNumberBuffers > 0, input.pointee.mBuffers.mData != nil,
+                  input.pointee.mBuffers.mDataByteSize > 0 else { return }
+            _ = io.beginCallback()
+            cycleBox.increment()
+        }) == noErr, let ioProc, AudioDeviceStart(aggregateID, ioProc) == noErr else { return false }
+        // The engine it takes over from is let go right after this. One that
+        // reads nothing would hand a muted app back to the speakers.
+        let limit = ProcessInfo.processInfo.systemUptime + SoftwareOutputClaims.firstBlockLimit
+        while io.isWaiting, AppVolumeMixer.isPlaying(tappedObjects) {
+            guard ProcessInfo.processInfo.systemUptime < limit else { return false }
+            usleep(5_000)
+        }
+        SoftwareOutputClaims.shared.claim(tappedObjects)
+        claimsObjects = true
+        return true
     }
 
     func refreshLevelCompensation(immediately: Bool) {

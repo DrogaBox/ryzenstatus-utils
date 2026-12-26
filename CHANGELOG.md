@@ -18,6 +18,16 @@ The island no longer warns about the processor's power. It still speaks up when 
 
 Cleaning the logs used to throw away the folder where macOS keeps crash reports, and after that no new report was saved. Now only the reports inside go. If an earlier version took that folder, the app puts it back when it opens. The cleaner and the uninstaller also leave the other folders that belong to macOS where they are.
 
+Settings › Now Playing has the options that were missing: the theme of the player, how strong the colors of the cover are, and a switch for the animated covers, which look the album up on Apple's servers. Lyrics and covers used to leave what was looked up in the app's cache folder, so that is gone now, and the old ones are deleted the first time this version opens. The privacy page also tells who the app asks when it looks for updates of your other apps; it only named the App Store.
+
+When a process can't be closed, Kill Process says so instead of leaving it in the list without a word. Its page also has the switch that takes the processes out of the command bar.
+
+When macOS asks whether the app may use your calendar, your folders or another app, the reason now comes in your language. Some of those texts only existed in English, and Slovak and Ukrainian had none.
+
+A few texts were in the wrong language: two of the window switcher's options were in Portuguese when the app was in English, and the messages about supporting the project were in Spanish in eleven languages. They are translated now, and the panes, folders and switches of macOS are called what macOS calls them in each language.
+
+The uninstall script for the Terminal left behind the recent captures and the service that allows GPU changes after a restart. It removes both now, and if something can't be put back it says what and leaves the app where it was.
+
 Tosh, the capybara, is now the face of the app: its icon, the menu bar, the welcome window and the installer.
 
 This version comes with new kexts, so the ones on your EFI need an update too: 3.51.0 for the AMD processor kexts and 0.10.2 for GPUSensors. If you use the video parts of the GPU package, those are new too: 1.5.9 for the Encoding fix, 1.0.4 for the JPEG decoder, 0.3.17 for the AV1 and VP9 decoders and 1.1.6 for the loader that goes with them. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.

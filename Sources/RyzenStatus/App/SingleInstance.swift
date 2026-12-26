@@ -172,7 +172,7 @@ enum SingleInstance {
     static let commands = Set(DiagnosticCommand.allCases.map(\.rawValue)
         + [SettingsBackupSupport.exportFlag, SettingsBackupSupport.importFlag,
            SuperKeyMappingGuard.cleanupArgument, MouseAccelerationGuard.cleanupArgument,
-           Uninstaller.argument])
+           Uninstaller.argument, HiddenSettingsCommand.argument])
 
     // MARK: - The app's own lock
 

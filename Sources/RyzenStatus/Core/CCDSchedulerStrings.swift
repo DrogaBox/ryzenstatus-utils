@@ -264,7 +264,7 @@ extension CCDSchedulerStrings {
         statFull: "macOS'a bırakılan: CCD dolu",
         ccdCount: "%d CCD, her birinin kendi L3 önbelleği",
         notLoadedHint: "Bu işlemcide %d CCD var. AMDCCDScheduler.kext her uygulamanın iş parçacıklarını bunlardan birinde tutar; OpenCore'da Lilu'dan sonra ekleyin.",
-        adminPrompt: "RyzenStatus'un CCD zamanlayıcıyı değiştirmek için parolanıza ihtiyacı var.",
+        adminPrompt: "RyzenStatus'in CCD zamanlayıcıyı değiştirmek için parolanıza ihtiyacı var.",
         toggleFailed: "Mod değiştirilmedi.",
         logTitle: "Kext günlüğü"
     )

@@ -552,7 +552,8 @@ enum SettingsDirectory {
                                        ], terms: [
                                         .init([s.dockPreviewOpenDelay, s.dockPreviewBackgroundOpacity,
                                                s.dockPreviewQuitAppOnClose, s.dockPreviewKeepDockVisible,
-                                               s.dockPreviewOrderByCreation, s.switcherCurrentSpaceOnly], feature: .dockPreview,
+                                               s.dockPreviewOrderByCreation, previews.dockHiddenTitle,
+                                               s.switcherCurrentSpaceOnly], feature: .dockPreview,
                                               when: state.on(DefaultsKey.dockPreviewEnabled)),
                                        ]),
                 SettingsDirectoryItem(page: .windowLayout,
@@ -607,6 +608,11 @@ enum SettingsDirectory {
                                         (.finderCutPaste, [s.cutPasteEnable]),
                                         (.finderRename,
                                          [FeatureStrings.finderRename(language).enableLabel]),
+                                        (.finderNewFile,
+                                         [FeatureStrings.finderNewFile(language).title,
+                                          FeatureStrings.finderNewFile(language).enable,
+                                          FeatureStrings.finderNewFile(language).addItem,
+                                          FeatureStrings.finderNewFile(language).templateLabel]),
                                        ]),
                 SettingsDirectoryItem(page: .shelf, title: s.shelfName, icon: "tray.full",
                                       keywords: [s.shelfEnable, s.shelfShiftToggle, s.shelfDropZoneToggle, s.shelfEdgeToggle,
@@ -733,6 +739,11 @@ enum SettingsDirectory {
                                       keywords: ["transcribe", "transcription", "speech to text", "subtitles",
                                                  "srt", "Parakeet",
                                                  FeatureStrings.fileTranscription(language).barTranscribe]),
+                SettingsDirectoryItem(page: .hiddenSettings,
+                                      title: FeatureStrings.hiddenSettings(language).title,
+                                      icon: "gearshape.2",
+                                      keywords: HiddenSetting.allCases.map(FeatureStrings.hiddenSettings(language).name(of:))
+                                        + ["defaults write", "Dock", "Finder"]),
             ]),
             (categories.app, [
                 SettingsDirectoryItem(page: .shortcuts, title: s.shortcutsPageTitle, icon: "command"),

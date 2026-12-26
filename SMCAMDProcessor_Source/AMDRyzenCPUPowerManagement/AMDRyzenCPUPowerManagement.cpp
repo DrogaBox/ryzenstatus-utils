@@ -7,8 +7,10 @@
 #include <kern/clock.h>
 #include <kern/thread.h>
 #include <IOKit/IOPlatformExpert.h>
+#include <IOKit/IOCatalogue.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSData.h>
+#include <libkern/c++/OSOrderedSet.h>
 #include <sys/sysctl.h>
 
 OSDefineMetaClassAndStructors(AMDRyzenCPUPowerManagement, IOService);
@@ -144,6 +146,7 @@ void AMDRyzenCPUPowerManagement::free(){
     // the normal path.
     releaseAcpiCppc();
     releaseBoardEC();
+    releaseDimms();
     if (superIO) { delete superIO; superIO = nullptr; }
     if (pciConfigLock)   { IOSimpleLockFree(pciConfigLock);   pciConfigLock = nullptr; }
     if (superIOLock)     { IOLockFree(superIOLock);           superIOLock = nullptr; }
@@ -656,6 +659,7 @@ bool AMDRyzenCPUPowerManagement::start(IOService *provider){
     }
 
     disablePrivilegeCheck = checkKernelArgument("-amdpnopchk");
+    ISSuperIONCT67XXFamily::restoreEnableRegister = checkKernelArgument("-amdsioenable");
 
     // amdcstate=1 forbids CC6 idle; absent or 0 lets the app switch it on.
     uint32_t amdcstateVal = 0;
@@ -933,6 +937,7 @@ bool AMDRyzenCPUPowerManagement::start(IOService *provider){
     gpuTempOwner = nullptr;
 
     initBoardEC();
+    initDimms();
     initWorkLoop();
 
     PMinit();
@@ -959,6 +964,7 @@ void AMDRyzenCPUPowerManagement::stop(IOService *provider){
     }
     serviceInitialized = false;
     suspendBoardEC();
+    suspendDimms();
 
     // 3. release() and null each timer
     if (timerEvent_main)  { timerEvent_main->release();  timerEvent_main = nullptr; }
@@ -1058,6 +1064,7 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
         wentToSleep = true;
         stopWorkLoop();
         suspendBoardEC();
+        suspendDimms();
         suspendFans("sleep");
         forgetSMUSettingsForSleep();
     } else if (1 == powerStateOrdinal && wentToSleep) {
@@ -1068,6 +1075,7 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
             resumeWorkLoop();
         }
         resumeBoardEC();
+        resumeDimms();
     }
 
     return kIOPMAckImplied;
@@ -1079,6 +1087,7 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
 void AMDRyzenCPUPowerManagement::systemWillShutdown(IOOptionBits specifier) {
     stopWorkLoop();
     suspendBoardEC();
+    suspendDimms();
     suspendFans("shutdown");
     IOService::systemWillShutdown(specifier);
 }
@@ -1379,6 +1388,157 @@ void AMDRyzenCPUPowerManagement::releaseBoardEC() {
     OSSafeReleaseNULL(boardECLoop);
     OSSafeReleaseNULL(boardECDevice);
     if (boardECLock) { IOLockFree(boardECLock); boardECLock = nullptr; }
+}
+
+#pragma mark - Memory Modules
+
+// Off unless asked for: the bus is the memory's, and what is read there can
+// only be tried on a machine whose modules have a sensor.
+void AMDRyzenCPUPowerManagement::initDimms() {
+    if (dimmLock || !checkKernelArgument("-amddimm")) return;
+    // The same block of the chipset as the reset status, which was read at
+    // start only on a Zen and outside of a virtual machine.
+    if (!resetStatusRead) return;
+    IOMemoryDescriptor *md = IOMemoryDescriptor::withPhysicalAddress((IOPhysicalAddress)0xFED80300, sizeof(uint32_t),
+                                                                     kIODirectionIn);
+    dimmChipset = md ? md->createMappingInTask(kernel_task, 0, kIOMapAnywhere | kIOMapInhibitCache | kIOMapReadOnly)
+                     : nullptr;
+    OSSafeReleaseNULL(md);
+    dimmLock = IOLockAlloc();
+    dimmLoop = IOWorkLoop::workLoop();
+    dimmTimer = IOTimerEventSource::timerEventSource(this, [](OSObject *object, IOTimerEventSource *sender) {
+        AMDRyzenCPUPowerManagement *provider = OSDynamicCast(AMDRyzenCPUPowerManagement, object);
+        if (provider) provider->dimmPass(sender);
+    });
+    if (!dimmChipset || !dimmLock || !dimmLoop || !dimmTimer
+        || dimmLoop->addEventSource(dimmTimer) != kIOReturnSuccess) {
+        releaseDimms();
+        return;
+    }
+    dimms.attach((const volatile uint8_t *)dimmChipset->getVirtualAddress());
+    dimmState = kDIMM_READY;
+    IOLog("AMDRyzenCPUPowerManagement: -amddimm is set; memory modules are read while selector 116 is called\n");
+}
+
+// The chipset has one semaphore for the whole system, so two drivers of the
+// same bus cannot see each other. Candela ram (memory lights) works on this
+// one, and Apple's controllers are IOSMBusController. The catalogue also knows
+// of a Candela that is loaded and has not started yet.
+bool AMDRyzenCPUPowerManagement::anotherMemoryBusDriver() {
+    // macUSPCIO gives any program every port, this bus included.
+    static const char *const kDrivers[] = { "CandelaRAM", "macUSPCIO", "IOSMBusController" };
+    for (const char *name : kDrivers) {
+        OSDictionary *match = serviceMatching(name);
+        OSIterator *it = match ? getMatchingServices(match) : nullptr;
+        const bool running = it && it->getNextObject();
+        OSSafeReleaseNULL(it);
+        OSSafeReleaseNULL(match);
+        if (running) return true;
+    }
+    // The first two are ones that a program can start at any moment.
+    for (int i = 0; i < 2; i++) {
+        OSDictionary *match = OSDictionary::withCapacity(1);
+        const OSString *driver = OSString::withCString(kDrivers[i]);
+        if (match && driver) match->setObject("IOClass", driver);
+        SInt32 generation = 0;
+        OSOrderedSet *drivers = match && match->getCount() ? gIOCatalogue->findDrivers(match, &generation) : nullptr;
+        // Without an answer it could be there.
+        const bool known = !drivers || drivers->getCount() > 0;
+        OSSafeReleaseNULL(drivers);
+        OSSafeReleaseNULL(driver);
+        OSSafeReleaseNULL(match);
+        if (known) return true;
+    }
+    return false;
+}
+
+// One pass, on a work loop of its own: a bus that does not answer holds
+// nobody else. It goes on every kPASS_MS while selector 116 is called.
+void AMDRyzenCPUPowerManagement::dimmPass(IOTimerEventSource *sender) {
+    const bool taken = anotherMemoryBusDriver();
+    if (!taken) dimms.read(getCurrentTimeNs() / 1000000);
+    IOLockLock(dimmLock);
+    // Read with the lock held: a call of selector 116 in between would be newer.
+    const uint64_t nowMs = getCurrentTimeNs() / 1000000;
+    const DimmState before = dimmState;
+    if (taken) dimmState = kDIMM_BUS_TAKEN;
+    else if (!dimms.alive()) dimmState = kDIMM_SILENT;
+    else if (dimms.nothingThere()) dimmState = kDIMM_NOTHING;
+    memcpy(dimmModules, dimms.modules, sizeof(dimmModules));
+    dimmArmed = dimmState == kDIMM_READY && !dimmSuspended && nowMs - dimmDemandMs <= kDIMM_DEMAND_MS;
+    if (dimmArmed) armCoalescedTimeout(sender, DimmSensors::kPASS_MS);
+    const DimmState after = dimmState;
+    IOLockUnlock(dimmLock);
+    if (after != before) {
+        IOLog("AMDRyzenCPUPowerManagement: memory modules not read any more: %s\n",
+              after == kDIMM_BUS_TAKEN ? "another driver has the bus"
+              : after == kDIMM_NOTHING ? "none has a sensor" : "the bus does not answer");
+    }
+}
+
+// Selector 116: what the last pass left, without waiting for one, and the
+// wish for the next. `count` is how many modules have a sensor.
+uint32_t AMDRyzenCPUPowerManagement::copyDimms(DimmReading (&out)[DimmSensors::kSLOTS], uint32_t &count) {
+    bzero(out, sizeof(out));
+    count = 0;
+    if (!dimmLock) return dimmState;
+    const uint64_t nowMs = getCurrentTimeNs() / 1000000;
+    IOLockLock(dimmLock);
+    for (uint32_t slot = 0; slot < DimmSensors::kSLOTS && dimmState == kDIMM_READY; slot++) {
+        const DimmSensors::Module &m = dimmModules[slot];
+        if (m.kind < DimmSensors::kDDR4) continue;
+        const uint64_t age = m.readAtMs && nowMs >= m.readAtMs ? nowMs - m.readAtMs : 0;
+        out[count].slot = slot;
+        out[count].kind = m.kind;
+        out[count].milliCelsius = m.readAtMs && age <= DimmSensors::kSTALE_MS ? m.milliCelsius : 0;
+        out[count].ageMs = !m.readAtMs || age > UINT32_MAX ? UINT32_MAX : (uint32_t)age;
+        count++;
+    }
+    dimmDemandMs = nowMs;
+    if (!dimmArmed && !dimmSuspended && dimmState == kDIMM_READY) {
+        dimmArmed = true;
+        dimmTimer->setTimeoutMS(1);
+    }
+    const uint32_t state = dimmState;
+    IOLockUnlock(dimmLock);
+    return state;
+}
+
+// Sleep, shutdown and stop: no pass runs when this returns. One under way
+// ends after the transaction it is at.
+void AMDRyzenCPUPowerManagement::suspendDimms() {
+    if (!dimmLoop || !dimmTimer) return;
+    IOLockLock(dimmLock);
+    dimmSuspended = true;
+    IOLockUnlock(dimmLock);
+    dimms.cancelled = true;
+    dimmLoop->runAction([](OSObject *target, void *, void *, void *, void *) -> IOReturn {
+        auto provider = static_cast<AMDRyzenCPUPowerManagement *>(target);
+        provider->dimmTimer->cancelTimeout();
+        provider->dimms.forget();
+        IOLockLock(provider->dimmLock);
+        provider->dimmArmed = false;
+        bzero(provider->dimmModules, sizeof(provider->dimmModules));
+        IOLockUnlock(provider->dimmLock);
+        return kIOReturnSuccess;
+    }, this);
+}
+
+void AMDRyzenCPUPowerManagement::resumeDimms() {
+    if (!dimmLock) return;
+    IOLockLock(dimmLock);
+    dimms.cancelled = false;
+    dimmSuspended = false;
+    IOLockUnlock(dimmLock);
+}
+
+void AMDRyzenCPUPowerManagement::releaseDimms() {
+    if (dimmLoop && dimmTimer) dimmLoop->removeEventSource(dimmTimer);
+    OSSafeReleaseNULL(dimmTimer);
+    OSSafeReleaseNULL(dimmLoop);
+    dimms.attach(nullptr);
+    OSSafeReleaseNULL(dimmChipset);
+    if (dimmLock) { IOLockFree(dimmLock); dimmLock = nullptr; }
 }
 
 #pragma mark - MSR Access (read_msr, write_msr)

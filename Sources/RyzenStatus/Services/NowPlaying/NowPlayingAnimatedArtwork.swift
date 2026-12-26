@@ -106,6 +106,13 @@ final class NowPlayingAnimatedArtworkCenter: ObservableObject {
         if streamURL != nil { streamURL = nil }
     }
 
+    /// The switch or the quality changed in Settings: the cover on screen
+    /// follows at once instead of waiting for the next song.
+    func preferenceChanged() {
+        lastTrackKey = ""
+        sync(with: latestSnapshot)
+    }
+
     /// A surface that can show the stream came on screen.
     func beginDisplay() {
         displayDemand += 1
@@ -227,7 +234,7 @@ final class NowPlayingAnimatedArtworkCenter: ObservableObject {
 
         let semaphore = DispatchSemaphore(value: 0)
         var results: [[String: Any]] = []
-        URLSession.shared.dataTask(with: request) { data, response, _ in
+        NowPlayingNetwork.session.dataTask(with: request) { data, response, _ in
             defer { semaphore.signal() }
             guard let data,
                   let http = response as? HTTPURLResponse,
@@ -328,7 +335,7 @@ final class NowPlayingAnimatedArtworkCenter: ObservableObject {
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         let semaphore = DispatchSemaphore(value: 0)
         var html: String?
-        URLSession.shared.dataTask(with: request) { data, response, _ in
+        NowPlayingNetwork.session.dataTask(with: request) { data, response, _ in
             defer { semaphore.signal() }
             guard let data,
                   let http = response as? HTTPURLResponse,
@@ -445,7 +452,7 @@ final class NowPlayingAnimatedArtworkCenter: ObservableObject {
         let request = URLRequest(url: masterURL, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 8)
         let semaphore = DispatchSemaphore(value: 0)
         var playlist: String?
-        URLSession.shared.dataTask(with: request) { data, response, _ in
+        NowPlayingNetwork.session.dataTask(with: request) { data, response, _ in
             defer { semaphore.signal() }
             guard let data,
                   let http = response as? HTTPURLResponse,

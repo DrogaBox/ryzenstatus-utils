@@ -57,6 +57,8 @@ struct AMDRyzenCPUPowerManagement : IOService {
     AMDRyzenCPUPowerManagement() { loop.timers[0] = &main; loop.timers[1] = &sensors; }
     void suspendBoardEC() {}
     void resumeBoardEC() {}
+    void suspendDimms() {}
+    void resumeDimms() {}
     void forgetSMUSettingsForSleep() {}
     void suspendFans(const char *) { fansHeld = false; }
     void stopWorkLoop();

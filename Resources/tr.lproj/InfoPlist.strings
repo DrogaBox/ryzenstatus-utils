@@ -1,5 +1,5 @@
 /* macOS Automation permission prompt. */
-"NSAppleEventsUsageDescription" = "RyzenStatus, Finder'da dosyaları taşımak, öğeleri Çöp Sepetine göndermek ve Homebrew eylemleri için Terminal komutlarını çalıştırmak üzere Otomasyonu kullanır.";
+"NSAppleEventsUsageDescription" = "RyzenStatus; Müzik, Spotify veya Kaset’te ne çaldığını öğrenmek, Finder’da dosya taşımak ve Çöp Sepeti’ni boşaltmak, siz istediğinizde de yeniden başlatmak, kapatmak, oturumu kapatmak veya Terminal komutları açmak için Otomasyon’u kullanır.";
 
 /* macOS Screen & System Audio Recording permission prompt. */
 "NSAudioCaptureUsageDescription" = "RyzenStatus, ses mikseri ve Dynamic Island’daki müzik çubukları için uygulamaların sesini kullanır. Mac’in sesini ses kaydına veya ekran kaydına ekleyebilirsiniz. Sesi AirPlay ile aktarıp aktarmayacağınıza ve kayıtları paylaşıp paylaşmayacağınıza siz karar verirsiniz.";
@@ -8,8 +8,21 @@
 "NSCameraUsageDescription" = "RyzenStatus, kameranızı yalnızca açtığınız önizleme penceresinde gösterir; böylece aramadan önce görünümünüzü kontrol edebilirsiniz. Hiçbir şey kaydedilmez veya Mac'inizden çıkmaz.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "RyzenStatus, mikrofonu yalnızca ses kaydı veya ekran kaydı için açtığınızda kullanır. Kaydı paylaşıp paylaşmayacağınıza siz karar verirsiniz. Geçici bir bağlantı oluşturduğunuzda video, içinde bıraktığınız sesle birlikte yüklenir.";
+"NSMicrophoneUsageDescription" = "RyzenStatus, mikrofonu yalnızca ses kaydı veya ekran kaydı için açtığınızda kullanır. Kaydı paylaşıp paylaşmayacağınıza siz karar verirsiniz.";
 
 /* macOS Location permission prompt. */
 "NSLocationUsageDescription" = "RyzenStatus konumunuzu yalnızca yaklaşan bir etkinliğe yol süresini hesaplamak için kullanır; böylece Dynamic Island ne zaman çıkmanız gerektiğini söyleyebilir. Konumunuz saklanmaz.";
 "NSLocationWhenInUseUsageDescription" = "RyzenStatus konumunuzu yalnızca yaklaşan bir etkinliğe yol süresini hesaplamak için kullanır; böylece Dynamic Island ne zaman çıkmanız gerektiğini söyleyebilir. Konumunuz saklanmaz.";
+
+/* macOS Bluetooth permission prompt. */
+"NSBluetoothAlwaysUsageDescription" = "RyzenStatus, Bluetooth’u aksesuarlarınızın pil durumunu göstermek, biri bağlandığında Dynamic Island’da haber vermek ve isterseniz Mac uyurken Bluetooth’u kapatmak için kullanır. Hiçbir şey Mac’inizden dışarı çıkmaz.";
+
+/* macOS Calendars permission prompt. */
+"NSCalendarsFullAccessUsageDescription" = "RyzenStatus yaklaşan randevularınızı Dynamic Island’da gösterir. Takvim etkinlikleri bu Mac’te kalır.";
+
+/* macOS prompts for Desktop, Documents, Downloads, network and removable volumes. */
+"NSDesktopFolderUsageDescription" = "RyzenStatus bu dosyaları yalnızca istediğiniz işler için kullanır: örneğin çekimlerinizi kaydetmek, Finder’dan belge oluşturmak, onayladığınız WhatsApp indirmelerini düzenlemek veya unutulmuş ekran görüntülerini bulmak.";
+"NSDocumentsFolderUsageDescription" = "RyzenStatus bu dosyaları yalnızca istediğiniz işler için kullanır: örneğin çekimlerinizi kaydetmek, Finder’dan belge oluşturmak, onayladığınız WhatsApp indirmelerini düzenlemek veya unutulmuş ekran görüntülerini bulmak.";
+"NSDownloadsFolderUsageDescription" = "RyzenStatus bu dosyaları yalnızca istediğiniz işler için kullanır: örneğin çekimlerinizi kaydetmek, Finder’dan belge oluşturmak, onayladığınız WhatsApp indirmelerini düzenlemek veya unutulmuş ekran görüntülerini bulmak.";
+"NSNetworkVolumesUsageDescription" = "RyzenStatus bu dosyaları yalnızca istediğiniz işler için kullanır: örneğin çekimlerinizi kaydetmek, Finder’dan belge oluşturmak, onayladığınız WhatsApp indirmelerini düzenlemek veya unutulmuş ekran görüntülerini bulmak.";
+"NSRemovableVolumesUsageDescription" = "RyzenStatus bu dosyaları yalnızca istediğiniz işler için kullanır: örneğin çekimlerinizi kaydetmek, Finder’dan belge oluşturmak, onayladığınız WhatsApp indirmelerini düzenlemek veya unutulmuş ekran görüntülerini bulmak.";

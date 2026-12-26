@@ -181,7 +181,7 @@ extension FanControlFeatureStrings {
         maxSpeedButton: "Velocidad máxima",
         allAutoButton: "Todo en automático",
         maxSpeedConfirmationTitle: "¿Ajustar todos los ventiladores al máximo?",
-        maxSpeedConfirmationMessage: "Esto pondrá todos los ventiladores del sistema al 100% de potencia.",
+        maxSpeedConfirmationMessage: "Todos los ventiladores girarán al máximo (100% de PWM).",
         confirmButton: "Ajustar al máximo",
         cancelButton: "Cancelar",
         fanCurvesSection: "Curvas de ventilador",
@@ -203,7 +203,7 @@ extension FanControlFeatureStrings {
         privilegeRequiredBanner: "Se requieren privilegios de administrador. Ejecuta como root o añade el boot-arg -amdpnopchk.",
         dynamicCurvesTitle: "Curvas dinámicas de ventilador",
         dynamicCurvesSubtitle: "Evaluadas nativamente en el kernel con LUT de 256 puntos, histéresis y aceleración suave.",
-        dynamicCurvesFooter: "Activar esto permite crear y asignar curvas a ventiladores. Los ventiladores solo cambiarán de velocidad al asignarles una curva.",
+        dynamicCurvesFooter: "Al activarlo puedes crear curvas propias y asignarlas a los ventiladores. Un ventilador solo cambia de modo de control cuando le asignas una curva.",
         gpuHeader: "GPU",
         gpuLimitationTitle: "Limitación de hardware de macOS",
         gpuLimitationBody: "El control directo por software de los ventiladores de GPU no es compatible con el controlador de kernel de macOS para GPUs AMD. El vBIOS gestiona los ventiladores.",
@@ -231,7 +231,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Ventiladores y refrigeración",
         sensorsSidebarTitle: "Sensores",
         pumpBadge: "BOMBA",
-        pumpWarning: "Cabezal de bomba AIO / líquida: operar por debajo del umbral seguro o detenerla puede causar problemas térmicos",
+        pumpWarning: "Conector de la bomba (AIO o líquida): si gira por debajo del mínimo seguro o se detiene, el procesador puede sobrecalentarse sin control y la bomba puede dañarse",
         gpuFanReadOnly: "El driver de la propia tarjeta gráfica controla este ventilador. macOS puede leer su velocidad, pero no cambiarla."
     )
 
@@ -270,7 +270,7 @@ extension FanControlFeatureStrings {
         privilegeRequiredBanner: "Privilégios de administrador necessários. Execute como root ou adicione o boot-arg -amdpnopchk.",
         dynamicCurvesTitle: "Curvas Dinâmicas de Ventoinha",
         dynamicCurvesSubtitle: "Avaliadas nativamente no kernel com LUT de 256 pontos, histerese e aceleração suave.",
-        dynamicCurvesFooter: "Ativar isso permite criar e associar curvas personalizadas. As ventoinhas só mudam quando atribuídas.",
+        dynamicCurvesFooter: "Ao ativar, você pode criar curvas próprias e associá-las às ventoinhas. Uma ventoinha só muda de modo de controle quando recebe uma curva.",
         gpuHeader: "GPU",
         gpuLimitationTitle: "Limitação de Hardware do macOS",
         gpuLimitationBody: "Controle direto de velocidade de ventoinha de GPU via software não é suportado pelo driver de kernel do macOS para GPUs AMD. O firmware da GPU (vBIOS) gerencia as ventoinhas.",
@@ -298,7 +298,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Ventiladores e refrigeração",
         sensorsSidebarTitle: "Sensores",
         pumpBadge: "BOMBA",
-        pumpWarning: "Conector de bomba AIO / líquida: operar abaixo do limite seguro ou parar pode causar superaquecimento",
+        pumpWarning: "Conector da bomba (AIO ou líquida): abaixo do mínimo seguro ou parada, o processador pode superaquecer sem controle e a bomba pode ser danificada",
         gpuFanReadOnly: "O driver da própria placa de vídeo controla esta ventoinha. O macOS pode ler a velocidade, mas não alterá-la."
     )
 
@@ -337,7 +337,7 @@ extension FanControlFeatureStrings {
         privilegeRequiredBanner: "Administratorrechte erforderlich. Als Root ausführen oder Boot-Arg -amdpnopchk hinzufügen.",
         dynamicCurvesTitle: "Dynamische Lüfterkurven",
         dynamicCurvesSubtitle: "Nativ im Kernel ausgewertet mit 256-Punkte-LUT, Hysterese und sanfter Rampe.",
-        dynamicCurvesFooter: "Ermöglicht das Erstellen und Zuweisen benutzerdefinierter Kurven zu Lüftern.",
+        dynamicCurvesFooter: "Ermöglicht eigene Kurven, die du Lüftern zuweist. Ein Lüfter wechselt den Steuermodus erst, wenn ihm eine Kurve zugewiesen wird.",
         gpuHeader: "GPU",
         gpuLimitationTitle: "macOS-Hardwarebeschränkung",
         gpuLimitationBody: "Direkte softwarebasierte Steuerung der GPU-Lüfter wird vom macOS-Kerneltreiber für AMD-Grafikkarten nicht unterstützt. Das vBIOS steuert die Lüfter.",
@@ -365,7 +365,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Lüfter & Kühlung",
         sensorsSidebarTitle: "Sensoren",
         pumpBadge: "PUMPE",
-        pumpWarning: "AIO- / Wasserpumpen-Anschluss: Ein Betrieb unterhalb der Sicherheitsschwelle kann zu Überhitzung führen",
+        pumpWarning: "AIO- / Wasserpumpen-Anschluss: Unterhalb der sicheren Mindestdrehzahl oder bei Stillstand drohen unkontrollierte Überhitzung und Schäden an der Pumpe",
         gpuFanReadOnly: "Diesen Lüfter steuert der Treiber der Grafikkarte selbst. macOS kann seine Drehzahl lesen, aber nicht ändern."
     )
 
@@ -404,7 +404,7 @@ extension FanControlFeatureStrings {
         privilegeRequiredBanner: "Privilèges administrateur requis. Exécutez en root ou ajoutez le boot-arg -amdpnopchk.",
         dynamicCurvesTitle: "Courbes de Ventilation Dynamiques",
         dynamicCurvesSubtitle: "Évaluées nativement dans le noyau avec table LUT 256 points, hystérésis et rampe fluide.",
-        dynamicCurvesFooter: "Permet de créer et d'assigner des courbes aux ventilateurs.",
+        dynamicCurvesFooter: "Permet de créer des courbes et de les assigner aux ventilateurs. Un ventilateur ne change de mode de contrôle que lorsqu'une courbe lui est assignée.",
         gpuHeader: "GPU",
         gpuLimitationTitle: "Limitation Matérielle macOS",
         gpuLimitationBody: "Le contrôle direct des ventilateurs GPU par logiciel n'est pas pris en charge par le pilote macOS pour les GPU AMD. Le vBIOS gère les ventilateurs.",
@@ -432,7 +432,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Ventilateurs & refroidissement",
         sensorsSidebarTitle: "Capteurs",
         pumpBadge: "POMPE",
-        pumpWarning: "Connecteur de pompe AIO / liquide : fonctionner en dessous du seuil de sécurité peut provoquer une surchauffe",
+        pumpWarning: "Connecteur de pompe AIO / liquide : sous le minimum sûr ou à l'arrêt, elle peut provoquer une surchauffe incontrôlée et s'abîmer",
         gpuFanReadOnly: "Ce ventilateur est piloté par le pilote de la carte graphique elle-même. macOS peut lire sa vitesse, mais pas la modifier."
     )
 
@@ -471,7 +471,7 @@ extension FanControlFeatureStrings {
         privilegeRequiredBanner: "Privilegi di amministratore richiesti. Esegui come root o aggiungi il boot-arg -amdpnopchk.",
         dynamicCurvesTitle: "Curve Dinamiche delle Ventole",
         dynamicCurvesSubtitle: "Valutate nativamente nel kernel con LUT a 256 punti, isteresi e rampa fluida.",
-        dynamicCurvesFooter: "Consente di creare e assegnare curve personalizzate alle ventole.",
+        dynamicCurvesFooter: "Consente di creare curve personalizzate e assegnarle alle ventole. Una ventola cambia modalità di controllo solo quando le assegni una curva.",
         gpuHeader: "GPU",
         gpuLimitationTitle: "Limitazione Hardware di macOS",
         gpuLimitationBody: "Il controllo software diretto delle ventole GPU non è supportato dal driver kernel di macOS per GPU AMD. Il vBIOS gestisce le ventole.",
@@ -499,7 +499,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Ventole e raffreddamento",
         sensorsSidebarTitle: "Sensori",
         pumpBadge: "POMPA",
-        pumpWarning: "Connettore pompa AIO / liquido: operare sotto la soglia di sicurezza può causare surriscaldamento o danni",
+        pumpWarning: "Connettore pompa AIO / liquido: sotto il minimo sicuro o da ferma può causare un surriscaldamento incontrollato e danni alla pompa",
         gpuFanReadOnly: "Questa ventola è gestita dal driver della scheda grafica. macOS può leggerne la velocità, ma non modificarla."
     )
 
@@ -538,7 +538,7 @@ extension FanControlFeatureStrings {
         privilegeRequiredBanner: "Требуются права администратора. Запустите от root или добавьте boot-arg -amdpnopchk.",
         dynamicCurvesTitle: "Динамические кривые вентиляторов",
         dynamicCurvesSubtitle: "Вычисляются нативно в ядре с таблицей LUT на 256 точек, гистерезисом и плавной рампой.",
-        dynamicCurvesFooter: "Позволяет создавать и назначать кривые вентиляторам.",
+        dynamicCurvesFooter: "Позволяет создавать свои кривые и назначать их вентиляторам. Вентилятор меняет режим управления, только когда ему назначена кривая.",
         gpuHeader: "GPU",
         gpuLimitationTitle: "Аппаратное ограничение macOS",
         gpuLimitationBody: "Прямое управление вентиляторами GPU не поддерживается драйвером ядра macOS для AMD GPU. Вентиляторами управляет vBIOS.",
@@ -566,7 +566,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Вентиляторы и охлаждение",
         sensorsSidebarTitle: "Датчики",
         pumpBadge: "ПОМПА",
-        pumpWarning: "Разъем помпы СЖО: работа ниже безопасного порога или остановка может привести к перегреву",
+        pumpWarning: "Разъём помпы СЖО: работа ниже безопасного минимума или остановка может привести к неконтролируемому перегреву и повреждению помпы",
         gpuFanReadOnly: "Этим вентилятором управляет драйвер самой видеокарты. macOS может читать его скорость, но не менять её."
     )
 
@@ -597,7 +597,7 @@ extension FanControlFeatureStrings {
         deleteCurveButton: "Eğriyi Sil",
         noCurvesConfigured: "Yapılandırılmış özel eğri yok.",
         instructionsHint: "Nokta eklemek için boş alana tıklayın (maks 8). Silmek için çift tıklayın veya sağ tıklayın.",
-        userspaceWarning: "Kullanıcı alanı fan eğrileri, RyzenStatus'un çalışır durumda kalmasını gerektirir.",
+        userspaceWarning: "Kullanıcı alanı fan eğrileri, RyzenStatus'in çalışır durumda kalmasını gerektirir.",
         smcTitle: "SMC Fan Kontrolü",
         showAllHiddenFormat: "Tümünü Göster (%d gizli)",
         hideFanTooltip: "Bu fanı gizle",
@@ -605,7 +605,7 @@ extension FanControlFeatureStrings {
         privilegeRequiredBanner: "Yönetici yetkileri gerekli. Root olarak çalıştırın veya -amdpnopchk boot-arg ekleyin.",
         dynamicCurvesTitle: "Dinamik Fan Eğrileri",
         dynamicCurvesSubtitle: "256 noktalı LUT, histerezis ve yumuşak geçiş ile doğrudan çekirdekte işlenir.",
-        dynamicCurvesFooter: "Özel eğriler oluşturmanıza ve fanlara atamanıza olanak tanır.",
+        dynamicCurvesFooter: "Özel eğriler oluşturup fanlara atamanızı sağlar. Bir fan, yalnızca kendisine eğri atandığında denetim modunu değiştirir.",
         gpuHeader: "GPU",
         gpuLimitationTitle: "macOS Donanım Kısıtlaması",
         gpuLimitationBody: "Doğrudan yazılım tabanlı GPU fan kontrolü AMD GPU'lar için macOS çekirdek sürücüsü tarafından desteklenmez. Fanları vBIOS yönetir.",
@@ -633,7 +633,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "Fanlar ve Soğutma",
         sensorsSidebarTitle: "Sensörler",
         pumpBadge: "POMPA",
-        pumpWarning: "Sıvı soğutma / AIO pompa başlığı: Güvenli eşiğin altında çalıştırma aşırı ısınmaya yol açabilir",
+        pumpWarning: "Sıvı soğutma / AIO pompa başlığı: Güvenli alt sınırın altında çalışması veya durması, kontrolsüz aşırı ısınmaya ve pompanın hasar görmesine yol açabilir",
         gpuFanReadOnly: "Bu fanı ekran kartının kendi sürücüsü yönetir. macOS hızını okuyabilir ama değiştiremez."
     )
 
@@ -672,7 +672,7 @@ extension FanControlFeatureStrings {
         privilegeRequiredBanner: "管理者権限が必要です。rootで実行するかboot-arg -amdpnopchkを追加してください。",
         dynamicCurvesTitle: "ダイナミックファンカーブ",
         dynamicCurvesSubtitle: "256点LUT、ヒステリシス、スムーズランプによりカーネル内でネイティブに処理されます。",
-        dynamicCurvesFooter: "カスタムカーブを作成してファンに割り当てることができます。",
+        dynamicCurvesFooter: "カスタムカーブを作成してファンに割り当てられます。ファンの制御モードが変わるのは、カーブを割り当てたときだけです。",
         gpuHeader: "GPU",
         gpuLimitationTitle: "macOSのハードウェア制限",
         gpuLimitationBody: "AMD GPU用のmacOSカーネルドライバーはソフトウェアによる直接のGPUファン制御をサポートしていません。ファンはvBIOSが管理します。",
@@ -700,7 +700,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "ファンと冷却",
         sensorsSidebarTitle: "センサー",
         pumpBadge: "ポンプ",
-        pumpWarning: "AIO / 水冷ポンプヘッダー: 安全下限未満での動作や停止は急激な温度上昇を招く恐れがあります",
+        pumpWarning: "AIO / 水冷ポンプヘッダー: 安全下限未満での動作や停止は、急激な温度上昇やポンプの損傷を招くおそれがあります",
         gpuFanReadOnly: "このファンはグラフィックカード自身のドライバが制御しています。macOS は回転数を読み取れますが、変更はできません。"
     )
 
@@ -739,7 +739,7 @@ extension FanControlFeatureStrings {
         privilegeRequiredBanner: "관리자 권한이 필요합니다. root로 실행하거나 boot-arg -amdpnopchk를 추가하세요.",
         dynamicCurvesTitle: "동적 팬 곡선",
         dynamicCurvesSubtitle: "256포인트 LUT, 히스테리시스, 부드러운 램프로 커널에서 직접 연산됩니다.",
-        dynamicCurvesFooter: "사용자 지정 곡선을 생성하고 팬에 할당할 수 있습니다.",
+        dynamicCurvesFooter: "사용자 지정 곡선을 만들어 팬에 할당할 수 있습니다. 팬의 제어 모드는 곡선을 할당할 때만 바뀝니다.",
         gpuHeader: "GPU",
         gpuLimitationTitle: "macOS 하드웨어 제한사항",
         gpuLimitationBody: "macOS 커널 드라이버는 AMD GPU의 소프트웨어 팬 직접 제어를 지원하지 않습니다. 팬은 vBIOS가 관리합니다.",
@@ -767,7 +767,7 @@ extension FanControlFeatureStrings {
         sidebarTitle: "팬 및 냉각",
         sensorsSidebarTitle: "센서",
         pumpBadge: "펌프",
-        pumpWarning: "AIO / 수랭 펌프 헤더: 안전 기준치 미만으로 구동하거나 중지하면 급격한 과열이 발생할 수 있습니다",
+        pumpWarning: "AIO / 수랭 펌프 헤더: 안전 하한 미만으로 구동하거나 멈추면 급격한 과열이나 펌프 손상이 발생할 수 있습니다",
         gpuFanReadOnly: "이 팬은 그래픽 카드 자체 드라이버가 제어합니다. macOS는 속도를 읽을 수 있지만 변경할 수는 없습니다."
     )
 

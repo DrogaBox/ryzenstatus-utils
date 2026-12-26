@@ -49,7 +49,7 @@ private struct NotchEqualizerBridge: NSViewRepresentable {
     static func dismantleNSView(_ view: NotchEqualizerView, coordinator: ()) { view.stop() }
 }
 
-final class NotchEqualizerView: NSView {
+final class NotchEqualizerView: NSView, NotchMovingView {
     private var bars: [CALayer] = []
     private var barWidth: CGFloat = 0
     private var height: CGFloat = 0
@@ -155,13 +155,16 @@ final class NotchEqualizerView: NSView {
 
     var isMoving: Bool { clock.isRunning }
 
+    func syncMotion() { updateBars() }
+
     private func updateBars() {
         let exposed = !isHiddenOrHasHiddenAncestor
             && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
         // Offscreen only to change displays: keep the pose. Dropping to dots
         // and rising again is the blink while music plays.
         let held = (window as? NotchWaveHold)?.holdsWave == true
-        let moving = animates && (exposed || held)
+        let shows = animates && (exposed || held)
+        let moving = NotchFullscreenMotion.allows(self, wants: shows)
         let live = moving ? levels.flatMap { $0.isEmpty ? nil : $0 } : nil
         let center = Double(bars.count - 1) / 2
         swings = bars.indices.map { index in
@@ -182,7 +185,8 @@ final class NotchEqualizerView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (index, bar) in bars.enumerated() {
-            var resting: CGFloat = moving ? swings[index].low : barWidth
+            // Still, but not the dots of a pause, while a full-screen app covers the display.
+            var resting: CGFloat = shows ? swings[index].low : barWidth
             if let live {
                 let level = live[NotchAudioLevelSupport.barIndex(index, of: bars.count, bands: live.count)]
                 resting = max(barWidth, height * CGFloat(0.1 + 0.9 * min(1, max(0, level))))

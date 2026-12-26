@@ -295,7 +295,7 @@ extension GPUControlProfileStrings {
     static let sk = GPUControlProfileStrings(
         section: "Profily",
         empty: "Zatiaľ žiadne profily.",
-        footer: "Profil uchováva to, čo karta drží: limit výkonu, krivku ventilátora s nulovými otáčkami, takty GFX a napätie. Pri načítaní sa odošle ako ovládacie prvky vyššie, takže každý limit sa znova skontroluje; keď je zapnuté Pamätať, karta ho drží ako každú inú zmenu.",
+        footer: "Profil uchováva to, čo karta drží: limit príkonu, krivku ventilátora s nulovými otáčkami, takty GFX a napätie. Pri načítaní sa odošle ako ovládacie prvky vyššie, takže každý limit sa znova skontroluje; keď je zapnuté Pamätať, karta ho drží ako každú inú zmenu.",
         saveCurrent: "Uložiť aktuálne nastavenia…",
         saveTitle: "Uložiť nastavenia GPU ako profil",
         renameTitle: "Premenovať profil",
@@ -311,12 +311,12 @@ extension GPUControlProfileStrings {
         matches: "Toto GPU práve drží",
         loadedFormat: "„%@“ platí.",
         leftOutFormat: "„%1$@“ sa odoslal bez %2$@: táto karta to teraz neprijíma.",
-        raiseNeedsOverclock: "Zvýšený takt alebo limit výkonu potrebuje zapnuté Povoliť pretaktovanie.",
+        raiseNeedsOverclock: "Zvýšený takt alebo limit príkonu potrebuje zapnuté Povoliť pretaktovanie.",
         otherCard: "Profil vznikol na inej karte: jeho hodnoty sa skontrolovali s touto.",
-        nothingToSave: "Držte limit výkonu alebo ventilátor, takt či napätie, aby sa dal uložiť profil.",
+        nothingToSave: "Držte limit príkonu alebo ventilátor, takt či napätie, aby sa dal uložiť profil.",
         listSeparator: ", ",
         listLastSeparator: " a ",
-        fieldPower: "limit výkonu",
+        fieldPower: "limit príkonu",
         fieldFanCurve: "krivka ventilátora",
         fieldZeroRpm: "nulové otáčky vypnuté",
         fieldGfxMax: "maximum GFX",
@@ -329,7 +329,7 @@ extension GPUControlProfileStrings {
         blockedOD8: "Po reštarte sa tabuľka ventilátora a taktov neprečítala: na načítanie profilu reštartujte Mac.",
         blockedFan: "Táto verzia kextu nebola overená s krivkami: aktualizujte kext alebo uložte profil bez ventilátora.",
         blockedOutOfRange: "Nič z tohto profilu teraz nie je v limitoch tejto karty.",
-        blockedOneAtATime: "Tento profil má limit výkonu spolu s inými nastaveniami a nainštalovaný balík GPU drží naraz len jednu vec: na načítanie tohto profilu balík aktualizujte.")
+        blockedOneAtATime: "Tento profil má limit príkonu spolu s inými nastaveniami a nainštalovaný balík GPU drží naraz len jednu vec: na načítanie tohto profilu balík aktualizujte.")
 
     static let de = GPUControlProfileStrings(
         section: "Profile",
@@ -490,7 +490,7 @@ extension GPUControlProfileStrings {
     static let ko = GPUControlProfileStrings(
         section: "프로필",
         empty: "아직 프로필이 없습니다.",
-        footer: "프로필은 카드가 유지하는 내용(전력 제한, 제로 RPM을 포함한 팬 곡선, GFX 클록, 전압)을 저장합니다. 불러오면 위의 컨트롤과 같은 경로로 전송되므로 모든 한도를 다시 확인합니다. 기억이 켜져 있으면 다른 변경과 마찬가지로 카드가 유지합니다.",
+        footer: "프로필은 카드가 유지하는 내용(전력 한도, 제로 RPM을 포함한 팬 곡선, GFX 클록, 전압)을 저장합니다. 불러오면 위의 컨트롤과 같은 경로로 전송되므로 모든 한도를 다시 확인합니다. 기억이 켜져 있으면 다른 변경과 마찬가지로 카드가 유지합니다.",
         saveCurrent: "현재 설정 저장…",
         saveTitle: "GPU 설정을 프로필로 저장",
         renameTitle: "프로필 이름 변경",
@@ -506,12 +506,12 @@ extension GPUControlProfileStrings {
         matches: "GPU가 지금 유지하는 값",
         loadedFormat: "‘%@’이(가) 적용되었습니다.",
         leftOutFormat: "‘%1$@’은(는) %2$@ 없이 전송되었습니다. 이 카드는 지금 그것을 받지 않습니다.",
-        raiseNeedsOverclock: "클록이나 전력 제한을 올리려면 오버클럭 허용이 켜져 있어야 합니다.",
+        raiseNeedsOverclock: "클록이나 전력 한도를 올리려면 오버클럭 허용이 켜져 있어야 합니다.",
         otherCard: "이 프로필은 다른 카드에서 만들어졌습니다. 값은 이 카드로 확인했습니다.",
-        nothingToSave: "프로필로 저장하려면 전력 제한, 또는 팬·클록·전압을 유지하세요.",
+        nothingToSave: "프로필로 저장하려면 전력 한도, 또는 팬·클록·전압을 유지하세요.",
         listSeparator: ", ",
         listLastSeparator: " 및 ",
-        fieldPower: "전력 제한",
+        fieldPower: "전력 한도",
         fieldFanCurve: "팬 곡선",
         fieldZeroRpm: "제로 RPM 끔",
         fieldGfxMax: "GFX 최대 클록",
@@ -524,12 +524,12 @@ extension GPUControlProfileStrings {
         blockedOD8: "재시동 후 팬과 클록 표를 읽지 못했습니다. 이 프로필을 불러오려면 Mac을 재시동하세요.",
         blockedFan: "이 kext에서는 곡선을 확인하지 않았습니다. kext를 업데이트하거나 팬 없이 저장하세요.",
         blockedOutOfRange: "이 프로필의 어떤 값도 지금 이 카드의 한도 안에 없습니다.",
-        blockedOneAtATime: "이 프로필에는 전력 제한과 다른 설정이 함께 있지만, 설치된 GPU 패키지는 한 번에 하나만 유지합니다. 이 프로필을 불러오려면 GPU 패키지를 업데이트하십시오.")
+        blockedOneAtATime: "이 프로필에는 전력 한도와 다른 설정이 함께 있지만, 설치된 GPU 패키지는 한 번에 하나만 유지합니다. 이 프로필을 불러오려면 GPU 패키지를 업데이트하십시오.")
 
     static let zhHans = GPUControlProfileStrings(
         section: "配置文件",
         empty: "还没有配置文件。",
-        footer: "配置文件保存显卡当前维持的内容：功率限制、包含零转速的风扇曲线、GFX 时钟和电压。载入时按上方控件相同的路径发送，因此每个上限都会重新检查；开启“记住”后，显卡会像其他更改一样保持它。",
+        footer: "配置文件保存显卡当前维持的内容：功率上限、包含零转速的风扇曲线、GFX 时钟和电压。载入时按上方控件相同的路径发送，因此每个上限都会重新检查；开启“记住”后，显卡会像其他更改一样保持它。",
         saveCurrent: "存储当前设置…",
         saveTitle: "将 GPU 设置存为配置文件",
         renameTitle: "重命名配置文件",
@@ -545,12 +545,12 @@ extension GPUControlProfileStrings {
         matches: "这是 GPU 当前保持的内容",
         loadedFormat: "“%@”已生效。",
         leftOutFormat: "“%1$@”在发送时去掉了 %2$@：这张显卡现在不接受它。",
-        raiseNeedsOverclock: "提高时钟或功率限制需要开启“允许超频”。",
+        raiseNeedsOverclock: "提高时钟或功率上限需要开启“允许超频”。",
         otherCard: "此配置文件是在另一张显卡上创建的：其中的数值已按这张显卡重新检查。",
-        nothingToSave: "请先保持一项功率限制，或风扇、时钟、电压，才能存为配置文件。",
+        nothingToSave: "请先保持一项功率上限，或风扇、时钟、电压，才能存为配置文件。",
         listSeparator: "、",
         listLastSeparator: "和",
-        fieldPower: "功率限制",
+        fieldPower: "功率上限",
         fieldFanCurve: "风扇曲线",
         fieldZeroRpm: "关闭零转速",
         fieldGfxMax: "GFX 最大时钟",
@@ -563,12 +563,12 @@ extension GPUControlProfileStrings {
         blockedOD8: "重新启动后无法读取风扇和时钟表：要载入此配置文件，请重新启动 Mac。",
         blockedFan: "此 kext 未用曲线验证过：请更新 kext，或去掉风扇部分再存储。",
         blockedOutOfRange: "此配置文件中的任何值现在都不在这张显卡的范围内。",
-        blockedOneAtATime: "此配置文件同时包含功率限制和其他设置，而已安装的 GPU 软件包一次只维持一项：请更新它以载入此配置文件。")
+        blockedOneAtATime: "此配置文件同时包含功率上限和其他设置，而已安装的 GPU 软件包一次只维持一项：请更新它以载入此配置文件。")
 
     static let zhTW = GPUControlProfileStrings(
         section: "設定檔",
         empty: "還沒有設定檔。",
-        footer: "設定檔會保存顯示卡目前維持的內容：功率限制、包含零轉速的風扇曲線、GFX 時脈與電壓。載入時以上方控制項相同的路徑送出，因此每個上限都會重新檢查；開啟「記住」後，顯示卡會像其他變更一樣保持它。",
+        footer: "設定檔會保存顯示卡目前維持的內容：功率上限、包含零轉速的風扇曲線、GFX 時脈與電壓。載入時以上方控制項相同的路徑送出，因此每個上限都會重新檢查；開啟「記住」後，顯示卡會像其他變更一樣保持它。",
         saveCurrent: "儲存目前設定…",
         saveTitle: "將 GPU 設定存為設定檔",
         renameTitle: "重新命名設定檔",
@@ -584,12 +584,12 @@ extension GPUControlProfileStrings {
         matches: "這是 GPU 目前保持的內容",
         loadedFormat: "「%@」已生效。",
         leftOutFormat: "「%1$@」送出時去掉了 %2$@：這張顯示卡現在不接受它。",
-        raiseNeedsOverclock: "提高時脈或功率限制需要開啟「允許超頻」。",
+        raiseNeedsOverclock: "提高時脈或功率上限需要開啟「允許超頻」。",
         otherCard: "此設定檔是在另一張顯示卡上建立的：其中的數值已依這張顯示卡重新檢查。",
-        nothingToSave: "請先保持一項功率限制，或風扇、時脈、電壓，才能存為設定檔。",
+        nothingToSave: "請先保持一項功率上限，或風扇、時脈、電壓，才能存為設定檔。",
         listSeparator: "、",
         listLastSeparator: "和",
-        fieldPower: "功率限制",
+        fieldPower: "功率上限",
         fieldFanCurve: "風扇曲線",
         fieldZeroRpm: "關閉零轉速",
         fieldGfxMax: "GFX 最大時脈",
@@ -602,7 +602,7 @@ extension GPUControlProfileStrings {
         blockedOD8: "重新啟動後無法讀取風扇與時脈表：要載入此設定檔，請重新啟動 Mac。",
         blockedFan: "此 kext 未以曲線驗證過：請更新 kext，或去掉風扇部分再儲存。",
         blockedOutOfRange: "此設定檔中的任何值現在都不在這張顯示卡的範圍內。",
-        blockedOneAtATime: "此設定檔同時包含功率限制和其他設定，而已安裝的 GPU 套件一次只維持一項：請更新它以載入此設定檔。")
+        blockedOneAtATime: "此設定檔同時包含功率上限和其他設定，而已安裝的 GPU 套件一次只維持一項：請更新它以載入此設定檔。")
 
     static let uk = GPUControlProfileStrings(
         section: "Профілі",

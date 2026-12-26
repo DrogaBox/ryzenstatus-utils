@@ -101,6 +101,8 @@ final class DockPreviewService: ObservableObject {
         magnifiedTileSize: 128)
     private var cachedPreferences: DockPreviewPreferences?
     private var currentSpaceOnly = false
+    /// Apps whose icon opens no preview. Read with the other preferences: it is asked at every icon.
+    private var hiddenApps: [String] = []
     private var spaceChangeObserver: NSObjectProtocol?
 
     private init() {}
@@ -120,6 +122,8 @@ final class DockPreviewService: ObservableObject {
             endSession()
             // Pinned panels pick up the new scope on their existing refresh timer.
         }
+        hiddenApps = Defaults.sanitizedBundleIdentifierList(
+            UserDefaults.standard.stringArray(forKey: DefaultsKey.dockPreviewHiddenApps) ?? [])
         let enabled = AppFeature.dockPreview.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewEnabled)
         cachedPreferences = readDockPreferences()
@@ -1331,7 +1335,7 @@ final class DockPreviewService: ObservableObject {
             switch DockTileResolver.resolution(forTile: candidate) {
             case .instance(let app):
                 guard let frame = appKitFrame(of: candidate) else { continue }
-                return DockHit(app: app, iconFrame: frame, preferences: preferences)
+                return opensPreview(app) ? DockHit(app: app, iconFrame: frame, preferences: preferences) : nil
             case .unpaired:
                 return nil
             case .unknown:
@@ -1342,9 +1346,15 @@ final class DockPreviewService: ObservableObject {
             guard let frame = appKitFrame(of: candidate),
                   let app = applicationByLabel(forDockElement: candidate)
             else { continue }
-            return DockHit(app: app, iconFrame: frame, preferences: preferences)
+            return opensPreview(app) ? DockHit(app: app, iconFrame: frame, preferences: preferences) : nil
         }
         return nil
+    }
+
+    private func opensPreview(_ app: NSRunningApplication) -> Bool {
+        DockPreviewSupport.opensPreview(bundleIdentifier: app.bundleIdentifier,
+                                        executablePath: app.executableURL?.path,
+                                        hiddenApps: hiddenApps)
     }
 
     /// The Dock element under the pointer, asked of the Dock alone. The

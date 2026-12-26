@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.app-sandbox</key><true/>
+    <!-- The list of documents to show, written by the app and the Developer app. -->
+    <key>com.apple.security.temporary-exception.shared-preference.read-only</key>
+    <array>
+        <string>com.ryzenstatus.utils.finder-new-file-menu</string>
+        <string>com.ryzenstatus.utils.dev.finder-new-file-menu</string>
+    </array>
+</dict>
+</plist>

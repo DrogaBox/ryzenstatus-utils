@@ -288,14 +288,14 @@ enum AppleScriptRunner {
     /// prompt (attributed to this app); granted → returns at once; denied →
     /// false without nagging.
     @discardableResult
-    static func consentToAutomate(bundleID: String) -> Bool {
+    static func consentToAutomate(bundleID: String, asking: Bool = true) -> Bool {
         var target = AEAddressDesc()
         let created = bundleID.withCString { ptr in
             AECreateDesc(typeApplicationBundleID, ptr, bundleID.utf8.count, &target)
         }
         guard created == noErr else { return false }
         defer { AEDisposeDesc(&target) }
-        return AEDeterminePermissionToAutomateTarget(&target, typeWildCard, typeWildCard, true) == noErr
+        return AEDeterminePermissionToAutomateTarget(&target, typeWildCard, typeWildCard, asking) == noErr
     }
 
     /// Runs the AppleScript in this process. Returns whether it succeeded and the

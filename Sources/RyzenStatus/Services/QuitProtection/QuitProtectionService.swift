@@ -11,7 +11,7 @@ import Combine
 /// It is served by the key thread, which settles nearly every key by itself.
 /// Everything below belongs to the main thread, except what `keyState` holds.
 final class QuitProtectionService: ObservableObject {
-    static let shared = QuitProtectionService()
+    static let shared = QuitProtectionService(finderQuits: { HiddenSetting.finderQuits })
 
     @Published private(set) var isRunning = false
     @Published private(set) var revision = 0
@@ -67,6 +67,8 @@ final class QuitProtectionService: ObservableObject {
     /// Puts a confirmed press back in the event stream.
     private let post: (CGEvent) -> Void
     private let frontmostApp: () -> FrontmostApp
+    /// Whether ⌘Q closes the Finder, asked only for that press.
+    private let finderQuits: () -> Bool
 
     struct FrontmostApp {
         var bundleIdentifier: String?
@@ -80,10 +82,12 @@ final class QuitProtectionService: ObservableObject {
          frontmostApp: @escaping () -> FrontmostApp = {
              let app = NSWorkspace.shared.frontmostApplication
              return FrontmostApp(bundleIdentifier: app?.bundleIdentifier, processIdentifier: app?.processIdentifier)
-         }) {
+         },
+         finderQuits: @escaping () -> Bool = { false }) {
         self.tapCreation = tapCreation
         self.post = post
         self.frontmostApp = frontmostApp
+        self.finderQuits = finderQuits
         SessionActivity.shared.onChange { [weak self] _ in
             self?.syncWithPreferences()
         }
@@ -404,7 +408,10 @@ final class QuitProtectionService: ObservableObject {
         guard QuitProtectionSupport.protects(shortcut: shortcut,
                                              scope: configuration.scope,
                                              bundleIdentifier: frontmostBundleIdentifier,
-                                             exceptions: configuration.exceptions)
+                                             exceptions: configuration.exceptions,
+                                             finderQuits: shortcut == .quit
+                                                 && frontmostBundleIdentifier == Defaults.finderBundleIdentifier
+                                                 && finderQuits())
         else {
             guard configuration.mode == .extraModifier,
                   QuitProtectionSupport.isExtraShortcut(

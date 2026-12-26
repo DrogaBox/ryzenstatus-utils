@@ -84,7 +84,7 @@ Every permission is optional. RyzenStatus asks for one only when a feature you s
 | Permission | Used by | Without it |
 |---|---|---|
 | Accessibility | Switcher, Dock features, window controls, mouse and keyboard features, snippets, cut and paste | Those features stay off |
-| Screen Recording | Switcher and Dock Preview thumbnails, copy text from screen, screen recordings | Previews fall back or stay off |
+| Screen Recording | Switcher and Dock Preview thumbnails, screenshots, copy text from screen, screen recordings | Previews fall back or stay off |
 | System Audio Recording | Per app volume, pan, effects and output routing in the mixer | Apps stay on normal system audio |
 | Microphone | Recordings with your voice | Recordings have no voice track |
 | Camera | Camera preview mirror | The preview window stays off |
@@ -92,11 +92,12 @@ Every permission is optional. RyzenStatus asks for one only when a feature you s
 | Calendars | Upcoming events in the Dynamic Island | The island shows no events |
 | Location | "Time to leave" for calendar events with a place | No travel time is shown |
 | Bluetooth | Accessory notices in the Dynamic Island and Bluetooth sleep | Those features stay off |
-| Files and folders | WhatsApp Downloads organizer, the cleaner's screenshot sweep | Those folders are not scanned |
+| Files and folders | WhatsApp Downloads organizer, the cleaner's screenshot sweep, New File in Finder | Those folders are not scanned and get no new files |
 | Full Disk Access | Deeper cleaner and uninstaller scans, Repair permissions | Only reachable places are scanned |
-| Automation | Now Playing (Music, Spotify), Finder cut and paste, the uninstaller, the Homebrew Terminal handoff | Those players, Finder or Terminal steps stay out of reach |
+| Automation | Now Playing (Music, Spotify, Kaset), Finder cut and paste, the uninstaller, restarting or shutting down from the command bar, the Homebrew Terminal handoff | Those steps stay out of reach |
 | Administrator, once | Password free closed lid toggling | A password prompt per toggle |
 | Administrator, until restart | Allow GPU Changes | The GPU Control page stays read only |
+| Administrator, for one action | Closing another user's process, some updates, One CCD per app | That action does not happen |
 
 The shelf and almost every quick toggle need no permission at all. After an update, **Repair permissions** (Settings › Advanced) ties the permissions you already gave back to the new version without granting anything new. Every permission in detail: [docs/PERMISSIONS.md](docs/PERMISSIONS.md).
 
@@ -197,8 +198,8 @@ Every part runs only on the macOS builds it was checked against and stays off on
 ### Windows and the Dock
 
 - **App switcher.** A richer ⌘Tab with live window thumbnails, minimized windows included, and more than one window per app. It steps aside while a game holds the display in full screen.
-- **Window layout.** Snap the active window to halves, thirds, sixths, corners, center or another display, each with its own shortcut, or hold chosen modifiers and drag anywhere to move or resize a window.
-- **Dock Preview and Dock clicks.** Hover a Dock icon to see that app's windows. Click the active app's icon to minimize its windows or cycle through them.
+- **Window layout.** Snap the active window to halves, thirds, sixths, eighths, corners, center or another display, each with its own shortcut, or hold chosen modifiers and drag anywhere to move or resize a window.
+- **Dock Preview and Dock clicks.** Hover a Dock icon to see that app's windows, and leave out the apps you choose. Click the active app's icon to minimize its windows or cycle through them.
 - **Maximize, quit on close, quit protection, Spaces order.** The green button fills the screen without a new Space; chosen apps quit with their last window; ⌘Q and ⌘W can need a second press or a hold; and Spaces keep a fixed order.
 
 ### Keyboard and mouse
@@ -213,6 +214,7 @@ Every part runs only on the macOS builds it was checked against and stays off on
 
 - **Clipboard history.** Text, images and files, with pinned favorites, search, your own descriptions, skipped apps, editing and optional clearing. The card layout is a row of cards along the bottom of the screen.
 - **Paste as plain text**, **Finder cut and paste** and a **rename** shortcut.
+- **New File in Finder.** Right-click in a folder to create a text, Word, Excel, PowerPoint or any other document you add, from a blank one or from your own template.
 - **Shelf.** Park files, text and links mid drag (press Shift during a drag to open it), then drop them later.
 - **Clean URL.** Strips tracking parameters from copied links, with every rule listed and switchable by site.
 - **Disk image installer.** Opening a downloaded `.dmg` offers to install the app inside and tidy the download away.
@@ -238,7 +240,7 @@ Every part runs only on the macOS builds it was checked against and stays off on
 
 ## Private by default
 
-RyzenStatus has no backend, no account, no analytics and no tracking. The network is used only by things you can see or switch on: update checks, the speed test, the optional public IP lookup, lyrics and animated covers, Homebrew and MacPorts actions you start, the transcription model download, travel time for calendar events, and feedback you choose to send through GitHub. The AI agents section and calendar events only read data already on your Mac. The full list is in the [privacy notes](docs/PRIVACY.md).
+RyzenStatus has no backend, no account, no analytics and no tracking. The network is used only by things you can see or switch on: update checks, the speed test, the optional public IP lookup, lyrics and animated covers, updates for your other apps, Homebrew and MacPorts actions you start, the transcription model download, travel time for calendar events, and feedback you choose to send through GitHub. The AI agents section and calendar events only read data already on your Mac. The full list is in the [privacy notes](docs/PRIVACY.md).
 
 ## Kernel extension boot arguments
 
@@ -306,12 +308,13 @@ RyzenStatus is free and open source. If it is useful to you, a star helps other 
 
 [GPL 3.0 or later](LICENSE), copyright 2026 RyzenStatus. The license covers the source code; the RyzenStatus name, logo and look are covered separately in [TRADEMARKS.md](TRADEMARKS.md).
 
-Two folders keep their own license, and every file outside them is GPL 3.0 or later:
+Three folders keep their own license, and every file outside them is GPL 3.0 or later:
 
 | Folder | License |
 |---|---|
 | [`SMCAMDProcessor_Source/`](SMCAMDProcessor_Source) | BSD 3-Clause, see [its LICENSE](SMCAMDProcessor_Source/LICENSE) |
 | [`GPU/`](GPU) | MIT, see [GPU/LICENSE](GPU/LICENSE). [GPU/NOTICE.md](GPU/NOTICE.md) lists what others wrote, including Lilu's BSD 3-Clause license, which goes with every kext built there |
+| [`Resources/FinderNewFileTemplates/`](Resources/FinderNewFileTemplates) | MIT, see [its LICENSE](Resources/FinderNewFileTemplates/LICENSE-MenuWish.txt). The blank documents come from [MenuWish](https://github.com/Goonwb/MenuWish) |
 
 <p align="center">
   <sub>Made by DrogaBox</sub><br>

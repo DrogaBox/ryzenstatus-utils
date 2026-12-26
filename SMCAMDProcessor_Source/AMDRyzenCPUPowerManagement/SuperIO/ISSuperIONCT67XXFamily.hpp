@@ -46,6 +46,7 @@
 #define CHIP_LDN_12 0x12
 
 #define CHIP_IO_SPACE_LOCK 0x28
+#define CHIP_ENABLE_REG 0x30
 #define CHIP_ADDR_REG_OFFSET 0x05
 #define CHIP_DAT_REG_OFFSET 0x06
 #define CHIP_BANK_SEL_REG 0x4E
@@ -127,6 +128,15 @@ public:
     // callers, NCT6791D and later); resume() clears it again if firmware
     // set it back on wake.
     bool ioSpaceUnlockRequested = false;
+
+    // Register 0x30 of the hardware monitor (its enable, and on later chips
+    // the pins of three fans) as the probe found it. resume() says once when
+    // the firmware brings the chip back with another value. Only with the boot
+    // argument -amdsioenable does it switch on again what is missing (Linux
+    // nct6775_resume() always writes the old value).
+    uint8_t enableRegister = 0;
+    bool enableRegisterChanged = false;
+    static bool restoreEnableRegister;
 
     // Every method that touches the chip brackets itself with these; the bank
     // register is found and left alike.

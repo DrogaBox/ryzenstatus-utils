@@ -126,7 +126,7 @@ private struct NotchMarqueeScroller<Row: View>: NSViewRepresentable {
     }
 }
 
-final class NotchMarqueeScrollView: NSView {
+final class NotchMarqueeScrollView: NSView, NotchMovingView {
     let hosting: NSHostingView<AnyView>
     private let fade = CAGradientLayer()
     private var shownKey: AnyHashable?
@@ -213,12 +213,14 @@ final class NotchMarqueeScrollView: NSView {
     func setVisible(_ visible: Bool) {
         self.visible = visible
         guard let layer = hosting.layer else { return }
-        if visible, let running {
+        if NotchFullscreenMotion.allows(self, wants: visible && running != nil), let running {
             if layer.animation(forKey: Self.scrollKey) == nil { layer.add(running.animation(), forKey: Self.scrollKey) }
         } else {
             layer.removeAnimation(forKey: Self.scrollKey)
         }
     }
+
+    func syncMotion() { setVisible(visible) }
 
     /// The line as its parent drew it now. A new reading replaces the old one
     /// with no animation, so no rolling digits are drawn while the line moves.

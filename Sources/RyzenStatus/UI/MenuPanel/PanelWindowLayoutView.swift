@@ -34,6 +34,10 @@ struct PanelWindowLayoutView: View {
                 .topLeftSixth, .topCenterSixth, .topRightSixth,
                 .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
             ])
+            actionGroup(title: text.eighths, actions: [
+                .topLeftEighth, .topCenterLeftEighth, .topCenterRightEighth, .topRightEighth,
+                .bottomLeftEighth, .bottomCenterLeftEighth, .bottomCenterRightEighth, .bottomRightEighth,
+            ])
             actionGroup(title: text.corners, actions: [.topLeft, .topRight, .bottomLeft, .bottomRight])
             actionGroup(title: text.other, actions: [.maximize, .center, .nextDisplay, .restore, .minimize])
             if let message = resultMessage {

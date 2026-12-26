@@ -9,6 +9,8 @@ struct WindowPreviewExclusionStrings {
     let addButton: String
     let removeButton: String
     let caption: String
+    let dockHiddenTitle: String
+    let dockHiddenCaption: String
 }
 
 extension FeatureStrings {
@@ -39,7 +41,9 @@ extension WindowPreviewExclusionStrings {
         listTitle: "Pause in These Apps",
         addButton: "Add an App…",
         removeButton: "Remove",
-        caption: "Window thumbnails stop while one of these apps is in front."
+        caption: "Window thumbnails stop while one of these apps is in front.",
+        dockHiddenTitle: "No Preview for These Apps",
+        dockHiddenCaption: "Pointing at one of these apps in the Dock opens no preview. Its icon keeps working as usual."
     )
 
     static let ptBR = WindowPreviewExclusionStrings(
@@ -47,7 +51,9 @@ extension WindowPreviewExclusionStrings {
         listTitle: "Pausar nestes apps",
         addButton: "Adicionar app…",
         removeButton: "Remover",
-        caption: "As miniaturas das janelas param enquanto um destes apps está na frente."
+        caption: "As miniaturas das janelas param enquanto um destes apps está na frente.",
+        dockHiddenTitle: "Sem prévia para estes apps",
+        dockHiddenCaption: "Apontar para um destes apps no Dock não abre a prévia. O ícone continua funcionando normalmente."
     )
 
     static let tr = WindowPreviewExclusionStrings(
@@ -55,7 +61,9 @@ extension WindowPreviewExclusionStrings {
         listTitle: "Bu uygulamalarda duraklat",
         addButton: "Uygulama ekle…",
         removeButton: "Kaldır",
-        caption: "Bu uygulamalardan biri öndeyken pencere küçük resimleri duraklar."
+        caption: "Bu uygulamalardan biri öndeyken pencere küçük resimleri duraklar.",
+        dockHiddenTitle: "Bu uygulamalarda önizleme yok",
+        dockHiddenCaption: "Dock’ta bu uygulamalardan birinin üzerine gelindiğinde önizleme açılmaz. Simgesi her zamanki gibi çalışır."
     )
 
     static let ru = WindowPreviewExclusionStrings(
@@ -63,7 +71,9 @@ extension WindowPreviewExclusionStrings {
         listTitle: "Приостанавливать в этих приложениях",
         addButton: "Добавить приложение…",
         removeButton: "Удалить",
-        caption: "Миниатюры окон не обновляются, пока одно из этих приложений на переднем плане."
+        caption: "Миниатюры окон не обновляются, пока одно из этих приложений на переднем плане.",
+        dockHiddenTitle: "Без миниатюр для этих приложений",
+        dockHiddenCaption: "При наведении на одно из этих приложений в Dock миниатюры не появляются. Значок работает как обычно."
     )
 
     static let es = WindowPreviewExclusionStrings(
@@ -71,7 +81,9 @@ extension WindowPreviewExclusionStrings {
         listTitle: "Pausar en estas apps",
         addButton: "Añadir app…",
         removeButton: "Quitar",
-        caption: "Las miniaturas de las ventanas se detienen mientras una de estas apps está en primer plano."
+        caption: "Las miniaturas de las ventanas se detienen mientras una de estas apps está en primer plano.",
+        dockHiddenTitle: "Sin vista previa en estas apps",
+        dockHiddenCaption: "Al señalar una de estas apps en el Dock no se abre la vista previa. Su icono sigue funcionando igual."
     )
 
     static let sk = WindowPreviewExclusionStrings(
@@ -79,7 +91,9 @@ extension WindowPreviewExclusionStrings {
         listTitle: "Pozastaviť v týchto aplikáciách",
         addButton: "Pridať aplikáciu…",
         removeButton: "Odstrániť",
-        caption: "Miniatúry okien sa zastavia, kým je jedna z týchto aplikácií v popredí."
+        caption: "Miniatúry okien sa zastavia, kým je jedna z týchto aplikácií v popredí.",
+        dockHiddenTitle: "Bez náhľadu pre tieto aplikácie",
+        dockHiddenCaption: "Pri ukázaní na niektorú z týchto aplikácií v Docku sa náhľad neotvorí. Jej ikona funguje ako zvyčajne."
     )
 
     static let de = WindowPreviewExclusionStrings(
@@ -87,7 +101,9 @@ extension WindowPreviewExclusionStrings {
         listTitle: "In diesen Apps pausieren",
         addButton: "App hinzufügen…",
         removeButton: "Entfernen",
-        caption: "Fenstervorschauen pausieren, solange eine dieser Apps im Vordergrund ist."
+        caption: "Fenstervorschauen pausieren, solange eine dieser Apps im Vordergrund ist.",
+        dockHiddenTitle: "Keine Vorschau für diese Apps",
+        dockHiddenCaption: "Zeigst du im Dock auf eine dieser Apps, öffnet sich keine Vorschau. Ihr Symbol funktioniert wie gewohnt."
     )
 
     static let fr = WindowPreviewExclusionStrings(
@@ -95,7 +111,9 @@ extension WindowPreviewExclusionStrings {
         listTitle: "Mettre en pause dans ces apps",
         addButton: "Ajouter une app…",
         removeButton: "Retirer",
-        caption: "Les aperçus des fenêtres s’arrêtent tant que l’une de ces apps est au premier plan."
+        caption: "Les aperçus des fenêtres s’arrêtent tant que l’une de ces apps est au premier plan.",
+        dockHiddenTitle: "Aucun aperçu pour ces apps",
+        dockHiddenCaption: "Pointer l’une de ces apps dans le Dock n’ouvre pas d’aperçu. Son icône fonctionne comme d’habitude."
     )
 
     static let it = WindowPreviewExclusionStrings(
@@ -103,15 +121,19 @@ extension WindowPreviewExclusionStrings {
         listTitle: "Metti in pausa in queste app",
         addButton: "Aggiungi app…",
         removeButton: "Rimuovi",
-        caption: "Le anteprime delle finestre si fermano quando una di queste app è in primo piano."
+        caption: "Le anteprime delle finestre si fermano quando una di queste app è in primo piano.",
+        dockHiddenTitle: "Nessuna anteprima per queste app",
+        dockHiddenCaption: "Puntando una di queste app nel Dock non si apre l’anteprima. La sua icona funziona come sempre."
     )
 
     static let ja = WindowPreviewExclusionStrings(
         sectionTitle: "ウインドウのサムネイル",
-        listTitle: "これらのAppで一時停止",
-        addButton: "Appを追加…",
+        listTitle: "これらのアプリで一時停止",
+        addButton: "アプリを追加…",
         removeButton: "削除",
-        caption: "これらのAppが前面にある間は、ウインドウのサムネイルを更新しません。"
+        caption: "これらのアプリが前面にある間は、ウインドウのサムネイルを更新しません。",
+        dockHiddenTitle: "これらのアプリではプレビューを表示しない",
+        dockHiddenCaption: "Dockでこれらのアプリにポインタを合わせても、プレビューは開きません。アイコンは通常どおり使えます。"
     )
 
     static let ko = WindowPreviewExclusionStrings(
@@ -119,7 +141,9 @@ extension WindowPreviewExclusionStrings {
         listTitle: "이 앱에서 일시 정지",
         addButton: "앱 추가…",
         removeButton: "제거",
-        caption: "이 앱 중 하나가 앞에 있는 동안에는 창 미리보기가 멈춥니다."
+        caption: "이 앱 중 하나가 앞에 있는 동안에는 창 미리보기가 멈춥니다.",
+        dockHiddenTitle: "이 앱에서는 미리보기 표시 안 함",
+        dockHiddenCaption: "Dock에서 이 앱 중 하나를 가리켜도 미리보기가 열리지 않습니다. 아이콘은 평소처럼 작동합니다."
     )
 
     static let zhHans = WindowPreviewExclusionStrings(
@@ -127,7 +151,9 @@ extension WindowPreviewExclusionStrings {
         listTitle: "在这些 App 中暂停",
         addButton: "添加 App…",
         removeButton: "移除",
-        caption: "当这些 App 之一位于前台时，窗口缩略图会暂停更新。"
+        caption: "当这些 App 之一位于前台时，窗口缩略图会暂停更新。",
+        dockHiddenTitle: "不为这些 App 显示预览",
+        dockHiddenCaption: "在程序坞中指向这些 App 时不会打开预览。图标的其他功能不受影响。"
     )
 
     static let zhTW = WindowPreviewExclusionStrings(
@@ -135,7 +161,9 @@ extension WindowPreviewExclusionStrings {
         listTitle: "在這些 App 中暫停",
         addButton: "加入 App…",
         removeButton: "移除",
-        caption: "當這些 App 之一位於前景時，視窗縮圖會暫停更新。"
+        caption: "當這些 App 之一位於前景時，視窗縮圖會暫停更新。",
+        dockHiddenTitle: "不為這些 App 顯示預覽",
+        dockHiddenCaption: "在 Dock 中指向這些 App 時不會開啟預覽。圖像的其他功能不受影響。"
     )
 
     static let zhHK = WindowPreviewExclusionStrings(
@@ -143,13 +171,17 @@ extension WindowPreviewExclusionStrings {
         listTitle: "在這些 App 中暫停",
         addButton: "加入 App…",
         removeButton: "移除",
-        caption: "當其中一個 App 位於前景時，視窗縮圖會暫停更新。"
+        caption: "當其中一個 App 位於前景時，視窗縮圖會暫停更新。",
+        dockHiddenTitle: "不為這些 App 顯示預覽",
+        dockHiddenCaption: "在 Dock 中指向這些 App 時不會開啟預覽。圖像的其他功能不受影響。"
     )
     static let uk = WindowPreviewExclusionStrings(
         sectionTitle: "Мініатюри вікон",
         listTitle: "Пауза в цих програмах",
         addButton: "Додати програму…",
         removeButton: "Видалити",
-        caption: "Мініатюри вікон зупиняються, поки одна з цих програм на передньому плані."
+        caption: "Мініатюри вікон зупиняються, поки одна з цих програм на передньому плані.",
+        dockHiddenTitle: "Без перегляду для цих програм",
+        dockHiddenCaption: "Якщо навести вказівник на одну з цих програм у Dock, перегляд не відкриється. Її іконка працює як завжди."
     )
 }

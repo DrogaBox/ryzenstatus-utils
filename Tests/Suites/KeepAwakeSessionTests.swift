@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 RyzenStatus
 
+import AppKit
 import Combine
 import Foundation
 import IOKit
@@ -20,6 +21,7 @@ enum KeepAwakeSessionTests {
         var staleLidChecks = 0
         var sleepAnswers: [IOReturn] = []
         var sleepRequests = 0
+        var statusChecks = 0
         var assertions = Set<IOPMAssertionID>()
         private var nextAssertion: IOPMAssertionID = 1
 
@@ -39,7 +41,10 @@ enum KeepAwakeSessionTests {
                 return kIOReturnSuccess
             }
             system.releaseAssertion = { self.assertions.remove($0) }
-            system.closedLidStatus = { (self.configured, self.pmsetAnswers ? self.sleepDisabled : nil) }
+            system.closedLidStatus = {
+                self.statusChecks += 1
+                return (self.configured, self.pmsetAnswers ? self.sleepDisabled : nil)
+            }
             system.setSleepDisabled = { on, done in
                 self.sleepWrites.append(on)
                 self.sleepDisabled = on
@@ -295,6 +300,54 @@ enum KeepAwakeSessionTests {
             laptop.lidClosed = false
             settle(0.7)
             suite.expect(laptop.sleepRequests == 0, "a lid that was opened meanwhile is left alone")
+        }
+
+        // Sleep switched back on behind the mode is noticed without opening a page.
+        prefer(lid: true)
+        laptop = Laptop()
+        session(laptop) { manager in
+            wait { manager.clamshellActive }
+            settle()
+            suite.expect(manager.watchesLid, "closed-lid mode listens to the lid, with the screen left alone too")
+            for (event, name) in [({ manager.powerManagementSent(KeepAwakeManager.clamshellStateChange) }, "the lid moves"),
+                                  ({ NSWorkspace.shared.notificationCenter.post(
+                                        name: NSWorkspace.didWakeNotification, object: nil) }, "the Mac wakes")] {
+                laptop.sleepDisabled = false
+                laptop.sleepWrites = []
+                event()
+                wait { laptop.sleepWrites == [true] }
+                wait { manager.clamshellActive }
+                suite.expect(laptop.sleepWrites == [true] && manager.clamshellActive,
+                             "sleep that came back is switched off again when \(name)")
+            }
+            settle()
+            var checks = laptop.statusChecks
+            manager.powerManagementSent(0xe003_4110)
+            settle(0.15)
+            suite.expect(laptop.statusChecks == checks, "the kernel's other messages ask nothing")
+
+            laptop.configured = false
+            laptop.sleepDisabled = false
+            manager.powerManagementSent(KeepAwakeManager.clamshellStateChange)
+            wait { !manager.clamshellActive }
+            settle()
+            suite.expect(!manager.clamshellActive && laptop.sleepWrites == [true] && !manager.clamshellSetupInProgress,
+                         "with its permission gone the mode says it is off, and asks for no password")
+            suite.expect(!manager.watchesLid, "a mode that is off listens to nothing")
+            checks = laptop.statusChecks
+            manager.powerManagementSent(KeepAwakeManager.clamshellStateChange)
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+            settle(0.15)
+            suite.expect(laptop.statusChecks == checks, "nor does an event that was already on its way")
+        }
+
+        prefer()
+        laptop = Laptop()
+        session(laptop) { manager in
+            manager.dimScreenOnLidClose = true
+            settle()
+            suite.expect(!manager.watchesLid, "dimming the screen alone listens to nothing")
+            manager.dimScreenOnLidClose = false
         }
     }
 }

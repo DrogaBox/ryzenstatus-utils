@@ -166,6 +166,16 @@ final class ClipboardHistoryService: ObservableObject {
         }
     }
 
+    /// Finder Cut/Paste moved these files: the rows that hold them follow.
+    func noteMovedFiles(_ moves: [(from: String, to: String)]) {
+        var updated = entries
+        var changed = false
+        for index in updated.indices where updated[index].relocateFiles(moves) { changed = true }
+        guard changed else { return }
+        entries = updated
+        save()
+    }
+
     /// Skips capturing pasteboard changes up to the given change count. Quick
     /// tools that rewrite the pasteboard transiently (paste as plain text)
     /// use this so their intermediate writes never churn the history.
@@ -200,7 +210,9 @@ final class ClipboardHistoryService: ObservableObject {
         writeToPasteboard(selectedEntries) { [weak self] changeCount in
             if changeCount != nil {
                 self?.touch(selectedEntries.map(\.id))
-                self?.latestPasteboardEntry = selectedEntries.count == 1 ? selectedEntries[0] : nil
+                // One deleted while the write ran must not come back in the preview.
+                self?.latestPasteboardEntry = selectedEntries.count == 1
+                    ? self?.entries.first { $0.id == selectedEntries[0].id } : nil
             }
             completion(changeCount)
         }
@@ -889,10 +901,6 @@ final class ClipboardHistoryService: ObservableObject {
                 return
             }
             guard !source.excluded, let content else { return }
-            if UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryCopySound),
-               let sound = UserDefaults.standard.string(forKey: DefaultsKey.clipboardHistoryCopySoundName) {
-                NSSound(named: sound)?.playAtOutputLevel()
-            }
             // A copy out of the history's own panel, such as text selected in
             // the preview, is of an entry already there, and its app stays.
             let keepsSource = source.fromHistoryPanel
@@ -909,6 +917,10 @@ final class ClipboardHistoryService: ObservableObject {
                 self.touch([restored.id])
                 self.latestPasteboardEntry = self.entries.first { $0.id == restored.id }
                 return
+            }
+            if UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryCopySound),
+               let sound = UserDefaults.standard.string(forKey: DefaultsKey.clipboardHistoryCopySoundName) {
+                NSSound(named: sound)?.playAtOutputLevel()
             }
             switch content {
             case .transient: break
@@ -948,8 +960,10 @@ final class ClipboardHistoryService: ObservableObject {
         // app types, is no copy either, and is left unread the same way.
         let types = pasteboard.types ?? []
         let names = types.map(\.rawValue)
-        if ClipboardHistorySensitiveText.isConcealed(names) { return nil }
+        // Temporary first: isConcealed also counts those marks, and neither
+        // answer records anything.
         if ClipboardHistorySensitiveText.isTransient(names) { return .transient }
+        if ClipboardHistorySensitiveText.isConcealed(names) { return nil }
         // Files first: a Finder copy also carries name strings, and a browser
         // image copy also carries URL text, so richer content wins over its
         // own textual fallbacks.
@@ -1085,14 +1099,16 @@ final class ClipboardHistoryService: ObservableObject {
             return
         }
 
-        let existing = entries.first(where: { $0.kind == .text && $0.text == text })
+        // Editing can leave two entries with one text; joining them keeps the
+        // pin and the note, whichever of them had it.
+        let same = entries.filter { $0.kind == .text && $0.text == text }
         entries.removeAll { $0.kind == .text && $0.text == text }
-        if let existing {
+        if let existing = same.first {
             insertPromoted(ClipboardHistoryEntry(id: existing.id,
                                                  text: text,
                                                  copiedAt: Date(),
-                                                 pinnedAt: existing.pinnedAt,
-                                                 note: existing.note),
+                                                 pinnedAt: same.compactMap(\.pinnedAt).first,
+                                                 note: same.compactMap(\.note).first),
                            source: keepsSource ? existing.sourceBundleID : source)
         } else {
             insertPromoted(ClipboardHistoryEntry(text: text), source: source)

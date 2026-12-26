@@ -45,7 +45,7 @@ extension SpacesOrderStrings {
 
     static let tr = SpacesOrderStrings(
         name: "Space sırasını sabit tut",
-        caption: "macOS’un Space’leri son kullanıma göre yeniden sıralamasını engeller, böylece belirlediğiniz sırada kalırlar. Seçenek kapatıldığında önceki ayar geri yüklenir. Değişikliği uygulamak için Dock bir kez yeniden başlayabilir."
+        caption: "macOS’in Space’leri son kullanıma göre yeniden sıralamasını engeller, böylece belirlediğiniz sırada kalırlar. Seçenek kapatıldığında önceki ayar geri yüklenir. Değişikliği uygulamak için Dock bir kez yeniden başlayabilir."
     )
 
     static let ru = SpacesOrderStrings(
@@ -90,7 +90,7 @@ extension SpacesOrderStrings {
 
     static let zhHans = SpacesOrderStrings(
         name: "固定空间顺序",
-        caption: "阻止 macOS 按最近使用情况重新排列空间，让它们保持你设定的顺序。关闭此选项后会恢复之前的设置。为应用更改，Dock 可能会重新启动一次。"
+        caption: "阻止 macOS 按最近使用情况重新排列空间，让它们保持你设定的顺序。关闭此选项后会恢复之前的设置。为应用更改，程序坞可能会重新启动一次。"
     )
 
     static let zhTW = SpacesOrderStrings(

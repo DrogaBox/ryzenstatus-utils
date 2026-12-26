@@ -80,9 +80,9 @@ struct RecorderHEVCStrings {
         case .ko: return .init(
             toggle: "HEVC로 녹화",
             caption: "파일이 더 작아집니다. 그래픽 카드가 처리할 수 없으면 H.264를 사용합니다.",
-            missing: "GPU 패키지가 없거나 오래되었습니다. DMG에서 RyzenStatus GPU 설치 프로그램을 열고 Encoding fix를 설치한 다음 Mac을 재시작하십시오. 그때까지 H.264를 사용합니다.",
+            missing: "GPU 패키지가 없거나 오래되었습니다. DMG에서 RyzenStatus GPU 설치 프로그램을 열고 Encoding fix를 설치한 다음 Mac을 재시동하세요. 그때까지 H.264를 사용합니다.",
             notActive: "GPU 패키지의 Encoding fix가 이 Mac에서 활성화되어 있지 않습니다. H.264를 사용합니다.",
-            failed: "Mac이 시동된 이후 그래픽 카드의 비디오 인코더에 오류가 발생했습니다. Mac을 재시작할 때까지 프로세서에서 H.264로 녹화합니다.")
+            failed: "Mac이 시동된 이후 그래픽 카드의 비디오 인코더에 오류가 발생했습니다. Mac을 재시동할 때까지 프로세서에서 H.264로 녹화합니다.")
         case .zhHans: return .init(
             toggle: "以 HEVC 录制",
             caption: "生成更小的文件。显卡无法处理时使用 H.264。",
@@ -93,7 +93,7 @@ struct RecorderHEVCStrings {
             toggle: "以 HEVC 錄製",
             caption: "產生較小的檔案。顯示卡無法處理時使用 H.264。",
             missing: "GPU 套件未安裝或已過期。請從 DMG 開啟 RyzenStatus GPU 安裝程式，安裝 Encoding fix 後重新啟動 Mac。在此之前使用 H.264。",
-            notActive: "GPU 套件中的 Encoding fix 在這部 Mac 上未啟用。使用 H.264。",
+            notActive: "GPU 套件中的 Encoding fix 在這台 Mac 上未啟用。使用 H.264。",
             failed: "自 Mac 啟動以來，顯示卡的視訊編碼器發生過故障。重新啟動 Mac 之前，錄製由處理器以 H.264 編碼。")
         case .zhHK: return .init(
             toggle: "以 HEVC 錄製",

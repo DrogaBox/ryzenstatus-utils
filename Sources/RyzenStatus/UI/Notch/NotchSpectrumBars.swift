@@ -60,7 +60,7 @@ private struct NotchSpectrumBridge: NSViewRepresentable {
     static func dismantleNSView(_ view: NotchSpectrumView, coordinator: ()) { view.stop() }
 }
 
-final class NotchSpectrumView: NSView {
+final class NotchSpectrumView: NSView, NotchMovingView {
     private typealias Support = NotchMusicVisualizerSupport
     /// The bars' colours, seen only through the bars themselves.
     private let fill = CAGradientLayer()
@@ -84,6 +84,8 @@ final class NotchSpectrumView: NSView {
     private var peaks = NotchAudioLevelSupport.PeakHold()
     private var lastStep: CFTimeInterval = 0
     private var motionStart: CFTimeInterval = 0
+    /// It shows one still pose, over a full-screen app. New levels leave it alone.
+    private var rests = false
     private var visibilityObserver: NSObjectProtocol?
     private lazy var clock = NotchDecorativeClock { [weak self] time in self?.drawSynthetic(at: time) }
 
@@ -150,7 +152,7 @@ final class NotchSpectrumView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         build()
-        if style != self.style { peaks = NotchAudioLevelSupport.PeakHold() }
+        if style != self.style { peaks = NotchAudioLevelSupport.PeakHold(); rests = false }
         self.style = style
         let tint = tint.usingColorSpace(.sRGB) ?? tint
         let lighter = { (fraction: CGFloat) in (tint.blended(withFraction: fraction, of: .white) ?? tint) }
@@ -212,7 +214,7 @@ final class NotchSpectrumView: NSView {
 
     override func viewDidHide() { super.viewDidHide(); update() }
     override func viewDidUnhide() { super.viewDidUnhide(); update() }
-    override func layout() { super.layout(); layoutLayers(); update() }
+    override func layout() { super.layout(); layoutLayers(); rests = false; update() }
 
     private func layoutLayers() {
         CATransaction.begin()
@@ -226,13 +228,26 @@ final class NotchSpectrumView: NSView {
         CATransaction.commit()
     }
 
-    private var moving: Bool {
+    var isMoving: Bool { clock.isRunning }
+    func syncMotion() { update() }
+
+    private var shows: Bool {
         animates && !isHiddenOrHasHiddenAncestor
             && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
     }
 
     private func update() {
-        let moving = self.moving
+        let shows = self.shows
+        let moving = NotchFullscreenMotion.allows(self, wants: shows)
+        if shows, !moving {
+            clock.stop()
+            guard !rests else { return }
+            rests = true
+            peaks = NotchAudioLevelSupport.PeakHold()
+            motionStart = CACurrentMediaTime()
+            return drawSynthetic(at: motionStart)
+        }
+        rests = false
         if moving, let live = levels, !live.isEmpty {
             clock.stop()
             let shown = style == .mirror ? NotchAudioLevelSupport.mirrored(live, bars: Support.barCount)

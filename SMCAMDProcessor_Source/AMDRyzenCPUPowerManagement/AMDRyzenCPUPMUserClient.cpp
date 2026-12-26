@@ -2852,6 +2852,32 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             break;
         }
 
+        // Temperatures of the memory modules, read only, no privilege, only
+        // with the boot argument -amddimm. 16 bytes for each module that has
+        // a sensor: slot (uint32, 0-7, SPD address 0x50 + slot), kind
+        // (uint32, 4 or 5 for DDR4 or DDR5), thousandths of a degree Celsius
+        // (int32, 0 = no reading) and age in ms (uint32, 0xFFFFFFFF never
+        // read). Scalar 0: 1 reading, 2 another driver works on the memory
+        // bus, 3 no module has a sensor, 4 the bus does not answer.
+        // kIOReturnNoDevice without the boot argument. The answer never waits
+        // for the bus: the first call only starts it, and it stops 10 s after
+        // the last. Ask once in 2 s. (112-115 had another meaning in a test
+        // version of this driver and stay free.)
+        case 116: {
+            AMDRyzenCPUPowerManagement::DimmReading readings[DimmSensors::kSLOTS];
+            uint32_t count = 0;
+            const uint32_t state = provider->copyDimms(readings, count);
+            if (state == AMDRyzenCPUPowerManagement::kDIMM_NONE)
+                return kIOReturnNoDevice;
+            if (!arguments->structureOutput || arguments->structureOutputSize < sizeof(readings))
+                return kIOReturnBadArgument;
+            arguments->scalarOutputCount = 1;
+            arguments->scalarOutput[0] = state;
+            arguments->structureOutputSize = count * (uint32_t)sizeof(readings[0]);
+            memcpy(arguments->structureOutput, readings, count * sizeof(readings[0]));
+            break;
+        }
+
         default: {
             IOLog("AMDRyzenCPUPMUserClient::externalMethod: invalid selector %u\n", selector);
             return kIOReturnUnsupported;

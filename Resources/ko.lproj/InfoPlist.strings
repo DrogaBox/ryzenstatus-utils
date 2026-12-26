@@ -1,5 +1,5 @@
 /* macOS Automation permission prompt. */
-"NSAppleEventsUsageDescription" = "RyzenStatus는 Finder에서 파일을 이동하고 항목을 휴지통으로 보내며 Homebrew 작업 시 터미널 명령을 실행하기 위해 자동화를 사용합니다.";
+"NSAppleEventsUsageDescription" = "RyzenStatus는 음악, Spotify 또는 Kaset에서 재생 중인 곡을 확인하고, Finder에서 파일을 이동하거나 휴지통을 비우며, 요청할 때 재시동, 시스템 종료, 로그아웃 또는 터미널 명령 열기를 하기 위해 자동화를 사용합니다.";
 
 /* macOS Screen & System Audio Recording permission prompt. */
 "NSAudioCaptureUsageDescription" = "RyzenStatus는 각 앱의 오디오를 사용해 믹서에서 앱별 음량을 조절하고 Dynamic Island의 음악 막대를 움직입니다. 녹음이나 화면 녹화에 Mac 소리를 포함할지, AirPlay로 재생할지, 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다.";
@@ -8,8 +8,21 @@
 "NSCameraUsageDescription" = "RyzenStatus는 통화 전 모습을 확인하기 위해 미리보기 창에서만 카메라를 표시합니다. 어떤 영상도 녹화되거나 Mac 밖으로 전송되지 않습니다.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "RyzenStatus는 녹음이나 화면 녹화를 위해 마이크를 켠 경우에만 마이크를 사용합니다. 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다. 임시 링크를 만들면 남겨 둔 오디오와 함께 동영상이 업로드됩니다.";
+"NSMicrophoneUsageDescription" = "RyzenStatus는 녹음이나 화면 녹화를 위해 마이크를 켠 경우에만 마이크를 사용합니다. 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다.";
 
 /* macOS Location permission prompt. */
 "NSLocationUsageDescription" = "RyzenStatus는 다가오는 일정까지의 이동 시간을 계산해 Dynamic Island에서 출발 시간을 알려 주는 데에만 위치를 사용합니다. 위치는 저장되지 않습니다.";
 "NSLocationWhenInUseUsageDescription" = "RyzenStatus는 다가오는 일정까지의 이동 시간을 계산해 Dynamic Island에서 출발 시간을 알려 주는 데에만 위치를 사용합니다. 위치는 저장되지 않습니다.";
+
+/* macOS Bluetooth permission prompt. */
+"NSBluetoothAlwaysUsageDescription" = "RyzenStatus는 액세서리의 배터리 잔량을 표시하고, 연결되면 Dynamic Island에서 알려 주며, 사용자가 설정한 경우 Mac이 잠자는 동안 Bluetooth를 끄기 위해 Bluetooth를 사용합니다. 어떤 정보도 Mac 밖으로 나가지 않습니다.";
+
+/* macOS Calendars permission prompt. */
+"NSCalendarsFullAccessUsageDescription" = "RyzenStatus는 다가오는 일정을 Dynamic Island에 표시합니다. 캘린더 이벤트는 이 Mac에만 남습니다.";
+
+/* macOS prompts for Desktop, Documents, Downloads, network and removable volumes. */
+"NSDesktopFolderUsageDescription" = "RyzenStatus는 캡처 저장, Finder에서 문서 만들기, 확인한 WhatsApp 다운로드 정리, 잊고 있던 스크린샷 찾기처럼 사용자가 요청한 작업에만 이 파일을 사용합니다.";
+"NSDocumentsFolderUsageDescription" = "RyzenStatus는 캡처 저장, Finder에서 문서 만들기, 확인한 WhatsApp 다운로드 정리, 잊고 있던 스크린샷 찾기처럼 사용자가 요청한 작업에만 이 파일을 사용합니다.";
+"NSDownloadsFolderUsageDescription" = "RyzenStatus는 캡처 저장, Finder에서 문서 만들기, 확인한 WhatsApp 다운로드 정리, 잊고 있던 스크린샷 찾기처럼 사용자가 요청한 작업에만 이 파일을 사용합니다.";
+"NSNetworkVolumesUsageDescription" = "RyzenStatus는 캡처 저장, Finder에서 문서 만들기, 확인한 WhatsApp 다운로드 정리, 잊고 있던 스크린샷 찾기처럼 사용자가 요청한 작업에만 이 파일을 사용합니다.";
+"NSRemovableVolumesUsageDescription" = "RyzenStatus는 캡처 저장, Finder에서 문서 만들기, 확인한 WhatsApp 다운로드 정리, 잊고 있던 스크린샷 찾기처럼 사용자가 요청한 작업에만 이 파일을 사용합니다.";

@@ -27,6 +27,8 @@ enum SelfUninstall {
         DispatchQueue.main.async {
             suspendInputInterceptors()
             DispatchQueue.global(qos: .userInitiated).async {
+                FinderNewFileService.waitForPendingIO()
+                let finderReset = FinderNewFileService.clearExtensionPermission()
                 let sleepRestored = restoreSleepBeforeRemoval()
                 detachFromSystem()
                 removeSystemRulesIfPresent { ruleRemoved in    // may show one admin prompt
@@ -37,10 +39,11 @@ enum SelfUninstall {
                         // looks unchanged and the suspended taps never resume.
                         Permissions.shared.refresh()
                         KeepAwakeManager.shared.resumeAfterSystemTeardown()
+                        FinderNewFileService.endSystemTeardown()
                         // Whatever survived the reset comes back on its own
                         // preference and permission.
                         FeatureRuntime.shared.sync(AppFeature.allCases)
-                        completion(sleepRestored && ruleRemoved && reset)
+                        completion(sleepRestored && ruleRemoved && finderReset && reset)
                     }
                 }
             }
@@ -59,6 +62,7 @@ enum SelfUninstall {
                 if ScreenRecorderService.isLoaded { ScreenRecorderService.shared.cancelTermination() }
                 Permissions.shared.refresh()
                 KeepAwakeManager.shared.resumeAfterSystemTeardown()
+                FinderNewFileService.endSystemTeardown()
                 FeatureRuntime.shared.sync(AppFeature.allCases)
                 onFailure(body)
             }
@@ -69,11 +73,17 @@ enum SelfUninstall {
         afterRecordings {
             suspendInputInterceptors()
             DispatchQueue.global(qos: .userInitiated).async {
+                FinderNewFileService.waitForPendingIO()
                 // Removal is the one exit with no next launch to repair a sleep
-                // setting left off, or the Space arrangement setting, so both
-                // must be confirmed back before anything else is removed.
+                // setting left off, the Space arrangement setting or a hidden
+                // macOS option, so they must be confirmed back before anything
+                // else is removed.
                 guard SpacesOrderHold.restoreForRemoval(), restoreSleepBeforeRemoval() else {
                     stop(L10n.shared.s.advancedUninstallFailedBody)
+                    return
+                }
+                guard HiddenSettingsService.restoreForRemoval() else {
+                    stop(FeatureStrings.hiddenSettings(L10n.shared.language).uninstallFailed)
                     return
                 }
                 removeSystemRulesIfPresent { ruleRemoved in
@@ -88,6 +98,8 @@ enum SelfUninstall {
                     // Do not clear the launch choice while a failed reset
                     // could still leave this app installed.
                     detachFromSystem()
+                    // Best effort: the extension goes with the app anyway.
+                    _ = FinderNewFileService.clearExtensionPermission()
                     removePreferences()
                     DispatchQueue.main.async { trashOwnBundleAndQuit() }
                 }
@@ -130,6 +142,7 @@ enum SelfUninstall {
         AutoQuitService.shared.suspend()
         FinderCutPaste.shared.suspend()
         FinderRenameService.shared.suspend()
+        FinderNewFileService.beginSystemTeardown()
         KeyboardDebounceService.shared.suspend()
         DockClickService.shared.suspend()
         MiddleClickService.shared.suspend()
@@ -219,6 +232,7 @@ enum SelfUninstall {
     private static func removePreferences() {
         let id = bundleID
         UserDefaults.standard.removePersistentDomain(forName: id)
+        FinderNewFileExchange.removeSnapshot()
         let home = NSHomeDirectory()
         try? FileManager.default.removeItem(atPath: "\(home)/Library/Preferences/\(id).plist")
         try? FileManager.default.removeItem(atPath: "\(home)/Library/Saved Application State/\(id).savedState")

@@ -121,6 +121,8 @@ extension DefaultsKey {
     static let finderCutPasteEnabled = "finderCutPasteEnabled"
     static let finderRenameEnabled = "finderRenameEnabled"
     static let finderRenameShortcut = "finderRenameShortcut"
+    static let finderNewFileEnabled = "finderNewFileEnabled"
+    static let finderNewFileItems = "finderNewFileItems"
     static let autoQuitEnabled = "autoQuitEnabled"
     static let autoQuitExceptions = "autoQuitExceptions"  // [bundle id] kept running
     static let shelfEnabled = "shelfEnabled"
@@ -177,6 +179,7 @@ extension DefaultsKey {
     static let nowPlayingPopupShortcutEnabled = "nowPlayingPopupShortcutEnabled"
     static let nowPlayingDetachedShortcut = "nowPlayingDetachedShortcut" // GlobalShortcut storage value: toggle the detached window
     static let nowPlayingDetachedShortcutEnabled = "nowPlayingDetachedShortcutEnabled"
+    static let nowPlayingDiskAnswersForgotten = "nowPlayingDiskAnswersForgotten" // Bool, old answers taken off the disk once; never backed up
     static let panelShowNowPlaying = "panelShowNowPlaying"
     static let cleanerScheduleFrequency = "cleanerScheduleFrequency"    // off | daily | weekly
     static let cleanerScheduleHour = "cleanerScheduleHour"
@@ -436,6 +439,14 @@ extension DefaultsKey {
     static let windowLayoutShortcutBottomLeftSixth = "windowLayoutShortcutBottomLeftSixth"
     static let windowLayoutShortcutBottomCenterSixth = "windowLayoutShortcutBottomCenterSixth"
     static let windowLayoutShortcutBottomRightSixth = "windowLayoutShortcutBottomRightSixth"
+    static let windowLayoutShortcutTopLeftEighth = "windowLayoutShortcutTopLeftEighth"
+    static let windowLayoutShortcutTopCenterLeftEighth = "windowLayoutShortcutTopCenterLeftEighth"
+    static let windowLayoutShortcutTopCenterRightEighth = "windowLayoutShortcutTopCenterRightEighth"
+    static let windowLayoutShortcutTopRightEighth = "windowLayoutShortcutTopRightEighth"
+    static let windowLayoutShortcutBottomLeftEighth = "windowLayoutShortcutBottomLeftEighth"
+    static let windowLayoutShortcutBottomCenterLeftEighth = "windowLayoutShortcutBottomCenterLeftEighth"
+    static let windowLayoutShortcutBottomCenterRightEighth = "windowLayoutShortcutBottomCenterRightEighth"
+    static let windowLayoutShortcutBottomRightEighth = "windowLayoutShortcutBottomRightEighth"
 
     // Per-app exceptions for mouse features.
     static let smoothScrollExceptions = "smoothScrollExceptions"  // [String]
@@ -521,6 +532,7 @@ extension DefaultsKey {
     static let showPmCoreVoltage = "showPmCoreVoltage"           // Bool, per-core SMU voltage column in the panel rows
     static let showPmCoreC0 = "showPmCoreC0"                     // Bool, per-core C0 residency column in the panel rows
     static let showPmCoreCC6 = "showPmCoreCC6"                   // Bool, per-core CC6 residency column in the panel rows
+    static let showPmThreads = "showPmThreads"                   // Bool, load of every hardware thread under the cores in the Monitor window
     // Settings page preferences that used raw key literals. The values stay
     // the same strings, so stored preferences survive.
     static let panelViewStyle = "panelViewStyle"                 // String, "cards" or the list style of the monitor panel
@@ -878,6 +890,7 @@ extension DefaultsKey {
     static let dockPreviewRestoreAutohide = "dockPreviewRestoreAutohide" // local crash recovery; never backed up
     static let dockPreviewCurrentSpaceOnly = "dockPreviewCurrentSpaceOnly"
     static let dockPreviewQuitAppOnClose = "dockPreviewQuitAppOnClose" // the preview card's close button quits the owning app instead of closing one window
+    static let dockPreviewHiddenApps = "dockPreviewHiddenApps" // apps whose Dock icon opens no Dock Preview
     static let dockPreviewOrderByCreation = "dockPreviewOrderByCreation" // order Dock Preview windows by ascending window ID (creation proxy) instead of last use
     static let switcherPreviewSize = "switcherPreviewSize" // app switcher thumbnail size
     static let includeBetaUpdates = "includeBetaUpdates"

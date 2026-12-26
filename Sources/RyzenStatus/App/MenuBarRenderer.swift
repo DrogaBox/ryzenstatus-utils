@@ -1329,8 +1329,8 @@ enum MenuBarRenderer {
     private static func coreHistogramBlock(cores: [CoreSnapshot],
                                            valueText: String?,
                                            settings: MenuBarRenderSettings) -> MenuBarSegment {
-        let totals = MenuBarGraphGeometry.physicalCoreLoads(cores)
-        let systems = MenuBarGraphGeometry.physicalCoreLoads(cores, percent: { $0.systemPct })
+        let totals = MenuBarGraphGeometry.coreLoads(cores, showThreads: settings.showThreads)
+        let systems = MenuBarGraphGeometry.coreLoads(cores, showThreads: settings.showThreads, percent: { $0.systemPct })
         let layout = GraphBlockLayout(boxWidth: MenuBarGraphGeometry.coreBoxWidth(coreCount: totals.count))
         let loads = snapped(totals, plotHeight: layout.plotHeight)
         let userLoads = snapped(MenuBarGraphGeometry.userShares(total: totals, system: systems),

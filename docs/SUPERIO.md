@@ -239,6 +239,12 @@ duty. It reads 0 even though the fan is spinning. So:
   register reads 0 while the tachometer says the fan is spinning, the driver
   falls back to estimating duty as `RPM / peakRPM × 255`.
 
+On the NCT67xx family, while the BIOS runs a fan its duty is read from the
+register the chip itself puts out (`REG_PWM_READ` in Linux's `nct6775`), and
+the commanded one only while the driver holds the fan. The estimate remains for
+a live register that reads 0. On the NCT6791 and later, channels 5 and 6
+(counted from 0) have one register for both, there and here.
+
 The estimate is a display convenience, not a control input. Two consequences
 worth knowing:
 
@@ -526,6 +532,46 @@ points to them (`FirmwareBoard.hpp`). The log says which board was found:
 ```sh
 /usr/bin/log show --last boot --predicate 'eventMessage BEGINSWITH "MB: "'
 ```
+
+## Memory modules with a sensor (kext 3.52.0+, `-amddimm`)
+
+Some memory modules have a temperature sensor: most DDR5 ones, in their hub,
+and few DDR4 ones for desktops. They sit on the chipset's SMBus
+(`0x0B00`), the bus that also holds what the BIOS needs to start the memory, so
+`SuperIO/DimmSensors.hpp` is off without the boot argument `-amddimm`, and then:
+
+- it only reads, at the addresses `0x50`-`0x57` (what a module is, and the DDR5
+  sensor) and `0x18`-`0x1F` (the DDR4 sensor). The address is read back from
+  the controller before each transaction starts;
+- it never selects another bus port nor a page of the modules' information.
+  With another port selected there is no reading;
+- it takes the chipset's semaphore, as Linux does, which keeps the firmware
+  out. **The semaphore does not separate two drivers of one system**, so before
+  each pass it looks for another one: with Candela ram loaded, or any
+  `IOSMBusController`, it leaves the bus alone until the next start;
+- a read that does not finish in 50 ms is the last one.
+
+As with the board's controller, nothing is read at rest: selector 116 returns
+what the last pass left, passes run every 5 s on a work loop of their own, and
+they stop 10 s after the last call and during sleep.
+
+**Selector 116**, read only, no privilege: 16 bytes for each module with a
+sensor. Slot (uint32, the module at `0x50` + slot), DDR generation (uint32, 4 or
+5), thousandths of a degree Celsius (int32, 0 = no reading) and age in ms
+(uint32, `0xFFFFFFFF` never read). Scalar 0 is 1 while it reads, 2 when another
+driver has the bus, 3 when no module has a sensor, 4 when the bus does not
+answer. `kIOReturnNoDevice` without the boot argument. Selectors 112 to 115
+stay free, because a test version of this driver used them for something else.
+
+It has been tested against a model of the controller only, never on hardware.
+
+## The enable register after a sleep (NCT6791 and later)
+
+Register `0x30` of the logical device says which parts of the chip run. The
+driver keeps what it read there when it found the chip. After a wake it compares,
+and logs when something is missing. With the boot argument `-amdsioenable` it
+also switches on again what was on before, and never switches anything off. It
+does that before it takes a fan again. Not tried on hardware.
 
 ## NCT6687D on MSI boards (kext 3.44.0)
 

@@ -255,6 +255,12 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// The chip's own name for input N (1 scalar in, string out).
     case superIOVoltageName = 106
 
+    // MARK: — Board temperatures (via SuperIO, kext 3.47.0+)
+
+    /// 24 bytes per input of the chip: its name, °C and role
+    /// (`BoardTemperature`). Read only.
+    case boardTemperatureRead = 107
+
     // MARK: — Board controller (embedded controller of some ASUS boards, kext 3.48.0+)
 
     /// 1 × UInt64: the controller's state; 32 bytes per sensor: AIO pump, CPU
@@ -267,6 +273,14 @@ enum AMDKextSelector: UInt32, CaseIterable {
     /// 1 × UInt64: the chipset's reset status register as the kext found it
     /// when it started (`RestartDiagnostics`). Read only.
     case resetStatusRead = 109
+
+    // MARK: — Memory modules (kext 3.52.0+, boot argument -amddimm)
+
+    /// 1 × UInt64: 1 while it reads; 16 bytes per module that has a sensor
+    /// (`MemoryModuleTemperature`). Read only. The kext reads the memory bus
+    /// while it is called and stops 10 s after. 112–115 stay free: a test
+    /// version of the kext used them.
+    case memoryModuleRead = 116
 
     // MARK: — Curve Optimizer
 

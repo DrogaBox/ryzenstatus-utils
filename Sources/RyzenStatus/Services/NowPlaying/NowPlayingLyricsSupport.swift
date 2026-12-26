@@ -497,11 +497,39 @@ enum NowPlayingLyricsImport {
     static let sourceName = "LRC"
 
     static func payload(from data: Data) -> NowPlayingLyricsPayload? {
-        guard data.count <= maximumBytes, let text = String(data: data, encoding: .utf8) else { return nil }
+        guard data.count <= maximumBytes, let text = decode(data) else { return nil }
         if let timed = NowPlayingLyricsText.parseLRC(text), !timed.isEmpty {
             return NowPlayingLyricsPayload(sourceName: sourceName, lines: timed, isTimed: true)
         }
         let plain = NowPlayingLyricsText.normalizePlain(text)
         return plain.isEmpty ? nil : NowPlayingLyricsPayload(sourceName: sourceName, lines: plain, isTimed: false)
+    }
+
+    /// UTF-8 first. Older LRC editors save in the encoding of their language;
+    /// the system tells those apart. Taking one of them for all would turn
+    /// "corazón" into Chinese characters.
+    static func decode(_ data: Data) -> String? {
+        if let text = String(data: data, encoding: .utf8) { return text }
+        // Notepad's "Unicode": the file starts with a mark of its byte order.
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
+            return String(data: data, encoding: .utf16)
+        }
+        // Traditional Chinese and Korean are on the list too: without them their
+        // files would pass for Japanese or Western ones.
+        let chineseAndKorean: [CFStringEncodings] = [.GB_18030_2000, .big5_HKSCS_1999, .dosKorean]
+        let likely = chineseAndKorean.map {
+            CFStringConvertEncodingToNSStringEncoding(CFStringEncoding($0.rawValue))
+        } + [String.Encoding.shiftJIS, .windowsCP1251, .windowsCP1252].map(\.rawValue)
+        var text: NSString?
+        _ = NSString.stringEncoding(for: data,
+                                    encodingOptions: [.suggestedEncodingsKey: likely,
+                                                      .useOnlySuggestedEncodingsKey: true,
+                                                      .allowLossyKey: false],
+                                    convertedString: &text, usedLossyConversion: nil)
+        // Almost any bytes are letters in one of them; no lyrics have control characters.
+        guard let guess = text as String?, !guess.unicodeScalars.contains(where: {
+            $0.properties.generalCategory == .control && !"\t\r\n".unicodeScalars.contains($0)
+        }) else { return nil }
+        return guess
     }
 }
