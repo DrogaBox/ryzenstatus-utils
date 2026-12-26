@@ -363,9 +363,8 @@ asks the pass to run at once, so the reply carries a fresh sample.
 
 Each read is one byte, so it cannot tear. Nuvoton `readByte()` selects the bank
 on every access, so bank 4 (voltages) and the fan banks never mix. On ITE the
-voltage registers are in bank 0: `beginAccess()` selects bank 0 when it takes
-the chip from the EC, and when there are no SMBus bits to toggle the voltage
-pass selects bank 0 itself and restores the bank it found.
+voltage registers are in bank 0: `beginAccess()` always selects bank 0, with or
+without SMBus bits to toggle, and `endAccess()` puts back the bank it found.
 
 ### Selectors
 
@@ -614,10 +613,6 @@ Ranked, and honest about what has been reproduced:
   (`ISSuperIOIT86XXEFamily.cpp`), where Linux derives fan presence from
   configuration bits and can skip channels. A board with five wired headers gets
   a sixth phantom channel.
-- **No bank selection.** Linux marks IT8665E, IT8655E, IT8625E, IT8686E,
-  IT8688E and IT8689E with `FEAT_BANK_SEL` and switches banks around every
-  access. This driver has no bank handling and operates in whichever bank
-  firmware left selected.
 - **The constructor mutates the chip before any privilege check**:
   `writeByte(0x0c, readByte(0x0c) | 0x3f)` enables 16-bit tachometer mode for all
   six channels at load time, with no gate.

@@ -91,22 +91,25 @@ void AMDRyzenCPUPMUserClient::releaseOwnedState() {
     if (!provider) return;
     if (provider->superIOLock) {
         IOLockLock(provider->superIOLock);
-        if (provider->superIO) {
-            int fanCount = provider->superIO->getNumberOfFans();
-            int released = 0;
-            for (int i = 0; i < fanCount; i++) {
-                if (provider->fanOwner[i] != (const void *)this) continue;
-                provider->fanOwner[i] = nullptr;
-                provider->fanToCurveMap[i] = -1;
-                provider->fanHandover.forget(i);
+        // A curve can be mapped before a chip is found (selector 90 probes
+        // again), so its owner goes without one too: a fan left to a program
+        // that is gone would be nobody's to give back.
+        const int fanCount = provider->superIO ? provider->superIO->getNumberOfFans() : 0;
+        int released = 0;
+        for (int i = 0; i < AMDRyzenCPUPowerManagement::kMAX_FANS; i++) {
+            if (provider->fanOwner[i] != (const void *)this) continue;
+            provider->fanOwner[i] = nullptr;
+            provider->fanToCurveMap[i] = -1;
+            provider->fanHandover.forget(i);
+            if (i < fanCount) {
                 provider->superIO->setDefaultFanControl(i);
-                provider->lastAppliedPWM[i] = 0;
-                provider->lastPWMAssertMs[i] = 0;
                 released++;
             }
-            if (released) {
-                IOLog("AMDRyzenCPUPMUserClient: released %d fan(s) to BIOS control\n", released);
-            }
+            provider->lastAppliedPWM[i] = 0;
+            provider->lastPWMAssertMs[i] = 0;
+        }
+        if (released) {
+            IOLog("AMDRyzenCPUPMUserClient: released %d fan(s) to BIOS control\n", released);
         }
         IOLockUnlock(provider->superIOLock);
     }

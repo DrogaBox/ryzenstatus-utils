@@ -415,13 +415,16 @@ enum FanKextWritePlan {
         curvesEnabled ? saved : [:]
     }
 
-    /// The curve slot the kext holds for `fan` after `write` succeeded, or
-    /// nil when the write does not change it (selector 96 leaves the
-    /// mapping alone).
-    static func heldCurve(after write: FanKextWrite) -> (fan: Int, curve: Int?)? {
+    /// The curve slot the kext holds for the fan after `write` succeeded,
+    /// or nil when the write does not change it: since kext 3.51.0 a manual
+    /// duty (95) and the BIOS (96) take the fan off its curve, and an older
+    /// one leaves the mapping alone.
+    static func heldCurve(after write: FanKextWrite, kext version: String) -> (fan: Int, curve: Int?)? {
         switch write {
         case .mapToCurve(let fan, let curve): return (fan, curve >= 0 ? curve : nil)
-        case .biosControl, .manualDuty: return nil
+        case .biosControl(let fan), .manualDuty(let fan, _):
+            let leaves = !version.isEmpty && AmdKextVersionCheck.mismatch(loaded: version, expected: "3.51.0") == nil
+            return leaves ? (fan, nil) : nil
         }
     }
 }

@@ -168,12 +168,26 @@ enum HardwareLayerTests {
         suite.expect(FanKextWritePlan.writes(mappings: [3: 2], manualPWMs: [:],
                                              kextMappings: [:], curveCount: 2).isEmpty,
                      "a mapping to a slot without a curve is not on a curve")
-        suite.expect(FanKextWritePlan.heldCurve(after: .mapToCurve(fan: 2, curve: 1))! == (2, 1)
-                     && FanKextWritePlan.heldCurve(after: .mapToCurve(fan: 2, curve: -1))! == (2, nil),
-                     "a successful selector 102 write records what the kext holds")
-        suite.expect(FanKextWritePlan.heldCurve(after: .biosControl(fan: 2)) == nil
-                     && FanKextWritePlan.heldCurve(after: .manualDuty(fan: 2, pwm: 50)) == nil,
-                     "selectors 95 and 96 leave the recorded mapping alone")
+        for kext in ["3.50.0", "3.51.0"] {
+            suite.expect(FanKextWritePlan.heldCurve(after: .mapToCurve(fan: 2, curve: 1), kext: kext)! == (2, 1)
+                         && FanKextWritePlan.heldCurve(after: .mapToCurve(fan: 2, curve: -1), kext: kext)! == (2, nil),
+                         "a successful selector 102 write records what the kext holds")
+        }
+        for kext in ["", "3.9.0", "3.50.0"] {
+            suite.expect(FanKextWritePlan.heldCurve(after: .biosControl(fan: 2), kext: kext) == nil
+                         && FanKextWritePlan.heldCurve(after: .manualDuty(fan: 2, pwm: 50), kext: kext) == nil,
+                         "before kext 3.51.0 selectors 95 and 96 leave the recorded mapping alone (\(kext))")
+        }
+        // The thermal guard's duty is still queued when the user picks the
+        // curve again: that duty takes the fan off it in the kext.
+        for kext in ["3.51.0", "3.51.1", "3.60.0", "4.0.0"] {
+            for write in [FanKextWrite.manualDuty(fan: 2, pwm: 200), .biosControl(fan: 2)] {
+                let held = FanKextWritePlan.heldCurve(after: write, kext: kext)
+                suite.expect(held != nil && held! == (2, nil), "since kext 3.51.0 selectors 95 and 96 end the mapping (\(kext))")
+            }
+        }
+        suite.expect(FanKextWritePlan.writes(mappings: [2: 0], manualPWMs: [:], kextMappings: [:], curveCount: 1)
+                     == [.mapToCurve(fan: 2, curve: 0)], "and a fan on a curve is mapped again")
     }
 
     /// Every combination of one fan's state: a manual fan never gets 102(-1)
