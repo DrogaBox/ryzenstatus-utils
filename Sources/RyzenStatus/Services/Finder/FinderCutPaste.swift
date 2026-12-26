@@ -715,7 +715,8 @@ final class FinderCutPaste: ObservableObject {
     }
 
     private func finishPaste(_ id: Int, _ tally: MoveTally) {
-        if !tally.files.isEmpty {
+        // Asking for the shared history loads it, so only when it is in use.
+        if !tally.files.isEmpty, AppFeature.clipboardHistory.isAvailable {
             ClipboardHistoryService.shared.noteMovedFiles(tally.files.map { ($0.from, $0.to) })
         }
         guard let move = moves.end(id) else { return }
