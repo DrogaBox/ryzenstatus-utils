@@ -213,6 +213,7 @@ Every part runs only on the macOS builds it was checked against and stays off on
 
 - **Clipboard history.** Text, images and files, with pinned favorites, search, your own descriptions, skipped apps, editing and optional clearing. The card layout is a row of cards along the bottom of the screen.
 - **Paste as plain text**, **Finder cut and paste** and a **rename** shortcut.
+- **New File in Finder.** Right-click in a folder to create a text, Word, Excel, PowerPoint or any other document you add, from a blank one or from your own template.
 - **Shelf.** Park files, text and links mid drag (press Shift during a drag to open it), then drop them later.
 - **Clean URL.** Strips tracking parameters from copied links, with every rule listed and switchable by site.
 - **Disk image installer.** Opening a downloaded `.dmg` offers to install the app inside and tidy the download away.
@@ -316,12 +317,13 @@ RyzenStatus is free and open source. If it is useful to you, a star helps other 
 
 [GPL 3.0 or later](LICENSE), copyright 2026 RyzenStatus. The license covers the source code; the RyzenStatus name, logo and look are covered separately in [TRADEMARKS.md](TRADEMARKS.md).
 
-Two folders keep their own license, and every file outside them is GPL 3.0 or later:
+Three folders keep their own license, and every file outside them is GPL 3.0 or later:
 
 | Folder | License |
 |---|---|
 | [`SMCAMDProcessor_Source/`](SMCAMDProcessor_Source) | BSD 3-Clause, see [its LICENSE](SMCAMDProcessor_Source/LICENSE) |
 | [`GPU/`](GPU) | MIT, see [GPU/LICENSE](GPU/LICENSE). [GPU/NOTICE.md](GPU/NOTICE.md) lists what others wrote, including Lilu's BSD 3-Clause license, which goes with every kext built there |
+| [`Resources/FinderNewFileTemplates/`](Resources/FinderNewFileTemplates) | MIT, see [its LICENSE](Resources/FinderNewFileTemplates/LICENSE-MenuWish.txt). The blank documents come from [MenuWish](https://github.com/Goonwb/MenuWish) |
 
 <p align="center">
   <sub>Made by DrogaBox</sub><br>

@@ -284,7 +284,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         L10n.shared.$language
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.installMainMenu() }
+            .sink { [weak self] _ in
+                self?.installMainMenu()
+                FeatureRuntime.shared.sync([.finderNewFile])
+            }
             .store(in: &cancellables)
 
         let defaults = UserDefaults.standard
@@ -321,11 +324,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // then leaves the old one. Cut short, it would leave a piece of itself
         // where the person expects to find it.
         let movePending = FinderCutPaste.underWay.beginTermination()
-        if recordingPending || movePending { SingleInstance.noteQuitting(saving: true) }
+        let newFilePending = FinderNewFileService.beginTermination()
+        let savingPending = recordingPending || movePending || newFilePending
+        if savingPending { SingleInstance.noteQuitting(saving: true) }
         // The borrowed layout is the neutral owner's, not the bar's: quitting
         // must not build a feature that is not installed just to give a
         // keyboard layout back.
-        guard recordingPending || movePending || InputSourceBorrow.restoreTo != nil else { return .terminateNow }
+        guard savingPending || InputSourceBorrow.restoreTo != nil else { return .terminateNow }
         quitIsWaiting = true
         // Terminate-later runs a modal loop, which may be nested inside a
         // main-queue callback. Both steps are delivered on the main run loop
@@ -335,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 MainActor.assumeIsolated {
                     InputSourceBorrow.restoreAll()
                     self?.quitIsWaiting = false
-                    if recordingPending || movePending { SingleInstance.noteQuitting() }
+                    if savingPending { SingleInstance.noteQuitting() }
                     sender.reply(toApplicationShouldTerminate: true)
                 }
             }
@@ -343,9 +348,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // Both go on at the same time, so the files only have what is left of
         // the same limit: a new copy of the app does not wait for two.
         let limit = ProcessInfo.processInfo.systemUptime + FinderCutPaste.quitWait
+        let replyAfterNewFile: () -> Void = {
+            RecorderSupport.whenDone(FinderNewFileService.pendingIO,
+                                     limit: max(0, limit - ProcessInfo.processInfo.systemUptime), restoreAndReply)
+        }
         let replyAfterMoves: () -> Void = {
             RecorderSupport.whenDone(FinderCutPaste.underWay.group,
-                                     limit: max(0, limit - ProcessInfo.processInfo.systemUptime), restoreAndReply)
+                                     limit: max(0, limit - ProcessInfo.processInfo.systemUptime), replyAfterNewFile)
         }
         if recordingPending {
             ScreenRecorderService.shared.finishBeforeTermination(replyAfterMoves)
@@ -422,6 +431,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // Must run AFTER every other kext user above (FanCurveController.resetFansToAutoSync(),
         // C6ResidencyService.stop(), etc.) — closing the connection kills all later IPC.
         ProcessorModel.shared.closeDriver()
+    }
+
+    /// The only addresses the app answers are the ones its Finder extension
+    /// opens when a document is chosen in New File.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        FinderNewFileService.handleOpenURLs(urls)
     }
 
     /// The lifeline when the menu bar icon goes missing. Opening the app again

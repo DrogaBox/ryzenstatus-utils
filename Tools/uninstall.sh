@@ -45,6 +45,10 @@ echo "▸ Removing app, preferences and saved state…"
 rm -rf "$APP" "$LEGACY_APP"
 defaults delete "$BUNDLE" >/dev/null 2>&1 || true
 rm -f "$HOME/Library/Preferences/$BUNDLE.plist"
+# The menu the New File extension of the Finder reads, and its switch in
+# System Settings.
+defaults delete "$BUNDLE.finder-new-file-menu" >/dev/null 2>&1 || true
+pluginkit -e ignore -i "$BUNDLE.finder-new-file" >/dev/null 2>&1 || true
 rm -rf "$HOME/Library/Saved Application State/$BUNDLE.savedState"
 # the private data container (PrivateFileStore) holds the
 # clipboard history, shelf items, scratchpad and snippet library — the

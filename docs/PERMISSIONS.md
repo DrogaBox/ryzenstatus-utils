@@ -15,7 +15,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Calendars | Yes | Upcoming events in the Dynamic Island |
 | Location | Yes | "Time to leave" before a calendar event with a place |
 | Bluetooth | Yes | Accessory notices in the Dynamic Island and Bluetooth sleep |
-| Files and folders | Yes | The WhatsApp Downloads organizer and the cleaner's forgotten screenshots sweep, in Downloads, Documents, Desktop and other volumes |
+| Files and folders | Yes | The WhatsApp Downloads organizer, the cleaner's forgotten screenshots sweep and New File in Finder, in Downloads, Documents, Desktop and other volumes |
 | Full Disk Access | Yes | A deeper uninstaller scan and Repair permissions |
 | Administrator (one time) | Yes | Password free closed lid toggling |
 | Administrator (until restart) | Yes | Allow GPU Changes: the power limit, fan curve and clock on the GPU control page |
@@ -123,9 +123,9 @@ You can review or change every grant in System Settings, under Privacy and Secur
 
 **Why it comes up.** macOS asks before an app reads the Downloads, Documents or Desktop folders, or removable and network volumes.
 
-**What uses it.** The **WhatsApp Downloads** organizer, which reviews, moves or trashes only the WhatsApp files you confirm, into a folder you choose; and the cleaner, which looks for forgotten screenshots in the folder where you save them.
+**What uses it.** The **WhatsApp Downloads** organizer, which reviews, moves or trashes only the WhatsApp files you confirm, into a folder you choose; the cleaner, which looks for forgotten screenshots in the folder where you save them; and **New File in Finder**, which writes the document you pick in the folder you are looking at.
 
-**If you say no.** Those folders are not scanned. The rest of the cleaner keeps working.
+**If you say no.** Those folders are not scanned and New File says it could not create the document there. The rest of the cleaner keeps working.
 
 **Optional.** Yes. Nothing leaves your Mac.
 

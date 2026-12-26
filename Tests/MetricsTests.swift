@@ -16,6 +16,11 @@ import QuartzCore
 struct MetricsTests {
     static func main() {
         ScratchDefaults.replaceStandard()
+        if CommandLine.arguments.contains(FinderNewFileTests.childFlag) {
+            let suite = TestSuite()
+            FinderNewFileTests.checkMainRunLoopWakeup(suite)
+            suite.finish()
+        }
         if CommandLine.arguments.contains(UIRefreshCostTests.childFlag) {
             UIRefreshCostTests.childMain()
         }
@@ -7355,7 +7360,7 @@ struct MetricsTests {
 
         // MARK: Features hub catalog
 
-        expect(AppFeature.allCases.count == 88, "feature catalog has 88 features")
+        expect(AppFeature.allCases.count == 89, "feature catalog has 89 features")
         expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         expect(AppFeature.allCases.map(\.rawValue) == [
@@ -7366,7 +7371,7 @@ struct MetricsTests {
             "quitWindowProtection",
             "scrollHorizontal", "scrollZoom", "focusFollowsMouse", "linearScroll", "scrollSpeed", "mouseAcceleration", "mouseClickDebounce",
             "clipboardHistory", "pastePlain", "finderCutPaste", "shelf", "urlCleaner",
-            "finderRename", "diskImageInstaller",
+            "finderRename", "finderNewFile", "diskImageInstaller",
             "mixer", "soundOutputSwitcher", "micMute", "musicBlock", "nowPlaying",
             "audioPriority",
             "keepAwake", "brightness", "extraBrightness",
@@ -15000,6 +15005,7 @@ struct MetricsTests {
                 ("SingleInstanceTests", SingleInstanceTests.run),
                 ("SpacesOrderTests", SpacesOrderTests.run),
                 ("HiddenSettingsTests", HiddenSettingsTests.run),
+                ("FinderNewFileTests", FinderNewFileTests.run),
                 ("DiagnosticCommandTests", DiagnosticCommandTests.run),
                 ("IdleCostTests", IdleCostTests.run),
                 ("PanelReopenTests", PanelReopenTests.run),

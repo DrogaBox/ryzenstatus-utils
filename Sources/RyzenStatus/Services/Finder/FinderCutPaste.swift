@@ -897,8 +897,8 @@ enum FinderBridge {
         return (result.ok, result.errorNumber == -128)
     }
 
-    static func insertionLocationPath() -> String? {
-        guard AppleScriptRunner.consentToAutomate(bundleID: finderBundleID) else { return nil }
+    static func insertionLocationPath(asking: Bool = true) -> String? {
+        guard AppleScriptRunner.consentToAutomate(bundleID: finderBundleID, asking: asking) else { return nil }
         let script = """
         tell application "Finder"
             return POSIX path of (insertion location as alias)

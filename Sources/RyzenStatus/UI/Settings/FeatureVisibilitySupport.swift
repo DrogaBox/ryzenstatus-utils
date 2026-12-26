@@ -53,6 +53,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case spacesOrder
     case finderCutPaste
     case finderRename
+    case finderNewFile
     case clipboardHistory
     case pastePlain
     case quickLauncher
@@ -87,7 +88,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
         case .switcher: return .switcher
         case .dock, .dockClick, .spacesOrder: return .dock
         case .windowMaximizer: return .windowLayout
-        case .finderCutPaste, .finderRename: return .cutPaste
+        case .finderCutPaste, .finderRename, .finderNewFile: return .cutPaste
         case .clipboardHistory, .pastePlain: return .clipboard
         case .quickLauncher, .quickToggles, .quitApps, .micMute, .cameraPreview, .wallpaper, .worldClock, .scratchpad,
              .cleaningMode:
@@ -241,6 +242,8 @@ extension AppFeature {
             return FeatureSettingsDestination(.cutPaste, sectionAnchor: .finderCutPaste)
         case .finderRename:
             return FeatureSettingsDestination(.cutPaste, sectionAnchor: .finderRename)
+        case .finderNewFile:
+            return FeatureSettingsDestination(.cutPaste, sectionAnchor: .finderNewFile)
         case .shelf: return FeatureSettingsDestination(.shelf)
         case .urlCleaner: return FeatureSettingsDestination(.urlCleaner)
         case .diskImageInstaller: return FeatureSettingsDestination(.features)
@@ -345,7 +348,7 @@ enum FeatureVisibilitySupport {
         case .windowLayout: return [.windowLayout, .windowMaximizer]
         case .autoQuit: return [.autoQuit]
         case .clipboard: return [.clipboardHistory, .pastePlain]
-        case .cutPaste: return [.finderCutPaste, .finderRename]
+        case .cutPaste: return [.finderCutPaste, .finderRename, .finderNewFile]
         case .shelf: return [.shelf]
         case .media: return [.mediaTools]
         case .quickTools: return [.quickLauncher, .quickToggles, .quitApps, .micMute,
@@ -413,7 +416,7 @@ extension AppFeature {
         case .keyboardDebounce: return .keyDebounce
         case .textSnippets: return .textSnippets
         case .clipboardHistory, .pastePlain: return .clipboard
-        case .finderCutPaste, .finderRename: return .cutPaste
+        case .finderCutPaste, .finderRename, .finderNewFile: return .cutPaste
         case .shelf: return .shelf
         case .urlCleaner: return .urlCleaner
         // Inside another page: the General page's sound sections.

@@ -23,7 +23,7 @@ enum AppFeature: String, CaseIterable {
     case scrollHorizontal, scrollZoom, focusFollowsMouse, linearScroll, scrollSpeed, mouseAcceleration, mouseClickDebounce
     // Clipboard and files
     case clipboardHistory, pastePlain, finderCutPaste, shelf, urlCleaner
-    case finderRename
+    case finderRename, finderNewFile
     case diskImageInstaller
     // Sound
     case mixer, soundOutputSwitcher, micMute, musicBlock, nowPlaying
@@ -78,7 +78,7 @@ extension AppFeature {
             return .clipboardFiles
         case .diskImageInstaller:
             return .clipboardFiles
-        case .finderRename:
+        case .finderRename, .finderNewFile:
             return .clipboardFiles
         case .mixer, .soundOutputSwitcher, .micMute, .musicBlock, .nowPlaying:
             return .sound
@@ -142,6 +142,7 @@ extension AppFeature {
         case .pastePlain: return "doc.plaintext"
         case .finderCutPaste: return "scissors"
         case .finderRename: return "pencil"
+        case .finderNewFile: return "doc.badge.plus"
         case .shelf: return "tray.full"
         case .urlCleaner: return "link"
         case .diskImageInstaller: return "externaldrive.badge.plus"
@@ -260,6 +261,7 @@ extension AppFeature {
         case .finderCutPaste: return [DefaultsKey.finderCutPasteEnabled,
                                       DefaultsKey.finderPasteImageAsFile]
         case .finderRename: return [DefaultsKey.finderRenameEnabled]
+        case .finderNewFile: return [DefaultsKey.finderNewFileEnabled]
         case .shelf: return [DefaultsKey.shelfEnabled]
         case .urlCleaner: return [DefaultsKey.urlCleanerEnabled]
         case .soundOutputSwitcher: return [DefaultsKey.soundOutputSwitcherEnabled]
@@ -321,6 +323,8 @@ extension AppFeature {
         case .finderCutPaste: return [.accessibility, .automationFinder]
         // The tap reads Finder's focused element to leave text fields alone.
         case .finderRename: return [.accessibility]
+        // It writes in the folder the Finder shows, the Desktop and Documents too.
+        case .finderNewFile: return [.filesAndFolders]
         // Device priority only changes the default devices; Bluetooth on
         // sleep only flips the controller's power. Neither needs a grant.
         case .audioPriority, .bluetoothSleep: return []
@@ -433,6 +437,8 @@ extension AppFeature {
         .audioPriority,
         // It changes options of macOS itself.
         .hiddenSettings,
+        // It adds to the menus of the Finder.
+        .finderNewFile,
     ]
 
     /// Features FeatureRuntime deliberately has no binding for. Every other
@@ -609,6 +615,7 @@ extension AppFeature {
         case .pastePlain: return s.pastePlainName
         case .finderCutPaste: return s.cutPasteName
         case .finderRename: return FeatureStrings.finderRename(language).hubTitle
+        case .finderNewFile: return FeatureStrings.finderNewFile(language).title
         case .shelf: return s.shelfName
         case .urlCleaner: return s.urlCleanerName
         case .diskImageInstaller: return FeatureStrings.diskImageInstaller(language).title

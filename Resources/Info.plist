@@ -42,6 +42,18 @@
 	<array>
 		<string>MacOSX</string>
 	</array>
+	<!-- Only the New File extension of the Finder is answered here. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.ryzenstatus.utils.finder-new-file</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ryzenstatus-new-file</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>186</string>
 	<key>LSApplicationCategoryType</key>
@@ -65,11 +77,11 @@
 	<key>NSCameraUseContinuityCameraDeviceType</key>
 	<true/>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>RyzenStatus organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
+	<string>RyzenStatus organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. New File in Finder creates the document you choose here. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>RyzenStatus organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
+	<string>RyzenStatus organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. New File in Finder creates the document you choose here. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>RyzenStatus checks local metadata in Downloads to review, organize or trash only confirmed WhatsApp files you choose. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
+	<string>RyzenStatus checks local metadata in Downloads to review, organize or trash only confirmed WhatsApp files you choose. New File in Finder creates the document you choose here. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 RyzenStatus</string>
 	<key>NSLocationUsageDescription</key>
@@ -79,10 +91,10 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>RyzenStatus uses your microphone only when you turn it on for an audio-only or screen recording. You choose whether to share the recording. Creating a temporary link uploads the video with the audio you keep.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>RyzenStatus organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
+	<string>RyzenStatus organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. New File in Finder creates the document you choose here. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>RyzenStatus organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
+	<string>RyzenStatus organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. New File in Finder creates the document you choose here. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
 </dict>
 </plist>

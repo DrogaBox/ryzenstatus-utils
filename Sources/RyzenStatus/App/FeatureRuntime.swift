@@ -277,6 +277,7 @@ final class FeatureRuntime: ObservableObject {
         .pastePlain: { PastePlainService.shared.syncWithPreferences() },
         .finderCutPaste: { FinderCutPaste.shared.syncWithPreferences() },
         .finderRename: { FinderRenameService.shared.syncWithPreferences() },
+        .finderNewFile: { FinderNewFileService.syncWithPreferences() },
         .shelf: {
             ShelfService.shared.syncWithPreferences()
             // The island's media drop lives on the shelf; it only exists
