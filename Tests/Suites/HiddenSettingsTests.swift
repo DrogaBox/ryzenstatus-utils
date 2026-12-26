@@ -33,6 +33,8 @@ enum HiddenSettingsTests {
         page(suite)
         service(suite)
         realPreferences(suite)
+        finderRestart(suite)
+        finderReopener(suite)
         texts(suite)
     }
 
@@ -876,6 +878,99 @@ enum HiddenSettingsTests {
                          "\(value) reads back as it was written, type included")
         }
         suite.expect(SystemPreference.write(nil, for: "key", in: domain) && stored("key") == nil, "and nil removes the key")
+    }
+
+    // MARK: The Finder
+
+    /// A Finder that leaves after some time, or not at all.
+    private static func finderRestart(_ suite: TestSuite) {
+        final class Finder {
+            var steps: [String] = []
+            var leaves: Double?
+            var clock = 0.0
+            var pid: pid_t? = 300
+            var agrees = true
+            var canReopen = true
+
+            var restart: FinderRestart {
+                FinderRestart(processID: { [self] in pid },
+                              askToQuit: { [self] in
+                                  steps.append("ask")
+                                  return agrees
+                              },
+                              isRunning: { [self] _ in leaves.map { clock < $0 } ?? true },
+                              reopen: { [self] pid in
+                                  steps.append("reopen \(pid ?? 0)")
+                                  return canReopen ? { [self] in steps.append("call off") } : nil
+                              },
+                              pause: { [self] in clock += $0 })
+            }
+        }
+        let quick = Finder()
+        quick.leaves = 0.4
+        suite.expect(quick.restart.run() && quick.steps == ["reopen 300", "ask"] && quick.clock < 1,
+                     "what opens the Finder again is there before it is asked to quit (\(quick.steps))")
+        let late = Finder()
+        late.leaves = 90
+        suite.expect(!late.restart.run() && late.steps == ["reopen 300", "ask"] && late.clock < 6,
+                     "one that leaves late is not waited for, and still finds who opens it (\(late.steps))")
+        let refuses = Finder()
+        refuses.agrees = false
+        suite.expect(!refuses.restart.run() && refuses.steps == ["reopen 300", "ask", "call off"],
+                     "one that cannot be asked has nobody waiting for it (\(refuses.steps))")
+        let alone = Finder()
+        alone.agrees = false
+        alone.leaves = 0
+        suite.expect(alone.restart.run() && alone.steps == ["reopen 300", "ask"], "one that left by itself meanwhile is opened")
+        let closed = Finder()
+        closed.pid = nil
+        suite.expect(closed.restart.run() && closed.steps == ["reopen 0"], "one that was closed is opened")
+        let unable = Finder()
+        unable.canReopen = false
+        suite.expect(!unable.restart.run() && unable.steps == ["reopen 300"],
+                     "and one that nothing would open again is never asked to quit (\(unable.steps))")
+    }
+
+    /// The process that opens it, with a `sleep` in place of the Finder.
+    private static func finderReopener(_ suite: TestSuite) {
+        let folder = URL(fileURLWithPath: ScratchDefaults.domain("hidden-settings-reopener"), isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let opened = folder.appendingPathComponent("opened")
+        // Named after nothing that runs, then as something that does.
+        func reopener(after pid: pid_t?, for seconds: Int = 60, name: String = "no such process") -> Process? {
+            try? FileManager.default.removeItem(at: opened)
+            return FinderRestart.reopener(after: pid, for: seconds, name: name,
+                                          command: ["/bin/sh", "-c", "echo \"${LC_ALL-}${HOME-}\" >> \"$1\"", "sh", opened.path])
+        }
+        func isOpened(within seconds: TimeInterval) -> Bool {
+            let limit = Date() + seconds
+            while Date() < limit, !FileManager.default.fileExists(atPath: opened.path) { Thread.sleep(forTimeInterval: 0.05) }
+            return FileManager.default.fileExists(atPath: opened.path)
+        }
+        func finder(for seconds: String) -> Process? {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+            process.arguments = [seconds]
+            return (try? process.run()).map { process }
+        }
+        guard let leaving = finder(for: "0.6"), let helper = reopener(after: leaving.processIdentifier) else {
+            return suite.expect(false, "the helper starts")
+        }
+        suite.expect(!isOpened(within: 0.3), "nothing is opened while it runs")
+        suite.expect(isOpened(within: 5), "it is opened when it leaves")
+        Thread.sleep(forTimeInterval: 0.3)
+        suite.expect((try? String(contentsOf: opened, encoding: .utf8)) == "\n", "without the environment of the app")
+        helper.terminate()
+
+        guard let running = finder(for: "30"), let second = reopener(after: running.processIdentifier, for: 1) else {
+            return suite.expect(false, "the helper starts again")
+        }
+        second.waitUntilExit()
+        suite.expect(second.terminationStatus == 0 && !isOpened(within: 0), "one that never leaves is waited for so long")
+        guard let third = reopener(after: nil, name: "sleep") else { return suite.expect(false, "the helper starts once more") }
+        third.waitUntilExit()
+        suite.expect(third.terminationStatus == 0 && !isOpened(within: 0), "one that is already back is not opened twice")
+        running.terminate()
     }
 
     private static func texts(_ suite: TestSuite) {
