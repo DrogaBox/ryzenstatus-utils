@@ -198,8 +198,8 @@ Every part runs only on the macOS builds it was checked against and stays off on
 ### Windows and the Dock
 
 - **App switcher.** A richer ⌘Tab with live window thumbnails, minimized windows included, and more than one window per app. It steps aside while a game holds the display in full screen.
-- **Window layout.** Snap the active window to halves, thirds, sixths, corners, center or another display, each with its own shortcut, or hold chosen modifiers and drag anywhere to move or resize a window.
-- **Dock Preview and Dock clicks.** Hover a Dock icon to see that app's windows. Click the active app's icon to minimize its windows or cycle through them.
+- **Window layout.** Snap the active window to halves, thirds, sixths, eighths, corners, center or another display, each with its own shortcut, or hold chosen modifiers and drag anywhere to move or resize a window.
+- **Dock Preview and Dock clicks.** Hover a Dock icon to see that app's windows, and leave out the apps you choose. Click the active app's icon to minimize its windows or cycle through them.
 - **Maximize, quit on close, quit protection, Spaces order.** The green button fills the screen without a new Space; chosen apps quit with their last window; ⌘Q and ⌘W can need a second press or a hold; and Spaces keep a fixed order.
 
 ### Keyboard and mouse

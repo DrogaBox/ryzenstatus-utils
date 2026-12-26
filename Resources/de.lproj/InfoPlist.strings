@@ -1,5 +1,5 @@
 /* macOS Automation permission prompt. */
-"NSAppleEventsUsageDescription" = "RyzenStatus verwendet die Automation, um Dateien im Finder zu bewegen, Objekte in den Papierkorb zu legen und Terminal-Befehle auszuführen, wenn du Homebrew-Aktionen anforderst.";
+"NSAppleEventsUsageDescription" = "RyzenStatus verwendet die Automation, um zu erkennen, was in Musik, Spotify oder Kaset läuft, um im Finder Dateien zu bewegen und den Papierkorb zu leeren und um den Mac neu zu starten, auszuschalten, dich abzumelden oder Terminal-Befehle zu öffnen, wenn du es möchtest.";
 
 /* macOS Screen & System Audio Recording permission prompt. */
 "NSAudioCaptureUsageDescription" = "RyzenStatus nutzt den Ton der Apps für den Lautstärkemixer und die Musikbalken von Dynamic Island. Du entscheidest, ob du den Mac-Ton in eine Audioaufnahme oder Bildschirmaufnahme einbeziehst, ihn über AirPlay wiedergibst oder eine Aufnahme teilst.";
@@ -16,3 +16,13 @@
 
 /* macOS Bluetooth permission prompt. */
 "NSBluetoothAlwaysUsageDescription" = "RyzenStatus nutzt Bluetooth, um den Akkustand deines Zubehörs anzuzeigen, dir in der Dynamic Island zu melden, wenn sich ein Gerät verbindet, und Bluetooth im Ruhezustand des Mac auszuschalten, wenn du das möchtest. Nichts verlässt deinen Mac.";
+
+/* macOS Calendars permission prompt. */
+"NSCalendarsFullAccessUsageDescription" = "RyzenStatus zeigt deine nächsten Termine im Dynamic Island. Kalenderereignisse bleiben auf diesem Mac.";
+
+/* macOS prompts for Desktop, Documents, Downloads, network and removable volumes. */
+"NSDesktopFolderUsageDescription" = "RyzenStatus nutzt diese Dateien nur für das, was du verlangst, etwa um deine Aufnahmen zu sichern, Dokumente aus dem Finder anzulegen, bestätigte WhatsApp-Downloads zu ordnen oder vergessene Bildschirmfotos zu finden.";
+"NSDocumentsFolderUsageDescription" = "RyzenStatus nutzt diese Dateien nur für das, was du verlangst, etwa um deine Aufnahmen zu sichern, Dokumente aus dem Finder anzulegen, bestätigte WhatsApp-Downloads zu ordnen oder vergessene Bildschirmfotos zu finden.";
+"NSDownloadsFolderUsageDescription" = "RyzenStatus nutzt diese Dateien nur für das, was du verlangst, etwa um deine Aufnahmen zu sichern, Dokumente aus dem Finder anzulegen, bestätigte WhatsApp-Downloads zu ordnen oder vergessene Bildschirmfotos zu finden.";
+"NSNetworkVolumesUsageDescription" = "RyzenStatus nutzt diese Dateien nur für das, was du verlangst, etwa um deine Aufnahmen zu sichern, Dokumente aus dem Finder anzulegen, bestätigte WhatsApp-Downloads zu ordnen oder vergessene Bildschirmfotos zu finden.";
+"NSRemovableVolumesUsageDescription" = "RyzenStatus nutzt diese Dateien nur für das, was du verlangst, etwa um deine Aufnahmen zu sichern, Dokumente aus dem Finder anzulegen, bestätigte WhatsApp-Downloads zu ordnen oder vergessene Bildschirmfotos zu finden.";

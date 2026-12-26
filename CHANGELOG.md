@@ -22,6 +22,8 @@ Settings › Now Playing has the options that were missing: the theme of the pla
 
 When a process can't be closed, Kill Process says so instead of leaving it in the list without a word. Its page also has the switch that takes the processes out of the command bar.
 
+When macOS asks whether the app may use your calendar, your folders or another app, the reason now comes in your language. Some of those texts only existed in English, and Slovak and Ukrainian had none.
+
 Tosh, the capybara, is now the face of the app: its icon, the menu bar, the welcome window and the installer.
 
 This version comes with new kexts, so the ones on your EFI need an update too: 3.51.0 for the AMD processor kexts and 0.10.2 for GPUSensors. If you use the video parts of the GPU package, those are new too: 1.5.9 for the Encoding fix, 1.0.4 for the JPEG decoder, 0.3.17 for the AV1 and VP9 decoders and 1.1.6 for the loader that goes with them. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.

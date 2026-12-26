@@ -1,5 +1,5 @@
 /* macOS Automation permission prompt. */
-"NSAppleEventsUsageDescription" = "RyzenStatus utilise l'automatisation pour déplacer des fichiers dans le Finder, les placer dans la corbeille et exécuter des commandes Terminal pour Homebrew.";
+"NSAppleEventsUsageDescription" = "RyzenStatus utilise l’automatisation pour savoir ce que lit Musique, Spotify ou Kaset, déplacer des fichiers et vider la corbeille dans le Finder, et redémarrer, éteindre, fermer la session ou ouvrir des commandes Terminal quand vous le demandez.";
 
 /* macOS Screen & System Audio Recording permission prompt. */
 "NSAudioCaptureUsageDescription" = "RyzenStatus utilise le son des apps pour le mixeur de volume et les barres de musique de Dynamic Island. Vous choisissez si vous voulez enregistrer le son du Mac seul ou avec l’écran, le diffuser via AirPlay ou partager un enregistrement.";
@@ -16,3 +16,13 @@
 
 /* macOS Bluetooth permission prompt. */
 "NSBluetoothAlwaysUsageDescription" = "RyzenStatus utilise le Bluetooth pour afficher la batterie de vos accessoires, vous signaler dans la Dynamic Island quand l’un d’eux se connecte et couper le Bluetooth pendant la suspension du Mac, si vous le demandez. Rien ne quitte votre Mac.";
+
+/* macOS Calendars permission prompt. */
+"NSCalendarsFullAccessUsageDescription" = "RyzenStatus affiche vos prochains rendez-vous dans le Dynamic Island. Les événements du calendrier restent sur ce Mac.";
+
+/* macOS prompts for Desktop, Documents, Downloads, network and removable volumes. */
+"NSDesktopFolderUsageDescription" = "RyzenStatus utilise ces fichiers uniquement pour ce que vous lui demandez, comme enregistrer vos captures, créer des documents depuis le Finder, organiser les téléchargements WhatsApp que vous confirmez ou retrouver des captures oubliées.";
+"NSDocumentsFolderUsageDescription" = "RyzenStatus utilise ces fichiers uniquement pour ce que vous lui demandez, comme enregistrer vos captures, créer des documents depuis le Finder, organiser les téléchargements WhatsApp que vous confirmez ou retrouver des captures oubliées.";
+"NSDownloadsFolderUsageDescription" = "RyzenStatus utilise ces fichiers uniquement pour ce que vous lui demandez, comme enregistrer vos captures, créer des documents depuis le Finder, organiser les téléchargements WhatsApp que vous confirmez ou retrouver des captures oubliées.";
+"NSNetworkVolumesUsageDescription" = "RyzenStatus utilise ces fichiers uniquement pour ce que vous lui demandez, comme enregistrer vos captures, créer des documents depuis le Finder, organiser les téléchargements WhatsApp que vous confirmez ou retrouver des captures oubliées.";
+"NSRemovableVolumesUsageDescription" = "RyzenStatus utilise ces fichiers uniquement pour ce que vous lui demandez, comme enregistrer vos captures, créer des documents depuis le Finder, organiser les téléchargements WhatsApp que vous confirmez ou retrouver des captures oubliées.";
