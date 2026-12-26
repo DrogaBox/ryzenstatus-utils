@@ -1,5 +1,13 @@
 # Changelog
 
+## Decoders 0.3.18 and loader 1.1.7: damaged HEVC files
+
+The HEVC reader refuses more of what the standard forbids. Before, a damaged file could make it read two bytes past its own memory or work with numbers that no real film has. The readers of all seven formats were fed thousands of damaged copies of small films, under the compiler's memory checks.
+
+Uninstalling the GPU sensors leaves `/usr/local/bin` alone, also when nothing is left in it.
+
+The decoders changed, so the loader kext has to be installed with them.
+
 ## Decoders 0.3.17, loader 1.1.6 and encoding fix 1.5.9: macOS 15.8.4, 15.8.5, 14.8.10 and 26.7.5
 
 The package knows macOS 15.8.4 (24H326), 15.8.5 (24H350), 14.8.10 (23J643) and 26.7.5 (25G450). They were read from Apple's update files and nobody has run them on a card yet, so the lists say so.
