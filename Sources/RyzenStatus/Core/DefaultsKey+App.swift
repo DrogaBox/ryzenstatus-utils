@@ -532,6 +532,7 @@ extension DefaultsKey {
     static let showPmCoreVoltage = "showPmCoreVoltage"           // Bool, per-core SMU voltage column in the panel rows
     static let showPmCoreC0 = "showPmCoreC0"                     // Bool, per-core C0 residency column in the panel rows
     static let showPmCoreCC6 = "showPmCoreCC6"                   // Bool, per-core CC6 residency column in the panel rows
+    static let showPmThreads = "showPmThreads"                   // Bool, load of every hardware thread under the cores in the Monitor window
     // Settings page preferences that used raw key literals. The values stay
     // the same strings, so stored preferences survive.
     static let panelViewStyle = "panelViewStyle"                 // String, "cards" or the list style of the monitor panel

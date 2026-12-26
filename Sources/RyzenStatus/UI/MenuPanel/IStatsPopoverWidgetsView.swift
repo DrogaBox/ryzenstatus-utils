@@ -357,12 +357,13 @@ struct IStatsPopoverWidgetsView: View {
                 }
                 
                 let cores = monitor.snapshot.cores
+                let names = CoreSnapshot.shortNames(cores)
                 let cols = Array(repeating: GridItem(.flexible(), spacing: 6), count: 4)
                 LazyVGrid(columns: cols, spacing: 6) {
-                    ForEach(cores) { core in
+                    ForEach(Array(zip(cores, names)), id: \.0.id) { core, name in
                         let load = Double(core.loadPct) / 100
                         IStatsDonutMeter(
-                            title: "C\(core.id)",
+                            title: name,
                             value: String(format: "%.0f%%", load * 100),
                             values: [load, Double(max(0, core.loadPct - core.systemPct)) / 100],
                             inks: [.secondary, .primary]

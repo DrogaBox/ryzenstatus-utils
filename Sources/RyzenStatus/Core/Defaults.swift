@@ -771,6 +771,7 @@ enum Defaults {
         DefaultsKey.menuBarGraphLightBackground: "filled",
         DefaultsKey.menuBarGraphHistoryWidth: "standard",
         DefaultsKey.menuBarGraphHistorySpaced: false,
+        DefaultsKey.menuBarGraphShowThreads: false,
         DefaultsKey.menuBarNetworkGraphLayout: "mirrored",
         DefaultsKey.windowLayoutHiddenActions: "",
         DefaultsKey.menuBarMetricOrder: defaultMenuBarMetricOrder.joined(separator: ","),
@@ -1010,6 +1011,7 @@ enum Defaults {
         DefaultsKey.showPmCoreVoltage: false,
         DefaultsKey.showPmCoreC0: false,
         DefaultsKey.showPmCoreCC6: false,
+        DefaultsKey.showPmThreads: false,
         // Classic core grid renders load (the classic fill) until the
         // user switches the card to an SMU metric.
         DefaultsKey.panelCoreGridMetric: "load",

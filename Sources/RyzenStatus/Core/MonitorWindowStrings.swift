@@ -14,6 +14,8 @@ struct MonitorWindowStrings {
     /// The accessibility name of the section control.
     let section: String
     let cores: String
+    /// The hardware threads: the switch that shows them, and their group.
+    let threads: String
     /// Active cores out of the cores present, e.g. "9 of 12 active".
     let activeCoresFormat: String
     let pptLimitFormat: String
@@ -65,7 +67,8 @@ struct MonitorWindowStrings {
         case .enUS:
             return Self(windowTitle: "RyzenStatus Monitor", summary: "Overview", processes: "Processes",
                         processor: "Processor", network: "Network", history: "History", diagnostics: "Diagnostics",
-                        section: "Section", cores: "Cores", activeCoresFormat: "%d of %d active",
+                        section: "Section", cores: "Cores", threads: "Threads",
+                        activeCoresFormat: "%d of %d active",
                         pptLimitFormat: "PPT limit: %@", voltage: "Voltage", openMonitor: "Open Monitor",
                         openMonitorCaption: "The Dashboard opens in its own window.",
                         interfaceColumn: "Interface", addressColumn: "Address", statusColumn: "Status",
@@ -86,7 +89,8 @@ struct MonitorWindowStrings {
         case .ptBR:
             return Self(windowTitle: "Monitor do RyzenStatus", summary: "Visão geral", processes: "Processos",
                         processor: "Processador", network: "Rede", history: "Histórico", diagnostics: "Diagnóstico",
-                        section: "Seção", cores: "Núcleos", activeCoresFormat: "%d de %d ativos",
+                        section: "Seção", cores: "Núcleos", threads: "Threads",
+                        activeCoresFormat: "%d de %d ativos",
                         pptLimitFormat: "Limite PPT: %@", voltage: "Tensão", openMonitor: "Abrir Monitor",
                         openMonitorCaption: "O Painel abre em uma janela própria.",
                         interfaceColumn: "Interface", addressColumn: "Endereço", statusColumn: "Estado",
@@ -107,7 +111,8 @@ struct MonitorWindowStrings {
         case .tr:
             return Self(windowTitle: "RyzenStatus İzleyici", summary: "Genel Bakış", processes: "İşlemler",
                         processor: "İşlemci", network: "Ağ", history: "Geçmiş", diagnostics: "Tanılama",
-                        section: "Bölüm", cores: "Çekirdekler", activeCoresFormat: "%d / %d etkin",
+                        section: "Bölüm", cores: "Çekirdekler", threads: "İş parçacıkları",
+                        activeCoresFormat: "%d / %d etkin",
                         pptLimitFormat: "PPT sınırı: %@", voltage: "Voltaj", openMonitor: "İzleyiciyi Aç",
                         openMonitorCaption: "Pano kendi penceresinde açılır.",
                         interfaceColumn: "Arabirim", addressColumn: "Adres", statusColumn: "Durum",
@@ -128,7 +133,8 @@ struct MonitorWindowStrings {
         case .ru:
             return Self(windowTitle: "Монитор RyzenStatus", summary: "Обзор", processes: "Процессы",
                         processor: "Процессор", network: "Сеть", history: "История", diagnostics: "Диагностика",
-                        section: "Раздел", cores: "Ядра", activeCoresFormat: "активны: %d из %d",
+                        section: "Раздел", cores: "Ядра", threads: "Потоки",
+                        activeCoresFormat: "активны: %d из %d",
                         pptLimitFormat: "Лимит PPT: %@", voltage: "Напряжение", openMonitor: "Открыть монитор",
                         openMonitorCaption: "Панель открывается в отдельном окне.",
                         interfaceColumn: "Интерфейс", addressColumn: "Адрес", statusColumn: "Состояние",
@@ -149,7 +155,8 @@ struct MonitorWindowStrings {
         case .es:
             return Self(windowTitle: "Monitor de RyzenStatus", summary: "Visión general", processes: "Procesos",
                         processor: "Procesador", network: "Red", history: "Historial", diagnostics: "Diagnóstico",
-                        section: "Sección", cores: "Núcleos", activeCoresFormat: "%d de %d activos",
+                        section: "Sección", cores: "Núcleos", threads: "Hilos",
+                        activeCoresFormat: "%d de %d activos",
                         pptLimitFormat: "Límite PPT: %@", voltage: "Voltaje", openMonitor: "Abrir Monitor",
                         openMonitorCaption: "El Dashboard se abre en su propia ventana.",
                         interfaceColumn: "Interfaz", addressColumn: "Dirección", statusColumn: "Estado",
@@ -170,7 +177,8 @@ struct MonitorWindowStrings {
         case .de:
             return Self(windowTitle: "RyzenStatus-Monitor", summary: "Übersicht", processes: "Prozesse",
                         processor: "Prozessor", network: "Netzwerk", history: "Verlauf", diagnostics: "Diagnose",
-                        section: "Bereich", cores: "Kerne", activeCoresFormat: "%d von %d aktiv",
+                        section: "Bereich", cores: "Kerne", threads: "Threads",
+                        activeCoresFormat: "%d von %d aktiv",
                         pptLimitFormat: "PPT-Limit: %@", voltage: "Spannung", openMonitor: "Monitor öffnen",
                         openMonitorCaption: "Das Dashboard öffnet sich in einem eigenen Fenster.",
                         interfaceColumn: "Schnittstelle", addressColumn: "Adresse", statusColumn: "Status",
@@ -191,7 +199,8 @@ struct MonitorWindowStrings {
         case .fr:
             return Self(windowTitle: "Moniteur RyzenStatus", summary: "Aperçu", processes: "Processus",
                         processor: "Processeur", network: "Réseau", history: "Historique", diagnostics: "Diagnostic",
-                        section: "Section", cores: "Cœurs", activeCoresFormat: "%d sur %d actifs",
+                        section: "Section", cores: "Cœurs", threads: "Threads",
+                        activeCoresFormat: "%d sur %d actifs",
                         pptLimitFormat: "Limite PPT : %@", voltage: "Tension", openMonitor: "Ouvrir le moniteur",
                         openMonitorCaption: "Le tableau de bord s’ouvre dans sa propre fenêtre.",
                         interfaceColumn: "Interface", addressColumn: "Adresse", statusColumn: "État",
@@ -212,7 +221,8 @@ struct MonitorWindowStrings {
         case .it:
             return Self(windowTitle: "Monitor di RyzenStatus", summary: "Panoramica", processes: "Processi",
                         processor: "Processore", network: "Rete", history: "Cronologia", diagnostics: "Diagnostica",
-                        section: "Sezione", cores: "Core", activeCoresFormat: "%d su %d attivi",
+                        section: "Sezione", cores: "Core", threads: "Thread",
+                        activeCoresFormat: "%d su %d attivi",
                         pptLimitFormat: "Limite PPT: %@", voltage: "Tensione", openMonitor: "Apri Monitor",
                         openMonitorCaption: "La dashboard si apre in una finestra a parte.",
                         interfaceColumn: "Interfaccia", addressColumn: "Indirizzo", statusColumn: "Stato",
@@ -233,7 +243,8 @@ struct MonitorWindowStrings {
         case .ja:
             return Self(windowTitle: "RyzenStatus モニタ", summary: "概要", processes: "プロセス",
                         processor: "プロセッサ", network: "ネットワーク", history: "履歴", diagnostics: "診断",
-                        section: "セクション", cores: "コア", activeCoresFormat: "%d / %d 稼働中",
+                        section: "セクション", cores: "コア", threads: "スレッド",
+                        activeCoresFormat: "%d / %d 稼働中",
                         pptLimitFormat: "PPT 上限: %@", voltage: "電圧", openMonitor: "モニタを開く",
                         openMonitorCaption: "ダッシュボードは専用のウインドウで開きます。",
                         interfaceColumn: "インターフェイス", addressColumn: "アドレス", statusColumn: "状態",
@@ -254,7 +265,8 @@ struct MonitorWindowStrings {
         case .ko:
             return Self(windowTitle: "RyzenStatus 모니터", summary: "개요", processes: "프로세스",
                         processor: "프로세서", network: "네트워크", history: "기록", diagnostics: "진단",
-                        section: "섹션", cores: "코어", activeCoresFormat: "%d/%d 활성",
+                        section: "섹션", cores: "코어", threads: "스레드",
+                        activeCoresFormat: "%d/%d 활성",
                         pptLimitFormat: "PPT 한도: %@", voltage: "전압", openMonitor: "모니터 열기",
                         openMonitorCaption: "대시보드는 별도의 윈도우에서 열립니다.",
                         interfaceColumn: "인터페이스", addressColumn: "주소", statusColumn: "상태",
@@ -275,7 +287,8 @@ struct MonitorWindowStrings {
         case .zhHans:
             return Self(windowTitle: "RyzenStatus 监视器", summary: "概览", processes: "进程",
                         processor: "处理器", network: "网络", history: "历史记录", diagnostics: "诊断",
-                        section: "部分", cores: "核心", activeCoresFormat: "%d/%d 活跃",
+                        section: "部分", cores: "核心", threads: "线程",
+                        activeCoresFormat: "%d/%d 活跃",
                         pptLimitFormat: "PPT 上限：%@", voltage: "电压", openMonitor: "打开监视器",
                         openMonitorCaption: "仪表板会在单独的窗口中打开。",
                         interfaceColumn: "接口", addressColumn: "地址", statusColumn: "状态",
@@ -296,7 +309,8 @@ struct MonitorWindowStrings {
         case .zhTW:
             return Self(windowTitle: "RyzenStatus 監視器", summary: "概覽", processes: "程序",
                         processor: "處理器", network: "網路", history: "歷史記錄", diagnostics: "診斷",
-                        section: "區段", cores: "核心", activeCoresFormat: "%d/%d 使用中",
+                        section: "區段", cores: "核心", threads: "執行緒",
+                        activeCoresFormat: "%d/%d 使用中",
                         pptLimitFormat: "PPT 上限：%@", voltage: "電壓", openMonitor: "打開監視器",
                         openMonitorCaption: "儀表板會在獨立的視窗中打開。",
                         interfaceColumn: "介面", addressColumn: "位址", statusColumn: "狀態",
@@ -317,7 +331,8 @@ struct MonitorWindowStrings {
         case .zhHK:
             return Self(windowTitle: "RyzenStatus 監視器", summary: "概覽", processes: "程序",
                         processor: "處理器", network: "網絡", history: "歷史記錄", diagnostics: "診斷",
-                        section: "部分", cores: "核心", activeCoresFormat: "%d/%d 使用中",
+                        section: "部分", cores: "核心", threads: "線程",
+                        activeCoresFormat: "%d/%d 使用中",
                         pptLimitFormat: "PPT 上限：%@", voltage: "電壓", openMonitor: "打開監視器",
                         openMonitorCaption: "儀表板會在獨立的視窗中打開。",
                         interfaceColumn: "介面", addressColumn: "地址", statusColumn: "狀態",
@@ -338,7 +353,8 @@ struct MonitorWindowStrings {
         case .sk:
             return Self(windowTitle: "Monitor RyzenStatus", summary: "Prehľad", processes: "Procesy",
                         processor: "Procesor", network: "Sieť", history: "História", diagnostics: "Diagnostika",
-                        section: "Sekcia", cores: "Jadrá", activeCoresFormat: "aktívne: %d z %d",
+                        section: "Sekcia", cores: "Jadrá", threads: "Vlákna",
+                        activeCoresFormat: "aktívne: %d z %d",
                         pptLimitFormat: "Limit PPT: %@", voltage: "Napätie", openMonitor: "Otvoriť Monitor",
                         openMonitorCaption: "Dashboard sa otvára vo vlastnom okne.",
                         interfaceColumn: "Rozhranie", addressColumn: "Adresa", statusColumn: "Stav",
@@ -359,7 +375,8 @@ struct MonitorWindowStrings {
         case .uk:
             return Self(windowTitle: "Монітор RyzenStatus", summary: "Огляд", processes: "Процеси",
                         processor: "Процесор", network: "Мережа", history: "Історія", diagnostics: "Діагностика",
-                        section: "Розділ", cores: "Ядра", activeCoresFormat: "активні: %d з %d",
+                        section: "Розділ", cores: "Ядра", threads: "Потоки",
+                        activeCoresFormat: "активні: %d з %d",
                         pptLimitFormat: "Ліміт PPT: %@", voltage: "Напруга", openMonitor: "Відкрити монітор",
                         openMonitorCaption: "Панель відкривається в окремому вікні.",
                         interfaceColumn: "Інтерфейс", addressColumn: "Адреса", statusColumn: "Стан",

@@ -57,4 +57,16 @@ public struct CoreSnapshot: Identifiable, Equatable {
         self.cppcScoreEstimated = cppcScoreEstimated
         self.coreRank = coreRank
     }
+
+    /// A short name for each thread of a snapshot: "C1T1" and "C1T2" are the
+    /// two threads of core 1, and "C1" is core 1 where cores have one thread.
+    /// The second thread of a core comes right after the first.
+    static func shortNames(_ cores: [CoreSnapshot]) -> [String] {
+        let hasThreads = cores.contains(where: \.isLogical)
+        var core = 0, thread = 0
+        return cores.map {
+            if $0.isLogical, core > 0 { thread += 1 } else { core += 1; thread = 1 }
+            return hasThreads ? "C\(core)T\(thread)" : "C\(core)"
+        }
+    }
 }

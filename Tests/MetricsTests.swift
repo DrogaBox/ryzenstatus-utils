@@ -2359,6 +2359,9 @@ struct MetricsTests {
         expect(registeredDefaults[DefaultsKey.menuBarGraphHistoryWidth] as? String == "standard"
                && registeredDefaults[DefaultsKey.menuBarGraphHistorySpaced] as? Bool == false,
                "menu bar history graphs default to the standard width with touching columns")
+        expect(registeredDefaults[DefaultsKey.menuBarGraphShowThreads] as? Bool == false
+               && registeredDefaults[DefaultsKey.showPmThreads] as? Bool == false,
+               "the cores are one bar each, and the Monitor window lists no threads, until somebody asks")
         expect(registeredDefaults[DefaultsKey.menuBarNetworkGraphLayout] as? String == "mirrored",
                "the menu bar network graph mirrors upload and download by default")
         expect(Defaults.sanitizedMenuBarGraphTheme("softPurple") == "softPurple",
@@ -2443,6 +2446,16 @@ struct MetricsTests {
         expect(physicalLoads.count == 2, "SMT siblings fold into their physical core")
         expectClose(physicalLoads.first ?? -1, 0.5, "a physical core averages its own threads")
         expectClose(physicalLoads.last ?? -1, 0.2, "each physical core keeps its own siblings")
+        expect(MenuBarGraphGeometry.coreLoads(smtCores, showThreads: false) == physicalLoads,
+               "the core graph has a bar for each core unless threads are asked for")
+        let threadLoads = MenuBarGraphGeometry.coreLoads(smtCores, showThreads: true)
+        expect(threadLoads.count == 4 && zip(threadLoads, [0.8, 0.2, 0.1, 0.3]).allSatisfy { abs($0 - $1) < 0.001 },
+               "with threads each one has its own bar, in the kernel's order")
+        expect(CoreSnapshot.shortNames(smtCores) == ["C1T1", "C1T2", "C2T1", "C2T2"],
+               "a thread is named after its core, so four threads never read as four cores")
+        expect(CoreSnapshot.shortNames(smtCores.filter { !$0.isLogical }) == ["C1", "C2"],
+               "without threads a core is just a core")
+        expect(CoreSnapshot.shortNames([]).isEmpty, "no cores yet, no names")
         let systemCores = [
             CoreSnapshot(id: 0, freqMHz: 4000, loadPct: 80, isLogical: false, systemPct: 30),
             CoreSnapshot(id: 1, freqMHz: 4000, loadPct: 20, isLogical: true, systemPct: 10),
