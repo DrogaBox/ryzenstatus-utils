@@ -17,7 +17,7 @@ nothing, and no user-space setting reaches the threads macOS creates for apps.
 | Version | 0.4.0 |
 | Status | 0.4.0 booted on a Ryzen 9 5900XT, macOS 26.7.4 (25G429), through a sleep too, with its two new rules off (the default); those rules were only tested in user space; 0.3.1 and before booted and measured on a Ryzen 9 5900XT, macOS 26.7.3 (25G342); Sonoma and Sequoia checked against Apple's installer kernels, not booted yet |
 | CPUs | Ryzen with two or more CCDs: 5900X, 5950X, 5900XT, 7900X, 7950X, 9900X, 9950X and similar (only the 5900XT was tested) |
-| macOS | 14.8.9 (23J631), 15.8.2 / 15.8.3 (24H232 / 24H241), 26.7.2 / 26.7.3 (25G332 / 25G342) and 26.7.4 (25G429); on any other kernel it stays off by itself and says why |
+| macOS | 14.8.9 (23J631), 14.8.10 (23J643), 15.8.2 / 15.8.3 (24H232 / 24H241), 15.8.4 / 15.8.5 (24H326 / 24H350), 26.7.2 / 26.7.3 (25G332 / 25G342), 26.7.4 (25G429) and 26.7.5 (25G450); on any other kernel it stays off by itself and says why |
 | Needs | Lilu |
 | Source | [`SMCAMDProcessor_Source/AMDCCDScheduler`](../SMCAMDProcessor_Source/AMDCCDScheduler) |
 
@@ -285,7 +285,7 @@ python3 -I SMCAMDProcessor_Source/AMDCCDScheduler/check_layout.py            # r
 python3 -I SMCAMDProcessor_Source/AMDCCDScheduler/check_layout.py /path/to/BootKernelExtensions.kc
 ```
 
-On the installer kernels of 14.8.9, 15.8.2, 15.8.3, 26.7.2 and 26.7.3, and on 26.7.4, each matches exactly one table.
+On the installer kernels of 14.8.9, 14.8.10, 15.8.2 to 15.8.5, 26.7.2, 26.7.3 and 26.7.5, and on 26.7.4, each matches exactly one table.
 
 ---
 

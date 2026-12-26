@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 struct SensorsView: View {
     @ObservedObject private var smcDump = SMCDumpService.shared
+    @ObservedObject private var boardTemperatures = BoardTemperatureService.shared
     @State private var loadTimer: Timer?
     @AppStorage(DefaultsKey.showPreciseTemperature) private var showPreciseTemperature = true
     @AppStorage(DefaultsKey.showRawSMCSensors) private var showRawSMCSensors = false
@@ -132,6 +133,11 @@ struct SensorsView: View {
                 }
                 let powerSensors = filteredReadings.filter { $0.key.hasPrefix("P") && $0.value > 0 }
                 let currentSensors = filteredReadings.filter { $0.key.hasPrefix("I") && $0.value > 0 }
+                // The other inputs of the chip behind Te0D (kext 3.47.0).
+                let boardInputs = BoardTemperature.rows(
+                    boardTemperatures.inputs, motherboardShown: airSensors.contains { $0.key == "Te0D" })
+                let names = rowNames([cpuSensors, gpuSensors, diskSensors, ramSensors, fanSensors, voltageSensors,
+                                      powerSensors, currentSensors, airSensors, batterySensors].flatMap { $0 })
                 
                 // 1. CPU Section
                 Section {
@@ -172,7 +178,7 @@ struct SensorsView: View {
                                         Image(systemName: "cpu")
                                             .foregroundColor(.blue)
                                             .font(.caption)
-                                        Text(sensorDisplayName(for: sensor.key))
+                                        Text(names[sensor.key, default: sensor.key])
                                             .font(.subheadline)
                                         Spacer(minLength: 4)
                                         Text(formatValue(sensor))
@@ -214,7 +220,7 @@ struct SensorsView: View {
                 
                 // 2. GPU Section
                 SensorsGPUSection(smcRows: gpuSensors.map {
-                                      SensorsTextRow(id: $0.id, name: sensorDisplayName(for: $0.key), value: formatValue($0))
+                                      SensorsTextRow(id: $0.id, name: names[$0.key, default: $0.key], value: formatValue($0))
                                   },
                                   strings: strings, isExpanded: $gpuExpanded)
                 
@@ -225,7 +231,7 @@ struct SensorsView: View {
                     Section {
                         DisclosureGroup(isExpanded: $disksExpanded) {
                             ForEach(diskSensors) { sensor in
-                                SensorRow(name: sensorDisplayName(for: sensor.key), value: formatValue(sensor), icon: "internaldrive")
+                                SensorRow(name: names[sensor.key, default: sensor.key], value: formatValue(sensor), icon: "internaldrive")
                             }
                         } label: {
                             HStack {
@@ -244,11 +250,16 @@ struct SensorsView: View {
                 }
                 
                 // 4. Memory (RAM) Section
-                if !ramSensors.isEmpty {
+                let ramModules = boardTemperatures.modules
+                if !ramSensors.isEmpty || !ramModules.isEmpty {
                     Section {
                         DisclosureGroup(isExpanded: $ramExpanded) {
                             ForEach(ramSensors) { sensor in
-                                SensorRow(name: sensorDisplayName(for: sensor.key), value: formatValue(sensor), icon: "memorychip")
+                                SensorRow(name: names[sensor.key, default: sensor.key], value: formatValue(sensor), icon: "memorychip")
+                            }
+                            ForEach(ramModules) { module in
+                                SensorRow(name: String(format: strings.ramSensorFormat, module.address),
+                                          value: formatTemp(module.celsius), icon: "memorychip")
                             }
                         } label: {
                             HStack {
@@ -257,7 +268,7 @@ struct SensorsView: View {
                                 Text(strings.memorySection)
                                     .font(.headline)
                                 Spacer()
-                                Text(strings.sensorCount(ramSensors.count))
+                                Text(strings.sensorCount(ramSensors.count + ramModules.count))
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
@@ -271,7 +282,7 @@ struct SensorsView: View {
                     Section {
                         DisclosureGroup(isExpanded: $fansExpanded) {
                             ForEach(fanSensors) { sensor in
-                                SensorRow(name: sensorDisplayName(for: sensor.key), value: formatValue(sensor), icon: "fanblades")
+                                SensorRow(name: names[sensor.key, default: sensor.key], value: formatValue(sensor), icon: "fanblades")
                             }
                         } label: {
                             HStack {
@@ -294,13 +305,13 @@ struct SensorsView: View {
                     Section {
                         DisclosureGroup(isExpanded: $powerExpanded) {
                             ForEach(powerSensors) { sensor in
-                                SensorRow(name: sensorDisplayName(for: sensor.key), value: formatValue(sensor), icon: "bolt.circle")
+                                SensorRow(name: names[sensor.key, default: sensor.key], value: formatValue(sensor), icon: "bolt.circle")
                             }
                             ForEach(voltageSensors) { sensor in
-                                SensorRow(name: sensorDisplayName(for: sensor.key), value: formatValue(sensor), icon: "gauge.with.dots.needle.bottom.100percent")
+                                SensorRow(name: names[sensor.key, default: sensor.key], value: formatValue(sensor), icon: "gauge.with.dots.needle.bottom.100percent")
                             }
                             ForEach(currentSensors) { sensor in
-                                SensorRow(name: sensorDisplayName(for: sensor.key), value: formatValue(sensor), icon: "waveform.path.ecg")
+                                SensorRow(name: names[sensor.key, default: sensor.key], value: formatValue(sensor), icon: "waveform.path.ecg")
                             }
                         } label: {
                             HStack {
@@ -325,15 +336,29 @@ struct SensorsView: View {
                 SensorsBoardVoltagesGroup(language: l10n.language,
                                           isExpanded: $boardVoltagesExpanded)
 
+                // 6c. The board's embedded controller (kext 3.48.0): the AIO
+                // pump, the VRM, the chipset. Nothing on boards without one.
+                SensorsBoardControllerGroup(language: l10n.language,
+                                            isExpanded: $boardControllerExpanded)
+
                 // 7. System & Airflow Section
-                if !airSensors.isEmpty || !batterySensors.isEmpty {
+                if !airSensors.isEmpty || !batterySensors.isEmpty || !boardInputs.isEmpty {
                     Section {
                         DisclosureGroup(isExpanded: $systemExpanded) {
                             ForEach(airSensors) { sensor in
-                                SensorRow(name: sensorDisplayName(for: sensor.key), value: formatValue(sensor), icon: "wind")
+                                SensorRow(name: names[sensor.key, default: sensor.key], value: formatValue(sensor), icon: "wind")
+                            }
+                            ForEach(boardInputs) { input in
+                                SensorRow(name: input.name, value: formatTemp(Double(input.celsius)), icon: "thermometer.medium")
                             }
                             ForEach(batterySensors) { sensor in
-                                SensorRow(name: sensorDisplayName(for: sensor.key), value: formatValue(sensor), icon: "battery.100")
+                                SensorRow(name: names[sensor.key, default: sensor.key], value: formatValue(sensor), icon: "battery.100")
+                            }
+                            if !boardInputs.isEmpty {
+                                Text(strings.boardInputsCaption)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         } label: {
                             HStack {
@@ -342,7 +367,7 @@ struct SensorsView: View {
                                 Text(strings.environmentSection)
                                     .font(.headline)
                                 Spacer()
-                                Text(strings.sensorCount(airSensors.count + batterySensors.count))
+                                Text(strings.sensorCount(airSensors.count + batterySensors.count + boardInputs.count))
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
@@ -356,10 +381,11 @@ struct SensorsView: View {
                         Text(strings.readingSMC)
                             .foregroundColor(.secondary)
                     } else {
+                        let names = rowNames(smcDump.readings)
                         ForEach(smcDump.readings) { reading in
                             HStack {
                                 VStack(alignment: .leading) {
-                                    Text(sensorDisplayName(for: reading.key))
+                                    Text(names[reading.key, default: reading.key])
                                         .font(.system(.body, weight: .semibold))
                                     Text("\(reading.key) • \(strings.category(reading.category))")
                                         .font(.caption)
@@ -384,21 +410,28 @@ struct SensorsView: View {
             smcDump.rediscoverKeys()
             smcDump.refresh()
             BoardVoltageService.shared.refresh()
+            boardTemperatures.refresh()
+            BoardControllerService.shared.probe()
             loadTimer?.invalidate()
             let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
                 Task { @MainActor in
                     smcDump.refresh()
                     BoardVoltageService.shared.refresh()
+                    boardTemperatures.refresh()
                 }
             }
             timer.tolerance = 0.2
             loadTimer = timer
+            syncBoardController()
         }, deactivate: {
             loadTimer?.invalidate()
             loadTimer = nil
+            syncBoardController()
             GPUSensorsService.shared.stop()
             AMDGPUPerformanceService.shared.stop()
         })
+        .onChange(of: boardControllerExpanded) { _, _ in syncBoardController() }
+        .onChange(of: showRawSMCSensors) { _, _ in syncBoardController() }
         .sheet(isPresented: $showingCPUDetails) {
             VStack {
                 HStack {
@@ -422,8 +455,16 @@ struct SensorsView: View {
     @State private var fansExpanded = false
     @State private var powerExpanded = false
     @State private var boardVoltagesExpanded = false
+    @State private var boardControllerExpanded = false
     @State private var systemExpanded = false
     
+    /// The board's controller is asked only while its values are in the page:
+    /// with the group closed, or the raw list in its place, it rests.
+    private func syncBoardController() {
+        BoardControllerService.shared.setWatching(
+            .sensorsPage, loadTimer != nil && boardControllerExpanded && !showRawSMCSensors)
+    }
+
     /// Follows the app's temperature unit; the precise option adds one decimal.
     private func formatTemp(_ value: Double) -> String {
         Self.formatTemp(value, unitRaw: temperatureUnitRaw, precise: showPreciseTemperature)
@@ -452,13 +493,29 @@ struct SensorsView: View {
         return String(format: "%.2f", locale: MetricFormat.locale, sensor.value)
     }
     
-    private func sensorDisplayName(for key: String) -> String {
-        let s = strings
-        if key == intelIntegratedGPUKey { return s.gpuTemperature }
+    private func rowNames(_ rows: [SMCSensorReading]) -> [String: String] {
+        let s = strings, integratedGPUKey = intelIntegratedGPUKey
+        return Self.distinctNames(rows.map {
+            ($0.key, Self.sensorDisplayName(for: $0.key, strings: s, integratedGPUKey: integratedGPUKey))
+        })
+    }
+
+    /// Two keys can have one name (TH0P and TH0D are both the first drive), and
+    /// two rows that read the same look like two of the thing: those also say
+    /// their key.
+    static func distinctNames(_ rows: [(key: String, name: String)]) -> [String: String] {
+        let uses = Dictionary(rows.map { ($0.name, 1) }, uniquingKeysWith: +)
+        return Dictionary(rows.map { row in
+            (row.key, uses[row.name] == 1 || row.name.contains(row.key) ? row.name : "\(row.name) (\(row.key))")
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    static func sensorDisplayName(for key: String, strings s: SensorStrings, integratedGPUKey: String?) -> String {
+        if key == integratedGPUKey { return s.gpuTemperature }
         // TC<x>C and TC<x>c are one CCD each on AMD (TC0C = CCD 1) and one
         // core each on Intel (TC0C = core 1).
-        if let unit = TemperatureSensorSelector.cpuUnitIndex(ofKey: key, platform: Self.cpuPlatform) {
-            return String(format: Self.cpuPlatform == .intel ? s.coreFormat : s.ccdTempFormat, unit + 1)
+        if let unit = TemperatureSensorSelector.cpuUnitIndex(ofKey: key, platform: cpuPlatform) {
+            return String(format: cpuPlatform == .intel ? s.coreFormat : s.ccdTempFormat, unit + 1)
         }
 
         switch key {
@@ -478,8 +535,10 @@ struct SensorsView: View {
         case "TH0P", "TH0D": return String(format: s.ssdDriveFormat, 1)
         case "TH1P", "TH1D": return String(format: s.ssdDriveFormat, 2)
         case "TH2P", "TH2D": return String(format: s.ssdDriveFormat, 3)
-        case "TM0P", "TM0S": return String(format: s.ramModuleFormat, 1)
-        case "TM1P", "TM1S": return String(format: s.ramModuleFormat, 2)
+        // TM0P and TM1P are not a module: Apple calls them "DIMM proximity",
+        // the air around them. They read "RAM sensor (TM0P)" below.
+        case "TM0S": return String(format: s.ramModuleFormat, 1)
+        case "TM1S": return String(format: s.ramModuleFormat, 2)
         case "TA0P", "TA0S": return s.ambientIntake
         case "TA1P", "TA1S": return s.ambientExhaust
         case "TW0P": return s.pcieCard
@@ -875,6 +934,24 @@ private struct SensorsBoardVoltagesGroup: View {
                                  sensorCount: FeatureStrings.sensors(language).sensorCount,
                                  choice: $choice,
                                  isExpanded: $isExpanded)
+        }
+    }
+}
+
+/// Settings > Sensors: the board controller's group, redrawn by itself.
+private struct SensorsBoardControllerGroup: View {
+    let language: AppLanguage
+    @Binding var isExpanded: Bool
+    @ObservedObject private var controller = BoardControllerService.shared
+    @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnitRaw = TemperatureUnit.celsius.rawValue
+
+    var body: some View {
+        if let reading = controller.reading {
+            BoardControllerSection(reading: reading,
+                                   strings: FeatureStrings.boardController(language),
+                                   unit: TemperatureUnit(rawValue: temperatureUnitRaw) ?? .celsius,
+                                   sensorCount: FeatureStrings.sensors(language).sensorCount,
+                                   isExpanded: $isExpanded)
         }
     }
 }

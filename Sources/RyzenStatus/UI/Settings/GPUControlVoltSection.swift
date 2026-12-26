@@ -41,10 +41,7 @@ struct GPUControlVoltSection: View {
         _draft = State(initialValue: held ?? Self.limits(input)?.stock ?? 0)
     }
 
-    private static func heldMV(_ input: GPUControlPageInput) -> Int? {
-        if case .heldByApp(.od8(let want))? = input.state { return want.voltMV }
-        return nil
-    }
+    private static func heldMV(_ input: GPUControlPageInput) -> Int? { input.heldOD8.voltMV }
 
     private static func limits(_ input: GPUControlPageInput) -> GPUControlVoltLogic.Limits? {
         GPUControlVoltLogic.limits(writing: input.writing, od8Ready: input.facts?.od8Ready == true)
@@ -105,7 +102,7 @@ struct GPUControlVoltSection: View {
                         .disabled(!enabled || draft == inForce)
                 }
             }
-            if case .heldByApp(.power)? = input.state {
+            if input.limitGoesBackFirst {
                 Label(clock.notePowerHeld, systemImage: "info.circle")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

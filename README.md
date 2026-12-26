@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/DrogaBox/ryzenstatus-utils/releases"><img src="https://img.shields.io/github/v/release/DrogaBox/ryzenstatus-utils?label=release&color=4c8dff&cacheSeconds=86400" alt="Latest release"></a>
+  <a href="https://github.com/DrogaBox/ryzenstatus-utils/releases"><img src="https://img.shields.io/github/v/release/DrogaBox/ryzenstatus-utils?label=release&color=4c8dff&cacheSeconds=3600" alt="Latest release"></a>
   <a href="https://github.com/DrogaBox/ryzenstatus-utils/releases"><img src="https://img.shields.io/github/downloads/DrogaBox/ryzenstatus-utils/total?color=4c8dff&cacheSeconds=86400" alt="Downloads"></a>
   <a href="https://github.com/DrogaBox/ryzenstatus-utils/actions/workflows/ci.yml"><img src="https://github.com/DrogaBox/ryzenstatus-utils/actions/workflows/ci.yml/badge.svg?branch=main&event=push" alt="CI status"></a>
   <!-- align advertised OS version with Package.swift/Info.plist minimum macOS 14.0 through macOS 26 Tahoe -->
@@ -61,7 +61,7 @@ RyzenStatus has no Dock icon: look for it in the menu bar. Once installed, it up
 
 The disk image's **Kexts** folder holds the pair for this release. Copy both into `EFI/OC/Kexts`, add them to `config.plist` under `Kernel › Add` after Lilu and VirtualSMC (`AMDRyzenCPUPowerManagement.kext` first, then `SMCAMDProcessor.kext`), and restart.
 
-- Always install the two kexts together, from the same release as the app. Since 3.42.0 a mixed pair reads wrong values.
+- Always install the two kexts together, from the same release as the app. Since 3.50.0, with only one of them replaced, `SMCAMDProcessor.kext` stays off until both are the same version; older ones read wrong values.
 - Each changelog entry names the kext version in its title, for example "kexts 3.42.0 (No kext changes)", so you can tell when your EFI needs an update.
 - They replace the original SMCAMDProcessor project's kexts (same bundle identifiers): take any older copy out of your EFI.
 - Keep a copy of the EFI that boots today. [Installing and updating the AMD kexts](docs/KEXTS.md) has the `config.plist` entries, the check after the restart, and the way back if the Mac does not boot.
@@ -84,7 +84,7 @@ Every permission is optional. RyzenStatus asks for one only when a feature you s
 | Permission | Used by | Without it |
 |---|---|---|
 | Accessibility | Switcher, Dock features, window controls, mouse and keyboard features, snippets, cut and paste | Those features stay off |
-| Screen Recording | Switcher and Dock Preview thumbnails, copy text from screen, screen recordings | Previews fall back or stay off |
+| Screen Recording | Switcher and Dock Preview thumbnails, screenshots, copy text from screen, screen recordings | Previews fall back or stay off |
 | System Audio Recording | Per app volume, pan, effects and output routing in the mixer | Apps stay on normal system audio |
 | Microphone | Recordings with your voice | Recordings have no voice track |
 | Camera | Camera preview mirror | The preview window stays off |
@@ -92,11 +92,12 @@ Every permission is optional. RyzenStatus asks for one only when a feature you s
 | Calendars | Upcoming events in the Dynamic Island | The island shows no events |
 | Location | "Time to leave" for calendar events with a place | No travel time is shown |
 | Bluetooth | Accessory notices in the Dynamic Island and Bluetooth sleep | Those features stay off |
-| Files and folders | WhatsApp Downloads organizer, the cleaner's screenshot sweep | Those folders are not scanned |
+| Files and folders | WhatsApp Downloads organizer, the cleaner's screenshot sweep, New File in Finder | Those folders are not scanned and get no new files |
 | Full Disk Access | Deeper cleaner and uninstaller scans, Repair permissions | Only reachable places are scanned |
-| Automation | Now Playing (Music, Spotify), Finder cut and paste, the uninstaller, the Homebrew Terminal handoff | Those players, Finder or Terminal steps stay out of reach |
+| Automation | Now Playing (Music, Spotify, Kaset), Finder cut and paste, the uninstaller, restarting or shutting down from the command bar, the Homebrew Terminal handoff | Those steps stay out of reach |
 | Administrator, once | Password free closed lid toggling | A password prompt per toggle |
 | Administrator, until restart | Allow GPU Changes | The GPU Control page stays read only |
+| Administrator, for one action | Closing another user's process, some updates, One CCD per app | That action does not happen |
 
 The shelf and almost every quick toggle need no permission at all. After an update, **Repair permissions** (Settings › Advanced) ties the permissions you already gave back to the new version without granting anything new. Every permission in detail: [docs/PERMISSIONS.md](docs/PERMISSIONS.md).
 
@@ -158,7 +159,7 @@ The kext used to refuse power changes while the package was above 75 °C. That w
 
 `AMDCCDScheduler.kext` keeps the threads of each app on one CCD while that CCD has a free physical core, so they share its L3 cache instead of crossing the Infinity Fabric. When the CCD is full, the app spreads to the other one as before. On a Ryzen 9 5900XT a Node worker pool ran 12 to 18% faster depending on the boot, and an all-core zstd job ran at the same speed. It does not choose which CCD an app gets. Two more rules come with 0.4.0 and are off until you switch them on: starting threads on the best cores by the firmware's ranking (`debug.ccd_rank`), and letting an app leave a busy CCD after a rest (`debug.ccd_rest`). They have not been measured on a real machine yet.
 
-It hooks only the kernels it was checked against, byte for byte: macOS 14.8.9, 15.8.2/15.8.3 and 26.7.2/26.7.3. On any other kernel it stays off and says why. So far it has been booted on one 5900XT with macOS 26.7.3. Its state and counters are in **Settings › AMD Ryzen Power › CCD Scheduler**. How it works and every measurement: [docs/CCD_SCHEDULER.md](docs/CCD_SCHEDULER.md).
+It hooks only the kernels it was checked against, byte for byte: macOS 14.8.9/14.8.10, 15.8.2 to 15.8.5 and 26.7.2 to 26.7.5. On any other kernel it stays off and says why. So far it has been booted on one 5900XT with macOS 26.7.3 and 26.7.4. Its state and counters are in **Settings › AMD Ryzen Power › CCD Scheduler**. How it works and every measurement: [docs/CCD_SCHEDULER.md](docs/CCD_SCHEDULER.md).
 
 ### AMD Radeon RX 6000 graphics
 
@@ -197,8 +198,8 @@ Every part runs only on the macOS builds it was checked against and stays off on
 ### Windows and the Dock
 
 - **App switcher.** A richer ⌘Tab with live window thumbnails, minimized windows included, and more than one window per app. It steps aside while a game holds the display in full screen.
-- **Window layout.** Snap the active window to halves, thirds, sixths, corners, center or another display, each with its own shortcut, or hold chosen modifiers and drag anywhere to move or resize a window.
-- **Dock Preview and Dock clicks.** Hover a Dock icon to see that app's windows. Click the active app's icon to minimize its windows or cycle through them.
+- **Window layout.** Snap the active window to halves, thirds, sixths, eighths, corners, center or another display, each with its own shortcut, or hold chosen modifiers and drag anywhere to move or resize a window.
+- **Dock Preview and Dock clicks.** Hover a Dock icon to see that app's windows, and leave out the apps you choose. Click the active app's icon to minimize its windows or cycle through them.
 - **Maximize, quit on close, quit protection, Spaces order.** The green button fills the screen without a new Space; chosen apps quit with their last window; ⌘Q and ⌘W can need a second press or a hold; and Spaces keep a fixed order.
 
 ### Keyboard and mouse
@@ -213,6 +214,7 @@ Every part runs only on the macOS builds it was checked against and stays off on
 
 - **Clipboard history.** Text, images and files, with pinned favorites, search, your own descriptions, skipped apps, editing and optional clearing. The card layout is a row of cards along the bottom of the screen.
 - **Paste as plain text**, **Finder cut and paste** and a **rename** shortcut.
+- **New File in Finder.** Right-click in a folder to create a text, Word, Excel, PowerPoint or any other document you add, from a blank one or from your own template.
 - **Shelf.** Park files, text and links mid drag (press Shift during a drag to open it), then drop them later.
 - **Clean URL.** Strips tracking parameters from copied links, with every rule listed and switchable by site.
 - **Disk image installer.** Opening a downloaded `.dmg` offers to install the app inside and tidy the download away.
@@ -236,19 +238,9 @@ Every part runs only on the macOS builds it was checked against and stays off on
 - **Displays.** Brightness and on/off for each display from the panel, hardware control on external screens when available, your own names for monitors, extra brightness on XDR displays, and dimming for virtual displays.
 - **Bluetooth.** Turn Bluetooth off when the Mac sleeps. On a Hackintosh with a slow or missing Bluetooth controller, **Use Bluetooth** in Settings › General stops the app's own Bluetooth queries.
 
-## Coming in the next release
-
-These are in open pull requests and are **not** in the current release yet:
-
-- Hardware Validation checks for the USB port map, the audio path and sleep and wake, reading only what macOS already uses.
-- Zen 4 desktop (Ryzen 7000) power table values in the app, clocks for each CCD, and the 3D V-Cache CCD named on two-CCD X3D processors.
-- AMD kexts 3.43.0: on Nuvoton NCT6799D boards, fan channels the board does not wire are no longer listed, and the CPU kext also publishes the `TCAD` and `PCPT` SMC keys.
-- Interface text with consistent capitalization in English and wording in Spanish.
-- AMD kexts 3.44.0: motherboard voltages from the Super I/O chip in Settings › Sensors, with a menu of 112 AMD boards that names each rail and applies the board's dividers. MSI boards with the Nuvoton NCT6687D get fan speeds (read-only) and voltages.
-
 ## Private by default
 
-RyzenStatus has no backend, no account, no analytics and no tracking. The network is used only by things you can see or switch on: update checks, the speed test, the optional public IP lookup, lyrics and animated covers, Homebrew and MacPorts actions you start, the transcription model download, travel time for calendar events, and feedback you choose to send through GitHub. The AI agents section and calendar events only read data already on your Mac. The full list is in the [privacy notes](docs/PRIVACY.md).
+RyzenStatus has no backend, no account, no analytics and no tracking. The network is used only by things you can see or switch on: update checks, the speed test, the optional public IP lookup, lyrics and animated covers, updates for your other apps, Homebrew and MacPorts actions you start, the transcription model download, travel time for calendar events, and feedback you choose to send through GitHub. The AI agents section and calendar events only read data already on your Mac. The full list is in the [privacy notes](docs/PRIVACY.md).
 
 ## Kernel extension boot arguments
 
@@ -263,7 +255,7 @@ By default, any local process may read telemetry from the kext, while hardware *
 - **`-amdpdbg`**: verbose driver logging, for troubleshooting.
 - **`-ccdoff`**, **`ccdmode=0`**: keep `AMDCCDScheduler.kext` from loading, or load it switched off.
 - **`ccdrank=1`**, **`ccdrest=1000`**: switch on its two optional rules from the start (0.4.0, both off by default).
-- **`-vcnhevc10`**, **`vcnfloor=N`**, **`vcnjpegpool=<MiB>`**: GPU options for 10-bit HEVC, the video clock floor on cards outside Navi 21 and Navi 23, and the JPEG decoder's buffer pool (8 to 128 MiB, default 128). See [GPU/README.md](GPU/README.md).
+- **`-vcnhevc10`**, **`vcnfloor=N`**, **`vcnjpegpool=<MiB>`**: GPU options for 10-bit HEVC, the video clock floor on cards outside Navi 21 and Navi 23, and the JPEG decoder's buffer pool (8 to 128 MiB, default 48). See [GPU/README.md](GPU/README.md).
 
 ## Build it yourself
 
@@ -316,12 +308,13 @@ RyzenStatus is free and open source. If it is useful to you, a star helps other 
 
 [GPL 3.0 or later](LICENSE), copyright 2026 RyzenStatus. The license covers the source code; the RyzenStatus name, logo and look are covered separately in [TRADEMARKS.md](TRADEMARKS.md).
 
-Two folders keep their own license, and every file outside them is GPL 3.0 or later:
+Three folders keep their own license, and every file outside them is GPL 3.0 or later:
 
 | Folder | License |
 |---|---|
 | [`SMCAMDProcessor_Source/`](SMCAMDProcessor_Source) | BSD 3-Clause, see [its LICENSE](SMCAMDProcessor_Source/LICENSE) |
 | [`GPU/`](GPU) | MIT, see [GPU/LICENSE](GPU/LICENSE). [GPU/NOTICE.md](GPU/NOTICE.md) lists what others wrote, including Lilu's BSD 3-Clause license, which goes with every kext built there |
+| [`Resources/FinderNewFileTemplates/`](Resources/FinderNewFileTemplates) | MIT, see [its LICENSE](Resources/FinderNewFileTemplates/LICENSE-MenuWish.txt). The blank documents come from [MenuWish](https://github.com/Goonwb/MenuWish) |
 
 <p align="center">
   <sub>Made by DrogaBox</sub><br>

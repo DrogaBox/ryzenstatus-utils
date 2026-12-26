@@ -108,6 +108,7 @@ struct NotchLyricsView: View {
         let track = playback.track
         center.ensureLyrics(title: track.title ?? "", artist: track.artist ?? "", album: track.album ?? "",
                             duration: playback.duration, bundleID: track.appBundleIdentifier,
+                            position: playback.hasPosition ? playback.position(at: Date()) : nil,
                             allowNetwork: lookup.online, forceRefresh: forceRefresh)
     }
 
@@ -210,7 +211,9 @@ final class NotchLyricsImporter: ObservableObject {
                let current = NowPlayingService.shared.playback, NowPlayingTrackIdentity(current) == track {
                 NowPlayingLyricsCenter.shared.importLyrics(
                     from: url, title: current.track.title ?? "", artist: current.track.artist ?? "",
-                    album: current.track.album ?? "", duration: current.duration)
+                    album: current.track.album ?? "", duration: current.duration,
+                    bundleID: current.track.appBundleIdentifier,
+                    position: current.hasPosition ? current.position(at: Date()) : nil)
             }
             // Dismissal restores the old key window after this callback.
             DispatchQueue.main.async { [weak self, weak parent] in

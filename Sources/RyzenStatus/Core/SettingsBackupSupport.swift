@@ -92,6 +92,8 @@ enum SettingsBackupSupport {
         DefaultsKey.appEffectChains,
         DefaultsKey.mixerCallAppVolumeEnabled,
         DefaultsKey.mixerHiddenApps,
+        DefaultsKey.softwareOutputLevels,
+        DefaultsKey.softwareOutputsMuted,
         DefaultsKey.preferredInputDevice,
         DefaultsKey.soundOutputSwitcherDeviceUIDs,
         DefaultsKey.menuBarCPU,
@@ -213,6 +215,7 @@ enum SettingsBackupSupport {
             DefaultsKey.updateShowcaseIntroVersion,
             DefaultsKey.updateShowcaseMediaOverride,
             DefaultsKey.unifiedScreenCaptureShortcutMigrated,
+            DefaultsKey.nowPlayingDiskAnswersForgotten,
             DefaultsKey.restoredScreenCaptureShortcutsMigrated,
             DefaultsKey.orphanedCaptureShortcutMigrated,
             DefaultsKey.notchAgentsOptInMigrated,
@@ -228,12 +231,15 @@ enum SettingsBackupSupport {
             // Whether the audio system let a recording hear the Mac's sound is a
             // grant this Mac gave, not a setting.
             DefaultsKey.recorderSystemAudioTapVerified,
+            // What one graphics card is trusted with says nothing about another.
+            DefaultsKey.recorderRadeonHEVC,
             DefaultsKey.switcherNativeHotkeysSuppressed,
             DefaultsKey.systemShortcutsSuppressed,
             // DDC capability belongs to one physical monitor on one Mac port.
             DefaultsKey.brightnessDDCWriteOnlyPaths,
             // Speaker probe verdicts: the same stated reason as the write-only paths.
             DefaultsKey.displayAudioSilentPaths,
+            DefaultsKey.displayAudioIgnoredMutePaths,
             DefaultsKey.displayAudioBlindLevels,
             // Restoring it would skip the one-time recheck of the cache above on
             // a Mac that still holds its own stale verdicts.
@@ -241,6 +247,8 @@ enum SettingsBackupSupport {
             DefaultsKey.brightnessDDCReadChecksumRechecked,
             DefaultsKey.brightnessDDCHDMIConverterRechecked,
             DefaultsKey.brightnessForcedSoftwarePaths,
+            // Chosen after trying it with this Mac's own card and monitors.
+            DefaultsKey.monitorControlEnabled,
             DefaultsKey.brightnessExtendedDimmingPaths,
             // A fit measured against one Mac's camera housing would misfit another's.
             DefaultsKey.notchCameraFitWidth,
@@ -513,9 +521,11 @@ enum SettingsBackupSupport {
     }
 
     /// The lists of apps where Dock Preview and the switcher stop capturing
-    /// thumbnails. They take a program that is not an app by its path, too.
+    /// thumbnails, and the one of apps with no Dock Preview. They take a
+    /// program that is not an app by its path, too.
     static let thumbnailPauseListKeys = [DefaultsKey.windowPreviewExcludedApps,
-                                         DefaultsKey.switcherPreviewExcludedApps]
+                                         DefaultsKey.switcherPreviewExcludedApps,
+                                         DefaultsKey.dockPreviewHiddenApps]
 
     private static func portableThumbnailPauseLists(_ source: [String: Any]) -> [String: Any] {
         var settings = source

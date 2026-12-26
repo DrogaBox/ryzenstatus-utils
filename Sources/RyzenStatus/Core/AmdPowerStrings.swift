@@ -822,10 +822,10 @@ extension AMDPowerFeatureStrings {
         cpuProfileHeader: "CPU Profile",
         cpuProfileFooter: "Architecture and power-management capabilities detected by the kernel extension (kext).",
         amdGPUHeader: "AMD GPU",
-        amdGPUFooter: "Dedicated AMD GPU telemetry from the kext (selectors 27-30). Hidden when no AMD discrete GPU is detected.",
+        amdGPUFooter: "Readings of the dedicated AMD graphics card, from the kext.",
 
         powerPresetsHeader: "Power Presets",
-        powerPresetsFooter: "One-tap profiles that apply EPP, CPB and PPM/LPM together. Deep C-States (C6) follow your NVRAM boot-args and require a reboot, so presets don't change them.",
+        powerPresetsFooter: "One-tap profiles for this CPU: each sets the boost (CPB), the power and temperature limits, EPP, and the deep sleep of idle cores (CC6), on in Eco and Balance and off in Performance and Extreme. What the CPU doesn't support stays as it is. They apply at once, with no restart.",
         presetsDisableAutoEppHint: "Applying a preset turns Auto EPP off so the profile sticks.",
 
         gamingModeTitle: "Gaming Mode",
@@ -833,7 +833,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "Extreme preset applied (EPP 0, CPB on)",
         gamingModeActiveKeepAwake: "Keep Awake active (indefinite)",
         gamingModeIconHiddenHint: "Menu bar icon hidden — relaunch RyzenStatus to open Settings",
-        gamingModeFooter: "One click: applies the Extreme power preset, starts Keep Awake indefinitely and hides the menu bar icon. Toggle off, or relaunch the app, to restore your previous profile.",
+        gamingModeFooter: "One click: applies the Extreme power preset, keeps the Mac awake and hides the menu bar icon. It stays on, also after the app opens again, until you turn it off. Then your previous profile comes back.",
 
         deepCStatesTitle: "Deep idle (CC6)",
         c6IdleCaption: "Idle cores sleep in CC6 instead of only halting, which lowers idle power and temperature. Takes effect at once, no restart.",
@@ -1065,10 +1065,10 @@ extension AMDPowerFeatureStrings {
         cpuProfileHeader: "Perfil de CPU",
         cpuProfileFooter: "Arquitectura y capacidades de gestión de energía detectadas por el kext.",
         amdGPUHeader: "GPU AMD",
-        amdGPUFooter: "Telemetría de GPU AMD dedicada desde el kext (selectores 27-30). Oculta cuando no se detecta una GPU AMD discreta.",
+        amdGPUFooter: "Lecturas de la GPU AMD dedicada, desde el kext.",
 
         powerPresetsHeader: "Presets de energía",
-        powerPresetsFooter: "Perfiles de un toque que aplican EPP, CPB y PPM/LPM juntos. Los C-States profundos (C6) siguen tus boot-args de NVRAM y requieren reinicio, por lo que los presets no los modifican.",
+        powerPresetsFooter: "Perfiles de un toque para este CPU: cada uno ajusta el boost (CPB), los límites de potencia y temperatura, EPP y el reposo profundo de los núcleos inactivos (CC6), activado en Eco y Balance y desactivado en Performance y Extreme. Lo que el CPU no admite queda como está. Se aplican al instante, sin reiniciar.",
         presetsDisableAutoEppHint: "Aplicar un preset desactiva Auto EPP para que el perfil se mantenga.",
 
         gamingModeTitle: "Modo Gaming",
@@ -1076,7 +1076,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "Preset Extreme aplicado (EPP 0, CPB on)",
         gamingModeActiveKeepAwake: "«Mantener activo» en marcha (indefinido)",
         gamingModeIconHiddenHint: "Icono de la barra de menús oculto — reinicia RyzenStatus para abrir Ajustes",
-        gamingModeFooter: "Un clic: aplica el preset Extreme de energía, inicia «Mantener activo» de forma indefinida y oculta el icono de la barra de menús. Desactiva el modo, o reinicia la app, para restaurar tu perfil anterior.",
+        gamingModeFooter: "Un clic: aplica el preset de energía Extreme, mantiene la Mac activa y oculta el icono de la barra de menús. Sigue activo, también después de volver a abrir la app, hasta que lo desactives. Entonces vuelve tu perfil anterior.",
 
         deepCStatesTitle: "Reposo profundo (CC6)",
         c6IdleCaption: "Los núcleos en reposo duermen en CC6 en vez de solo detenerse, lo que baja el consumo y la temperatura en reposo. Se aplica al instante, sin reiniciar.",
@@ -1106,7 +1106,7 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Omitir privilegios de root (-amdpnopchk)",
         pnopchkActiveBadge: "Activo (-amdpnopchk)",
         pnopchkInactiveBadge: "Inactivo",
-        pnopchkGuidance: "Permite ajustar ventiladores, EPP y P-States sin pedir clave sudo en cada cambio.",
+        pnopchkGuidance: "Permite ajustar ventiladores, EPP y P-States sin pedir la contraseña de administrador en cada cambio.",
 
         copyAmdArgsButton: "Copiar argumentos AMD",
         copyAmdArgsGuidance: "Si tu OpenCore restablece la NVRAM al reiniciar, usa este botón para copiar únicamente la cadena de argumentos AMD de la app y pegarla en tu config.plist.",
@@ -1293,7 +1293,7 @@ extension AMDPowerFeatureStrings {
         autoEPPFooter: "O Auto EPP monitora a carga da CPU e alterna entre Economia e Desempenho.",
         legacyPStatesFooter: "Modifica o multiplicador e a voltagem bloqueando o P-State.",
         advancedEnergyHeader: "Controles Avançados de Energia",
-        advancedEnergyFooter: "Desativar CPB ou ativar LPM reduzirá temperaturas e consumo.",
+        advancedEnergyFooter: "Desativar CPB ou ativar LPM reduz as temperaturas e o consumo, à custa do desempenho máximo.",
         amdPowerControlUnsupported: "O controle de energia AMD não é suportado no seu processador ou kext.",
         energyProfileHeader: "Perfil de Energia",
         perfMax: "Desempenho",
@@ -1311,7 +1311,7 @@ extension AMDPowerFeatureStrings {
         amdGPUFooter: "Telemetria de GPU dedicada AMD da kext.",
 
         powerPresetsHeader: "Predefinições de Energia",
-        powerPresetsFooter: "Perfis rápidos que aplicam EPP, CPB e PPM/LPM juntos.",
+        powerPresetsFooter: "Perfis de um toque para esta CPU: cada um ajusta o boost (CPB), os limites de potência e temperatura, EPP e o repouso profundo dos núcleos ociosos (CC6), ativado em Eco e Balance e desativado em Performance e Extreme. O que a CPU não aceita fica como está. Aplicam-se na hora, sem reiniciar.",
         presetsDisableAutoEppHint: "Aplicar uma predefinição desativa o Auto EPP.",
 
         gamingModeTitle: "Modo Jogos",
@@ -1319,7 +1319,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "Predefinição Extreme aplicada (EPP 0, CPB on)",
         gamingModeActiveKeepAwake: "Manter Ativo ligado (indefinido)",
         gamingModeIconHiddenHint: "Ícone oculto — reabra o app para abrir Ajustes",
-        gamingModeFooter: "Um clique: aplica perfil Extreme e ativa Manter Ativo.",
+        gamingModeFooter: "Um clique: aplica a predefinição de energia Extreme, mantém o Mac ativo e oculta o ícone da barra de menus. Continua ativado, mesmo depois de reabrir o app, até você desativar. Então o perfil anterior volta.",
 
         deepCStatesTitle: "Repouso profundo (CC6)",
         c6IdleCaption: "Os núcleos ociosos dormem em CC6 em vez de apenas parar, o que reduz o consumo e a temperatura em repouso. Aplica-se na hora, sem reiniciar.",
@@ -1349,10 +1349,10 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Bypass de Privilégios Root (-amdpnopchk)",
         pnopchkActiveBadge: "Ativo (-amdpnopchk)",
         pnopchkInactiveBadge: "Inativo",
-        pnopchkGuidance: "Permite ajustar fans e EPP sem senha de administrador.",
+        pnopchkGuidance: "Permite ajustar ventoinhas, EPP e P-States sem pedir a senha de administrador a cada mudança.",
 
         copyAmdArgsButton: "Copiar Boot-Args AMD",
-        copyAmdArgsGuidance: "Clique para copiar os argumentos de boot para o config.plist.",
+        copyAmdArgsGuidance: "Se o OpenCore redefine a NVRAM ao iniciar, clique para copiar só os boot-args AMD do app e colá-los no seu config.plist.",
         copiedToastText: "Copiado para a área de transferência:",
         packagePowerLabel: "Potência do pacote",
         packageTempLabel: "Temperatura do pacote",
@@ -1427,7 +1427,7 @@ extension AMDPowerFeatureStrings {
         pmTableCaptureLabel: "Idade do instantâneo",
         pmTableExport: "Exportar instantâneo…",
         pmTableUnavailable: "Aguardando a primeira leitura da tabela PM neste boot…",
-        diagBundleButton: "Copiar diagnóstico do buzão SMU",
+        diagBundleButton: "Copiar diagnóstico da mailbox SMU",
         diagBundleCopied: "Diagnóstico copiado para a área de transferência",
         diagBundleDenied: "Requer root ou boot-arg -amdpnopchk",
         hardwareRiskBanner: "Aviso: alterações de overclocking, tensões e limites de potência podem desestabilizar o sistema e danificar ou queimar permanentemente a CPU, a placa ou a memória. Use por sua conta e risco: os autores deste software não se responsabilizam por danos, perda de dados ou hardware morto (nem por mais nada, incluindo uma invasão alienígena).",
@@ -1536,7 +1536,7 @@ extension AMDPowerFeatureStrings {
         autoEPPFooter: "Auto-EPP überwacht die CPU-Auslastung und schaltet automatisch um.",
         legacyPStatesFooter: "Sperrt den P-State für globale Frequenz- und Spannungssteuerung.",
         advancedEnergyHeader: "Erweiterte Energiesteuerung",
-        advancedEnergyFooter: "Deaktivieren von CPB oder Aktivieren von LPM senkt die Temperatur.",
+        advancedEnergyFooter: "CPB auszuschalten oder LPM einzuschalten senkt Temperatur und Verbrauch, kostet aber Spitzenleistung.",
         amdPowerControlUnsupported: "AMD Power Control wird von Ihrem Prozessor/Kext nicht unterstützt.",
         energyProfileHeader: "Energieprofil",
         perfMax: "Leistung",
@@ -1554,7 +1554,7 @@ extension AMDPowerFeatureStrings {
         amdGPUFooter: "Dedizierte AMD-GPU-Telemetrie.",
 
         powerPresetsHeader: "Leistungsprofile",
-        powerPresetsFooter: "Ein-Klick-Profile für EPP, CPB und PPM/LPM.",
+        powerPresetsFooter: "Profile für diese CPU mit einem Klick: Jedes setzt den Boost (CPB), die Leistungs- und Temperaturgrenzen, EPP und den Tiefschlaf ungenutzter Kerne (CC6), der in Eco und Balance an und in Performance und Extreme aus ist. Was die CPU nicht unterstützt, bleibt unverändert. Sie wirken sofort, ohne Neustart.",
         presetsDisableAutoEppHint: "Das Anwenden eines Profils schaltet Auto-EPP aus.",
 
         gamingModeTitle: "Gaming-Modus",
@@ -1562,7 +1562,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "Extreme-Profil angewendet",
         gamingModeActiveKeepAwake: "Wachhalten aktiv",
         gamingModeIconHiddenHint: "Symbol ausgeblendet — App neu starten für Einstellungen",
-        gamingModeFooter: "Ein Klick: Extreme-Profil und Wachhalten aktivieren.",
+        gamingModeFooter: "Ein Klick: wendet das Energieprofil Extreme an, hält den Mac wach und blendet das Menüleistensymbol aus. Der Modus bleibt auch nach erneutem Öffnen der App aktiv, bis du ihn ausschaltest. Dann kehrt dein vorheriges Profil zurück.",
 
         deepCStatesTitle: "Tiefer Leerlauf (CC6)",
         c6IdleCaption: "Kerne im Leerlauf schlafen in CC6, statt nur anzuhalten. Das senkt Leistungsaufnahme und Temperatur im Leerlauf. Wirkt sofort, ohne Neustart.",
@@ -1592,10 +1592,10 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Root-Bypass (-amdpnopchk)",
         pnopchkActiveBadge: "Aktiv (-amdpnopchk)",
         pnopchkInactiveBadge: "Inaktiv",
-        pnopchkGuidance: "Ermöglicht Anpassungen ohne Administratorpasswort.",
+        pnopchkGuidance: "Damit lassen sich Lüfter, EPP und P-States anpassen, ohne jedes Mal das Administratorpasswort einzugeben.",
 
         copyAmdArgsButton: "AMD Boot-Args kopieren",
-        copyAmdArgsGuidance: "Kopiert die Boot-Argumente für die config.plist.",
+        copyAmdArgsGuidance: "Falls OpenCore das NVRAM beim Start zurücksetzt: Klicke, um nur die AMD-Boot-Argumente dieser App zu kopieren und in deine config.plist einzusetzen.",
         copiedToastText: "In die Zwischenablage kopiert:",
         packagePowerLabel: "Paketleistung",
         packageTempLabel: "Pakettemperatur",
@@ -1779,7 +1779,7 @@ extension AMDPowerFeatureStrings {
         autoEPPFooter: "Auto-EPP surveille la charge CPU et bascule entre Économie et Performance.",
         legacyPStatesFooter: "Modifie la fréquence et la tension globales en verrouillant le P-State.",
         advancedEnergyHeader: "Contrôles d'énergie avancés",
-        advancedEnergyFooter: "Désactiver CPB ou activer LPM réduira la température et la consommation.",
+        advancedEnergyFooter: "Désactiver CPB ou activer LPM réduit la température et la consommation, au détriment des performances maximales.",
         amdPowerControlUnsupported: "Non pris en charge sur votre processeur ou kext.",
         energyProfileHeader: "Profil d'énergie",
         perfMax: "Performance",
@@ -1797,7 +1797,7 @@ extension AMDPowerFeatureStrings {
         amdGPUFooter: "Télémétrie du GPU dédié AMD.",
 
         powerPresetsHeader: "Préréglages d'énergie",
-        powerPresetsFooter: "Profils rapides combinant EPP, CPB et PPM/LPM.",
+        powerPresetsFooter: "Profils en un clic pour ce processeur : chacun règle le boost (CPB), les limites de puissance et de température, EPP et la veille profonde des cœurs inactifs (CC6), activée dans Eco et Balance et désactivée dans Performance et Extreme. Ce que le processeur n'accepte pas reste inchangé. Ils s'appliquent aussitôt, sans redémarrage.",
         presetsDisableAutoEppHint: "L'application d'un préréglage désactive l'Auto-EPP.",
 
         gamingModeTitle: "Mode Jeu",
@@ -1805,7 +1805,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "Préréglage Extreme appliqué",
         gamingModeActiveKeepAwake: "Maintien de l'éveil actif",
         gamingModeIconHiddenHint: "Icône masquée — relancez l'application pour les réglages",
-        gamingModeFooter: "Un clic : active le profil Extreme et le maintien de l'éveil.",
+        gamingModeFooter: "Un clic : applique le profil d'énergie Extreme, garde le Mac éveillé et masque l'icône de la barre des menus. Le mode reste actif, même après la réouverture de l'app, jusqu'à ce que vous le désactiviez. Votre profil précédent revient alors.",
 
         deepCStatesTitle: "Veille profonde (CC6)",
         c6IdleCaption: "Les cœurs au repos dorment en CC6 au lieu de simplement s'arrêter, ce qui réduit la consommation et la température au repos. Effet immédiat, sans redémarrage.",
@@ -1835,10 +1835,10 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Contournement privilèges root (-amdpnopchk)",
         pnopchkActiveBadge: "Actif (-amdpnopchk)",
         pnopchkInactiveBadge: "Inactif",
-        pnopchkGuidance: "Permet d'ajuster les ventilateurs et l'EPP sans mot de passe administrateur.",
+        pnopchkGuidance: "Permet d'ajuster les ventilateurs, l'EPP et les P-States sans demander le mot de passe administrateur à chaque changement.",
 
         copyAmdArgsButton: "Copier les boot-args AMD",
-        copyAmdArgsGuidance: "Cliquez pour copier la chaîne d'arguments pour config.plist.",
+        copyAmdArgsGuidance: "Si OpenCore réinitialise la NVRAM au démarrage, cliquez pour copier uniquement les boot-args AMD de l'app, à coller dans votre config.plist.",
         copiedToastText: "Copié dans le presse-papiers :",
         packagePowerLabel: "Puissance du paquet",
         packageTempLabel: "Température du paquet",
@@ -2022,7 +2022,7 @@ extension AMDPowerFeatureStrings {
         autoEPPFooter: "Auto EPP monitora il carico CPU e commuta automaticamente tra Risparmio e Prestazioni.",
         legacyPStatesFooter: "Modifica frequenza e voltaggio bloccando il P-State.",
         advancedEnergyHeader: "Controlli energetici avanzati",
-        advancedEnergyFooter: "Disattivare CPB o attivare LPM ridurrà le temperature.",
+        advancedEnergyFooter: "Disattivare CPB o attivare LPM riduce temperature e consumi, a scapito delle prestazioni massime.",
         amdPowerControlUnsupported: "Non supportato dal processore o kext.",
         energyProfileHeader: "Profilo energetico",
         perfMax: "Prestazioni",
@@ -2040,7 +2040,7 @@ extension AMDPowerFeatureStrings {
         amdGPUFooter: "Telemetria GPU dedicata dal kext.",
 
         powerPresetsHeader: "Profili preimpostati",
-        powerPresetsFooter: "Profili rapidi che combinano EPP, CPB e PPM/LPM.",
+        powerPresetsFooter: "Profili con un clic per questa CPU: ognuno regola il boost (CPB), i limiti di potenza e temperatura, EPP e il riposo profondo dei core inattivi (CC6), attivo in Eco e Balance e disattivato in Performance ed Extreme. Ciò che la CPU non supporta resta com'è. Si applicano subito, senza riavvio.",
         presetsDisableAutoEppHint: "L'applicazione di un profilo disattiva Auto EPP.",
 
         gamingModeTitle: "Modalità Gioco",
@@ -2048,7 +2048,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "Profilo Extreme applicato",
         gamingModeActiveKeepAwake: "Keep Awake attivo",
         gamingModeIconHiddenHint: "Icona nascosta — riavvia per le impostazioni",
-        gamingModeFooter: "Un clic: attiva il profilo Extreme e Keep Awake.",
+        gamingModeFooter: "Un clic: applica il profilo energetico Extreme, mantiene attivo il Mac e nasconde l'icona nella barra dei menu. Resta attivo, anche dopo aver riaperto l'app, finché non lo disattivi. A quel punto torna il profilo precedente.",
 
         deepCStatesTitle: "Inattività profonda (CC6)",
         c6IdleCaption: "I core inattivi dormono in CC6 invece di fermarsi soltanto, riducendo consumo e temperatura a riposo. Effetto immediato, senza riavvio.",
@@ -2078,10 +2078,10 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Bypass privilegi root (-amdpnopchk)",
         pnopchkActiveBadge: "Attivo (-amdpnopchk)",
         pnopchkInactiveBadge: "Inattivo",
-        pnopchkGuidance: "Consente modifiche senza password di amministratore.",
+        pnopchkGuidance: "Consente di regolare ventole, EPP e P-States senza chiedere la password di amministratore a ogni modifica.",
 
         copyAmdArgsButton: "Copia boot-args AMD",
-        copyAmdArgsGuidance: "Copia gli argomenti di avvio per config.plist.",
+        copyAmdArgsGuidance: "Se OpenCore reimposta la NVRAM all'avvio, fai clic per copiare solo i boot-args AMD dell'app e incollarli nel tuo config.plist.",
         copiedToastText: "Copiato negli appunti:",
         packagePowerLabel: "Potenza del pacchetto",
         packageTempLabel: "Temperatura del pacchetto",
@@ -2265,7 +2265,7 @@ extension AMDPowerFeatureStrings {
         autoEPPFooter: "Auto EPP отслеживает нагрузку процессора и переключает профили.",
         legacyPStatesFooter: "Блокирует множитель и напряжение через P-State.",
         advancedEnergyHeader: "Расширенное питание",
-        advancedEnergyFooter: "Отключение CPB или включение LPM снижает температуры.",
+        advancedEnergyFooter: "Отключение CPB или включение LPM снижает температуру и энергопотребление ценой пиковой производительности.",
         amdPowerControlUnsupported: "Не поддерживается процессором или версией кекста.",
         energyProfileHeader: "Профиль энергии",
         perfMax: "Производительность",
@@ -2283,7 +2283,7 @@ extension AMDPowerFeatureStrings {
         amdGPUFooter: "Телеметрия дискретной видеокарты AMD.",
 
         powerPresetsHeader: "Пресеты питания",
-        powerPresetsFooter: "Профили в один клик: EPP, CPB и PPM/LPM.",
+        powerPresetsFooter: "Профили в один клик для этого процессора: каждый задаёт буст (CPB), пределы мощности и температуры, EPP и глубокий сон простаивающих ядер (CC6): в Eco и Balance он включён, в Performance и Extreme выключен. То, что процессор не поддерживает, остаётся как есть. Действуют сразу, без перезагрузки.",
         presetsDisableAutoEppHint: "Применение пресета отключает Auto EPP.",
 
         gamingModeTitle: "Игровой режим",
@@ -2291,7 +2291,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "Применен пресет Extreme",
         gamingModeActiveKeepAwake: "Запрет сна активен",
         gamingModeIconHiddenHint: "Иконка скрыта — перезапустите приложение для настроек",
-        gamingModeFooter: "Один клик: включает профиль Extreme и запрет сна.",
+        gamingModeFooter: "Один клик: включает профиль питания Extreme, не даёт Mac уснуть и скрывает иконку в строке меню. Режим остаётся включённым и после повторного запуска приложения, пока вы его не выключите. Тогда вернётся прежний профиль.",
 
         deepCStatesTitle: "Глубокий простой (CC6)",
         c6IdleCaption: "Простаивающие ядра засыпают в CC6, а не просто останавливаются, что снижает потребление и температуру в простое. Действует сразу, без перезагрузки.",
@@ -2321,10 +2321,10 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Обход прав root (-amdpnopchk)",
         pnopchkActiveBadge: "Активен (-amdpnopchk)",
         pnopchkInactiveBadge: "Неактивен",
-        pnopchkGuidance: "Позволяет управлять вентиляторами и EPP без пароля sudo.",
+        pnopchkGuidance: "Позволяет управлять вентиляторами, EPP и P-States без ввода пароля администратора при каждом изменении.",
 
         copyAmdArgsButton: "Копировать AMD Boot-Args",
-        copyAmdArgsGuidance: "Копирует строку аргументов для config.plist.",
+        copyAmdArgsGuidance: "Если OpenCore сбрасывает NVRAM при загрузке, нажмите, чтобы скопировать только AMD-аргументы нашего приложения и вставить их в config.plist.",
         copiedToastText: "Скопировано в буфер обмена:",
         packagePowerLabel: "Мощность пакета",
         packageTempLabel: "Температура пакета",
@@ -2508,7 +2508,7 @@ extension AMDPowerFeatureStrings {
         autoEPPFooter: "Auto EPP işlemci yükünü izler ve otomatik profil değiştirir.",
         legacyPStatesFooter: "P-State sabitleyerek frekans ve voltajı kilitler.",
         advancedEnergyHeader: "Gelişmiş Güç Kontrolleri",
-        advancedEnergyFooter: "CPB kapatmak veya LPM açmak sıcaklıkları düşürür.",
+        advancedEnergyFooter: "CPB'yi kapatmak veya LPM'yi açmak sıcaklığı ve güç tüketimini düşürür, ancak en yüksek performanstan ödün verilir.",
         amdPowerControlUnsupported: "İşlemciniz veya kext sürümünüz desteklenmiyor.",
         energyProfileHeader: "Güç Profili",
         perfMax: "Performans",
@@ -2526,7 +2526,7 @@ extension AMDPowerFeatureStrings {
         amdGPUFooter: "Kext üzerinden ayrık AMD GPU telemetrisi.",
 
         powerPresetsHeader: "Güç Hazır Ayarları",
-        powerPresetsFooter: "EPP, CPB ve PPM/LPM birlikte uygulayan hazır profiller.",
+        powerPresetsFooter: "Bu işlemci için tek dokunuşluk profiller: her biri boost'u (CPB), güç ve sıcaklık sınırlarını, EPP'yi ve boştaki çekirdeklerin derin uykusunu (CC6) ayarlar. CC6, Eco ve Balance'ta açık, Performance ve Extreme'de kapalıdır. İşlemcinin desteklemediği ayarlar olduğu gibi kalır. Yeniden başlatmadan hemen uygulanır.",
         presetsDisableAutoEppHint: "Profil uygulamak Auto EPP'yi kapatır.",
 
         gamingModeTitle: "Oyun Modu",
@@ -2534,7 +2534,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "Extreme profili uygulandı",
         gamingModeActiveKeepAwake: "Uyanık Tut aktif",
         gamingModeIconHiddenHint: "Simge gizli — Ayarlar için uygulamayı yeniden başlatın",
-        gamingModeFooter: "Tek tık: Extreme profil ve Uyanık Tut'u açar.",
+        gamingModeFooter: "Tek tık: Extreme güç profilini uygular, Mac'i uyanık tutar ve menü çubuğu simgesini gizler. Uygulama yeniden açılsa bile siz kapatana kadar açık kalır. Kapattığınızda önceki profiliniz geri gelir.",
 
         deepCStatesTitle: "Derin boşta (CC6)",
         c6IdleCaption: "Boştaki çekirdekler yalnızca durmak yerine CC6'da uyur; bu, boşta güç tüketimini ve sıcaklığı düşürür. Yeniden başlatmadan hemen etkili olur.",
@@ -2559,15 +2559,15 @@ extension AMDPowerFeatureStrings {
         cppcTitle: "CPPC Aktif Modu (-amdcppcactive)",
         cppcActiveBadge: "Aktif (-amdcppcactive)",
         cppcInactiveBadge: "Devre Dışı",
-        cppcGuidance: "macOS'un Zen işlemcilerde EPP profillerini yönetmesini sağlar.",
+        cppcGuidance: "macOS'in Zen işlemcilerde EPP profillerini yönetmesini sağlar.",
 
         pnopchkTitle: "Root Yetki Atlama (-amdpnopchk)",
         pnopchkActiveBadge: "Aktif (-amdpnopchk)",
         pnopchkInactiveBadge: "Devre Dışı",
-        pnopchkGuidance: "Yönetici şifresi olmadan fan ve EPP ayarına izin verir.",
+        pnopchkGuidance: "Fanları, EPP'yi ve P-States'i her değişiklikte yönetici parolası istemeden ayarlamanızı sağlar.",
 
         copyAmdArgsButton: "AMD Boot-Args Kopyala",
-        copyAmdArgsGuidance: "config.plist içine yapıştırmak için argümanları kopyalar.",
+        copyAmdArgsGuidance: "OpenCore açılışta NVRAM'i sıfırlıyorsa, yalnızca uygulamanın AMD boot-args dizesini kopyalayıp config.plist dosyanıza yapıştırmak için tıklayın.",
         copiedToastText: "Panoya kopyalandı:",
         packagePowerLabel: "Paket Gücü",
         packageTempLabel: "Paket Sıcaklığı",
@@ -2751,7 +2751,7 @@ extension AMDPowerFeatureStrings {
         autoEPPFooter: "Auto EPPはCPU負荷を監視し、省電力とパフォーマンスを自動切替します。",
         legacyPStatesFooter: "P-Stateを固定して周波数と電圧を制御します。",
         advancedEnergyHeader: "高度な電源管理",
-        advancedEnergyFooter: "CPBの無効化やLPMの有効化により、温度と消費電力を抑えます。",
+        advancedEnergyFooter: "CPBを無効にするかLPMを有効にすると、温度と消費電力は下がりますが、最大性能も下がります。",
         amdPowerControlUnsupported: "プロセッサまたはkextのバージョンでサポートされていません。",
         energyProfileHeader: "エネルギープロファイル",
         perfMax: "パフォーマンス",
@@ -2766,10 +2766,10 @@ extension AMDPowerFeatureStrings {
         cpuProfileHeader: "CPUプロファイル",
         cpuProfileFooter: "kextによって検出されたアーキテクチャ情報。",
         amdGPUHeader: "AMD GPU",
-        amdGPUFooter: "kextからの専用AMD GPUテレメトリ。",
+        amdGPUFooter: "kextが読み取るAMD独立GPUのテレメトリです。",
 
         powerPresetsHeader: "電源プリセット",
-        powerPresetsFooter: "EPP、CPB、PPM/LPMを一括適用するワンタッププロファイル。",
+        powerPresetsFooter: "このCPU向けのワンタッププロファイルです。ブースト（CPB）、電力と温度の上限、EPP、待機中のコアの深いスリープ（CC6）を設定します。CC6はEcoとBalanceでオン、PerformanceとExtremeでオフになります。CPUが対応していない項目は変わりません。再起動なしですぐに適用されます。",
         presetsDisableAutoEppHint: "プリセットを適用するとAuto EPPが無効になります。",
 
         gamingModeTitle: "ゲームモード",
@@ -2777,7 +2777,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "Extremeプリセット適用中",
         gamingModeActiveKeepAwake: "スリープ無効化中",
         gamingModeIconHiddenHint: "アイコン非表示中 — 設定を開くにはアプリを再起動",
-        gamingModeFooter: "ワンクリックでExtreme設定とスリープ無効化を適用します。",
+        gamingModeFooter: "ワンクリックで電源プリセットExtremeを適用し、Macのスリープを防ぎ、メニューバーアイコンを隠します。アプリを開き直しても、オフにするまで有効のままです。オフにすると以前のプロファイルに戻ります。",
 
         deepCStatesTitle: "ディープアイドル (CC6)",
         c6IdleCaption: "アイドル中のコアは停止するだけでなくCC6でスリープし、アイドル時の消費電力と温度を下げます。再起動なしですぐに反映されます。",
@@ -2807,10 +2807,10 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Root権限バイパス (-amdpnopchk)",
         pnopchkActiveBadge: "有効 (-amdpnopchk)",
         pnopchkInactiveBadge: "無効",
-        pnopchkGuidance: "管理者パスワードなしでファンやEPPの調整を許可します。",
+        pnopchkGuidance: "変更のたびに管理者パスワードを入力せずに、ファン、EPP、P-Statesを調整できます。",
 
         copyAmdArgsButton: "AMD起動引数をコピー",
-        copyAmdArgsGuidance: "config.plistに貼り付ける起動引数をコピーします。",
+        copyAmdArgsGuidance: "OpenCoreが起動時にNVRAMをリセットする場合は、クリックしてこのアプリのAMD用boot-argsだけをコピーし、config.plistに貼り付けてください。",
         copiedToastText: "クリップボードにコピーしました:",
         packagePowerLabel: "パッケージ電力",
         packageTempLabel: "パッケージ温度",
@@ -2994,7 +2994,7 @@ extension AMDPowerFeatureStrings {
         autoEPPFooter: "Auto EPP가 CPU 부하를 모니터링하여 절전과 고성능 사이를 자동 전환합니다.",
         legacyPStatesFooter: "P-State를 고정하여 주파수 및 전압을 제어합니다.",
         advancedEnergyHeader: "고급 전원 제어",
-        advancedEnergyFooter: "CPB 비활성화 또는 LPM 활성화 시 발열 및 전력 소모가 감소합니다.",
+        advancedEnergyFooter: "CPB를 끄거나 LPM을 켜면 온도와 전력 소모가 줄지만 최대 성능도 낮아집니다.",
         amdPowerControlUnsupported: "해당 프로세서 또는 kext 버전에서 지원되지 않습니다.",
         energyProfileHeader: "에너지 프로필",
         perfMax: "고성능",
@@ -3012,15 +3012,15 @@ extension AMDPowerFeatureStrings {
         amdGPUFooter: "kext의 외장 AMD GPU 텔레메트리입니다.",
 
         powerPresetsHeader: "전원 프리셋",
-        powerPresetsFooter: "EPP, CPB, PPM/LPM을 함께 적용하는 원클릭 프로필입니다.",
+        powerPresetsFooter: "이 CPU용 원클릭 프로필입니다. 부스트(CPB), 전력 및 온도 한도, EPP, 유휴 코어의 깊은 절전(CC6)을 설정합니다. CC6는 Eco와 Balance에서 켜지고 Performance와 Extreme에서 꺼집니다. CPU가 지원하지 않는 항목은 그대로 유지됩니다. 재시동 없이 바로 적용됩니다.",
         presetsDisableAutoEppHint: "프리셋을 적용하면 Auto EPP가 꺼집니다.",
 
         gamingModeTitle: "게임 모드",
-        gamingModeHideIcon: "메뉴 바 아이콘 숨기기",
+        gamingModeHideIcon: "메뉴 막대 아이콘 숨기기",
         gamingModeActivePreset: "Extreme 프리셋 적용됨",
         gamingModeActiveKeepAwake: "화면 켜짐 유지 활성",
         gamingModeIconHiddenHint: "아이콘 숨김 — 설정을 열려면 앱을 다시 실행하세요",
-        gamingModeFooter: "원클릭: Extreme 프로필 및 화면 켜짐 유지를 적용합니다.",
+        gamingModeFooter: "원클릭: Extreme 전원 프리셋을 적용하고 Mac이 잠자지 않게 하며 메뉴 막대 아이콘을 숨깁니다. 앱을 다시 열어도 직접 끌 때까지 켜져 있습니다. 끄면 이전 프로필로 돌아갑니다.",
 
         deepCStatesTitle: "딥 유휴 (CC6)",
         c6IdleCaption: "유휴 코어가 단순히 멈추는 대신 CC6에서 절전하여 유휴 전력과 온도를 낮춥니다. 재시작 없이 바로 적용됩니다.",
@@ -3050,10 +3050,10 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Root 권한 우회 (-amdpnopchk)",
         pnopchkActiveBadge: "활성 (-amdpnopchk)",
         pnopchkInactiveBadge: "비활성",
-        pnopchkGuidance: "관리자 암호 없이 팬 및 EPP 조절을 허용합니다.",
+        pnopchkGuidance: "변경할 때마다 관리자 암호를 입력하지 않고 팬, EPP, P-States를 조절할 수 있습니다.",
 
         copyAmdArgsButton: "AMD 부팅 플래그 복사",
-        copyAmdArgsGuidance: "config.plist에 붙여넣을 부팅 플래그를 복사합니다.",
+        copyAmdArgsGuidance: "OpenCore가 시동 시 NVRAM을 재설정한다면, 클릭하여 이 앱의 AMD boot-args만 복사한 다음 config.plist에 붙여넣으세요.",
         copiedToastText: "클립보드에 복사됨:",
         packagePowerLabel: "패키지 전력",
         packageTempLabel: "패키지 온도",
@@ -3237,7 +3237,7 @@ extension AMDPowerFeatureStrings {
         autoEPPFooter: "Auto EPP 监控 CPU 负载并在节能与高性能之间自动切换。",
         legacyPStatesFooter: "通过锁定 P-State 来调整全局频率与电压。",
         advancedEnergyHeader: "高级电源控制",
-        advancedEnergyFooter: "禁用 CPB 或启用 LPM 可降低温度和功耗。",
+        advancedEnergyFooter: "关闭 CPB 或开启 LPM 可降低温度和功耗，但会牺牲峰值性能。",
         amdPowerControlUnsupported: "您的处理器或 kext 版本不支持 AMD 电源控制。",
         energyProfileHeader: "能效配置文件",
         perfMax: "高性能",
@@ -3255,7 +3255,7 @@ extension AMDPowerFeatureStrings {
         amdGPUFooter: "kext 提供的 AMD 独显遥测数据。",
 
         powerPresetsHeader: "电源预设",
-        powerPresetsFooter: "一键配置 EPP、CPB 和 PPM/LPM 的整合配置文件。",
+        powerPresetsFooter: "适用于此 CPU 的一键配置文件：每个都会设置加速（CPB）、功耗和温度上限、EPP，以及空闲核心的深度休眠（CC6）。CC6 在 Eco 和 Balance 中开启，在 Performance 和 Extreme 中关闭。CPU 不支持的项目保持不变。立即生效，无需重新启动。",
         presetsDisableAutoEppHint: "应用预设会关闭 Auto EPP 以保持配置。",
 
         gamingModeTitle: "游戏模式",
@@ -3263,7 +3263,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "已应用 Extreme 预设",
         gamingModeActiveKeepAwake: "防休眠已激活",
         gamingModeIconHiddenHint: "图标已隐藏 — 重新启动应用以打开设置",
-        gamingModeFooter: "一键应用 Extreme 配置文件并保持唤醒状态。",
+        gamingModeFooter: "一键应用 Extreme 电源预设，让 Mac 保持唤醒，并隐藏菜单栏图标。重新打开应用后仍保持开启，直到你将其关闭。关闭后会恢复之前的配置文件。",
 
         deepCStatesTitle: "深度空闲 (CC6)",
         c6IdleCaption: "空闲核心进入 CC6 睡眠而不只是暂停，可降低空闲功耗和温度。立即生效，无需重启。",
@@ -3293,10 +3293,10 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Root 权限绕过 (-amdpnopchk)",
         pnopchkActiveBadge: "已激活 (-amdpnopchk)",
         pnopchkInactiveBadge: "未激活",
-        pnopchkGuidance: "允许在不输入密码的情况下调整风扇和 EPP。",
+        pnopchkGuidance: "允许调整风扇、EPP 和 P-States，无需每次更改都输入管理员密码。",
 
         copyAmdArgsButton: "复制 AMD 引导参数",
-        copyAmdArgsGuidance: "复制用于粘贴到 config.plist 的 AMD 引导参数字符串。",
+        copyAmdArgsGuidance: "如果 OpenCore 在启动时重置 NVRAM，请点按以仅拷贝本应用的 AMD boot-args，然后粘贴到 config.plist。",
         copiedToastText: "已复制到剪贴板:",
         packagePowerLabel: "封装功耗",
         packageTempLabel: "封装温度",
@@ -3480,7 +3480,7 @@ extension AMDPowerFeatureStrings {
         autoEPPFooter: "Auto EPP 監控 CPU 負載並在省電與高效能間自動切換。",
         legacyPStatesFooter: "鎖定 P-State 調整全域頻率與電壓。",
         advancedEnergyHeader: "進階電源控制",
-        advancedEnergyFooter: "停用 CPB 或啟用 LPM 可降低溫度與功耗。",
+        advancedEnergyFooter: "關閉 CPB 或開啟 LPM 可降低溫度與功耗，但會犧牲峰值效能。",
         amdPowerControlUnsupported: "您的處理器或 kext 版本不支援 AMD 電源控制。",
         energyProfileHeader: "能源設定檔",
         perfMax: "高效能",
@@ -3498,7 +3498,7 @@ extension AMDPowerFeatureStrings {
         amdGPUFooter: "kext 提供的 AMD 獨立顯示卡遙測。",
 
         powerPresetsHeader: "電源預設",
-        powerPresetsFooter: "一鍵設定 EPP、CPB 與 PPM/LPM 的整合設定檔。",
+        powerPresetsFooter: "適用於此 CPU 的一鍵設定檔：每個都會設定加速（CPB）、功耗與溫度上限、EPP，以及閒置核心的深度休眠（CC6）。CC6 在 Eco 與 Balance 中開啟，在 Performance 與 Extreme 中關閉。CPU 不支援的項目維持不變。立即生效，無需重新開機。",
         presetsDisableAutoEppHint: "套用預設會關閉 Auto EPP 以維持設定。",
 
         gamingModeTitle: "遊戲模式",
@@ -3506,7 +3506,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "已套用 Extreme 預設",
         gamingModeActiveKeepAwake: "防休眠已啟用",
         gamingModeIconHiddenHint: "圖示已隱藏 — 重新啟動 App 以開啟設定",
-        gamingModeFooter: "一鍵套用 Extreme 設定檔並保持喚醒。",
+        gamingModeFooter: "一鍵套用 Extreme 電源預設，讓 Mac 保持喚醒，並隱藏選單列圖示。重新開啟 App 後仍會維持開啟，直到你將其關閉。關閉後會恢復先前的設定檔。",
 
         deepCStatesTitle: "深度閒置 (CC6)",
         c6IdleCaption: "閒置核心進入 CC6 睡眠而不只是暫停，可降低閒置功耗與溫度。立即生效，無需重新開機。",
@@ -3536,10 +3536,10 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Root 權限繞過 (-amdpnopchk)",
         pnopchkActiveBadge: "已啟用 (-amdpnopchk)",
         pnopchkInactiveBadge: "未啟用",
-        pnopchkGuidance: "允許在無需密碼的情況下調整風扇與 EPP。",
+        pnopchkGuidance: "允許調整風扇、EPP 與 P-States，不必每次更改都輸入管理者密碼。",
 
         copyAmdArgsButton: "複製 AMD 開機參數",
-        copyAmdArgsGuidance: "複製用於貼至 config.plist 的 AMD 開機參數字串。",
+        copyAmdArgsGuidance: "如果 OpenCore 在開機時重置 NVRAM，請按一下以僅拷貝本 App 的 AMD boot-args，然後貼至 config.plist。",
         copiedToastText: "已複製至剪貼簿:",
         packagePowerLabel: "封裝功耗",
         packageTempLabel: "封裝溫度",
@@ -3740,10 +3740,10 @@ extension AMDPowerFeatureStrings {
         cpuProfileHeader: "Profil CPU",
         cpuProfileFooter: "Architektúra a možnosti správy napájania zistené kextom.",
         amdGPUHeader: "AMD GPU",
-        amdGPUFooter: "Telemetria dedikovaného GPU AMD z kextu (selektory 27-30). Skryté, ak sa nezistí žiadne samostatné GPU AMD.",
+        amdGPUFooter: "Údaje samostatnej grafickej karty AMD z kextu.",
 
         powerPresetsHeader: "Predvoľby napájania",
-        powerPresetsFooter: "Profily na jedno ťuknutie, ktoré naraz nastavia EPP, CPB a PPM/LPM. Hlboké C-States (C6) sa riadia vašimi boot-args v NVRAM a vyžadujú reštart, preto ich predvoľby nemenia.",
+        powerPresetsFooter: "Profily na jedno ťuknutie pre tento procesor: každý nastaví boost (CPB), limity výkonu a teploty, EPP a hlboký spánok nečinných jadier (CC6), ktorý je v Eco a Balance zapnutý a v Performance a Extreme vypnutý. Čo procesor nepodporuje, zostane bez zmeny. Použijú sa hneď, bez reštartu.",
         presetsDisableAutoEppHint: "Použitím predvoľby sa Auto EPP vypne, aby profil ostal zachovaný.",
 
         gamingModeTitle: "Herný režim",
@@ -3751,7 +3751,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "Použitá predvoľba Extreme (EPP 0, CPB zap.)",
         gamingModeActiveKeepAwake: "Bdelý režim je aktívny (natrvalo)",
         gamingModeIconHiddenHint: "Ikona v lište s ponukami je skrytá — na otvorenie Nastavení znova spustite RyzenStatus",
-        gamingModeFooter: "Jedno kliknutie: použije predvoľbu napájania Extreme, natrvalo spustí Bdelý režim a skryje ikonu v lište s ponukami. Vypnutím alebo opätovným spustením aplikácie obnovíte predchádzajúci profil.",
+        gamingModeFooter: "Jedno kliknutie: použije predvoľbu napájania Extreme, udrží Mac bdelý a skryje ikonu v lište s ponukami. Režim zostane zapnutý aj po opätovnom otvorení aplikácie, kým ho nevypnete. Potom sa vráti predchádzajúci profil.",
 
         deepCStatesTitle: "Hlboká nečinnosť (CC6)",
         c6IdleCaption: "Nečinné jadrá spia v CC6 namiesto obyčajného zastavenia, čo znižuje spotrebu a teplotu v nečinnosti. Prejaví sa hneď, bez reštartu.",
@@ -3982,10 +3982,10 @@ extension AMDPowerFeatureStrings {
         cpuProfileHeader: "Профіль CPU",
         cpuProfileFooter: "Архітектура та можливості керування живленням, виявлені kext.",
         amdGPUHeader: "AMD GPU",
-        amdGPUFooter: "Телеметрія дискретного GPU AMD від kext (селектори 27-30). Приховано, якщо дискретний GPU AMD не виявлено.",
+        amdGPUFooter: "Показники дискретної відеокарти AMD від kext.",
 
         powerPresetsHeader: "Пресети живлення",
-        powerPresetsFooter: "Профілі в один дотик, що разом застосовують EPP, CPB і PPM/LPM. Глибокі C-States (C6) залежать від ваших boot-args у NVRAM і потребують перезавантаження, тому пресети їх не змінюють.",
+        powerPresetsFooter: "Профілі в один дотик для цього процесора: кожен задає буст (CPB), межі потужності й температури, EPP і глибокий сон незайнятих ядер (CC6): в Eco і Balance він увімкнений, у Performance і Extreme вимкнений. Те, чого процесор не підтримує, лишається як є. Діють одразу, без перезавантаження.",
         presetsDisableAutoEppHint: "Застосування пресета вимикає Auto EPP, щоб профіль зберігся.",
 
         gamingModeTitle: "Ігровий режим",
@@ -3993,7 +3993,7 @@ extension AMDPowerFeatureStrings {
         gamingModeActivePreset: "Застосовано пресет Extreme (EPP 0, CPB увімк.)",
         gamingModeActiveKeepAwake: "«Не давати заснути» активне (безстроково)",
         gamingModeIconHiddenHint: "Значок на смузі меню приховано — перезапустіть RyzenStatus, щоб відкрити Налаштування",
-        gamingModeFooter: "Одне клацання: застосовує пресет живлення Extreme, безстроково вмикає «Не давати заснути» і ховає значок на смузі меню. Вимкніть або перезапустіть програму, щоб відновити попередній профіль.",
+        gamingModeFooter: "Одне клацання: застосовує пресет живлення Extreme, не дає Mac заснути і ховає значок на смузі меню. Режим лишається ввімкненим і після повторного відкриття програми, доки ви його не вимкнете. Тоді повернеться попередній профіль.",
 
         deepCStatesTitle: "Глибокий простій (CC6)",
         c6IdleCaption: "Ядра в простої засинають у CC6, а не просто зупиняються, що знижує споживання й температуру в простої. Діє одразу, без перезавантаження.",

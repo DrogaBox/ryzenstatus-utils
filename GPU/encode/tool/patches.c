@@ -1,6 +1,6 @@
 // patches.c - the user-space patches applied by vcnencodefix: preset, wide
 // and hevc10 inside VTEncoderXPCService, cc inside ContinuityCaptureAgent and
-// avconferenced.
+// avconferenced, widedec inside VTDecoderXPCService.
 //
 // 1. preset (AMDRadeonVADriver2, VAUveEncoder::EncodePicture)
 //    The driver reads the VCN preset from VAUveEncoder+0xA0 on every frame and,
@@ -157,6 +157,32 @@
 //    Measured in a test process with the same bytes (720p30 noisy content):
 //    the target is reached within 0.5 s of a change; at 2 Mbit/s the largest
 //    frame is 1.19x the average (2.61x before); latency unchanged.
+// 6. widedec (AMDRadeonVADriver2, HEVC decode; off unless --widedec)
+//    Two sites in the driver's __text, inside VTDecoderXPCService:
+//    a) AvdCapability::checkCapabilityList refuses an HEVC decode context wider
+//       than 4096, unless the process set the "internal app" flag (+0xB378):
+//       then the limit is the second one of the hardware's table, 8192 on
+//       Navi 1x and Navi 2x and 4096 on older cards. The jump to the 4096 check
+//       becomes a nop, so everybody gets the second limit. The checks after it
+//       stay: at most 4320 high, at most 8192x4320 pixels, at least 64x64.
+//           cmp byte [rbx+0B378h], 1 ; jne check_4096   0F 85 rel32
+//       ->  cmp byte [rbx+0B378h], 1 ; nop              66 0F 1F 44 00 00
+//       The width limit and this change were found by wh0ami7 (MIT, see
+//       NOTICE.md).
+//    b) AvdVcnHevcDecDataProcessor::CalculateDPBSize sizes the buffer of
+//       reference pictures. For 10 bits it computes, in 32 bits,
+//       (w64 * n * h64 * 9) >> 2, where w64 and h64 are the picture size rounded
+//       up to 64 and n is the number of pictures plus one. The product passes
+//       2^32 from n = 14 at 8192x4320: the driver would then allocate a
+//       fraction of what the video engine writes (289 MB instead of 1.36 GB for
+//       16 pictures and one more). Up to 4096 wide no valid stream gets there.
+//       The same four instructions in another order divide before they
+//       multiply by n. w64 * h64 is a multiple of 4096, so the result is the
+//       same whenever the original did not overflow:
+//           imul eax, ecx ; imul eax, edx ; lea eax, [rax+rax*8] ; shr eax, 2
+//       ->  imul eax, edx ; lea eax, [rax+rax*8] ; shr eax, 2 ; imul eax, ecx
+//    b is written before a and undone after it: a session wider than 4096
+//    never starts without it.
 #include "patches.h"
 
 #include <mach-o/loader.h>
@@ -172,7 +198,7 @@ const char* const kPresetImage =
 // when it is not 0, stores it in the frame parameters (+0x30) and sets the flag
 // that appends the preset packet (compared in Hex-Rays against 26.7.3).
 static const PresetBuild kPresetBuilds[] = {
-    {"26.7.4 (25G429)",
+    {"26.7.4 (25G429), 26.7.5 (25G450)",
      "888CDD0A-D948-3FA0-94F4-46D6B4CB01CA",
      // 26.7.4 final: same driver code as 25G422 and 26.7.3 (all 2760 functions
      // identical); the sites sit at the same offsets in __text
@@ -197,11 +223,17 @@ static const PresetBuild kPresetBuilds[] = {
       0x74, 0x11,                                // jz +11h
       0x48, 0x8b, 0x8b, 0x58, 0x04, 0x00, 0x00,  // mov rcx, [rbx+458h]
       0x89, 0x41, 0x30}},                        // mov [rcx+30h], eax
+    {"15.8.4 (24H326), 15.8.5 (24H350)",
+     "942B1F75-A90A-3C92-A5B6-FA125FBB6AB4",
+     // same driver code as 15.8.3 (all 2760 functions identical; only a build
+     // path in __cstring differs), at the same address
+     {0x8b, 0x83, 0xa0, 0x00, 0x00, 0x00, 0x85, 0xc0, 0x74, 0x11,
+      0x48, 0x8b, 0x8b, 0x58, 0x04, 0x00, 0x00, 0x89, 0x41, 0x30}},
     {"15.8.2 (24H232), 15.8.3 (24H241)",
      "5D90FED3-BCBF-3475-9F4B-8FC00026D3AB",
      {0x8b, 0x83, 0xa0, 0x00, 0x00, 0x00, 0x85, 0xc0, 0x74, 0x11,
       0x48, 0x8b, 0x8b, 0x58, 0x04, 0x00, 0x00, 0x89, 0x41, 0x30}},
-    {"14.8.9 (23J631)",
+    {"14.8.9 (23J631), 14.8.10 (23J643)",
      "C637BF67-BF58-39FE-937A-827486BE9BFB",
      {0x8b, 0x83, 0xa0, 0x00, 0x00, 0x00, 0x85, 0xc0, 0x74, 0x0f,
       0x48, 0x8b, 0x8b, 0x58, 0x04, 0x00, 0x00, 0x89, 0x41, 0x30}},
@@ -234,7 +266,7 @@ const char* const kWideImage =
 // in every build. The Metal kernel (frameStats16x16Tex) uses only
 // thread_position_in_grid in all of them.
 static const WideBuild kWideBuilds[] = {
-    {"26.7.4 (25G429)",
+    {"26.7.4 (25G429), 26.7.5 (25G450)",
      "E64B9957-1F58-3134-94D3-A16B74AB2C03",  // site 0x13601, cave 0xE78
      // 26.7.4 final: every section byte-identical to 25G422 and 26.7.3; only
      // the load commands (LC_UUID, LC_BUILD_VERSION) and the signature differ
@@ -267,13 +299,21 @@ static const WideBuild kWideBuilds[] = {
       0x0f, 0x11, 0x04, 0x24,        // 38: movups [rsp], xmm0
       0x49, 0x89, 0xdd,              // 42: mov r13, rbx              (kept)
       0x48, 0x89, 0xdf}},            // 45: mov rdi, rbx              (kept)
+    {"15.8.4 (24H326), 15.8.5 (24H350)",
+     "BD9B4E83-2270-3E43-8187-C83BB3C7E50C",  // site 0x13780, cave 0xE78
+     // every section byte-identical to 15.8.3; only the load commands and the
+     // signature differ
+     {0x48, 0x8b, 0x35, 0x41, 0x1e, 0x02, 0x00, 0x48, 0x8b, 0x45, 0xa8, 0x48,
+      0x89, 0x44, 0x24, 0x28, 0x0f, 0x10, 0x45, 0x98, 0x0f, 0x11, 0x44, 0x24,
+      0x18, 0x48, 0x8b, 0x45, 0x90, 0x48, 0x89, 0x44, 0x24, 0x10, 0x0f, 0x10,
+      0x45, 0x80, 0x0f, 0x11, 0x04, 0x24, 0x49, 0x89, 0xdd, 0x48, 0x89, 0xdf}},
     {"15.8.2 (24H232), 15.8.3 (24H241)",
      "FD24EB7C-0B0E-3438-A43B-133E93E94EFA",  // site 0x13780, cave 0xE78
      {0x48, 0x8b, 0x35, 0x41, 0x1e, 0x02, 0x00, 0x48, 0x8b, 0x45, 0xa8, 0x48,
       0x89, 0x44, 0x24, 0x28, 0x0f, 0x10, 0x45, 0x98, 0x0f, 0x11, 0x44, 0x24,
       0x18, 0x48, 0x8b, 0x45, 0x90, 0x48, 0x89, 0x44, 0x24, 0x10, 0x0f, 0x10,
       0x45, 0x80, 0x0f, 0x11, 0x04, 0x24, 0x49, 0x89, 0xdd, 0x48, 0x89, 0xdf}},
-    {"14.8.9 (23J631)",
+    {"14.8.9 (23J631), 14.8.10 (23J643)",
      "0FD1FA9F-5DF9-3E5F-A316-21AF738EBBAD",  // site 0x142CA, cave 0xEC8
      {0x48, 0x8b, 0x35, 0x77, 0x22, 0x02, 0x00, 0x48, 0x8b, 0x45, 0xa8, 0x48,
       0x89, 0x44, 0x24, 0x28, 0x0f, 0x10, 0x45, 0x98, 0x0f, 0x11, 0x44, 0x24,
@@ -490,7 +530,7 @@ static const CcBuild kCcBuilds[] = {
        kCcERelease,
        0,
        {0}}}},
-    {"26.7.4 (25G429)",
+    {"26.7.4 (25G429), 26.7.5 (25G450)",
      "01B6EC84-BB79-3897-94A3-DB6D8773A402",
      {{40,                                         // K at 0x7FF912FBE59C
        {0x48, 0x8b, 0x05, 0x4d, 0x7a, 0xe1, 0x2e,  // mov rax, Usage@GOT
@@ -609,6 +649,131 @@ static const CcBuild kCcBuilds[] = {
         0xbf, 0x04, 0x00, 0x00, 0x00,  // +0x92 mov edi, 4
         0x31, 0xc0,                    // +0x97 xor eax, eax
         0xe8, 0x93, 0xd9, 0x25, 0x00,  // +0x99 call CFLog
+        0xeb, 0xe0},                   // +0x9e jmp +0x80
+       kCcEFirst,
+       2,
+       kCcERelease,
+       0,
+       {0}}}},
+    {"15.8.4 (24H326), 15.8.5 (24H350)",
+     "8631D0BE-8D53-3734-A28F-467B1D396580",
+     // one function of VideoProcessing changed against 15.8.3 (it limits how
+     // many items it copies out of a CFArray), and it holds no site
+     {{44,  // K at 0x7FF90E45EA97
+       {0x48, 0x8b, 0x05, 0xaa, 0xd3,
+        0xff, 0x32,        // mov rax, Usage@GOT
+        0x48, 0x8b, 0x00,  // mov rax, [rax]
+        0x48, 0x89, 0x85, 0x28, 0xff,
+        0xff, 0xff,        // mov [rbp-0D8h], rax
+        0x48, 0x85, 0xdb,  // test rbx, rbx
+        0x74, 0x1e,        // jz
+        0x48, 0x8b, 0xbd, 0x70, 0xff,
+        0xff, 0xff,  // mov rdi, [rbp-90h] (the spec)
+        0x48, 0x8b, 0xb5, 0x28, 0xff,
+        0xff, 0xff,                     // mov rsi, [rbp-0D8h]
+        0x48, 0x89, 0xda,               // mov rdx, rbx
+        0xe8, 0x33, 0x8b, 0x24, 0x00},  // call CFDictionaryAddValue
+       0,
+       0,
+       0,
+       0,
+       {0}},
+      {79,                                         // A at 0x7FF90E45FD70
+       {0x48, 0x8b, 0x85, 0x78, 0xff, 0xff, 0xff,  // mov rax, [rbp-88h]
+        0x8b, 0x40, 0x18,                          // mov eax, [rax+18h] codec
+        0x45, 0x31, 0xed,                          // xor r13d, r13d
+        0x3d, 0x67, 0x76, 0x74, 0x66,              // cmp eax, 66747667h
+        0x7f, 0x10,                                // jg
+        0x3d, 0x68, 0x73, 0x69, 0x64, 0x74, 0x66, 0x3d, 0x31, 0x68, 0x76, 0x64,
+        0x74, 0x5f, 0xeb, 0x0e, 0x3d, 0x68, 0x76, 0x74, 0x66, 0x74, 0x56, 0x3d,
+        0x31, 0x63, 0x76, 0x68, 0x74, 0x4f,        // the HEVC codecs
+        0xe8, 0x27, 0x47, 0x00, 0x00,              // call (board-id check)
+        0x83, 0xf8, 0x01,                          // cmp eax, 1
+        0x75, 0x42,                                // jnz (no removal)
+        0x48, 0x8b, 0xbd, 0x70, 0xff, 0xff, 0xff,  // removal: mov rdi,
+                                                   // [rbp-90h]
+        0x48, 0x8b, 0xb5, 0x28, 0xff, 0xff, 0xff,  // mov rsi, [rbp-0D8h]
+        0xe8, 0x43, 0x78, 0x24, 0x00},  // call CFDictionaryContainsKey
+       13,
+       7,
+       0x3c,
+       0,
+       {0}},
+      {24,                                   // B at 0x7FF90E4645E6
+       {0xe8, 0xd7, 0x30, 0x24, 0x00,        // call CFStringCompare (FaceZoom)
+        0x48, 0x85, 0xc0,                    // test rax, rax
+        0x74, 0x7f,                          // jz FaceZoom
+        0x80, 0x7b, 0x50, 0x00,              // cmp byte [rbx+50h], 0
+        0x0f, 0x84, 0xc6, 0x00, 0x00, 0x00,  // jz codec checks
+        0x48, 0x8b, 0x7b, 0x10},             // mov rdi, [rbx+10h] (forwarding)
+       10,
+       10,
+       0x120,
+       kCcTgtLen,                                  // target 0x7FF90E464706
+       {0x48, 0x8b, 0x05, 0x3b, 0x77, 0xff, 0x32,  // mov rax, Usage@GOT
+        0x48, 0x8b, 0x30,                          // mov rsi, [rax]
+        0x45, 0x31, 0xe4,                          // xor r12d, r12d
+        0x4c, 0x89, 0xff,                          // mov rdi, r15 (the key)
+        0x31, 0xd2,                                // xor edx, edx
+        0xe8, 0xa5, 0x2f, 0x24, 0x00,              // call CFStringCompare
+        0x48, 0x85, 0xc0,                          // test rax, rax
+        0x0f, 0x85, 0xd4, 0xfe, 0xff, 0xff}},      // jnz forwarding path
+      {160,                                        // E at 0x7FF90E44EC39
+       {0x55,                                      // +0x00 push rbp
+        0x48, 0x89, 0xe5,                          // +0x01 mov rbp, rsp
+        0x53,                                      // +0x04 push rbx
+        0x50,                                      // +0x05 push rax
+        0xe8, 0x4c, 0xff, 0xff, 0xff,  // +0x06 call the board-id read
+        0x48, 0x85, 0xc0,              // +0x0b test rax, rax
+        0x74, 0x37,                    // +0x0e jz +0x47
+        0x48, 0x89, 0xc3,              // +0x10 mov rbx, rax
+        0x48, 0x8d, 0x35, 0x4d, 0x11, 0x01,
+        0x33,                          // +0x13 lea rsi, Mac-7BA5B2D9E42DDD94
+        0x48, 0x89, 0xc7,              // +0x1a mov rdi, rax
+        0x31, 0xd2,                    // +0x1d xor edx, edx
+        0xe8, 0x65, 0x8a, 0x25, 0x00,  // +0x1f call CFStringCompare
+        0x48, 0x85, 0xc0,              // +0x24 test rax, rax
+        0x74, 0x4d,                    // +0x27 jz +0x76
+        0x48, 0x8d, 0x35, 0x57, 0x11, 0x01,
+        0x33,                          // +0x29 lea rsi, Mac-27AD2F918AE68F61
+        0x48, 0x89, 0xdf,              // +0x30 mov rdi, rbx
+        0x31, 0xd2,                    // +0x33 xor edx, edx
+        0xe8, 0x4f, 0x8a, 0x25, 0x00,  // +0x35 call CFStringCompare
+        0x48, 0x85, 0xc0,              // +0x3a test rax, rax
+        0x74, 0x37,                    // +0x3d jz +0x76
+        0x48, 0x89, 0xdf,              // +0x3f mov rdi, rbx
+        0xe8, 0x12, 0x8a, 0x25, 0x00,  // +0x42 call CFRelease
+        0x48, 0x8d, 0x3d, 0x39, 0x19, 0x01,
+        0x33,  // +0x47 lea rdi, BridgeEncode
+        0x48, 0x8d, 0x35, 0x12, 0x10, 0x01,
+        0x33,        // +0x4e lea rsi, com.apple.VideoProcessing
+        0x31, 0xdb,  // +0x55 xor ebx, ebx
+        0x31, 0xd2,  // +0x57 xor edx, edx
+        0xe8, 0xe9, 0x89, 0x25, 0x00,  // +0x59 call
+                                       // CFPreferencesGetAppBooleanValue
+        0x84, 0xc0,                    // +0x5e test al, al
+        0x74, 0x1e,                    // +0x60 jz +0x80
+        0xbf, 0x03, 0x00, 0x00, 0x00,  // +0x62 mov edi, 3
+        0xe8, 0xf1, 0x91, 0x25, 0x00,  // +0x67 call
+                                       // remote_device_copy_unique_of_type
+        0x48, 0x85, 0xc0,              // +0x6c test rax, rax
+        0x74, 0x18,                    // +0x6f jz +0x89
+        0x48, 0x89, 0xc7,              // +0x71 mov rdi, rax
+        0xeb, 0x03,                    // +0x74 jmp +0x79
+        0x48, 0x89, 0xdf,              // +0x76 mov rdi, rbx
+        0xe8, 0xdb, 0x89, 0x25, 0x00,  // +0x79 call CFRelease
+        0xb3, 0x01,                    // +0x7e mov bl, 1
+        0x89, 0xd8,                    // +0x80 mov eax, ebx
+        0x48, 0x83, 0xc4, 0x08,        // +0x82 add rsp, 8
+        0x5b,                          // +0x86 pop rbx
+        0x5d,                          // +0x87 pop rbp
+        0xc3,                          // +0x88 retn
+        0x48, 0x8d, 0x35, 0x17, 0x19, 0x01,
+        0x33,        // +0x89 lea rsi, Remote encode ... ignoring
+        0x31, 0xdb,  // +0x90 xor ebx, ebx
+        0xbf, 0x04, 0x00, 0x00, 0x00,  // +0x92 mov edi, 4
+        0x31, 0xc0,                    // +0x97 xor eax, eax
+        0xe8, 0x85, 0x89, 0x25, 0x00,  // +0x99 call CFLog
         0xeb, 0xe0},                   // +0x9e jmp +0x80
        kCcEFirst,
        2,
@@ -905,7 +1070,7 @@ int cc_site_state(const CcSite* s, const uint8_t* cur, const uint8_t* curTgt) {
 
 // Validated builds of AMDRadeonVADriver2 for the 10-bit HEVC VCN 3 fixes.
 static const Hevc10Build kHevc10Builds[] = {
-    {"26.7.4 (25G429)",
+    {"26.7.4 (25G429), 26.7.5 (25G450)",
      "888CDD0A-D948-3FA0-94F4-46D6B4CB01CA",
      // 26.7.4 final: same driver code as 25G422 and 26.7.3 (all 2760 functions
      // identical); the sites sit at the same offsets in __text
@@ -999,6 +1164,35 @@ static const Hevc10Build kHevc10Builds[] = {
       0xc5, 0xfa, 0x7e, 0x8a, 0x84, 0x07, 0x00, 0x00, 0xc5, 0xf9, 0xfe, 0xc1,
       0xc5, 0xf9, 0xd6, 0x45, 0xd0, 0x31, 0xc9, 0x66, 0x83, 0xba, 0x9d, 0x02,
       0x00, 0x00, 0x00, 0x0f, 0x94, 0xc1, 0x89, 0x4d, 0xd8}},
+    {"15.8.4 (24H326), 15.8.5 (24H350)",
+     "942B1F75-A90A-3C92-A5B6-FA125FBB6AB4",
+     // same driver code as 15.8.3, at the same address: the same bytes
+     {0x74, 0x29, 0x3d, 0x72, 0x30, 0x31, 0x6c, 0x74, 0x11, 0x3d, 0x62, 0x67,
+      0x72, 0x61, 0x75, 0x23, 0xc5, 0xfb, 0x10, 0x05, 0xee, 0xcd, 0x04, 0x00,
+      0xeb, 0x08, 0xc5, 0xfb, 0x10, 0x05, 0xd4, 0xcd, 0x04, 0x00, 0xb0, 0x01,
+      0xb9, 0x01, 0x00, 0x00, 0x00, 0xeb, 0x0c, 0xc5, 0xfa, 0x10, 0x05, 0x3b,
+      0xd4, 0x03, 0x00, 0x31, 0xc9, 0x31, 0xc0, 0x89, 0x4d, 0xc4, 0x89, 0x4d,
+      0xcc, 0xc5, 0xf8, 0x13, 0x45, 0xd4, 0x80, 0xbb, 0x2c, 0x05, 0x00, 0x00,
+      0x01, 0x75, 0x0a, 0x0f, 0xb6, 0x8b, 0x2c, 0x04, 0x00, 0x00, 0x89, 0x4d,
+      0xec, 0x84, 0xc0, 0x74, 0x07, 0xc7, 0x45, 0xe8, 0x01, 0x00, 0x00, 0x00},
+     {0x74, 0x35, 0x3d, 0x72, 0x30, 0x31, 0x6c, 0x74, 0x11, 0x3d, 0x62, 0x67,
+      0x72, 0x61, 0x75, 0x27, 0xc5, 0xfb, 0x10, 0x05, 0xee, 0xcd, 0x04, 0x00,
+      0xeb, 0x08, 0xc5, 0xfb, 0x10, 0x05, 0xd4, 0xcd, 0x04, 0x00, 0xb8, 0x01,
+      0x00, 0x00, 0x00, 0x89, 0x45, 0xc4, 0x89, 0x45, 0xcc, 0x89, 0x45, 0xe8,
+      0xc5, 0xf8, 0x13, 0x45, 0xd4, 0xeb, 0x02, 0x31, 0xc0, 0x80, 0xbb, 0x2c,
+      0x05, 0x00, 0x00, 0x01, 0x75, 0x14, 0x0f, 0xb6, 0x8b, 0x2c, 0x04, 0x00,
+      0x00, 0x89, 0x4d, 0xec, 0x84, 0xc0, 0x75, 0x06, 0x89, 0x4d, 0xd4, 0x89,
+      0x4d, 0xd8, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90},
+     // Site B
+     {0x48, 0x8b, 0x49, 0x28, 0x48, 0x89, 0x4d, 0xd0, 0x49, 0x8b, 0x4e,
+      0x20, 0x48, 0x8b, 0x91, 0x50, 0x03, 0x00, 0x00, 0x31, 0xc9, 0x80,
+      0xba, 0x9d, 0x02, 0x00, 0x00, 0x00, 0x75, 0x0c, 0x31, 0xc9, 0x80,
+      0xba, 0x9e, 0x02, 0x00, 0x00, 0x00, 0x0f, 0x94, 0xc1, 0x89, 0x4d,
+      0xd8, 0x80, 0x3d, 0xf2, 0x7b, 0xe2, 0x3a, 0x01},
+     {0x49, 0x8b, 0x97, 0x50, 0x03, 0x00, 0x00, 0xc5, 0xfa, 0x7e, 0x41, 0x28,
+      0xc5, 0xfa, 0x7e, 0x8a, 0x84, 0x07, 0x00, 0x00, 0xc5, 0xf9, 0xfe, 0xc1,
+      0xc5, 0xf9, 0xd6, 0x45, 0xd0, 0x31, 0xc9, 0x66, 0x83, 0xba, 0x9d, 0x02,
+      0x00, 0x00, 0x00, 0x0f, 0x94, 0xc1, 0x89, 0x4d, 0xd8}},
     {"15.8.2 (24H232) and 15.8.3 (24H241)",
      "5D90FED3-BCBF-3475-9F4B-8FC00026D3AB",
      // 15.8.2 and 15.8.3 share this driver (and its place in both dyld
@@ -1041,6 +1235,89 @@ const Hevc10Build* hevc10_build(const char* uuid) {
   return NULL;
 }
 
+// ---- widedec ----
+
+// Same bytes in every build of the table.
+#define WIDEDEC_DPB                                                       \
+  {0x83, 0xc0, 0x3f,             /* add eax, 3Fh */                       \
+   0x25, 0xc0, 0xff, 0xff, 0x03, /* and eax, 3FFFFC0h: width */           \
+   0x83, 0xc2, 0x3f,             /* add edx, 3Fh */                       \
+   0x83, 0xe2, 0xc0,             /* and edx, 0FFFFFFC0h: height */        \
+   0x0f, 0xaf, 0xc1,             /* imul eax, ecx: pictures plus one */   \
+   0x0f, 0xaf, 0xc2,             /* imul eax, edx */                      \
+   0x8d, 0x04, 0xc0,             /* lea eax, [rax+rax*8] */               \
+   0xc1, 0xe8, 0x02,             /* shr eax, 2 */                         \
+   0xeb, 0x19}                   /* jmp to the return */
+static const WidedecBuild kWidedecBuilds[] = {
+    {"26.7.4 (25G429), 26.7.5 (25G450)",
+     "888CDD0A-D948-3FA0-94F4-46D6B4CB01CA",  // sites 0x5D4BF, 0x41DEB
+     {0x80, 0xbb, 0x78, 0xb3, 0x00, 0x00, 0x01,   // cmp byte [rbx+0B378h], 1
+      0x0f, 0x85, 0x19, 0x01, 0x00, 0x00,         // jne to the 4096 check
+      0x44, 0x3b, 0x9b, 0x24, 0xb3, 0x00, 0x00},  // cmp r11d, [rbx+0B324h]
+     WIDEDEC_DPB},
+    {"26.7.4 (25G422)",
+     "F7D8F584-9EC1-39DB-857C-769697294957",  // sites 0x5D4BF, 0x41DEB
+     {0x80, 0xbb, 0x78, 0xb3, 0x00, 0x00, 0x01,
+      0x0f, 0x85, 0x19, 0x01, 0x00, 0x00,
+      0x44, 0x3b, 0x9b, 0x24, 0xb3, 0x00, 0x00},
+     WIDEDEC_DPB},
+    {"26.7.3 (25G342)",
+     "1181E2CA-31B3-3DF0-90E2-3AE70552D753",  // sites 0x5D4BF, 0x41DEB
+     {0x80, 0xbb, 0x78, 0xb3, 0x00, 0x00, 0x01,
+      0x0f, 0x85, 0x19, 0x01, 0x00, 0x00,
+      0x44, 0x3b, 0x9b, 0x24, 0xb3, 0x00, 0x00},
+     WIDEDEC_DPB},
+    {"15.8.4 (24H326), 15.8.5 (24H350)",
+     "942B1F75-A90A-3C92-A5B6-FA125FBB6AB4",  // sites 0x5B459, 0x3E6C3
+     {0x80, 0xbb, 0x78, 0xb3, 0x00, 0x00, 0x01,
+      0x0f, 0x85, 0x18, 0x01, 0x00, 0x00,
+      0x44, 0x3b, 0x9b, 0x24, 0xb3, 0x00, 0x00},
+     WIDEDEC_DPB},
+    {"15.8.2 (24H232), 15.8.3 (24H241)",
+     "5D90FED3-BCBF-3475-9F4B-8FC00026D3AB",  // sites 0x5B459, 0x3E6C3
+     {0x80, 0xbb, 0x78, 0xb3, 0x00, 0x00, 0x01,
+      0x0f, 0x85, 0x18, 0x01, 0x00, 0x00,
+      0x44, 0x3b, 0x9b, 0x24, 0xb3, 0x00, 0x00},
+     WIDEDEC_DPB},
+};
+const uint8_t kWidedecCapRepl[kWidedecCapLen] = {
+    0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00};  // nop word [rax+rax]
+const uint8_t kWidedecDpbRepl[kWidedecDpbLen] = {
+    0x0f, 0xaf, 0xc2,   // imul eax, edx
+    0x8d, 0x04, 0xc0,   // lea eax, [rax+rax*8]
+    0xc1, 0xe8, 0x02,   // shr eax, 2
+    0x0f, 0xaf, 0xc1};  // imul eax, ecx
+const WidedecBuild* widedec_build(const char* uuid) {
+  for (size_t i = 0; i < sizeof(kWidedecBuilds) / sizeof(kWidedecBuilds[0]);
+       i++)
+    if (!strcmp(kWidedecBuilds[i].uuid, uuid)) return &kWidedecBuilds[i];
+  return NULL;
+}
+const WidedecBuild* widedec_build_at(size_t i) {
+  return i < sizeof(kWidedecBuilds) / sizeof(kWidedecBuilds[0])
+             ? &kWidedecBuilds[i]
+             : NULL;
+}
+static int widedec_state_of(const uint8_t* cur, const uint8_t* find, size_t len,
+                            const uint8_t* repl, size_t off, size_t n) {
+  if (memcmp(cur, find, off) ||
+      memcmp(cur + off + n, find + off + n, len - off - n))
+    return -1;
+  return !memcmp(cur + off, find + off, n) ? 0
+         : !memcmp(cur + off, repl, n)     ? 1
+                                           : -1;
+}
+int widedec_cap_state(const WidedecBuild* b,
+                      const uint8_t cur[kWidedecCapFindLen]) {
+  return widedec_state_of(cur, b->capFind, kWidedecCapFindLen, kWidedecCapRepl,
+                          kWidedecCapOff, kWidedecCapLen);
+}
+int widedec_dpb_state(const WidedecBuild* b,
+                      const uint8_t cur[kWidedecDpbFindLen]) {
+  return widedec_state_of(cur, b->dpbFind, kWidedecDpbFindLen, kWidedecDpbRepl,
+                          kWidedecDpbOff, kWidedecDpbLen);
+}
+
 // ---- async ----
 
 #define ASYNC_ENTRY_R15 {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57}  // push rbp; mov rbp,rsp; push r15
@@ -1073,7 +1350,8 @@ const Hevc10Build* hevc10_build(const char* uuid) {
    0x42, 0x10, 0x48, 0x8d, 0x05, 0xd6, 0x86, 0x02, 0x00, 0x48, 0x89, 0x42,   \
    0x18, 0x48, 0x89, 0x5a, 0x20, 0xe8, 0x4d, 0xcf, 0x01, 0x00}
 
-// 15.8.2 and 15.8.3 share one plug-in. Its EncodeFrame, the first bytes of
+// 15.8.2 and 15.8.3 share one plug-in, and the one of 15.8.4 and 15.8.5 has
+// the same bytes in every section. Its EncodeFrame, the first bytes of
 // CompleteFrames and the destructor, the record push and the worker dispatch
 // are byte-identical to 26.7.3 apart from rel32 fields (code moved by 0x27C,
 // the destructor by 0x26E); the object fields they use are the same, and
@@ -1112,11 +1390,14 @@ static const AsyncBuild kAsyncBuilds[] = {
     {"26.7.3 (25G342)", "D2B848E1-ACD9-396B-8948-0882C65F601F", SITES_267,
      0xB51C, PUSH_267, 0xB4B1, DISP_267, 0xB569},
     // __TEXT byte-identical to 26.7.3 (see the wide table)
-    {"26.7.4 (25G429)", "E64B9957-1F58-3134-94D3-A16B74AB2C03", SITES_267,
-     0xB51C, PUSH_267, 0xB4B1, DISP_267, 0xB569},
+    {"26.7.4 (25G429), 26.7.5 (25G450)", "E64B9957-1F58-3134-94D3-A16B74AB2C03",
+     SITES_267, 0xB51C, PUSH_267, 0xB4B1, DISP_267, 0xB569},
     {"26.7.4 (25G422)", "01F6B94A-A77D-3549-B18B-CBA81F4630B3", SITES_267,
      0xB51C, PUSH_267, 0xB4B1, DISP_267, 0xB569},
     {"15.8.2 (24H232), 15.8.3 (24H241)", "FD24EB7C-0B0E-3438-A43B-133E93E94EFA",
+     SITES_158, 0xB798, PUSH_158, 0xB72D, DISP_158, 0xB7E5},
+    // every section byte-identical to 15.8.3 (see the wide table)
+    {"15.8.4 (24H326), 15.8.5 (24H350)", "BD9B4E83-2270-3E43-8187-C83BB3C7E50C",
      SITES_158, 0xB798, PUSH_158, 0xB72D, DISP_158, 0xB7E5},
 };
 
@@ -1296,14 +1577,16 @@ const char* const kLlrcImage[kLlrcImages] = {
 
 // The same addresses, byte patterns and header slack, checked in the extracted
 // images of every stable build: 14.8.9 (23J631), 15.8.2/15.8.3 (24H232/24H241),
-// 26.7.3 (25G342), 26.7.4 (25G422) and 26.7.4 (25G429). The 14.8.9 VideoToolbox
+// 26.7.3 (25G342), 26.7.4 (25G422) and 26.7.4 (25G429), and in the shared
+// caches of 14.8.10 (23J643), 15.8.4/15.8.5 (24H326/24H350) and 26.7.5
+// (25G450). The 14.8.9 VideoToolbox
 // site is the same key lookup with another register and store; its jump lands
 // on the flag's store at 0x7FF80F8CFF4C. 14.8.9 VideoProcessing forces its own
 // jz to the common continuation at 0x7FF90A30361E. 15.8.2 and 15.8.3 are the
 // same binary (same four UUIDs). 25G422 has the 25G429 code shapes at other
 // addresses; its AppleGVA owner vtable is 0x7FFA413B0268.
 static const LlrcBuild kLlrcBuilds[] = {
-    {"14.8.9 (23J631)",
+    {"14.8.9 (23J631), 14.8.10 (23J643)",
      {"8302B205-B77B-3775-BDE0-80D17E1AC060",   // VideoToolbox
       "C987BB49-6BDA-3222-AF6E-20CDE9235DEB",   // VideoProcessing
       "49FAB7CE-70CC-377E-8134-130B27851023",   // AppleGVA
@@ -1366,6 +1649,72 @@ static const LlrcBuild kLlrcBuilds[] = {
      0x7FFB40DD9D98,
      0x7FFB033EB9E4,
      0x920},  // load commands end at 0x920, __text starts at 0x1390
+    {"15.8.4 / 15.8.5 (24H326 / 24H350)",
+     {"F45CF792-AC95-3A6F-9E05-83BC8BD16A20",   // VideoToolbox
+      "8631D0BE-8D53-3734-A28F-467B1D396580",   // VideoProcessing
+      "9D5C46D8-9C72-3823-AF84-1DE09ED5E8EC",   // AppleGVA
+      "942B1F75-A90A-3C92-A5B6-FA125FBB6AB4"},  // AMDRadeonVADriver2
+     {
+         // VideoToolbox at 0x7FF812CE0B95 (the encoder specification's
+         // low-latency keys); the flag's store is at 0x7FF812CE0BE2.
+         {{0x41, 0x89, 0xc6,                    // mov r14d, eax (Required..)
+           0xeb, 0x03,                          // jmp +3
+           0x45, 0x31, 0xf6,                    // xor r14d, r14d
+           0x48, 0x8d, 0x05, 0x94, 0x75, 0x93,  // lea rax, EnableLowLatency..
+           0x2e,                                //   RateControl
+           0x48, 0x8b, 0x30,                    // mov rsi, [rax]
+           0x4c, 0x89, 0xff,                    // mov rdi, r15
+           0xe8, 0x71, 0xc8},                   // call CFDictionaryGetValue
+          8,
+          {0xeb, 0x43},
+          0x4d,
+          {0x44, 0x88, 0x33,  // mov [rbx], r14b (the flag's store)
+           0x5b, 0x41}},      // pop rbx; pop r12
+
+         // VideoProcessing VCPRateControlSessionCreate at 0x7FF90E435538
+         {{0x4c, 0x89, 0xfe,              // mov rsi, r15 (the key)
+           0xe8, 0xc2, 0x20, 0x27, 0x00,  // call CFDictionaryContainsKey
+           0x84, 0xc0,                    // test al, al
+           0x74, 0x1f,                    // jz +1Fh (no key: flag off)
+           0x4c, 0x89, 0xf7,              // mov rdi, r14
+           0x4c, 0x89, 0xfe,              // mov rsi, r15
+           0xe8, 0xdd, 0x20, 0x27, 0x00,  // call CFDictionaryGetValue
+           0x48},
+          10,
+          {0xeb, 0x1f},
+          0x2b,
+          {0x31, 0xdb,          // xor ebx, ebx (the flag off)
+           0x48, 0x8b, 0x05}},  // mov rax, [next key]
+     },
+     0x7FFA067284F0,
+     {0x55,                                      // push rbp
+      0x48, 0x89, 0xe5,                          // mov rbp, rsp
+      0x8b, 0x46, 0x08,                          // mov eax, [rsi+8] (frame QP)
+      0x89, 0x47, 0x10,                          // mov [rdi+10h], eax
+      0x89, 0x57, 0x04,                          // mov [rdi+4], edx
+      0xc7, 0x07, 0x00, 0x00, 0x00, 0x00,        // mov dword [rdi], 0 (none)
+      0xc7, 0x47, 0x08, 0x0e, 0x00, 0x00, 0x00,  // mov dword [rdi+8], 14
+      0xff, 0xc9,                                // dec ecx
+      0x89, 0x4f, 0x3c,                          // mov [rdi+3Ch], ecx
+      0x5d, 0xc3},                               // pop rbp; ret
+     0x7FFA06728B73,  // call *0x118(%rbx) in the encoder's per-frame setup
+     0x7FFA40A26C78,  // Branch_Encoder1_AMD2 (ctor sub_7FFA0671384C)
+     "20Branch_Encoder1_AMD2",
+     -0x1EF490,  // its builder: sub_7FFA06727AAC(this + 0x1EF490, 0)
+     0xEB0,      // load commands end at 0xEB0, __text starts at 0xF40
+     0x7FFB0864A7E2,
+     {0x55,                                // push rbp
+      0x48, 0x89, 0xe5,                    // mov rbp, rsp
+      0x41, 0x57, 0x41, 0x56, 0x41, 0x54,  // push r15; push r14; push r12
+      0x53,                                // push rbx
+      0x48, 0x89, 0xfb,                    // mov rbx, rdi
+      0x4c, 0x8b, 0x66, 0x20,              // mov r12, [rsi+20h]
+      0x85, 0xc9,                          // test ecx, ecx
+      0x74, 0x20,                          // jz
+      0x49, 0x8b, 0x94, 0x24, 0x28},       // mov rdx, [r12+328h]
+     0x7FFB412B1E08,
+     0x7FFB08653F20,
+     0x968},  // load commands end at 0x968, __text starts at 0x9E0
     {"15.8.2 / 15.8.3 (24H232 / 24H241)",
      {"BDE8B3B5-A5DD-309C-A9BC-CD116D0D6DF6",   // VideoToolbox
       "7B6360AC-5775-3F01-B253-5F199DD57F7C",   // VideoProcessing
@@ -1484,6 +1833,75 @@ static const LlrcBuild kLlrcBuilds[] = {
      0x7FFA413A9978,  // Branch_Encoder1_AMD2 (ctor sub_7FFA0C60C84C)
      "20Branch_Encoder1_AMD2",
      -0x1EF490,  // its builder: sub_7FFA0C629AAC(this + 0x1EF490, 0)
+     0xEB0,      // load commands end at 0xEB0, __text starts at 0xF40
+     0x7FFB10B47956,
+     {0x55,                                // push rbp
+      0x48, 0x89, 0xe5,                    // mov rbp, rsp
+      0x41, 0x57, 0x41, 0x56, 0x41, 0x54,  // push r15; push r14; push r12
+      0x53,                                // push rbx
+      0x48, 0x89, 0xfb,                    // mov rbx, rdi
+      0x4c, 0x8b, 0x66, 0x20,              // mov r12, [rsi+20h]
+      0x85, 0xc9,                          // test ecx, ecx
+      0x74, 0x20,                          // jz
+      0x49, 0x8b, 0x94, 0x24, 0x28},       // mov rdx, [r12+328h]
+     0x7FFB41BE8E30,
+     0x7FFB10B50FB4,
+     0x968},  // load commands end at 0x968, __text starts at 0x9E0
+    {"26.7.5 (25G450)",
+     // the same four images as 25G429, but this cache holds VideoToolbox one
+     // page
+     // further and its data where it was, so the lea reads another distance
+     {"77355447-71A9-3825-BC86-616EC46C91EC",   // VideoToolbox
+      "01B6EC84-BB79-3897-94A3-DB6D8773A402",   // VideoProcessing
+      "E962C685-2BFF-364F-992F-B65A127742A0",   // AppleGVA
+      "888CDD0A-D948-3FA0-94F4-46D6B4CB01CA"},  // AMDRadeonVADriver2
+     {
+         // VideoToolbox at 0x7FF8158478D4; the flag's store is at
+         // 0x7FF815847921.
+         {{0x41, 0x89, 0xc6,                    // mov r14d, eax (Required..)
+           0xeb, 0x03,                          // jmp +3
+           0x45, 0x31, 0xf6,                    // xor r14d, r14d
+           0x48, 0x8d, 0x05, 0xbd, 0x9a, 0x09,  // lea rax, EnableLowLatency..
+           0x2c,                                //   RateControl
+           0x48, 0x8b, 0x30,                    // mov rsi, [rax]
+           0x4c, 0x89, 0xff,                    // mov rdi, r15
+           0xe8, 0x18, 0xe2},                   // call CFDictionaryGetValue
+          8,
+          {0xeb, 0x43},
+          0x4d,
+          {0x44, 0x88, 0x33,  // mov [rbx], r14b (the flag's store)
+           0x5b, 0x41}},      // pop rbx; pop r12
+
+         // VideoProcessing VCPRateControlSessionCreate at 0x7FF912F89985
+         {{0x4c, 0x89, 0xee,              // mov rsi, r13 (the key)
+           0xe8, 0x2d, 0xe3, 0x27, 0x00,  // call CFDictionaryContainsKey
+           0x84, 0xc0,                    // test al, al
+           0x74, 0x1f,                    // jz +1Fh (no key: flag off)
+           0x4c, 0x89, 0xf7,              // mov rdi, r14
+           0x4c, 0x89, 0xee,              // mov rsi, r13
+           0xe8, 0x4e, 0xe3, 0x27, 0x00,  // call CFDictionaryGetValue
+           0x48},
+          10,
+          {0xeb, 0x1f},
+          0x2b,
+          {0x31, 0xdb,          // xor ebx, ebx (the flag off)
+           0x48, 0x8b, 0x05}},  // mov rax, [next key]
+     },
+     0x7FFA0C676B44,
+     {0x55,                                      // push rbp
+      0x48, 0x89, 0xe5,                          // mov rbp, rsp
+      0x8b, 0x46, 0x08,                          // mov eax, [rsi+8] (frame QP)
+      0x89, 0x47, 0x10,                          // mov [rdi+10h], eax
+      0x89, 0x57, 0x04,                          // mov [rdi+4], edx
+      0xc7, 0x07, 0x00, 0x00, 0x00, 0x00,        // mov dword [rdi], 0 (none)
+      0xc7, 0x47, 0x08, 0x0e, 0x00, 0x00, 0x00,  // mov dword [rdi+8], 14
+      0xff, 0xc9,                                // dec ecx
+      0x89, 0x4f, 0x3c,                          // mov [rdi+3Ch], ecx
+      0x5d, 0xc3},                               // pop rbp; ret
+     0x7FFA0C6771C7,  // in sub_7FFA0C676FD4 (the builder's per-frame setup)
+     0x7FFA413B02B8,  // Branch_Encoder1_AMD2 (ctor sub_7FFA0C65984C)
+     "20Branch_Encoder1_AMD2",
+     -0x1EF490,  // its builder: sub_7FFA0C676AAC(this + 0x1EF490, 0)
      0xEB0,      // load commands end at 0xEB0, __text starts at 0xF40
      0x7FFB10B47956,
      {0x55,                                // push rbp
@@ -1631,8 +2049,10 @@ static const LlrcBuild kLlrcBuilds[] = {
      0x7FFB10B50FB4,
      0x968},  // load commands end at 0x968, __text starts at 0x9E0
 };
-const LlrcBuild* llrc_build(const char* const uuid[kLlrcImages]) {
-  for (size_t i = 0; i < sizeof(kLlrcBuilds) / sizeof(kLlrcBuilds[0]); i++) {
+const LlrcBuild* llrc_build(const char* const uuid[kLlrcImages],
+                            const LlrcBuild* after) {
+  for (size_t i = after ? (size_t)(after - kLlrcBuilds) + 1 : 0;
+       i < sizeof(kLlrcBuilds) / sizeof(kLlrcBuilds[0]); i++) {
     bool all = true;
     for (int k = 0; k < kLlrcImages && all; k++)
       all = uuid[k] && !strcmp(kLlrcBuilds[i].uuid[k], uuid[k]);
@@ -2067,17 +2487,19 @@ const LlrcApp* llrc_match(const LlrcAppList* l, const char* id,
 static const uint8_t kControlsSetterOrig[6] = {0x55, 0x48, 0x89, 0xe5,
                                                 0x41, 0x57};
 static const ControlsBuild kControlsBuilds[kControlsBuildCount] = {
-    {"26.7.4 (25G429)", "E64B9957-1F58-3134-94D3-A16B74AB2C03", 0x47AF,
-     0xA532, 0x333C8, 0x333E8, 0x33460},
-    {"26.7.4 (25G422)", "01F6B94A-A77D-3549-B18B-CBA81F4630B3", 0x47AF,
-     0xA532, 0x333C8, 0x333E8, 0x33460},
-    {"26.7.3 (25G342)", "D2B848E1-ACD9-396B-8948-0882C65F601F", 0x47AF,
-     0xA532, 0x333C8, 0x333E8, 0x33460},
-    {"15.8.2 (24H232), 15.8.3 (24H241)",
-     "FD24EB7C-0B0E-3438-A43B-133E93E94EFA", 0x48BC, 0xA6C8, 0x333C8,
-     0x333E8, 0x33460},
-    {"14.8.9 (23J631)", "0FD1FA9F-5DF9-3E5F-A316-21AF738EBBAD", 0x501B,
-     0xAD12, 0x340A0, 0x340C0, 0x34138},
+    {"26.7.4 (25G429), 26.7.5 (25G450)", "E64B9957-1F58-3134-94D3-A16B74AB2C03",
+     0x47AF, 0xA532, 0x333C8, 0x333E8, 0x33460},
+    {"26.7.4 (25G422)", "01F6B94A-A77D-3549-B18B-CBA81F4630B3", 0x47AF, 0xA532,
+     0x333C8, 0x333E8, 0x33460},
+    {"26.7.3 (25G342)", "D2B848E1-ACD9-396B-8948-0882C65F601F", 0x47AF, 0xA532,
+     0x333C8, 0x333E8, 0x33460},
+    {"15.8.4 (24H326), 15.8.5 (24H350)", "BD9B4E83-2270-3E43-8187-C83BB3C7E50C",
+     0x48BC, 0xA6C8, 0x333C8, 0x333E8, 0x33460},
+    {"15.8.2 (24H232), 15.8.3 (24H241)", "FD24EB7C-0B0E-3438-A43B-133E93E94EFA",
+     0x48BC, 0xA6C8, 0x333C8, 0x333E8, 0x33460},
+    {"14.8.9 (23J631), 14.8.10 (23J643)",
+     "0FD1FA9F-5DF9-3E5F-A316-21AF738EBBAD", 0x501B, 0xAD12, 0x340A0, 0x340C0,
+     0x34138},
 };
 
 const ControlsBuild* controls_build(const char* uuid) {

@@ -7,11 +7,13 @@ import ServiceManagement
 /// `RyzenStatus --uninstall`: cleanly detaches the app from the system
 /// before its bundle is removed. It unregisters the login item — so no dead
 /// entry lingers in System Settings › General › Login Items — restores normal sleep if a closed-lid session left it disabled, and
-/// puts back the Space rearranging setting.
+/// puts back the Space rearranging setting and the hidden macOS options.
 ///
 /// Used by `Tools/uninstall.sh`. Must run from the installed bundle, since
 /// `SMAppService.mainApp` is scoped to the running app's bundle identifier.
 enum Uninstaller {
+    static let argument = "--uninstall"
+
     static func runAndExit() -> Never {
         // This runs before `NSApplication.shared` exists, so the password
         // dialog the in-app uninstall falls back to is not available here: it
@@ -33,6 +35,17 @@ enum Uninstaller {
             print(SpacesOrderHold.restoreForRemoval()
                   ? "UNINSTALL: Space rearranging restored"
                   : "UNINSTALL: Space arrangement restoration could not be confirmed")
+        }
+        if HiddenSettingsEngine.owesAnything(in: .live) {
+            _ = HiddenSettingsCommand.run(HiddenSettingsEngine(defaults: .standard, store: .live, system: .live),
+                                          removing: true)
+            // How they were is only known here, so the app stays, login item
+            // included. `Tools/uninstall.sh` stops there too.
+            guard !HiddenSettingsEngine.owesAnything(in: .live) else {
+                print("UNINSTALL: some hidden macOS options could not be put back")
+                exit(EXIT_FAILURE)
+            }
+            print("UNINSTALL: hidden macOS options restored")
         }
         do {
             try SMAppService.mainApp.unregister()

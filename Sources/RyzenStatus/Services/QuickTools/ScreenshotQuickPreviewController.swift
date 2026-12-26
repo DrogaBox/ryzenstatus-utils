@@ -777,6 +777,7 @@ private struct ScreenshotQuickPreviewView: View {
                 HStack(spacing: 3) {
                     Text(strings.expiresLabel)
                     Text(record.expiresAt, style: .relative)
+                        .environment(\.locale, L10n.shared.language.formattingLocale())
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)

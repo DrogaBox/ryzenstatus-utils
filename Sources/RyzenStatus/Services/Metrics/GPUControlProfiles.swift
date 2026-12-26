@@ -66,7 +66,7 @@ struct GPUControlProfileCard: Codable, Equatable, Sendable {
 
 /// One of the saved GPU profiles: a name, what the page held when it was
 /// saved, and the card it was saved on. Its values are the page's own types,
-/// never a second set of fields: a power limit, or the whole OD8 state.
+/// never a second set of fields: a power limit, the whole OD8 state, or both.
 struct GPUControlProfile: Equatable, Identifiable, Sendable {
     var name: String
     var request: GPUControlRequest
@@ -80,6 +80,7 @@ struct GPUControlProfile: Equatable, Identifiable, Sendable {
         switch request {
         case .power(let watts): return watts > 0
         case .od8(let want): return !want.isStock
+        case .both(let watts, let want): return watts > 0 && !want.isStock
         case .startUp: return false
         }
     }
@@ -116,7 +117,7 @@ extension GPUControlProfile: Codable {
             let watts = stored.watts ?? 0
             guard !name.isEmpty, watts > 0 else { throw GPUControlProfileDecodeError.unusable }
             self.init(name: name, request: .power(watts: UInt32(clamping: watts)), card: card)
-        case "od8":
+        case "od8", "both":
             var want = GPUControlOD8Want(zeroRpmOff: stored.zeroRpmOff ?? false)
             if let flat = stored.curve {
                 guard flat.count == 2 * GPUControlWire.fanCurvePoints else {
@@ -130,8 +131,11 @@ extension GPUControlProfile: Codable {
             if let mhz = stored.gfxMinMHz, mhz > 0 { want.gfxMinMHz = mhz }
             if let mv = stored.voltMV, mv > 0 { want.voltMV = mv }
             want.overclock = stored.overclock ?? false
-            guard !name.isEmpty, !want.isStock else { throw GPUControlProfileDecodeError.unusable }
-            self.init(name: name, request: .od8(want), card: card)
+            let watts = stored.kind == "both" ? stored.watts ?? 0 : nil
+            guard !name.isEmpty, !want.isStock, watts.map({ $0 > 0 }) ?? true else {
+                throw GPUControlProfileDecodeError.unusable
+            }
+            self.init(name: name, request: .state(watts: watts.map { UInt32(clamping: $0) }, od8: want), card: card)
         default:
             // A kind this build does not know: the entry is left out.
             throw GPUControlProfileDecodeError.unusable
@@ -146,8 +150,12 @@ extension GPUControlProfile: Codable {
         case .power(let watts):
             stored.kind = "power"
             stored.watts = Int(watts)
-        case .od8(let want):
+        case .od8(let want), .both(_, let want):
             stored.kind = "od8"
+            if case .both(let watts, _) = request {
+                stored.kind = "both"
+                stored.watts = Int(watts)
+            }
             if let curve = want.curve {
                 stored.curve = curve.flatMap { [$0.temperatureC, $0.speedPercent] }
             }
@@ -316,6 +324,9 @@ enum GPUControlProfileBlock: Equatable, Sendable {
     case outOfRange
     /// All it held was a raise, and "Allow overclocking" is off.
     case raiseNeedsOverclock
+    /// A limit and a fan, clock or voltage state, and this kext holds one at
+    /// a time (before 0.10.0): neither half goes out alone.
+    case oneAtATime
 }
 
 /// What loading one profile came to.
@@ -398,6 +409,31 @@ enum GPUControlProfiles {
             return loadOD8(load, want: want, facts: facts, od8Ready: od8Ready, kextVersion: kextVersion,
                            stockGfxMaxMHz: stockGfxMaxMHz, gfxMin: gfxMin, volt: volt,
                            overclock: overclock, overclockAllowed: overclockAllowed)
+        case .both(let watts, let want):
+            guard facts.takesBoth else {
+                load.blocked = .oneAtATime
+                return load
+            }
+            var limit = load
+            loadPower(&limit, watts: Int(watts), facts: facts, overclockAllowed: overclockAllowed)
+            // A lower limit this card does not take stops all of it: the
+            // state was saved under that limit, never tried with more power.
+            if let blocked = limit.blocked, blocked != .raiseNeedsOverclock { return limit }
+            var state = loadOD8(load, want: want, facts: facts, od8Ready: od8Ready, kextVersion: kextVersion,
+                                stockGfxMaxMHz: stockGfxMaxMHz, gfxMin: gfxMin, volt: volt,
+                                overclock: overclock, overclockAllowed: overclockAllowed)
+            if state.blocked == .od8NotRead { return state }
+            let kept = state.request?.od8State ?? .stock
+            let request = GPUControlRequest.state(watts: limit.request?.limitW, od8: kept)
+            guard request != .startUp else { return state }
+            state.blocked = nil
+            state.request = request
+            state.leftOut = leftOut(want, keptIn: kept)
+            if limit.raiseNeedsOverclock {
+                state.leftOut.insert(.power, at: 0)
+                state.raiseNeedsOverclock = true
+            }
+            return state
         }
     }
 

@@ -52,6 +52,10 @@ struct GPUControlFacts: Equatable, Sendable {
     /// raise form of `set` (status flag 2048; from the properties, `Takes`
     /// with the bit for a GFX maximum above stock).
     var takesRaise = false
+    /// The kext holds a power limit and a fan, clock or voltage state
+    /// together (0.10.0: status flag 4096; from the properties `NotBack`,
+    /// which came with it).
+    var takesBoth = false
     /// Who holds the control while `owned` and not `mine` (GPUControlHolder):
     /// `.other` until the probe says the gpucontrol this app installs does,
     /// which is the only answer the app can give without it. Read only then.
@@ -87,6 +91,7 @@ struct GPUControlFacts: Equatable, Sendable {
         ready = flags.contains(.ready)
         od8Ready = flags.contains(.od8Ready)
         takesRaise = flags.contains(.raise)
+        takesBoth = flags.contains(.both)
         bootW = status.bootW == 0 ? nil : Int(clamping: status.bootW)
         heldW = status.heldW == 0 ? nil : Int(clamping: status.heldW)
         writeOffCode = status.writeOffCode
@@ -129,6 +134,7 @@ struct GPUControlFacts: Equatable, Sendable {
         od8Reverts = writing.od8State?.reverts
         od8Ready = writing.od8Read == .read
         takesRaise = writing.od8State?.takesGfxMaxUp == true
+        takesBoth = state?.notBack != nil
         if case .notClean(let text)? = writing.od8Read { od8ReadText = text }
         changed = (heldW != nil && bootW != nil && heldW != bootW) || !od8Held.isEmpty
         takeRange(from: writing)
@@ -241,8 +247,11 @@ enum GPUControlPageLogic {
     static func shownWatts(facts: GPUControlFacts, snapshot: GPUControlSnapshot?) -> Int? {
         switch snapshot?.activity {
         case .applying(let request)?, .retrying(let request, _)?, .switching(let request)?, .afterWake(let request)?:
-            if case .power(let watts) = request { return Int(watts) }
-            if request == .startUp { return facts.bootW }
+            if let watts = request.limitW { return Int(watts) }
+            // A state asked for without a limit: a kext that holds both puts
+            // the limit back in the same request; an older one gives it back
+            // first, and until then it is what is held.
+            if request == .startUp || facts.takesBoth { return facts.bootW }
         default: break
         }
         return facts.heldW ?? facts.bootW
@@ -427,13 +436,16 @@ enum GPUControlRemembered: Equatable, Sendable {
     case power(watts: Int)
     /// A fan state (curve and zero RPM; the GFX maximum joins in phase 4).
     case od8(GPUControlOD8Want)
+    /// A limit and a fan, clock or voltage state together (kext 0.10.0).
+    case both(watts: Int, od8: GPUControlOD8Want)
 
     static func load(_ defaults: UserDefaults) -> Self {
-        switch defaults.string(forKey: DefaultsKey.gpuControlRememberedKind) {
+        let kind = defaults.string(forKey: DefaultsKey.gpuControlRememberedKind)
+        switch kind {
         case "power":
             let watts = defaults.integer(forKey: DefaultsKey.gpuControlRememberedWatts)
             return watts > 0 ? .power(watts: watts) : .nothing
-        case "od8":
+        case "od8", "both":
             var want = GPUControlOD8Want(zeroRpmOff: defaults.bool(forKey: DefaultsKey.gpuControlRememberedZeroRpmOff))
             let mhz = defaults.integer(forKey: DefaultsKey.gpuControlRememberedGfxMHz)
             if mhz > 0 { want.gfxMaxMHz = mhz }
@@ -448,7 +460,10 @@ enum GPUControlRemembered: Equatable, Sendable {
                     GPUControlFanPoint(temperatureC: flat[$0], speedPercent: flat[$0 + 1])
                 }
             }
-            return want.isStock ? .nothing : .od8(want)
+            guard !want.isStock else { return .nothing }
+            guard kind == "both" else { return .od8(want) }
+            let watts = defaults.integer(forKey: DefaultsKey.gpuControlRememberedWatts)
+            return watts > 0 ? .both(watts: watts, od8: want) : .nothing
         default:
             return .nothing
         }
@@ -468,8 +483,15 @@ enum GPUControlRemembered: Equatable, Sendable {
         case .power(let watts):
             defaults.set("power", forKey: DefaultsKey.gpuControlRememberedKind)
             defaults.set(watts, forKey: DefaultsKey.gpuControlRememberedWatts)
-        case .od8(let want):
-            defaults.set("od8", forKey: DefaultsKey.gpuControlRememberedKind)
+        case .od8(let want), .both(_, let want):
+            // An app from before both could be held does not know "both" and
+            // asks for nothing: never one half of it.
+            if case .both(let watts, _) = self {
+                defaults.set("both", forKey: DefaultsKey.gpuControlRememberedKind)
+                defaults.set(watts, forKey: DefaultsKey.gpuControlRememberedWatts)
+            } else {
+                defaults.set("od8", forKey: DefaultsKey.gpuControlRememberedKind)
+            }
             if let curve = want.curve {
                 defaults.set(curve.flatMap { [$0.temperatureC, $0.speedPercent] },
                              forKey: DefaultsKey.gpuControlRememberedCurve)
@@ -496,9 +518,12 @@ enum GPUControlRememberPolicy {
     /// by choice forgets it.
     static func toSave(held: GPUControlRequest?, ownerChoseStartUp: Bool, active: Bool) -> GPUControlRemembered? {
         guard active else { return nil }
-        if case .power(let watts)? = held { return .power(watts: Int(watts)) }
-        if case .od8(let want)? = held, !want.isStock { return .od8(want) }
-        return ownerChoseStartUp ? .nothing : nil
+        switch held?.normalized {
+        case .power(let watts)?: return .power(watts: Int(watts))
+        case .od8(let want)?: return .od8(want)
+        case .both(let watts, let want)?: return .both(watts: Int(watts), od8: want)
+        case .startUp?, nil: return ownerChoseStartUp ? .nothing : nil
+        }
     }
 
     /// The request to make for a remembered setting, or nil: only with
@@ -553,6 +578,23 @@ enum GPUControlRememberPolicy {
             if want.curve != nil || want.zeroRpmOff, !GPUControlCurveRules.isChecked(kextVersion) { return nil }
             return checkedAgain(.od8(want), stockGfxMaxMHz: stockGfxMaxMHz, gfxMin: gfxMin, volt: volt,
                                 overclock: overclock, overclockAllowed: overclockAllowed)
+        case .both(let watts, let want):
+            // An older kext holds one at a time: nothing goes, as
+            // `gpucontrol hold` does, and it stays remembered.
+            guard facts.takesBoth, let boot = facts.bootW else { return nil }
+            func alone(_ part: GPUControlRemembered) -> GPUControlRequest? {
+                request(remembered: part, active: active, facts: facts, stopped: stopped,
+                        stockGfxMaxMHz: stockGfxMaxMHz, kextVersion: kextVersion, gfxMin: gfxMin,
+                        volt: volt, overclock: overclock, overclockAllowed: overclockAllowed)
+            }
+            // Never a raise at launch: the state goes without it. A lower
+            // limit the card does not take now stops all of it: an undervolt
+            // held under a limit was not tried with the full power.
+            let limit = alone(.power(watts: watts))
+            guard limit != nil || watts >= boot, facts.od8Ready else { return nil }
+            if want.curve != nil || want.zeroRpmOff, !GPUControlCurveRules.isChecked(kextVersion) { return nil }
+            let state = GPUControlRequest.state(watts: limit?.limitW, od8: alone(.od8(want))?.od8State ?? .stock)
+            return state == .startUp ? nil : state
         }
     }
 
@@ -572,7 +614,14 @@ enum GPUControlRememberPolicy {
     /// later: one saved with 0.7.x below this card's floor (200 W where the
     /// floor is 225 W). Only once the range is known.
     static func forgets(remembered: GPUControlRemembered, facts: GPUControlFacts?) -> Bool {
-        guard case .power(let watts) = remembered, let facts, let boot = facts.bootW else { return false }
+        guard let facts, let boot = facts.bootW else { return false }
+        let watts: Int
+        switch remembered {
+        case .power(let limit): watts = limit
+        // A raise next to a state is only left out.
+        case .both(let limit, _) where limit < boot: watts = limit
+        case .both, .od8, .nothing: return false
+        }
         switch GPUControlPageLogic.limits(bootW: boot, range: facts.powerRange) {
         case .range?, .nothingToLower?:
             return !GPUControlPageLogic.powerChoices(bootW: boot, range: facts.powerRange).contains(watts)
@@ -722,11 +771,10 @@ extension GPUControlRememberPolicy {
                              overclock: GPUControlOverclockLogic.GfxLimits? = nil,
                              overclockAllowed: Bool = true,
                              bootW: Int? = nil) -> GPUControlRequest? {
-        if case .power(let watts) = request, !overclockAllowed, let boot = bootW, boot > 0,
-           Int(watts) > boot {
-            return nil
-        }
-        guard case .od8(var want) = request else { return request }
+        var limit = request.limitW
+        if let watts = limit, !overclockAllowed, let boot = bootW, boot > 0, Int(watts) > boot { limit = nil }
+        var want = request.od8State
+        guard !want.isStock else { return limit.map { .power(watts: $0) } }
         if !overclockAllowed { want = withoutRaise(want) }
         if let mhz = want.gfxMaxMHz {
             let raised = want.overclock && GPUControlOverclockLogic.raises(mhz, limits: overclock)
@@ -738,7 +786,8 @@ extension GPUControlRememberPolicy {
         }
         want = GPUControlClockMinLogic.checked(want, limits: gfxMin, stockGfxMaxMHz: stockGfxMaxMHz)
         want = GPUControlVoltLogic.checked(want, limits: volt)
-        return want.isStock ? nil : .od8(want)
+        let checked = GPUControlRequest.state(watts: limit, od8: want)
+        return checked == .startUp ? nil : checked
     }
 }
 

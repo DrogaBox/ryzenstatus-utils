@@ -1,8 +1,9 @@
 #!/bin/zsh
 # jpeg.sh - puts VCNJpeg.kext on your OpenCore EFI or takes it off, and checks whether it
 # works. VCNJpeg lets the JPEG and Motion JPEG plug-in (decoders.sh --jpeg) decode on the JPEG
-# block of the GPU; see jpeg/README.md. It is optional, off by default, and only for the
-# macOS builds in jpeg/kext/hwlibs_expect.hpp (14.8.9 through 26.7.4) on a Navi 21 card.
+# block of the GPU; see jpeg/README.md. It is optional, off by default, and only for
+# macOS 14 to 26 on a Navi 21 card. It works while Apple's driver is the code it was written
+# for: it compares it at start (jpeg/kext/jpeg_code.hpp) and stays off if anything differs.
 #
 #   install/jpeg.sh check [--json]                  look at this Mac; changes nothing, no sudo
 #   sudo install/jpeg.sh install [--efi diskNsM]    copy the kext and add its entry to
@@ -17,13 +18,15 @@
 #   --efi-folder DIR   instead of a partition: a folder that holds EFI/OC (a mounted EFI, a
 #                      USB stick, a copy). Nothing is mounted or unmounted.
 #   --kext DIR         the kext to install (default jpeg/build/VCNJpeg.kext)
+#   --allow-older      with install: put this kext in also when the one on the EFI is newer.
+#                      Without it a newer one stays; only its config.plist entry is looked after.
 #   --json             with check: print the result as one JSON object (for a front end)
 #
 # What install changes is described in install/efikext.zsh: the kext is copied into
 # EFI/OC/Kexts and one entry is added to Kernel > Add after Lilu, with a backup of
 # config.plist written first and the edit verified.
 #
-# The kext takes a block of 128 MiB of the GPU's system-memory aperture when the driver
+# The kext takes a block of 48 MiB of the GPU's system-memory aperture when the driver
 # starts (vcnjpegpool=<MiB> in the boot arguments, 8 to 128, changes it). If the Mac does not
 # start after the reboot: start it from another EFI (a USB stick) and copy the backup over
 # EFI/OC/config.plist, or add -vcnjpegoff to the boot arguments.
@@ -52,7 +55,7 @@ BUILDS_JSON=$SELF_DIR/validated-builds.json
 show_help() { help_of "$SELF_DIR/jpeg.sh"; }
 usage_error() {
   print -r -u2 -- "jpeg.sh: $1"
-  print -r -u2 -- "usage: jpeg.sh {check [--json] [--efi-folder DIR] | install | uninstall [--efi diskNsM | --efi-folder DIR]} [--kext DIR]"
+  print -r -u2 -- "usage: jpeg.sh {check [--json] [--efi-folder DIR] | install [--allow-older] | uninstall [--efi diskNsM | --efi-folder DIR]} [--kext DIR]"
   exit 64
 }
 
@@ -75,6 +78,7 @@ while (( $# )); do
       (( $# >= 2 )) && [[ -n $2 ]] || usage_error "--kext needs a folder"
       KEXT=${2:A}
       shift ;;
+    --allow-older) ALLOW_OLDER=1 ;;
     --json) JSON=1 ;;
     -h|--help) show_help; exit 0 ;;
     *) usage_error "unknown option '$1'" ;;
@@ -82,10 +86,11 @@ while (( $# )); do
   shift
 done
 [[ $JSON -eq 1 && $CMD != check ]] && usage_error "--json goes with check only"
+[[ $ALLOW_OLDER -eq 1 && $CMD != install ]] && usage_error "--allow-older goes with install only"
 [[ -n $EFI_ID && $CMD == check ]] && usage_error "check looks at every EFI partition; --efi goes with install and uninstall"
 [[ -n $EFI_ID && -n $EFI_DIR ]] && usage_error "give --efi or --efi-folder, not both"
 
-# Every copy of the kext can do its job: what it depends on is the macOS build, checked below.
+# Every copy of the kext can do its job: what it depends on is Apple's driver, checked below.
 kext_usable() { return 0; }
 USABLE_KEY=usable
 USABLE_YES=""
@@ -130,13 +135,13 @@ preflight() {
     add_check jpeg-kext "JPEG kext built" ok "VCNJpeg $(kext_file_version "$KEXT")"
   fi
 
-  # 2. the macOS build the kext was made for (it compares the driver's own code at start)
+  # 2. the macOS builds whose driver was read. On another one the kext decides by itself: it
+  #    compares the driver's own code at start and does nothing when it differs.
   jpeg_build_value
   case $JPEG_VALUE in
     true)            add_check jpeg-macos "macOS build" ok "$JPEG_BUILD" ;;
     untested-on-gpu) add_check jpeg-macos "macOS build" warn "$JPEG_BUILD: the kext was made for this build, but this version has not decoded on a GPU yet" ;;
-    *)               add_check jpeg-macos "macOS build" fail "${JPEG_BUILD:-unknown}: the kext does not know this macOS build and would stay off"
-                     CAN_INSTALL=0 ;;
+    *)               add_check jpeg-macos "macOS build" warn "${JPEG_BUILD:-unknown}: nobody has read the video driver of this macOS build yet. The kext compares its code when it starts, and stays off if it is not the one it was made for" ;;
   esac
 
   # 3. a Navi 21 card (the JPEG block that was studied). VCNVT_FAKE_GPU: as in sensors.sh.
@@ -201,14 +206,15 @@ conclude() {
   RESULT_OK=1
   PENDING_REBOOT=0
   local new=$(kext_file_version "$KEXT") on_efi=0
+  # a newer kext stays: what the next boot loads is that one
+  [[ -n $NEWER ]] && new=$NEWER
   [[ -n $READY_ON && -z $STALE_ON && -n $new && $RUN_VERSION != "$new" ]] && on_efi=1
   local next=""
   (( on_efi )) && next=" VCNJpeg $new is on $READY_ON and loads at the next boot."
-  local update=""
-  [[ -n $STALE_ON && $CAN_INSTALL -eq 1 ]] && update=" The kext on $STALE_ON is not the one in ${KEXT:h:t}: 'sudo install/jpeg.sh install' updates it."
+  local update=$(kext_note "'sudo install/jpeg.sh install'" "'sudo install/jpeg.sh install'")
   local blocked=""
   (( CAN_INSTALL )) || blocked=" The checks marked FAIL stop a new install."
-  if [[ $RUN_STATE == (ready*|decoding*) ]]; then
+  if [[ $RUN_STATE == (ready*|decoding*|paused*) ]]; then
     RESULT="working: VCNJpeg is $RUN_STATE. The JPEG plug-in (decoders.sh --jpeg) decodes on the GPU.$next$update$blocked"
     PENDING_REBOOT=$on_efi
   elif [[ -n $RUN_STATE ]]; then
@@ -216,14 +222,16 @@ conclude() {
     RESULT_OK=0
     PENDING_REBOOT=$on_efi
   elif [[ -n $RUN_VERSION ]] && (( on_efi )); then
-    RESULT="installed on $READY_ON: VCNJpeg $new loads at the next boot; $RUN_VERSION runs until then. Reboot from that EFI to start it."
+    RESULT="installed on $READY_ON: VCNJpeg $new loads at the next boot; $RUN_VERSION runs until then. Reboot from that EFI to start it.$update"
     PENDING_REBOOT=1
   elif [[ $CAN_INSTALL -eq 0 ]]; then
     RESULT="blocked. Fix the checks marked FAIL first."
     RESULT_OK=0
   elif [[ -n $READY_ON && -z $STALE_ON ]]; then
-    RESULT="installed on $READY_ON, not running yet. Reboot from that EFI to start it."
+    RESULT="installed on $READY_ON, not running yet. Reboot from that EFI to start it.$update"
     PENDING_REBOOT=1
+  elif [[ -n $NEWER ]]; then
+    RESULT="$( (( STALE_ENTRY )) && print "not ready for the next boot" || print installed).$update"
   else
     RESULT="ready. 'sudo install/jpeg.sh install' puts the kext on your EFI; then reboot."
   fi
@@ -231,7 +239,7 @@ conclude() {
 
 check_json() {
   print -rn -- "{\"canInstall\":$([[ $CAN_INSTALL -eq 1 ]] && echo true || echo false),"
-  print -rn -- "\"version\":\"$(jesc "$(kext_file_version "$KEXT")")\",\"running\":\"$(jesc "$RUN_LINE")\","
+  print -rn -- "\"version\":\"$(jesc "$(kext_file_version "$KEXT")")\",\"newer\":\"$NEWER\",\"running\":\"$(jesc "$RUN_LINE")\","
   print -rn -- "\"pendingReboot\":$([[ $PENDING_REBOOT -eq 1 ]] && echo true || echo false),"
   print -rn -- "\"result\":\"$(jesc "$RESULT")\",\"efis\":[${(j:,:)EFI_JSON}],\"checks\":[${(j:,:)CHECKS}]}"
   print

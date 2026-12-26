@@ -4,7 +4,7 @@
 import AppKit
 import Combine
 
-/// Owns the menu bar presence: the black hole glyph, the optional countdown
+/// Owns the menu bar presence: Tosh's face, the optional countdown
 /// title and the tooltip. Click handling is delegated back to the AppDelegate.
 // E1 stage 2: main-only by construction — every Combine pipeline in here uses
 // `.receive(on: DispatchQueue.main)` and every dispatch is `DispatchQueue.main`,
@@ -34,6 +34,9 @@ final class StatusItemController {
     /// Whether the pinned Connected Devices metric holds a watch on the
     /// device list, so it is read only while the menu bar shows it.
     private var watchesConnectedDevices = false
+    /// Redraws on a new reading of the board's controller; only while one of
+    /// its readings is pinned.
+    private var boardControllerFeed: AnyCancellable?
     private var titleTimer: Timer?
     private var defaultsObserver: NSObjectProtocol?
     /// Last combination applied by updateIconAppearance, so refresh ticks
@@ -454,6 +457,7 @@ final class StatusItemController {
         for item in metricStatusItems.values {
             item.isVisible = !hidden
         }
+        refresh()
     }
 
     /// Whether Dynamic Island takes the glyph's place (user request). The
@@ -489,6 +493,20 @@ final class StatusItemController {
         }
     }
 
+    /// The kext is asked for the board's readings only while one is pinned and
+    /// the menu bar shows it.
+    private func syncBoardControllerWatch(_ sensors: [BoardControllerSensor.Kind]) {
+        BoardControllerService.shared.setWatching(.menuBar, !sensors.isEmpty)
+        guard sensors.isEmpty == (boardControllerFeed != nil) else { return }
+        boardControllerFeed = sensors.isEmpty ? nil : BoardControllerService.shared.$reading
+            // The CPU current changes at each reading and is not drawn here.
+            .map { reading in MenuBarMetric.allCases.compactMap(\.boardSensor).map { reading?.value(of: $0) } }
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refresh() }
+    }
+
     func refresh() {
         guard !isRefreshing else {
             refreshRequestedWhileRunning = true
@@ -514,6 +532,8 @@ final class StatusItemController {
         let metrics = MenuBarMetric.enabled(in: defaults)
         let separateMetrics = defaults.bool(forKey: DefaultsKey.menuBarSeparateMetrics)
         syncConnectedDevicesWatch(metrics.contains(.connectedDevices))
+        let barHidden = forceHidden || defaults.bool(forKey: DefaultsKey.hideMenuBarItem)
+        syncBoardControllerWatch(barHidden ? [] : metrics.compactMap(\.boardSensor))
 
         // Compose the title from the keep-awake countdown (when shown) followed by
         // the pinned live metrics. Built attributed so the memory pressure dot can
@@ -622,7 +642,7 @@ final class StatusItemController {
 
         var toolTip: String
         if manager.isActive {
-            if manager.sessionTrigger == .automation {
+            if manager.sessionTrigger == .automation || manager.waitingForPower {
                 toolTip = FeatureStrings.keepAwakeAutomation(L10n.shared.language)
                     .activeStatus(for: manager.activeAutomationConditions,
                                   waitingForPower: manager.waitingForPower)
@@ -772,7 +792,7 @@ final class StatusItemController {
             case .cpuPower, .cpuFrequency, .cpuTempPower,
                  .gpuPower, .gpuTempPower,
                  .memory, .network, .diskUsage, .diskActivity, .batteryTime, .peripheralBattery, .power,
-                 .connectedDevices:
+                 .connectedDevices, .boardPump, .boardVRM, .boardChipset:
                 // Co-family metrics (power, frequency, temp+power)
                 // must be emitted as their own individual MetricStatusGroup rather
                 // than being silently swallowed by the component pairing logic.
@@ -928,11 +948,15 @@ final class StatusItemController {
     }
 }
 
-/// The official mark, bundled as a template image so the idle state adapts to
-/// light and dark menu bars. Active states can use real colors for attention.
+/// Tosh's face in one ink, bundled as a template image so the idle state adapts
+/// to light and dark menu bars. Active states can use real colors for attention.
 enum BlackHoleGlyph {
     /// Logical size of the glyph in the menu bar, in points.
-    static let pointSize = NSSize(width: 20, height: 14)
+    static let pointSize = NSSize(width: 20, height: 16)
+
+    /// The system symbols keep this height: at the face's they would look
+    /// larger than the system's own icons beside them.
+    private static let symbolHeight: CGFloat = 14
 
     /// Both scale representations go into one NSImage — loading the 1x file
     /// alone would render blurry on Retina menu bars.
@@ -1000,7 +1024,7 @@ enum BlackHoleGlyph {
             .withSymbolConfiguration(.init(pointSize: 13, weight: .semibold)),
               symbol.size.width > 0,
               symbol.size.height > 0 else { return nil }
-        let available = NSSize(width: pointSize.width - 2, height: pointSize.height)
+        let available = NSSize(width: pointSize.width - 2, height: symbolHeight)
         let scale = min(available.width / symbol.size.width,
                         available.height / symbol.size.height)
         let drawSize = NSSize(width: symbol.size.width * scale,

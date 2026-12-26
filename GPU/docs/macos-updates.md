@@ -1,8 +1,10 @@
 # When macOS updates
 
-Every part of this repository checks the exact build of the Apple code it works with, and
-does nothing on a build it was not checked against. So an update can switch a feature off,
-but it should not make one misbehave. The first part of this page is for someone who has
+Every part of this repository checks the Apple code it works with, and does nothing when it
+is not the code it was made for. So an update can switch a feature off, but it should not
+make one misbehave. The kexts compare the code itself, so an update that does not touch what
+they use does not touch them either; the decoders and the encoding service go by a list of
+exact builds. The first part of this page is for someone who has
 the parts installed. The second part is for whoever adds support for a new build.
 
 [how-it-works.md](how-it-works.md) explains what each check looks at.
@@ -15,9 +17,9 @@ the parts installed. The second part is for whoever adds support for a new build
 |---|---|---|
 | Decoders | the system volume | Gone. Install them again (below) |
 | VCNVTLoader | your OpenCore EFI | Still there. It acts only if AMFI's function starts as it expects |
-| Encoding fix | the service in `/usr/local/libexec` and `/Library/LaunchDaemons`, the kext on your EFI | Still there. Both halves stay off on a build they were not validated for |
+| Encoding fix | the service in `/usr/local/libexec` and `/Library/LaunchDaemons`, the kext on your EFI | Still there. The service stays off on a build it was not validated for; the kext works as long as the one function it uses is the same code |
 | GPU sensors | your OpenCore EFI | Still there. It acts only if the driver's function starts as it expects |
-| JPEG decoder (optional) | the kext on your EFI, the plug-in on the system volume | The plug-in is gone like the decoders. The kext stays off on a build it does not know; VCNJpeg 1.0.3 knows 14.8.9, 15.8.2, 15.8.3, 26.7.3 and 26.7.4 (25G422, 25G429) |
+| JPEG decoder (optional) | the kext on your EFI, the plug-in on the system volume | The plug-in is gone like the decoders. The kext works as long as the driver functions it uses are the same code, and stays off if one differs |
 
 **The decoders are lost.** `install/decoders.sh install` put them into a changed copy of
 the system volume and booted from a new snapshot of it. A macOS update writes a new system
@@ -38,9 +40,11 @@ logs the refusal:
 A line such as `vcnav1_create: AMDRadeonVADriver2 build ... not validated` (AV1) or
 `... not validated for VP9` (VP9) means this.
 
-**The encoding fix stays off** on a build that is not listed for it. The kext reports
-`off: AMDRadeonX6000HWLibs build not validated` (or `X6800`), and the service leaves
-Apple's encoder alone. Hardware encoding still works, at the speed it has without the fix.
+**The encoding service stays off** on a build that is not listed for it and leaves Apple's
+encoder alone. Hardware encoding still works, at the speed it has without the fix. Its kext
+does not need the list: it stays on unless AMD changed the function it uses, and then its
+state says so (`off: Apple's AMD driver changed and this version does not know the new one`,
+with the library and the function after it).
 
 ### Before you update
 
@@ -112,13 +116,16 @@ Apple code it hooks every time it starts:
 - **GPUSensors** reads one driver function only when its first 17 bytes are the expected
   ones. Otherwise its `Status` is `off: function does not start as expected`;
   `sensors/build/gpusensors` still shows what macOS publishes by itself.
-- **VCNEncodeFloor** acts only on the power library builds it lists, as above.
+- **VCNEncodeFloor** and **VCNJpeg** compare the whole code of every driver function they use
+  with the code they were made for. When something differs, their state on `IOResources`
+  (`ioreg -rd1 -c IOResources | grep VCN`) starts with `off:` and names the function.
 
 They start only on the macOS versions in their Lilu settings: VCNVTLoader and GPUSensors on
 Sequoia 15 and Tahoe 26, VCNEncodeFloor on Sonoma 14 to Tahoe 26. The boot arguments
 `-vcnvtbeta`, `-gpusensbeta` and `-vcnfloorbeta` lift only that version limit, not the
 build checks above. Each kext has its own off switch too: `-vcnvtoff`, `-gpusensoff`,
-`-vcnflooroff`.
+`-vcnflooroff`; `-vcnrecoveroff` turns off only the restart of a hung video engine and what
+keeps it from hanging, and `-vcnpoweroff` only the second.
 
 ## For the maintainer
 
@@ -200,23 +207,31 @@ Then:
 
 - rebuild VCNVTLoader (`decode/loader/build.sh`) so that it lists the new plug-ins, and
   ship the two together;
-- when a release is published, add the `CDHash` of both of its plug-ins to
-  `decode/loader/released-builds.txt`, so a later kext still accepts them (no release has
-  been published yet);
+- when a release is published, add the `CDHash` of its plug-ins to
+  `decode/loader/released-builds.txt`, so a later kext still accepts them.
+  `decode/loader/released_builds.py` reads the packages of the release tags and prints the
+  lines that are missing;
 - whoever signs the plug-ins with their own certificate authority signs the new ones.
 
 ### The encoding fix: per-build tables
 
 The encoding fix works with three Apple files, so its support is per macOS build, not per
 driver UUID: Tahoe 26.7.2 has the same video driver as 26.7.3 and is still
-`"encode": false`. A build needs an entry in each table below. The service and the kext
-match by `LC_UUID`.
+`"encode": false`. A build needs an entry in each table below. The service matches by
+`LC_UUID`. The kext has no such table (see [below](#vcnjpeg-and-vcnencodefloor)).
+
+The same `LC_UUID` does not promise the same bytes. macOS 26.7.5 has the four libraries of
+llrc of 26.7.4, but its shared cache holds VideoToolbox one page further while the data stayed
+in place, so an instruction that reads that data holds another distance. The service looked for
+the old bytes, found none and left llrc off. For that, `kLlrcBuilds` may have two entries with
+the same four UUIDs, and the service takes the one whose bytes are there. The other tables have
+no such distance in their bytes, or the library did not move.
 
 | Table | File | For |
 |---|---|---|
 | `kPresetBuilds` | `encode/tool/patches.c` | `AMDRadeonVADriver2`: the UUID and the bytes of the preset site |
 | `kWideBuilds` | `encode/tool/patches.c` | `AppleGVAHEVCEncoder`: the UUID and the bytes of the call site |
-| `kX6000Builds`, `kX6800Builds` | `encode/kext/kern_start.cpp` | The two power libraries: the UUID, and for a stripped library the function's offset and its first 32 bytes |
+| `kWidedecBuilds` | `encode/tool/patches.c` | `AMDRadeonVADriver2`: the UUID and the bytes of the HEVC width check and of the reference buffer size (`encode/tests/widedec_test.c` checks a copy given in `WIDEDEC_IMAGES`) |
 | the call site and cave of each build | `encode/tests/wide_test.c` | The CPU test of the wide patch |
 
 Then set `"encode": true` for the build in `install/validated-builds.json`.
@@ -224,7 +239,8 @@ Then set `"encode": true` for the build in `install/validated-builds.json`.
 So far each build was checked by reading the code (the same fields and offsets as 26.7.3)
 and by running the wide patch on the CPU at that build's call site
 (`encode/build.sh` runs `wide_test`). Only 26.7.3 has run on a card here; a user reported
-15.8.3 on an RX 6900 XT. Sonoma 14.8.9 and Sequoia 15.8.2 have not run on a card.
+15.8.3 on an RX 6900 XT. Sonoma 14.8.9 and 14.8.10, Sequoia 15.8.2, 15.8.4 and 15.8.5 and
+Tahoe 26.7.5 have not run on a card.
 
 On a Mac running the new build, `install/encoder.sh check` shows in "Encoder files match"
 whether the service's tables cover its files (`vcnencodefix status` says which build is not
@@ -247,7 +263,8 @@ decode/build/tests/loadertest entries.txt
 ```
 
 `tests/run.sh` does the same with the running Mac's own collection. Checked so far:
-14.8.9, 15.8.2, 26.7.2 and 26.7.3. Not checked: 15.8.3 and 26.7.1. Not booted on Sequoia.
+14.8.9, 14.8.10, 15.8.2 to 15.8.5 and 26.7.2 to 26.7.5. Not checked: 26.7.1. Not booted on
+Sequoia.
 
 The kext's own list is of plug-in builds, not macOS builds: see the end of the decoders'
 section above.
@@ -274,40 +291,67 @@ driver, the fine points in that of 26.7.3 ([sensors/README.md](../sensors/README
 After booting a new build, `sensors/build/gpusensors --compare` must show the same values
 as macOS for the readings both publish (see [testing.md](testing.md)).
 
-### VCNJpeg
+### VCNJpeg and VCNEncodeFloor
 
-The kext knows the builds of its table: `jpeg/kext/hwlibs_expect.hpp` holds, for each one,
-the LC_UUID of `AMDRadeonX6000HWLibs` and `AMDRadeonX6000`, and the offset and first 16 bytes
-of the 18 library functions it calls or routes and the 2 power functions in `AMDRadeonX6000`. Each `AMDRadeonX6000`
-entry names the HWLibs entry of its own build, and the kext refuses a mix (`off:
-AMDRadeonX6000 and HWLibs come from different builds`). VCNJpeg 1.0.3 has 14.8.9 (23J631),
-15.8.2 (24H232) and 15.8.3 (24H241, same library as 15.8.2), 26.7.3 (25G342) and 26.7.4
-(25G422 and 25G429, same library). 15.8.2/15.8.3 and 26.7.4 keep the code of 26.7.3, with
-symbols at the same offsets; 14.8.9 has no local symbols, so its table uses offsets checked
-in IDA and the kext hooks by address. `jpeg/kext/jpeg_layout.hpp` holds the offsets it reads
-inside the driver's objects; all were checked in IDA for each build. On another build it
-stays off (`off: AMDRadeonX6000HWLibs build not validated`), and the JPEG plug-in finds no
-decoder, so VideoToolbox uses Apple's. Only 26.7.3 ran on a GPU (RX 6800 XT); the other
-builds are checked statically and their `jpeg` value in `install/validated-builds.json` is
-`"untested-on-gpu"`.
+These two have no list of macOS builds. When the driver loads they look for every function
+they call, hook or whose layout they rely on, and compare its whole code with the one that was
+read (`kextcheck/code_check.hpp`). The addresses the linker fills in are left out, because they
+move with every build; where such an address leads to another function of the list, it must lead
+there. Whatever does not match, the kext does nothing and its state says why, in one of two
+sentences:
 
-Adding a build means reading the code that uses each function and offset again in that
-build's KDK (or kernel collection), regenerating the table with `jpeg/tools/gen_expect.py`,
-and a run of `decode/tests/gpu/vtjpegtest` on a card. The table is regenerated in one go:
+- `off: Apple's AMD driver changed and this version does not know the new one`;
+- `off: another plug-in is using the same part of Apple's AMD driver`.
+
+The library, the function and the detail follow in brackets. `install/jpeg.sh check` and
+`install/encoder.sh check` print the state as it is.
+
+Another Lilu plug-in may route a function of the list before or after them: Lilu writes a jump
+over its first bytes, and the check compares the rest and goes on. The second sentence is only
+for a function the kext has to route itself when the other plug-in left a short jump there,
+which Lilu answers with a panic. None of the plug-ins looked at (the kexts of this folder,
+WhateverGreen 1.7.2, RadeonSensor 0.3.3 and the usual ones from the same authors) uses a
+function of the lists.
+
+To know before an update whether they will work with it, give the new build's kernel collection
+to the same check:
 
 ```sh
-python3 jpeg/tools/gen_expect.py jpeg/kext/hwlibs_expect.hpp \
-  --build "14.8.9 (23J631)" kc=<SystemKernelExtensions.kc of 23J631> \
-  --build "15.8.2 (24H232)" kc=<SystemKernelExtensions.kc of 24H232> \
-  --build "15.8.3 (24H241)" kc=<SystemKernelExtensions.kc of 24H241> \
-  --build "26.7.3 (25G342)" kc=<SystemKernelExtensions.kc of 25G342> \
-  --build "26.7.4 (25G422)" kc=<SystemKernelExtensions.kc of 25G422> \
-  --build "26.7.4 (25G429)" kc=<SystemKernelExtensions.kc of 25G429>
+kextcheck/build.sh
+kextcheck/build/check_build <SystemKernelExtensions.kc of the new build>
 ```
 
-Until a build is in the table its `jpeg` value in
-`install/validated-builds.json` stays `false` (`install/check_lists.sh` refuses anything
-else for a build the table does not name).
+Without a file it looks at this Mac's, and with `--routed` it also loads the kexts beside each
+other, in both orders, and beside a plug-in that routed each function before. If it says `the code it was made for` for every line,
+nothing has to be done. The lines `engine recovery` are the part of VCNEncodeFloor that starts a
+hung video engine again: if only those say otherwise, the clock floor goes on without it. If a function changed, read what changed in it, correct the kext if
+needed, and make the tables again with the builds that are to be supported. A function that was
+read in two shapes keeps both. The builds with symbols go first, because 14.8.9 ships the
+libraries stripped and its functions are found by the code of the others:
+
+```sh
+for t in jpeg/kext/jpeg_code encode/kext/encode_code encode/kext/recover_code; do
+  python3 kextcheck/gen_table.py $t.txt $t.hpp \
+    --build "26.7.3 (25G342)" <SystemKernelExtensions.kc of 25G342> \
+    --build "26.7.4 (25G422)" <SystemKernelExtensions.kc of 25G422> \
+    --build "26.7.4 (25G429)" <SystemKernelExtensions.kc of 25G429> \
+    --build "26.7.5 (25G450)" <SystemKernelExtensions.kc of 25G450> \
+    --build "15.8.2 (24H232)" <SystemKernelExtensions.kc of 24H232> \
+    --build "15.8.3 (24H241)" <SystemKernelExtensions.kc of 24H241> \
+    --build "15.8.4 (24H326)" <SystemKernelExtensions.kc of 24H326> \
+    --build "15.8.5 (24H350)" <SystemKernelExtensions.kc of 24H350> \
+    --build "14.8.9 (23J631)" <SystemKernelExtensions.kc of 23J631> \
+    --build "14.8.10 (23J643)" <SystemKernelExtensions.kc of 23J643>
+done
+```
+
+A kext that starts to use one more function needs it in its `.txt` first, with `routed` at the
+end of the line if the kext routes it.
+
+`jpeg/kext/jpeg_layout.hpp` holds the offsets VCNJpeg reads inside the driver's objects; the
+functions that use those offsets are in its list. Only 26.7.3 ran on a GPU (RX 6800 XT). In `install/validated-builds.json`, `jpeg` is `true` or `"untested-on-gpu"` for
+the builds the table was made from and `false` for one nobody has read, where the installer
+warns and the kext decides (`install/check_lists.sh` compares the two).
 
 ### A new macOS version
 

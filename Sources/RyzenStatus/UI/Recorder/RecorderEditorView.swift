@@ -62,7 +62,7 @@ struct RecorderEditorView: View {
 
     private var topBand: some View {
         HStack(spacing: 8) {
-            BrandMark(width: 24, tint: Color(white: 0.92))
+            BrandMark(height: 18, tint: Color(white: 0.92))
             Text(strings.editorTitle)
                 .font(.system(size: 13, weight: .semibold))
                 .lineLimit(1)
@@ -591,6 +591,7 @@ private struct RecorderSharedLinkView: View {
                 HStack(spacing: 4) {
                     Text(strings.expiresLabel)
                     Text(record.expiresAt, style: .relative)
+                        .environment(\.locale, L10n.shared.language.formattingLocale())
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

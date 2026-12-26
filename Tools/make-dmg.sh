@@ -24,7 +24,7 @@ GPU_ZIP="ReleaseAssets/GPU-Package.zip"
 # Tools/build-gpu-assets.sh prints it; refresh it in the same commit as the zip.
 # The zip's own hash is not pinned: ditto stores modification times, so the same
 # files give another zip (the same lesson as the kext zip below).
-GPU_PAYLOAD_SUMS_SHA256="f5b4ed1efee1ca62865f7e30f54550d99df9ebb8a7dcd0efc2bd0776bee98b37"
+GPU_PAYLOAD_SUMS_SHA256="4ff59e6416cda14cc706835afa3bfc76657d03e4598c662d701a09c454898e4d"
 STAGING=""
 WORK=""
 MOUNT=""
@@ -101,13 +101,13 @@ kext_source_fingerprint() {
         | xargs -0 shasum -a 256 | shasum -a 256 | awk '{print $1}'
 }
 KEXT_PAIR_SOURCES=(SMCAMDProcessor_Source/AMDRyzenCPUPowerManagement SMCAMDProcessor_Source/SMCAMDProcessor SMCAMDProcessor_Source/Config)
-KEXT_PAIR_SOURCE_SHA="26c3c4d5f353b38b34f8063d7cf4fa91e95117ce5aa1dfbb062ddf91e3883f00"
+KEXT_PAIR_SOURCE_SHA="051fac493c22e5b07eb73680a3171b951cf74eee52d0464e8d57f666e991e860"
 KEXT_CCD_SOURCES=(SMCAMDProcessor_Source/AMDCCDScheduler/AMDCCDScheduler.cpp SMCAMDProcessor_Source/AMDCCDScheduler/Info.plist SMCAMDProcessor_Source/AMDCCDScheduler/build.sh)
 KEXT_CCD_SOURCE_SHA="e4f5de2c32eb62a2a01c6ccdb41837ed5dd7dae4dea6ceea7da1f85331fde987"
-KEXT_PIN_DRIVER_MACHO="8ea74e7ee30a8d4c12394f2221ce6f7b4b19f880bc941aee77f00a8e6aec8ff8"
-KEXT_PIN_DRIVER_PLIST="b4c8f7bd3aac58bdd71287f2eaca83d8e2b414872e3babf9bf4581fc1f298c72"
-KEXT_PIN_PLUGIN_MACHO="68f272a71cfbeb721ea7ddafadff691cceb585c950ed2862055f743f96eb73c4"
-KEXT_PIN_PLUGIN_PLIST="896d8d32140c43e56f225f293dc9a830b8b50149e1bee74a7d3251aa4480c6e3"
+KEXT_PIN_DRIVER_MACHO="322e91535eedee2035fdf886ca537a78543cb7577747d88d28ee6bb3a26edae6"
+KEXT_PIN_DRIVER_PLIST="8d8525f535bc78d089366befacfaa13b8852aeda7e54fa509b9e86c5e1cacdfc"
+KEXT_PIN_PLUGIN_MACHO="9ada6fae14a44147012677d5e96b935c3330f959c5ed2731aaeec0c0e452efae"
+KEXT_PIN_PLUGIN_PLIST="93d2c3d70a9e5bf4dd522b5be3cb4616396f1354267d580d3b6653f37754e7e4"
 if [[ ! -d "$KEXT_DRIVER" || ! -d "$KEXT_PLUGIN" ]] && [[ -f "ReleaseAssets/AMDRyzenCPUPowerManagement-Kexts.zip" ]]; then
     # Structural pre-check: assert the archive's top level is exactly the two
     # kext bundles. Unlike a hash this never needs updating on a rebuild, and it
@@ -214,6 +214,13 @@ if [[ -d "$KEXT_DRIVER" && -d "$KEXT_PLUGIN" ]]; then
         staged_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$staged_plist" 2>/dev/null || true)"
         if [[ "$staged_short" != "$SOURCE_KEXT_VERSION" || "$staged_build" != "$SOURCE_KEXT_BUILD" ]]; then
             echo "    $staged.kext is $staged_short ($staged_build), $XCCONFIG says $SOURCE_KEXT_VERSION ($SOURCE_KEXT_BUILD)" >&2
+            KEXT_VERSION_OK=""
+        fi
+        # The driver compares these two and keeps SMCAMDProcessor off when they
+        # differ. In 3.50.0 to 3.52.0 it compared another value and never let it in.
+        staged_pair="$(/usr/libexec/PlistBuddy -c "Print :IOKitPersonalities:wtf.spinach.${staged}:AMDRyzenDriverVersion" "$staged_plist" 2>/dev/null || true)"
+        if [[ "$staged_pair" != "$SOURCE_KEXT_VERSION" ]]; then
+            echo "    $staged.kext names driver version '$staged_pair', $XCCONFIG says $SOURCE_KEXT_VERSION: SMCAMDProcessor would stay off" >&2
             KEXT_VERSION_OK=""
         fi
     done

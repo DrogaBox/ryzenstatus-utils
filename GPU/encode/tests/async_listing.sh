@@ -9,7 +9,7 @@ t=$1 w=$2
 golden=${0:A:h}/async_listing.txt
 typeset -A base=(cave 0x40000 s_enc 0xb280 s_skip 0xb437 s_wait 0xb4f7
   s_complete 0xb5be s_dtor 0xbdd6 s_pts 0xb2aa)
-# 15.8.2/15.8.3: same pieces at other places. Each target in its listing is
+# 15.8.2 to 15.8.5: same pieces at other places. Each target in its listing is
 # renamed to the 26.7.3 address of the same instruction (the functions were
 # compared byte for byte, rel32 fields aside), so it must give the same text.
 typeset -A base158=(cave 0x40000 s_enc 0xb4fc s_skip 0xb6b3 s_wait 0xb773
@@ -46,13 +46,15 @@ else
   print "async listing: DIFFERS from tests/async_listing.txt"
   rc=1
 fi
-listing FD24EB7C-0B0E-3438-A43B-133E93E94EFA base158 $w/async_listing_158.txt
-perl -pe "$map158" $w/async_listing_158.txt > $w/async_listing_158_as267.txt
-if cmp -s $w/async_listing_158_as267.txt $golden; then
-  print "async listing 15.8.2/15.8.3: same instructions as 26.7.3"
-else
-  diff $golden $w/async_listing_158_as267.txt | head -20 || true
-  print "async listing 15.8.2/15.8.3: DIFFERS from 26.7.3"
-  rc=1
-fi
+for b in FD24EB7C-0B0E-3438-A43B-133E93E94EFA:15.8.2/15.8.3 BD9B4E83-2270-3E43-8187-C83BB3C7E50C:15.8.4/15.8.5; do
+  listing ${b%%:*} base158 $w/async_listing_158.txt
+  perl -pe "$map158" $w/async_listing_158.txt > $w/async_listing_158_as267.txt
+  if cmp -s $w/async_listing_158_as267.txt $golden; then
+    print "async listing ${b#*:}: same instructions as 26.7.3"
+  else
+    diff $golden $w/async_listing_158_as267.txt | head -20 || true
+    print "async listing ${b#*:}: DIFFERS from 26.7.3"
+    rc=1
+  fi
+done
 exit $rc

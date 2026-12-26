@@ -155,6 +155,13 @@ enum ClipboardHistoryPasteTarget {
     static func acceptsSyntheticPaste(bundleID: String?) -> Bool {
         bundleID.map { !copyOnlyBundleIDs.contains($0) } ?? true
     }
+
+    /// Whether the keyboard goes back to the app in front as the history
+    /// leaves: only when the history had it and one of our windows took it
+    /// without the person having asked for that window.
+    static func returnsKeys(hadKeys: Bool, ownWindowKeepsKeys: Bool, ownWindowGotKeys: Bool) -> Bool {
+        hadKeys && ownWindowGotKeys && !ownWindowKeepsKeys
+    }
 }
 
 /// Decides whether a polled pasteboard change count is a new copy.
@@ -198,7 +205,7 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
     var pinnedAt: Date?
     let kind: ClipboardHistoryEntryKind
     /// Absolute paths for `.files` entries, in the order they were copied.
-    let filePaths: [String]
+    private(set) var filePaths: [String]
     /// PNG file name inside the clipboard image store for `.image` entries.
     let imageFile: String?
     /// SHA-256 of the PNG data, so re-copying the same image refreshes the
@@ -237,6 +244,22 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         self.imageWidth = imageWidth
         self.imageHeight = imageHeight
         self.note = note
+    }
+
+    /// Follows files that moved, or whose folder did, and says whether any did.
+    /// Only the names are compared: asking the disk could wait for a network one.
+    mutating func relocateFiles(_ moves: [(from: String, to: String)]) -> Bool {
+        guard kind == .files else { return false }
+        let relocated = filePaths.map { path in
+            for move in moves {
+                if path == move.from { return move.to }
+                if path.hasPrefix(move.from + "/") { return move.to + path.dropFirst(move.from.count) }
+            }
+            return path
+        }
+        guard relocated != filePaths else { return false }
+        filePaths = relocated
+        return true
     }
 
     /// Older or externally restored history can contain the same ID more than once.

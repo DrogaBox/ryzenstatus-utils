@@ -15,6 +15,7 @@ struct ScreenRecordingCaptureSettings: View {
     @AppStorage(DefaultsKey.recorderQuality) private var qualityRaw =
         RecorderSupport.Quality.balanced.rawValue
     @AppStorage(DefaultsKey.recorderFrameRate) private var frameRate = 60
+    @AppStorage(DefaultsKey.recorderRadeonHEVC) private var radeonHEVC = false
     @AppStorage(DefaultsKey.recorderSystemAudio) private var systemAudio = true
     @AppStorage(DefaultsKey.recorderMicrophone) private var microphone = false
     @AppStorage(DefaultsKey.recorderSaveFolder) private var saveFolder = ""
@@ -22,6 +23,7 @@ struct ScreenRecordingCaptureSettings: View {
     @AppStorage(DefaultsKey.recorderAutomaticZoom) private var automaticZoom = true
     @AppStorage(DefaultsKey.recorderGIFFrameRate) private var gifFrameRate = 12
     @AppStorage(DefaultsKey.recorderSharingEnabled) private var sharingEnabled = true
+    @State private var radeonEngine = RadeonVideoEngine.HEVC.ready
     @State private var showsMoreOptions = false
     @State private var showingSharedLinks = false
     @State private var showingSharePrivacy = false
@@ -159,6 +161,23 @@ struct ScreenRecordingCaptureSettings: View {
                             Text(strings.qualityCaption)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                        }
+                        if RadeonVideoEncoding.isOffered {
+                            let hevc = RecorderHEVCStrings.localized(l10n.language)
+                            VStack(alignment: .leading, spacing: 4) {
+                                // Dimmed it is off, whatever was chosen: that is how it
+                                // records. The choice is kept for when it can be used.
+                                Toggle(hevc.toggle, isOn: radeonEngine == .ready ? $radeonHEVC : .constant(false))
+                                    .disabled(radeonEngine != .ready)
+                                Text(hevc.caption(for: radeonEngine))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            // Again when a recording starts or ends, which is
+                            // when the engine may have something new to say.
+                            .task(id: service.hasActiveCapture) {
+                                radeonEngine = await Task.detached { RadeonVideoEngine.now().hevc }.value
+                            }
                         }
                         Picker(strings.frameRateLabel, selection: $frameRate) {
                             ForEach(RecorderSupport.frameRates, id: \.self) { rate in
@@ -385,6 +404,7 @@ private struct RecorderSharedLinksView: View {
                 HStack(spacing: 4) {
                     Text(strings.expiresLabel)
                     Text(record.expiresAt, style: .relative)
+                        .environment(\.locale, l10n.language.formattingLocale())
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

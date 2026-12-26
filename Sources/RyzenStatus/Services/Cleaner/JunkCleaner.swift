@@ -91,7 +91,7 @@ final class JunkCleaner: ObservableObject {
     private let remove: Remove
 
     init(searches: @escaping ((folders: [URL], days: Int)?) -> [Search] = JunkCleaner.searches,
-         remove: @escaping Remove = JunkCleaner.remove) {
+         remove: @escaping Remove = { JunkCleaner.remove($0, escalate: $1) }) {
         self.searches = searches
         self.remove = remove
     }
@@ -281,51 +281,105 @@ final class JunkCleaner: ObservableObject {
         }
     }
 
-    private static func remove(_ chosen: [Item], escalate: Bool) -> (freed: Int64, failed: Int) {
-        let fm = FileManager.default
+    /// What a cleaning uses of this Mac. A test gives its own, with a home
+    /// folder made for it, so that nothing of the person's is read or moved.
+    struct Tools {
+        var home = NSHomeDirectory()
+        var check: ([Item]) -> (Item) -> Bool = JunkCleaner.removalCheck
+        var trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+        var emptyTrash: () -> Bool = JunkCleaner.emptyTrash
+        var mayAskFinder: () -> Bool = { AppleScriptRunner.consentToAutomate(bundleID: "com.apple.finder") }
+        var askFinder: ([URL]) -> Void = JunkCleaner.trashViaFinder
+    }
+
+    static func remove(_ chosen: [Item], escalate: Bool, with tools: Tools = Tools()) -> (freed: Int64, failed: Int) {
         var freed: Int64 = 0
         var failed = 0
-        var stubborn: [Item] = []
+        /// What the Trash refused of each find: the find itself, or what is
+        /// left inside a folder that stays.
+        var stubborn: [(item: Item, left: [URL])] = []
+
+        // Earlier versions took this folder away whole.
+        StandingFolders.restoreCrashReports(home: tools.home)
 
         // Emptying the Trash MUST come first: the row means the Trash as
         // it was scanned. Running it after the moves would silently wipe
         // the very items this clean just made recoverable, which reads
         // as "nothing ever went to the Trash".
         for item in chosen where item.category == .trash {
-            if emptyTrash() { freed += item.size } else { failed += 1 }
+            if tools.emptyTrash() { freed += item.size } else { failed += 1 }
         }
 
         // Emptying the Trash may have waited for Finder. Read ownership after it returns.
-        let canRemove = removalCheck(for: chosen)
+        let canRemove = tools.check(chosen)
         for item in chosen where item.category != .trash {
-            guard canRemove(item) else {
+            guard canRemove(item), let urls = whatGoes(of: item.url, home: tools.home) else {
                 failed += 1
                 continue
             }
-            do {
-                try fm.trashItem(at: item.url, resultingItemURL: nil)
-                freed += item.size
-            } catch {
-                stubborn.append(item)
+            let left = urls.filter { url in
+                do {
+                    try tools.trash(url)
+                    return false
+                } catch {
+                    // What went by itself in the meantime is no failure.
+                    return !UninstallerSupport.isConfirmedAbsent(at: url)
+                }
             }
+            if left.isEmpty { freed += item.size } else { stubborn.append((item, left)) }
         }
 
         // Finder may wait for an administrator password after receiving the URLs.
         // A login item can regain its owner during that wait, so leave its plist in place.
-        let candidates = escalate ? stubborn.filter { $0.category != .loginItems && canRemove($0) } : []
-        if !candidates.isEmpty, AppleScriptRunner.consentToAutomate(bundleID: "com.apple.finder") {
+        let candidates = escalate ? stubborn.filter { $0.item.category != .loginItems && canRemove($0.item) } : []
+        if !candidates.isEmpty, tools.mayAskFinder() {
             // An owner may have been installed while the consent prompt was open.
-            let stillSafe = candidates.filter(removalCheck(for: candidates))
-            if !stillSafe.isEmpty {
-                trashViaFinder(stillSafe.map { $0.url.resolvingSymlinksInPath() })
+            let stillSafe = tools.check(candidates.map(\.item))
+            let urls = candidates.filter { stillSafe($0.item) }.flatMap(\.left)
+                // Finder would follow a link to what it points at.
+                .filter { !UninstallerSupport.isSymbolicLink($0) }
+            if !urls.isEmpty { tools.askFinder(urls.map { $0.resolvingSymlinksInPath() }) }
+        }
+        for (item, tried) in stubborn {
+            let left = tried.filter { !UninstallerSupport.isConfirmedAbsent(at: $0) }
+            if left.isEmpty {
+                freed += item.size
+            } else {
+                failed += 1
+                // A folder that stays may have lost part of what it held.
+                if tried != [item.url] {
+                    freed += max(0, item.size - left.reduce(0) { $0 + directorySize(of: $1, fm: .default) })
+                }
             }
-            let removed = stillSafe.filter { UninstallerSupport.isConfirmedAbsent(at: $0.url) }
-            freed += removed.reduce(0) { $0 + $1.size }
-            failed += stubborn.count - removed.count
-        } else {
-            failed += stubborn.count
         }
         return (freed, failed)
+    }
+
+    /// What a cleaning moves for a find: the find itself or, for a folder that
+    /// has to stay, what is inside. Nil when that folder cannot be read.
+    private static func whatGoes(of url: URL, home: String) -> [URL]? {
+        guard StandingFolders.isEmptiedInPlace(url, home: home),
+              isPlainFolder(url) else { return [url] }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return nil }
+        // Finder's own note about the folder is part of the folder.
+        return names.filter { $0 != ".DS_Store" && $0 != ".localized" }.flatMap { name -> [URL] in
+            let inside = url.appendingPathComponent(name)
+            // One that cannot be read stays too, and is no reason to stop.
+            guard StandingFolders.contains(inside, home: home) else { return [inside] }
+            return whatGoes(of: inside, home: home) ?? []
+        }
+    }
+
+    /// The size to offer: an emptied folder would otherwise come back in every
+    /// scan for the note that Finder leaves in it.
+    private static func sizeOfWhatGoes(of url: URL, home: String, fm: FileManager) -> Int64 {
+        (whatGoes(of: url, home: home) ?? []).reduce(0) { $0 + directorySize(of: $1, fm: fm) }
+    }
+
+    private static func isPlainFolder(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return !UninstallerSupport.isSymbolicLink(url)
+            && FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
     /// Exact match guard against ever removing a critical root, even if a
@@ -343,7 +397,12 @@ final class JunkCleaner: ObservableObject {
             home, home + "/Library", home + "/Documents", home + "/Desktop",
             home + "/Downloads", home + "/Pictures", home + "/Music", home + "/Movies",
         ]
+        // Of the folders that macOS expects to find, only the ones a scan
+        // offers, whose inside goes and not the folder.
+        let offered = StandingFolders.crashReports(home: home).path == path
+            || CleanerPolicy.developerJunkPaths.contains { home + $0 == path }
         guard !critical.contains(path),
+              offered || !StandingFolders.contains(url, home: home),
               !url.lastPathComponent.lowercased().hasSuffix(".localized"),
               let expectedIdentity = item.fileIdentity,
               UninstallerSupport.fileIdentity(at: url) == expectedIdentity,
@@ -683,16 +742,17 @@ final class JunkCleaner: ObservableObject {
         return label ?? url.lastPathComponent
     }
 
-    private static func scanCaches(excluding claimed: Set<String>, audioPluginIDs: Set<String>) -> [Item] {
+    static func scanCaches(excluding claimed: Set<String>, audioPluginIDs: Set<String>,
+                           home: String = NSHomeDirectory()) -> [Item] {
         let fm = FileManager.default
-        let dir = NSHomeDirectory() + "/Library/Caches"
+        let dir = home + "/Library/Caches"
         guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { return [] }
         var found: [Item] = []
         for entry in entries where !entry.hasPrefix(".") {
             guard !CleanerPolicy.isExcludedCacheEntry(entry, audioPluginIDs: audioPluginIDs) else { continue }
             let url = URL(fileURLWithPath: dir).appendingPathComponent(entry)
             guard !CleanerSupport.isClaimed(url, by: claimed) else { continue }
-            let size = directorySize(of: url, fm: fm)
+            let size = sizeOfWhatGoes(of: url, home: home, fm: fm)
             guard size > 0 else { continue }
             found.append(Item(url: url, category: .caches, size: size,
                               detail: entry,
@@ -701,25 +761,24 @@ final class JunkCleaner: ObservableObject {
         return sorted(found)
     }
 
-    private static func scanLogs(excluding claimed: Set<String>) -> [Item] {
+    static func scanLogs(excluding claimed: Set<String>, home: String = NSHomeDirectory()) -> [Item] {
         let fm = FileManager.default
         var found: [Item] = []
-        let logsDir = NSHomeDirectory() + "/Library/Logs"
+        let logsDir = home + "/Library/Logs"
         if let entries = try? fm.contentsOfDirectory(atPath: logsDir) {
             for entry in entries where entry != "DiagnosticReports"
                 && !entry.hasPrefix(".")
                 && !CleanerPolicy.isExcludedCacheEntry(entry) {
                 let url = URL(fileURLWithPath: logsDir).appendingPathComponent(entry)
                 guard !CleanerSupport.isClaimed(url, by: claimed) else { continue }
-                let size = directorySize(of: url, fm: fm)
+                let size = sizeOfWhatGoes(of: url, home: home, fm: fm)
                 guard size > 0 else { continue }
                 found.append(Item(url: url, category: .logs, size: size,
                                   detail: entry, recommended: CleanerPolicy.precheckLogs))
             }
         }
-        let reports = logsDir + "/DiagnosticReports"
-        let reportsURL = URL(fileURLWithPath: reports)
-        let reportsSize = directorySize(of: reportsURL, fm: fm)
+        let reportsURL = StandingFolders.crashReports(home: home)
+        let reportsSize = sizeOfWhatGoes(of: reportsURL, home: home, fm: fm)
         if reportsSize > 0 {
             found.append(Item(url: reportsURL, category: .logs, size: reportsSize,
                               detail: "DiagnosticReports", recommended: CleanerPolicy.precheckLogs))

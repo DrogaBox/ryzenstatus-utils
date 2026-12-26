@@ -1322,7 +1322,7 @@ struct NotchSettings: View {
             .onChange(of: timerSoundName) { _, _ in
                 timerSoundPreview?.stop()
                 timerSoundPreview = NotchTimerSupport.sound()
-                timerSoundPreview?.play()
+                timerSoundPreview?.playAtOutputLevel()
             }
         }
         .disabled(!AppFeature.notchTimer.isAvailable)

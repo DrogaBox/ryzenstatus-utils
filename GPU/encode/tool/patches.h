@@ -1,6 +1,6 @@
 // patches.h - the user-space patches applied by vcnencodefix: three inside
 // VTEncoderXPCService (preset, wide, hevc10), one inside ContinuityCaptureAgent
-// and avconferenced (cc).
+// and avconferenced (cc), one inside VTDecoderXPCService (widedec).
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -121,6 +121,35 @@ typedef struct {
 const Hevc10Build* hevc10_build(
     const char* uuid);  // NULL if the build was not validated
 
+// ---- widedec: AMDRadeonVADriver2 (same image as preset), inside
+// VTDecoderXPCService ----
+enum {
+  kWidedecCapFindLen = 20,  // AvdCapability::checkCapabilityList, unique
+  kWidedecCapOff = 7,       // the jne inside it
+  kWidedecCapLen = 6,       // bytes written
+  kWidedecDpbFindLen = 28,  // AvdVcnHevcDecDataProcessor::CalculateDPBSize,
+                            // unique
+  kWidedecDpbOff = 14,      // the four instructions inside it
+  kWidedecDpbLen = 12       // bytes written
+};
+// One validated build of the driver (LC_UUID), read in IDA.
+typedef struct {
+  const char* macos;
+  const char* uuid;
+  uint8_t capFind[kWidedecCapFindLen];
+  uint8_t dpbFind[kWidedecDpbFindLen];
+} WidedecBuild;
+const WidedecBuild* widedec_build(const char* uuid);  // NULL if not validated
+const WidedecBuild* widedec_build_at(size_t i);  // the table, for the tests
+extern const uint8_t kWidedecCapRepl[kWidedecCapLen];
+extern const uint8_t kWidedecDpbRepl[kWidedecDpbLen];
+// State of a site from the bytes read at its find: 0 original, 1 patched, -1
+// anything else.
+int widedec_cap_state(const WidedecBuild* b,
+                      const uint8_t cur[kWidedecCapFindLen]);
+int widedec_dpb_state(const WidedecBuild* b,
+                      const uint8_t cur[kWidedecDpbFindLen]);
+
 // ---- async: AppleGVAHEVCEncoder (the same image as wide) ----
 // "async": AppleGVAHEVCEncoder's EncodeFrame returns once the
 // frame is handed to the GPU instead of waiting for the GPU to finish it. The
@@ -215,7 +244,7 @@ bool async_make(const AsyncBuild* b, uint64_t image, uint64_t cave,
 // the encoder configuration id 3 request; the driver then sends VCN packet 0x10
 // (intra refresh) with the mode, offset and region size.
 enum {
-  kControlsBuildCount = 5,
+  kControlsBuildCount = 6,
   kControlsCodeLen = 0x2E4,  // code page: setter stub, wrapper, original copy
   kControlsDataOff = 0x1000, // data page: keys + values + CFStrings
   kControlsDataLen = 0x1000,
@@ -255,8 +284,8 @@ bool controls_make(const ControlsBuild* b, uint64_t image, uint64_t cave,
 //           of rate control "none", and send the rate control setup again when
 //           the target changes. Two caves in header slack, one 5-byte jump and
 //           one vtable slot.
-// Validated builds: macOS 14.8.9, 15.8.2/15.8.3, 26.7.3 and 26.7.4 (all four
-// images must match).
+// Validated builds: macOS 14.8.9/14.8.10, 15.8.2 to 15.8.5, 26.7.3, 26.7.4 and
+// 26.7.5 (all four images must match).
 enum { kLlrcImages = 4 };  // VideoToolbox, VideoProcessing, AppleGVA, driver
 extern const char* const kLlrcImage[kLlrcImages];
 enum { kLlrcClientSites = 2, kLlrcFindLen = 24, kLlrcTgtLen = 5 };
@@ -295,7 +324,13 @@ typedef struct {
   uint64_t scpVm;  // its SetConfigParam (slot +0x18, checked)
   uint32_t caveB;  // cave B: header slack, offset in the driver's __TEXT
 } LlrcBuild;
-const LlrcBuild* llrc_build(const char* const uuid[kLlrcImages]);  // all four
+// The first entry with these four UUIDs, or the next one past `after`; NULL
+// when there is none. A macOS update can leave the four images as they were and
+// still place one somewhere else in the cache, which changes the distances to
+// its data and so its bytes: then the same UUIDs have one entry per place, and
+// llrc_locate says which one it is.
+const LlrcBuild* llrc_build(const char* const uuid[kLlrcImages],
+                            const LlrcBuild* after);
 const LlrcBuild* llrc_build_at(size_t i);  // the table, for the tests
 // Reads `len` bytes at address `addr` of this process (the shared cache maps
 // every image at the same address in every process); NULL if not readable.

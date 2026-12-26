@@ -14,9 +14,9 @@ without replacing any Apple driver:
 | Part | What you get | How |
 |---|---|---|
 | **Decoders** (`decode/`) | Safari and Chrome play AV1 and VP9 video (YouTube up to 4K60 and 8K) on the GPU instead of the CPU | Two of macOS's VideoToolbox plug-ins that send AV1 and VP9 to the card's video engine through Apple's own driver |
-| **Encoding fix** (`encode/`, optional) | Hardware HEVC/H.264 encoding at full speed: OBS at 4K60 without repeated frames, sizes wider than 4096 without GPU stalls | A small kernel extension for Lilu (a kext OpenCore loads, 1.7.0 or newer) that keeps the video engine's clocks up while encoding, and a service that corrects two settings in Apple's encoder process |
+| **Encoding fix** (`encode/`, optional) | Hardware HEVC/H.264 encoding at full speed: OBS at 4K60 without repeated frames, sizes wider than 4096 without GPU stalls | A small kernel extension for Lilu (a kext OpenCore loads, 1.7.0 or newer) that keeps the video engine's clocks up while encoding and starts the engine again if it hangs, and a service that corrects two settings in Apple's encoder process |
 | **GPU sensors** (`sensors/`, optional) | Edge, memory and VR temperatures, voltages, throttling, video and fabric clocks, and PCIe link | A Lilu kernel extension that publishes the readings Apple's AMD driver already takes and hides, and `gpusensors` to print them |
-| **JPEG decoder** (`jpeg/`, optional, macOS 26.7.3 only) | Motion JPEG (webcam recordings, camera clips) decoded on the GPU in apps that use VideoToolbox | A Lilu kernel extension that starts the card's JPEG block, which Apple's driver carries but never uses, and a VideoToolbox plug-in for `jpeg` and `dmb1` |
+| **JPEG decoder** (`jpeg/`, optional) | Motion JPEG (webcam recordings, camera clips) decoded on the GPU in apps that use VideoToolbox | A Lilu kernel extension that starts the card's JPEG block, which Apple's driver carries but never uses, and a VideoToolbox plug-in for `jpeg` and `dmb1` |
 | **Installer app** (`installer/`, optional) | Graphical front end for checking, installing, updating and removing each part | A SwiftUI app for the command-line tools in `install/` |
 
 ## Before you start
@@ -33,13 +33,13 @@ Inc.
 
 | Component | Version | Run on a GPU |
 |---|---|---|
-| AV1 decoder (`decode/av1/`) | 0.3.16 | 0.3.14 on RX 6800 XT (Tahoe 26.7.4, 242 of 244 libaom test vectors bit-exact, 2 refused); 0.3.11 on RX 6900 XT (Tahoe 26.7.3, user report); 0.3.3 on RX 6800 XT (Tahoe 26.7.3); 0.1 on RX 6900 XT (Sequoia 15.8.2) |
-| VP9 decoder (`decode/vp9/`) | 0.3.16 | 0.3.14 on RX 6800 XT (Tahoe 26.7.4, 304 of 318 libvpx test vectors bit-exact, 13 refused, 1 damaged on purpose); 0.3.11 on RX 6900 XT (Tahoe 26.7.3, user report); 0.3.3 on RX 6800 XT (Tahoe 26.7.3); 0.2 on RX 6900 XT (Sequoia 15.8.2) |
-| Loader kext (`decode/loader/`) | 1.1.4 | RX 6800 XT (Tahoe 26.7.3) with AMFIPass off; RX 6900 XT (Tahoe 26.7.3, no AMFIPass, user report); not run on Sequoia |
-| Encoding fix kext (`encode/kext/`) | 1.5.5 | RX 6800 XT (Tahoe 26.7.3); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); Navi 23 static only |
-| Encoding fix service (`encode/tool/`) | 1.5.5 | RX 6800 XT (Tahoe 26.7.3; FaceTime encoder part in a test process); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); cc decoder part run with an iPhone camera on RX 6900 XT (15.8.2); llrc only run on 26.7.3 |
-| GPU sensors kext (`sensors/`) | 0.10.0 | 0.8.0 on RX 6800 XT (Tahoe 26.7.3); 0.9.4 has readings on RX 6900 XT (Tahoe 26.7.3, user report); 0.9.6 and 0.10.0 on RX 6800 XT (Tahoe 26.7.4): readings and the app's undervolt, for 0.10.0 also across a sleep; 0.10.0 has not held a power limit and an undervolt together on a card yet; 0.9.5 not run on a card |
-| JPEG decoder kext (`jpeg/`) | 1.0.3 | RX 6800 XT (Tahoe 26.7.3), one product test (1.0.2 code); other builds checked statically only |
+| AV1 decoder (`decode/av1/`) | 0.3.17 | 0.3.14 on RX 6800 XT (Tahoe 26.7.4, 242 of 244 libaom test vectors bit-exact, 2 refused); 0.3.11 on RX 6900 XT (Tahoe 26.7.3, user report); 0.3.3 on RX 6800 XT (Tahoe 26.7.3); 0.1 on RX 6900 XT (Sequoia 15.8.2) |
+| VP9 decoder (`decode/vp9/`) | 0.3.17 | 0.3.14 on RX 6800 XT (Tahoe 26.7.4, 304 of 318 libvpx test vectors bit-exact, 13 refused, 1 damaged on purpose); 0.3.11 on RX 6900 XT (Tahoe 26.7.3, user report); 0.3.3 on RX 6800 XT (Tahoe 26.7.3); 0.2 on RX 6900 XT (Sequoia 15.8.2) |
+| Loader kext (`decode/loader/`) | 1.1.6 | RX 6800 XT (Tahoe 26.7.3) with AMFIPass off; RX 6900 XT (Tahoe 26.7.3, no AMFIPass, user report); not run on Sequoia |
+| Encoding fix kext (`encode/kext/`) | 1.5.9 | RX 6800 XT (Tahoe 26.7.3); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); Navi 23 static only |
+| Encoding fix service (`encode/tool/`) | 1.5.9 | RX 6800 XT (Tahoe 26.7.3; FaceTime encoder part in a test process); 1.2.1 reported on RX 6900 XT (Sequoia 15.8.3); cc decoder part run with an iPhone camera on RX 6900 XT (15.8.2); llrc only run on 26.7.3; widedec (HEVC decode wider than 4096, off by default) only run on an RX 6800 XT (26.7.4) |
+| GPU sensors kext (`sensors/`) | 0.10.2 | 0.8.0 on RX 6800 XT (Tahoe 26.7.3); 0.9.4 has readings on RX 6900 XT (Tahoe 26.7.3, user report); 0.9.6 and 0.10.0 on RX 6800 XT (Tahoe 26.7.4): readings and the app's undervolt, for 0.10.0 also across a sleep; 0.10.0 has not held a power limit and an undervolt together on a card yet; 0.10.1 and 0.10.2 not run on a card; 0.9.5 not run on a card |
+| JPEG decoder kext (`jpeg/`) | 1.0.4 | RX 6800 XT (Tahoe 26.7.3), one product test (1.0.2 code); other builds checked statically only |
 
 Full test results, dates and what has never been tried are in [docs/status.md](docs/status.md).
 
@@ -48,10 +48,12 @@ Full test results, dates and what has never been tried are in [docs/status.md](d
 - **Cards:** Radeon RX 6800, RX 6800 XT, RX 6900 XT (Navi 21). Also expected to work,
   never run: RX 6950 XT and RX 6900 XT XTXH when OpenCore presents them as `0x73BF`. See
   [docs/hardware.md](docs/hardware.md) for other RX 6000 cards and why most are out.
-- **macOS:** the decoders run on Sequoia 15.8.2 and 15.8.3 and on Tahoe 26.7.1 to 26.7.3;
-  the encoding fix on Sonoma 14.8.9, Sequoia 15.8.2 and 15.8.3 and Tahoe 26.7.3
-  (`install/validated-builds.json`; on 14.8.9 only the encoding fix, not run on a GPU there). Every part
-  checks the exact build of the Apple file it works with and stays off on any other build,
+- **macOS:** the decoders run on Sequoia 15.8.2 to 15.8.5 and on Tahoe 26.7.1 to 26.7.5;
+  the encoding fix and the JPEG decoder on Sonoma 14.8.9 and 14.8.10, Sequoia 15.8.2 to 15.8.5
+  and Tahoe 26.7.3 to 26.7.5 (`install/validated-builds.json`). On a GPU, the JPEG decoder has only
+  run on 26.7.3 and nothing has run on Sonoma, 15.8.4, 15.8.5 or 26.7.5: those were checked against
+  Apple's files. Every part
+  checks that the Apple code it works with is the one it was made for and stays off otherwise,
   so a macOS update can switch a feature off but cannot make it misbehave.
 - **x86_64 only.** There is nothing here for Apple silicon.
 
@@ -116,6 +118,10 @@ in [install/README.md](install/README.md#undo-everything).
 - A wrong message to the video engine can hang the GPU until a reboot. That is why every
   part refuses to run on a driver build it was not validated against, and why the test
   programs that reach the GPU must be armed by hand.
+- If the video engine hangs anyway, the encoding fix's kext starts it again once Apple's driver
+  has given it up, and switches video off until the next restart when it does not come back,
+  so that the desktop goes on. This has only run on a made-up engine, never on a real hang;
+  [encode/README.md](encode/README.md#when-the-video-engine-hangs) says what it does.
 - Each kernel extension has its own off switch in boot-args (`-vcnflooroff`, `-vcnvtoff`,
   `-gpusensoff`).
 - The decoder plug-ins are not signed by Apple, so macOS has to be told to accept them.

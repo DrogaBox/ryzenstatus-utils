@@ -31,10 +31,7 @@ struct GPUControlFanSection: View {
     }
 
     /// The OD8 state the kext holds for this app now (stock when none).
-    private var heldOD8: GPUControlOD8Want {
-        if case .heldByApp(.od8(let want))? = input.state { return want }
-        return .stock
-    }
+    private var heldOD8: GPUControlOD8Want { input.heldOD8 }
 
     private var enabled: Bool {
         input.canChoose && (input.state?.acceptsChoices ?? false) && !input.isPending
@@ -99,7 +96,7 @@ struct GPUControlFanSection: View {
                 .onExitCommand(perform: discardDraft)
             }
             previewRow
-            if case .heldByApp(.power)? = input.state {
+            if input.limitGoesBackFirst {
                 // "Writing": what happens, next to the control, before Apply.
                 Label(fan.notePowerHeld, systemImage: "info.circle")
                     .foregroundStyle(.secondary)

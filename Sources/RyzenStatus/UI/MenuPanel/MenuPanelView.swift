@@ -672,18 +672,14 @@ struct MenuPanelView: View {
 }
 
 private struct MenuPanelHeader: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        BrandMark(width: 32, tint: markTint)
-            .frame(height: 16)
-            .padding(.vertical, 1)
-            .accessibilityHidden(true)
+        // Taller than the row, which keeps its height: the face uses the
+        // margins above and below, one point down to be centered between the
+        // edge of the panel and the tab bar.
+        PanelFace()
+            .offset(y: 1)
+            .frame(height: 18)
             .frame(maxWidth: .infinity, alignment: .center)
-    }
-
-    private var markTint: Color {
-        colorScheme == .light ? Color(white: 0.03) : .white
     }
 }
 
@@ -3211,7 +3207,7 @@ struct KeepAwakeCard: View {
     private var statusLine: some View {
         Group {
             if awake.isActive {
-                if awake.sessionTrigger == .automation {
+                if awake.sessionTrigger == .automation || awake.waitingForPower {
                     Text(automationStrings.activeStatus(for: awake.activeAutomationConditions,
                                                         waitingForPower: awake.waitingForPower))
                 } else if let end = awake.endDate {

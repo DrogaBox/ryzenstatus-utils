@@ -590,6 +590,8 @@ struct MixerOptionsControls: View {
     private var headphonesDisconnectVolumePercent = Defaults.defaultMixerHeadphonesDisconnectVolumePercent
     @AppStorage(DefaultsKey.preciseVolumeRollerEnabled)
     private var preciseVolumeRollerEnabled = false
+    @AppStorage(DefaultsKey.softwareOutputVolumeEnabled)
+    private var softwareOutputVolumeEnabled = true
     @State private var showListChooser = false
     var includeSharedAudioFeatures = true
 
@@ -599,6 +601,11 @@ struct MixerOptionsControls: View {
                 inactiveAppsVisibilityToggle
             }
             headphoneDisconnectProtectionToggle
+            // Only with such an output around, or to switch it on again.
+            if AppVolumeMixer.isSupported,
+               !softwareOutputVolumeEnabled || mixer.outputDevices.contains(where: \.takesSoftwareVolume) {
+                softwareOutputVolumeToggle
+            }
             preciseVolumeRollerToggle
             if includeSharedAudioFeatures, AppFeature.soundOutputSwitcher.isAvailable {
                 SoundOutputSwitcherControls()
@@ -649,6 +656,21 @@ struct MixerOptionsControls: View {
                         .frame(width: 38, alignment: .trailing)
                 }
             }
+        }
+    }
+
+    private var softwareOutputVolumeToggle: some View {
+        let strings = SoftwareVolumeStrings.localized(l10n.language)
+        return VStack(alignment: .leading, spacing: 3) {
+            Toggle(strings.toggle, isOn: $softwareOutputVolumeEnabled)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5, weight: .medium))
+                .onChange(of: softwareOutputVolumeEnabled) { _, _ in mixer.softwareOutputVolumeChanged() }
+
+            Text(strings.caption)
+                .font(.system(size: 9.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

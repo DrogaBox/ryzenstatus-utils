@@ -358,6 +358,53 @@ enum NowPlayingLyricsCacheKey {
     }
 }
 
+/// Spotify with crossfade can take the fade off a song's length just after it
+/// starts. Lyrics are kept by length, so the same song lost its lyrics, a file
+/// the person had added and its timing. This keeps the first length for it.
+struct NowPlayingLyricsLength {
+    /// The longest crossfade Spotify offers, and how long after the start of
+    /// the song it can still change the length.
+    static let maximumFade: TimeInterval = 12
+
+    private struct Start {
+        let title: String, artist: String, album: String
+        let duration: TimeInterval
+        let position: TimeInterval
+        let date: Date
+        /// The one other length this song goes by, so that several small
+        /// changes never add up to a different song.
+        var shortened: TimeInterval?
+    }
+    private var start: Start?
+
+    /// The length to look lyrics up with.
+    mutating func resolve(title: String, artist: String, album: String, duration: TimeInterval?,
+                          bundleID: String?, position: TimeInterval?, at date: Date = Date()) -> TimeInterval? {
+        guard bundleID == NowPlayingAutomation.spotifyBundleID, let duration, duration.isFinite, duration > 0 else {
+            start = nil
+            return duration
+        }
+        if let start, start.title == title, start.artist == artist, start.album == album {
+            // The key itself holds whole seconds.
+            if duration.rounded() == start.duration.rounded() || duration.rounded() == start.shortened?.rounded() {
+                return start.duration
+            }
+            let age = date.timeIntervalSince(start.date)
+            if start.shortened == nil, let position, (0...Self.maximumFade).contains(position),
+               age >= 0, age <= Self.maximumFade, abs(position - start.position - age) <= 1,
+               duration < start.duration, start.duration - duration <= Self.maximumFade {
+                self.start?.shortened = duration
+                return start.duration
+            }
+        }
+        start = position.flatMap {
+            (0...Self.maximumFade).contains($0)
+                ? Start(title: title, artist: artist, album: album, duration: duration, position: $0, date: date) : nil
+        }
+        return duration
+    }
+}
+
 /// Lyrics on a playback clock, for surfaces that highlight the line being
 /// sung (the Dynamic Island). Built from the same payload the popup shows.
 struct NowPlayingTimedLyrics: Equatable {
@@ -450,11 +497,39 @@ enum NowPlayingLyricsImport {
     static let sourceName = "LRC"
 
     static func payload(from data: Data) -> NowPlayingLyricsPayload? {
-        guard data.count <= maximumBytes, let text = String(data: data, encoding: .utf8) else { return nil }
+        guard data.count <= maximumBytes, let text = decode(data) else { return nil }
         if let timed = NowPlayingLyricsText.parseLRC(text), !timed.isEmpty {
             return NowPlayingLyricsPayload(sourceName: sourceName, lines: timed, isTimed: true)
         }
         let plain = NowPlayingLyricsText.normalizePlain(text)
         return plain.isEmpty ? nil : NowPlayingLyricsPayload(sourceName: sourceName, lines: plain, isTimed: false)
+    }
+
+    /// UTF-8 first. Older LRC editors save in the encoding of their language;
+    /// the system tells those apart. Taking one of them for all would turn
+    /// "corazón" into Chinese characters.
+    static func decode(_ data: Data) -> String? {
+        if let text = String(data: data, encoding: .utf8) { return text }
+        // Notepad's "Unicode": the file starts with a mark of its byte order.
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
+            return String(data: data, encoding: .utf16)
+        }
+        // Traditional Chinese and Korean are on the list too: without them their
+        // files would pass for Japanese or Western ones.
+        let chineseAndKorean: [CFStringEncodings] = [.GB_18030_2000, .big5_HKSCS_1999, .dosKorean]
+        let likely = chineseAndKorean.map {
+            CFStringConvertEncodingToNSStringEncoding(CFStringEncoding($0.rawValue))
+        } + [String.Encoding.shiftJIS, .windowsCP1251, .windowsCP1252].map(\.rawValue)
+        var text: NSString?
+        _ = NSString.stringEncoding(for: data,
+                                    encodingOptions: [.suggestedEncodingsKey: likely,
+                                                      .useOnlySuggestedEncodingsKey: true,
+                                                      .allowLossyKey: false],
+                                    convertedString: &text, usedLossyConversion: nil)
+        // Almost any bytes are letters in one of them; no lyrics have control characters.
+        guard let guess = text as String?, !guess.unicodeScalars.contains(where: {
+            $0.properties.generalCategory == .control && !"\t\r\n".unicodeScalars.contains($0)
+        }) else { return nil }
+        return guess
     }
 }

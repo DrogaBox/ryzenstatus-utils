@@ -67,7 +67,13 @@ final class AppUninstaller: ObservableObject {
         }
     }
 
-    @Published private(set) var phase: Phase = .empty
+    @Published private(set) var phase: Phase = .empty {
+        didSet {
+            guard case .done = phase, oldValue != phase,
+                  targetTrashMove == nil, let identity = targetSelection?.identity else { return }
+            ownTrashMove = UninstallerSupport.OwnTrashMove(identity: identity)
+        }
+    }
     @Published private(set) var target: Target?
     @Published private(set) var homebrewPackage: HomebrewPackage?
     @Published private(set) var homebrewCheckFailed = false
@@ -111,14 +117,26 @@ final class AppUninstaller: ObservableObject {
             && status.isActive
     }
 
+    /// Survives `reset()`, which can run before Finder's notice arrives.
+    private var ownTrashMove: UninstallerSupport.OwnTrashMove?
+
     /// An unsolicited offer must not replace a checklist the person is using.
+    /// A finished result is not in use: a new move replaces it, including a
+    /// second move of the same app after Put Back.
     func canOfferTrashCleanup(of move: UninstallerSupport.TrashMove) -> Bool {
         switch phase {
         case .empty, .done:
-            return targetSelection?.identity != move.selection.identity && Self.trashMoveIsCurrent(move)
+            return ownTrashMove?.explains(move.selection.identity) != true && Self.trashMoveIsCurrent(move)
         case .scanning, .results, .removing:
             return false
         }
+    }
+
+    /// Clears a finished result once its page is left, so the next visit
+    /// starts by asking for an app and not with the end of the last one.
+    func dismissFinishedResult() {
+        guard case .done = phase else { return }
+        reset()
     }
 
     private static func trashMoveIsCurrent(_ move: UninstallerSupport.TrashMove) -> Bool {
@@ -688,7 +706,7 @@ final class AppUninstaller: ObservableObject {
         // symlink in between. Home is never a scan root, only this check's
         // boundary.
         let hiddenLeftovers = UninstallerSupport.hiddenHomeFolders(home: homeURL).filter {
-            UninstallerSupport.hiddenHomeFolderMatches($0.lastPathComponent, identity: identity)
+            UninstallerSupport.hiddenHomeFolderMatch($0.lastPathComponent, identity: identity) != .none
                 && UninstallerSupport.removalPathIsSafe($0, within: homeURL)
         }
         let hiddenLeftoverPaths = Set(hiddenLeftovers.map(\.standardizedFileURL.path))
@@ -722,10 +740,20 @@ final class AppUninstaller: ObservableObject {
         // The hidden folder itself is already verified above, and the scan
         // above only produced entries below their roots.
         for folderURL in hiddenLeftovers {
+            let name = folderURL.lastPathComponent
+            let bare = String(name.dropFirst())
+            let match = UninstallerSupport.hiddenHomeFolderMatch(name, identity: identity)
+            let groupID = identity.groupIDs.first { $0.lowercased() == bare.lowercased() }
+            // Without an owner the removal would refuse it.
+            let owner = groupID == nil
+                ? (UninstallerSupport.ownerBundleID(for: bare, identity: identity)
+                    ?? identity.bundleIDs.min(by: { $0.count < $1.count }))
+                : nil
+            guard owner != nil || groupID != nil else { continue }
             paths.append(ScanCandidate(url: folderURL, category: .support,
-                                       ownerBundleID: nil, ownerGroupID: nil,
+                                       ownerBundleID: owner, ownerGroupID: groupID,
                                        evidenceBundleID: nil,
-                                       confidence: .exact, include: true))
+                                       confidence: match, include: match == .exact))
         }
 
         // Last line of defense: nothing outside the scanned roots (or the app
@@ -736,12 +764,9 @@ final class AppUninstaller: ObservableObject {
             if path == appPath {
                 return !UninstallerSupport.isSymbolicLink(candidate.url)
             }
-            // A hidden home folder is its own root, so the folder matches the
-            // root exactly instead of sitting below it.
+            // A hidden home folder sits below home, which is no scan root.
             guard let root = allowedRoots.first(where: { path.hasPrefix($0.path + "/") })
-                    ?? allowedRoots.first(where: {
-                        $0.standardizedFileURL.path == path && hiddenLeftoverPaths.contains(path)
-                    }) else {
+                    ?? (hiddenLeftoverPaths.contains(path) ? homeURL : nil) else {
                 return false
             }
             return UninstallerSupport.removalPathIsSafe(candidate.url, within: root)
@@ -1095,14 +1120,11 @@ final class AppUninstaller: ObservableObject {
         return UninstallerSupport.removalPathIsSafe(url, within: root)
     }
 
-    /// A hidden home folder can be removed as itself, but only while it still
-    /// sits directly below home with no symlink from it up to there.
+    /// Home, when the path is a hidden folder that still sits directly in it.
     private static func hiddenHomeRoot(at path: String) -> URL? {
         let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-        return UninstallerSupport.hiddenHomeFolders(home: home).first {
-            $0.standardizedFileURL.path == path
-                && UninstallerSupport.removalPathIsSafe($0, within: home)
-        }
+        return UninstallerSupport.hiddenHomeFolders(home: home)
+            .contains { $0.standardizedFileURL.path == path } ? home : nil
     }
 
     private static func allBundleIDs(in appURL: URL, fm: FileManager) -> Set<String> {

@@ -12,6 +12,8 @@
 # Options:
 #   --app PATH    the Resolve application (default /Applications/DaVinci Resolve/DaVinci
 #                 Resolve.app)
+#   --allow-older with install: put this library in also when the one installed is newer;
+#                 without it the newer one stays
 #   --json        with check: print the result as one JSON object (for a front end)
 #
 # install copies resolve/build/vcnresolve.dylib to /Library/Application Support/RyzenStatus
@@ -40,7 +42,7 @@ VP9_PLUGIN=/System/Library/Video/Plug-Ins/VP9VCNDecoder.bundle
 show_help() { help_of "$SELF_DIR/resolve.sh"; }
 usage_error() {
   print -r -u2 -- "resolve.sh: $1"
-  print -r -u2 -- "usage: resolve.sh {check [--json] | install | uninstall} [--app PATH]"
+  print -r -u2 -- "usage: resolve.sh {check [--json] | install [--allow-older] | uninstall} [--app PATH]"
   exit 64
 }
 
@@ -52,11 +54,13 @@ while (( $# )); do
     --app) (( $# >= 2 )) && [[ -n $2 ]] || usage_error "--app needs the path of Resolve's .app"
            APP=${2%/}
            shift ;;
+    --allow-older) ALLOW_OLDER=1 ;;
     --json) JSON=1 ;;
     *) usage_error "unknown option '$1'" ;;
   esac
   shift
 done
+[[ $ALLOW_OLDER -eq 1 && $CMD != install ]] && usage_error "--allow-older goes with install only"
 EXE=$APP/Contents/MacOS/Resolve
 LIB=$LIB_DIR/$LIB_NAME
 # A test (resolve/tests/install.sh) points LIB_DIR at a folder of its own and --app at a
@@ -117,7 +121,9 @@ look() {
   loads_lib && in_exe=1
   if [[ -n $have ]] && (( in_exe )); then
     INSTALLED=1
-    if [[ -n $ver && $(files_hash "$LIB") != $(files_hash $BUILD/$LIB_NAME) ]]; then
+    if version_newer "$have" "$ver"; then
+      add_check resolve-installed "Installed" ok "vcnresolve $have, newer than this package's $ver; it stays"
+    elif [[ -n $ver && $(files_hash "$LIB") != $(files_hash $BUILD/$LIB_NAME) ]]; then
       add_check resolve-installed "Installed" warn "vcnresolve $have, not this build ($ver): install again to update it"
     else
       add_check resolve-installed "Installed" ok "vcnresolve $have, loaded by Resolve's executable"
@@ -201,13 +207,18 @@ do_install() {
   not_running install
   # The library first: the executable then names a file that is already there.
   /bin/mkdir -p "$LIB_DIR" || exit 1
-  local tmp="$LIB_DIR/.$LIB_NAME.new"
-  /bin/cp -f "$BUILD/$LIB_NAME" "$tmp" && /bin/chmod 755 "$tmp" && /bin/mv -f "$tmp" "$LIB" || { /bin/rm -f "$tmp"; exit 1; }
-  if (( ! TEST_MODE )); then
-    /usr/sbin/chown root:wheel "$LIB" "$LIB_DIR"
-    /bin/chmod 755 "$LIB_DIR"
+  local tmp="$LIB_DIR/.$LIB_NAME.new" have=$(lib_version "$LIB") ver=$(lib_version $BUILD/$LIB_NAME)
+  if (( ! ALLOW_OLDER )) && version_newer "$have" "$ver"; then
+    print -r -- "Kept vcnresolve $have, which is newer than this package's $ver (--allow-older puts that one in its place)."
+  else
+    [[ ! -e $LIB || -n $have ]] || print -r -- "The version of the library there cannot be read; it is replaced."
+    /bin/cp -f "$BUILD/$LIB_NAME" "$tmp" && /bin/chmod 755 "$tmp" && /bin/mv -f "$tmp" "$LIB" || { /bin/rm -f "$tmp"; exit 1; }
+    if (( ! TEST_MODE )); then
+      /usr/sbin/chown root:wheel "$LIB" "$LIB_DIR"
+      /bin/chmod 755 "$LIB_DIR"
+    fi
+    print -r -- "Copied vcnresolve $(lib_version "$LIB") to $LIB_DIR."
   fi
-  print -r -- "Copied vcnresolve $(lib_version "$LIB") to $LIB_DIR."
   if loads_lib; then
     print -r -- "Resolve's executable already loads it."
   else

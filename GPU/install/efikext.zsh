@@ -12,6 +12,8 @@
 #   CMD         the command being run (install, uninstall, check)
 #   EFI_ID      the partition given with --efi, or empty
 #   EFI_DIR     the folder given with --efi-folder, or empty
+#   ALLOW_OLDER 1 with --allow-older: a newer kext on the EFI is replaced too
+#   RUN_VERSION the version of the kext that runs, or empty; set before efi_scan
 #   MIN_LILU    the oldest Lilu the kext works with
 #   KBUNDLE     the kext's bundle identifier, for the install record: com.droga.VCNVTLoader
 # and defines:
@@ -27,20 +29,12 @@
 # verified. The kext is copied before the entry is added, and uninstall removes the entry
 # before the kext, so a run that is interrupted never leaves an entry that points to a
 # missing kext; the one moment where it could (the swap of an older copy) holds back
-# Ctrl-C, and a run cut there by a power loss is repaired by the next one.
+# Ctrl-C, and a run cut there by a power loss is repaired by the next one. A kext on the EFI
+# with a higher version than the one to install stays: only its entry is looked after.
 
 NAME=$KNAME.kext
 die() { print -r -u2 -- "error: $*"; exit 1; }
 
-# Prints the version, or nothing. PlistBuddy writes "File Doesn't Exist, Will Create" to
-# standard output when the file is missing, so the file is checked first and the answer must
-# look like a version.
-kext_file_version() { # kext-dir
-  [[ -f $1/Contents/Info.plist ]] || return 1
-  local v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null)
-  [[ $v =~ '^[0-9]+(\.[0-9]+)*$' ]] || return 1
-  print -r -- $v
-}
 # What identifies one build of the kext in the install record (common.zsh): the SHA-256 of
 # its program and Info.plist, the two files same_kext compares.
 kext_hash() { # kext-dir
@@ -52,6 +46,11 @@ exists() { [[ -e $1 || -L $1 ]]; }
 same_kext() { # a b
   cmp -s "$1/Contents/MacOS/$KEXEC" "$2/Contents/MacOS/$KEXEC" &&
     cmp -s "$1/Contents/Info.plist" "$2/Contents/Info.plist"
+}
+# True when a kext folder holds a whole kext with a higher version than the one to install.
+newer_kext() { # kext-dir
+  [[ -d $1 && ! -L $1 && -s $1/Contents/MacOS/$KEXEC ]] &&
+    version_newer "$(kext_file_version "$1")" "$(kext_file_version "$KEXT")"
 }
 
 # The functions below that look at something set variables instead of printing, so that
@@ -81,17 +80,21 @@ entry_state() { # config.plist
 }
 
 # Looks at one folder that holds EFI/OC. Sets OC_ENTRY (none|ok|differs|unreadable),
-# OC_KEXT (missing|current|outdated, or unknown when there is no build here to compare with)
-# and OC_USABLE (yes|no|unknown).
+# OC_KEXT (missing|current|newer|outdated, or unknown when there is no build here to compare
+# with), OC_VERSION (the kext's version, empty when it cannot be read) and OC_USABLE
+# (yes|no|unknown).
 oc_look() { # folder that holds EFI/OC
   local oc=$1/EFI/OC
   entry_state "$oc/config.plist"
   OC_ENTRY=$ENTRY_STATE
   OC_KEXT=missing
+  OC_VERSION=""
   OC_USABLE=no
   if [[ -f $oc/Kexts/$NAME/Contents/MacOS/$KEXEC && -f $oc/Kexts/$NAME/Contents/Info.plist ]]; then
+    OC_VERSION=$(kext_file_version "$oc/Kexts/$NAME")
     if [[ ! -f $KEXT/Contents/MacOS/$KEXEC ]]; then OC_KEXT=unknown
     elif same_kext "$oc/Kexts/$NAME" "$KEXT"; then OC_KEXT=current
+    elif newer_kext "$oc/Kexts/$NAME"; then OC_KEXT=newer
     else OC_KEXT=outdated; fi
     kext_usable "$oc/Kexts/$NAME"
     case $? in
@@ -105,6 +108,8 @@ EFI_JSON=()    # one JSON object per place
 EFI_LINES=()   # the same as text
 READY_ON=""    # a place whose kext is in place for the next boot
 STALE_ON=""    # a place whose kext is not the one that would be installed
+STALE_ENTRY=0  # 1 when the kext on STALE_ON is newer and stays: only its entry needs a repair
+NEWER=""       # the version of a kext of this Mac that is newer than this one, and stays
 efi_row() { # id name media mount-point
   local id=$1 name=$2 media=$3 mp=$4
   local head="\"id\":\"$id\",\"name\":\"$(jesc "$name")\",\"media\":\"$(jesc "$media")\""
@@ -119,12 +124,14 @@ efi_row() { # id name media mount-point
     return
   fi
   oc_look "$mp"
-  EFI_JSON+=("{$head,\"mounted\":true,\"mountPoint\":\"$(jesc "$mp")\",\"openCore\":\"yes\",\"entry\":\"$OC_ENTRY\",\"kext\":\"$OC_KEXT\",\"$USABLE_KEY\":\"$OC_USABLE\"}")
+  EFI_JSON+=("{$head,\"mounted\":true,\"mountPoint\":\"$(jesc "$mp")\",\"openCore\":\"yes\",\"entry\":\"$OC_ENTRY\",\"kext\":\"$OC_KEXT\",\"kextVersion\":\"$OC_VERSION\",\"$USABLE_KEY\":\"$OC_USABLE\"}")
   local entry=$OC_ENTRY kext=$OC_KEXT
   [[ $OC_ENTRY == differs ]] && entry="there with other settings ($ENTRY_DETAIL)"
   [[ $OC_ENTRY == unreadable ]] && entry="config.plist could not be read ($ENTRY_DETAIL)"
   [[ $OC_KEXT == current ]] && kext="the one in ${KEXT:h:t}/${KEXT:t}"
+  [[ $OC_KEXT == newer ]] && kext="$OC_VERSION, newer than this package's $(kext_file_version "$KEXT")"
   [[ $OC_KEXT == outdated ]] && kext="another build than ${KEXT:h:t}/${KEXT:t}"
+  [[ $OC_KEXT == outdated && -z $OC_VERSION ]] && kext+=" (its version cannot be read)"
   [[ $OC_KEXT == unknown ]] && kext="there (no build in ${KEXT:h:t} to compare it with)"
   if [[ $OC_KEXT != missing ]]; then
     if [[ $OC_USABLE == yes ]]; then
@@ -137,7 +144,12 @@ efi_row() { # id name media mount-point
   fi
   EFI_LINES+=("  $id  \"$name\" on $media: at $mp; config entry $entry; kext $kext")
   if [[ $OC_ENTRY == ok && $OC_KEXT != missing && $OC_USABLE == yes ]]; then READY_ON=${READY_ON:-$id}; fi
-  if [[ $OC_KEXT == outdated || ( $OC_KEXT != missing && $OC_ENTRY != ok ) ]]; then STALE_ON=${STALE_ON:-$id}; fi
+  if [[ $OC_KEXT == outdated || ( $OC_KEXT != missing && $OC_ENTRY != ok ) ]]; then
+    [[ -z $STALE_ON && $OC_KEXT == newer ]] && STALE_ENTRY=1
+    STALE_ON=${STALE_ON:-$id}
+  fi
+  [[ $OC_KEXT == newer ]] && NEWER=${NEWER:-$OC_VERSION}
+  return 0
 }
 EFI_SEEN=()    # the places looked into: partition UUIDs (upper case), or folder:<path>
 REC_ON=""      # READY_ON comes from the install record (a partition not mounted now)
@@ -147,6 +159,8 @@ efi_scan() {
   EFI_SEEN=()
   READY_ON=""
   STALE_ON=""
+  STALE_ENTRY=0
+  NEWER=""
   if [[ -n $EFI_DIR ]]; then
     efi_row folder "${EFI_DIR:t}" "a folder" "$EFI_DIR"
     EFI_SEEN+=("folder:$EFI_DIR")
@@ -160,25 +174,60 @@ efi_scan() {
     done
   fi
   efi_record_look
+  # An EFI that holds an older kext has something to update. With none looked into that holds
+  # one, the kext that runs tells: it came from a partition that is not mounted now. (Not
+  # with a folder given: the kext that runs has nothing to do with it, but for the tests.)
+  if [[ -n $STALE_ON ]]; then
+    (( STALE_ENTRY )) || NEWER=""
+  elif [[ -z $NEWER && -z $READY_ON && ( -z $EFI_DIR || -n ${VCNVT_FAKE_RUNNING:-} ) ]] &&
+       version_newer "$RUN_VERSION" "$(kext_file_version "$KEXT")"; then
+    NEWER=$RUN_VERSION
+  fi
+  return 0
+}
+# What the results say about a newer kext, or about the kext on STALE_ON; nothing when there
+# is neither. The words for the Terminal and for the app say how to update.
+kext_note() { # terminal-words app-words
+  local v=$(kext_file_version "$KEXT")
+  if [[ -n $STALE_ON ]]; then
+    (( CAN_INSTALL )) || return 0
+    if (( STALE_ENTRY )); then
+      print -rn -- " The kext on $STALE_ON is newer than this package's $v and stays, but config.plist does not start it as it should: $(pick "'sudo install/$SCRIPT install' repairs its entry" "installing it in this window repairs its entry")."
+    else
+      print -rn -- " The kext on $STALE_ON is not the one $(pick "in ${KEXT:h:t}: $1 updates it" "in this app: $2 updates it")."
+    fi
+  elif [[ -n $NEWER ]]; then
+    print -rn -- " $KNAME $NEWER is newer than this package's $v and stays."
+  fi
 }
 # When no place looked into holds this build or another one, the install record of this
-# boot session (common.zsh) can tell that this build is on a partition not mounted now: an
-# install mounts the partition and unmounts it again. Sets READY_ON and REC_ON then.
+# boot session (common.zsh) can tell that this build, or a newer one the install kept, is on
+# a partition not mounted now: an install mounts the partition and unmounts it again. Sets
+# READY_ON and REC_ON then, and NEWER for a newer one.
 efi_record_look() {
   REC_ON=""
   [[ -z $READY_ON && -z $STALE_ON && -f $KEXT/Contents/MacOS/$KEXEC ]] || return 0
   record_read $KNAME || return 0
-  [[ $REC_BUNDLE == $KBUNDLE && $REC_VERSION == "$(kext_file_version "$KEXT")" && $REC_HASH == "$(kext_hash "$KEXT")" ]] || return 0
+  local v=$(kext_file_version "$KEXT") newer=0
+  version_newer "$REC_VERSION" "$v" && newer=1
+  [[ $REC_BUNDLE == $KBUNDLE ]] || return 0
+  (( newer )) || [[ $REC_VERSION == "$v" && $REC_HASH == "$(kext_hash "$KEXT")" ]] || return 0
   # a place looked into shows what is really there
   local part=$REC_PARTITION
   [[ $part == folder:* ]] || part=${(U)part}
   (( ${EFI_SEEN[(Ie)$part]} )) && return 0
-  kext_usable "$KEXT" || return 0
+  # (a newer one that cannot be used here leaves no record)
+  (( newer )) || kext_usable "$KEXT" || return 0
   local where
   where=$(record_where) || return 0
   READY_ON=$where
   REC_ON=$where
-  EFI_LINES+=("  $where  \"$REC_NAME\": not mounted; this build was put there in this boot session (install record)")
+  if (( newer )); then
+    NEWER=$REC_VERSION
+    EFI_LINES+=("  $where  \"$REC_NAME\": not mounted; it holds $KNAME $NEWER, newer than this package's $v (install record of this boot session)")
+  else
+    EFI_LINES+=("  $where  \"$REC_NAME\": not mounted; this build was put there in this boot session (install record)")
+  fi
 }
 
 # ---- install and uninstall -------------------------------------------------------------------
@@ -290,8 +339,12 @@ recover_swap() { # kexts-dir
 
 # Puts the kext on the EFI and its entry in config.plist, then checks the result as the
 # next boot will find it. The caller has run its own checks; this one adds those of the EFI.
-# On success the partition is unmounted again and the rescue note printed.
+# On success the partition is unmounted again and the rescue note printed. A newer kext there
+# stays (unless ALLOW_OLDER is 1), and KEPT is its version then; its entry is looked after the
+# same.
+KEPT=""
 kext_install() {
+  KEPT=""
   open_target lilu
   local cfg=$OC/config.plist dst=$OC/Kexts/$NAME
   recover_swap "$OC/Kexts"
@@ -311,8 +364,14 @@ kext_install() {
   (( ${free_kb:-0} >= need_kb )) || die "only ${free_kb:-0} KB free on that EFI; $need_kb KB are needed. Nothing was changed."
 
   # 1. the kext: copied next to its place, compared, then swapped in
+  local new=$(kext_file_version "$KEXT")
   if [[ -d $dst && ! -L $dst ]] && same_kext "$dst" "$KEXT"; then
     print -r -- "kext: already there, the same build ($(kext_file_version "$dst"))"
+    remove_kext_dir "$dst.new"
+    remove_kext_dir "$dst.old"
+  elif (( ! ALLOW_OLDER )) && newer_kext "$dst"; then
+    KEPT=$(kext_file_version "$dst")
+    print -r -- "kext: kept $KNAME $KEPT, which is newer than this package's $new$(pick " (--allow-older puts $new in its place)" "")"
     remove_kext_dir "$dst.new"
     remove_kext_dir "$dst.old"
   else
@@ -320,12 +379,13 @@ kext_install() {
     /usr/bin/ditto --norsrc --noextattr "$KEXT" "$dst.new" || { remove_kext_dir "$dst.new"; die "cannot copy the kext to $OC/Kexts. Nothing was changed."; }
     same_kext "$dst.new" "$KEXT" || { remove_kext_dir "$dst.new"; die "the copy of the kext does not match the original. Nothing was changed."; }
     { ! exists "$dst" || [[ -d $dst && ! -L $dst ]]; } || { remove_kext_dir "$dst.new"; die "$dst is a file, not a kext folder. Remove it by hand and run this again. Nothing was changed."; }
-    local had=""
+    local had="" was=0
     # Between the two moves the entry (if there is one) points at no kext. Ctrl-C and
     # similar are held back for those two steps; a power cut there is repaired by the next
     # run (recover_swap), and OpenCore skips a listed kext it cannot find.
     trap '' INT TERM HUP
     if [[ -d $dst ]]; then
+      was=1
       had=$(kext_file_version "$dst")
       if ! remove_kext_dir "$dst.old"; then
         trap 'cleanup; exit 130' INT TERM HUP
@@ -352,6 +412,8 @@ kext_install() {
     remove_kext_dir "$dst.old"
     if [[ -n $had ]]; then
       print -r -- "kext: replaced $KNAME $had with $(kext_file_version "$dst")"
+    elif (( was )); then
+      print -r -- "kext: replaced the $KNAME that was there, whose version cannot be read, with $(kext_file_version "$dst")"
     else
       print -r -- "kext: copied $KNAME $(kext_file_version "$dst") to $dst"
     fi
@@ -387,18 +449,26 @@ kext_install() {
   # 3. look at the result as the next boot will find it
   oc_look "${OC:h:h}"
   /bin/sync
-  if [[ $OC_ENTRY != ok || $OC_KEXT != current || $OC_USABLE != yes ]]; then
+  if [[ -n $KEPT ]]; then
+    [[ $OC_ENTRY == ok && $OC_KEXT == newer ]] ||
+      die "after the install the EFI is not as expected (entry $OC_ENTRY, kext $OC_KEXT)."
+    [[ $OC_USABLE == yes ]] || print -r -- "note: that kext $USABLE_NO of this package."
+  elif [[ $OC_ENTRY != ok || $OC_KEXT != current || $OC_USABLE != yes ]]; then
     die "after the install the EFI is not as expected (entry $OC_ENTRY, kext $OC_KEXT, usable: $OC_USABLE)."
   fi
-  # the record of this install, for the checks until the reboot (common.zsh)
-  if [[ -n $EFI_DIR ]]; then
-    record_test && record_write $KNAME "folder:$EFI_DIR" "${EFI_DIR:t}" folder $KBUNDLE "$(kext_file_version "$KEXT")" "$(kext_hash "$KEXT")"
+  # the record of this install, for the checks until the reboot (common.zsh): of the kext that
+  # is there now. A kept one that cannot be used here leaves none: the next boot is not ready.
+  new=$(kext_file_version "$dst")
+  if [[ $OC_USABLE != yes ]]; then
+    record_remove $KNAME
+  elif [[ -n $EFI_DIR ]]; then
+    record_test && record_write $KNAME "folder:$EFI_DIR" "${EFI_DIR:t}" folder $KBUNDLE "$new" "$(kext_hash "$dst")"
   else
-    record_write $KNAME "$(efi_field $EFI_ID 'Disk / Partition UUID')" "$(efi_field $EFI_ID 'Volume Name')" $EFI_ID $KBUNDLE "$(kext_file_version "$KEXT")" "$(kext_hash "$KEXT")"
+    record_write $KNAME "$(efi_field $EFI_ID 'Disk / Partition UUID')" "$(efi_field $EFI_ID 'Volume Name')" $EFI_ID $KBUNDLE "$new" "$(kext_hash "$dst")"
   fi
   cleanup
   print
-  print -r -- "Done. $KNAME $(kext_file_version "$KEXT") is on the EFI and listed in config.plist."
+  print -r -- "Done. $KNAME $new is on the EFI and listed in config.plist."
   rescue_note
 }
 

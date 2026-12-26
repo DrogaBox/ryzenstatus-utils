@@ -583,20 +583,20 @@ final class MicMuteService: ObservableObject {
         }
         Self.setReleasePending(true)
         guard generation == applyGeneration else { return }
-        halQueue.sync {
+        let restoreFailed = halQueue.sync {
             self.attemptedRestores.removeAll()
+            var failed = false
             if mustRestore || self.hasOutstandingClaims {
-                _ = self.sweep(muted: false, audioGeneration: self.currentAudioGeneration, request: request)
+                failed = self.sweep(muted: false, audioGeneration: self.currentAudioGeneration, request: request).failed
             }
             self.updateRetries([:])
             self.cancelInventoryRecovery()
             self.syncDeviceListeners(.stopped)
+            return failed
         }
         guard publishActive(false, generation: generation) else { return }
-        let stillOwed = hasOutstandingClaims
         isMuted = false
-        var nextWarning: Warning? = stillOwed ? .restoreUnconfirmed : nil
-        if Self.needsManualCheck { nextWarning = .manualRestore }
+        let nextWarning = Self.releaseWarning(manual: Self.needsManualCheck, exhausted: false, failed: restoreFailed)
         if nextWarning != warning {
             warning = nextWarning
             nextWarning?.showHUD()
@@ -1346,6 +1346,7 @@ final class MicMuteService: ObservableObject {
         if let discovery, discovery.attempt > 0, let deadline = retryDeadline, !attemptedRestores.isEmpty {
             outcome.restoreRetryDeadline = min(outcome.restoreRetryDeadline ?? deadline, deadline)
         }
+        if !muted, Self.mayHideOwedInput(inventory, owed: outcome.mutedDevices) { outcome.failed = true }
         // Only a wholly rejected call release can retain the active mute's retry.
         if muted || outcome.applied || !keepRetriesIfUnmuteFails {
             updateRetries(outcome.applied || keepRetriesIfUnmuteFails ? outcome.retries : [:],
@@ -1418,6 +1419,22 @@ final class MicMuteService: ObservableObject {
         }
         retryWork = work
         halQueue.asyncAfter(deadline: .now() + max(0, next - uptime()), execute: work)
+    }
+
+    /// Whether a microphone that still waits for its level may be connected. A
+    /// headset that is known to be away keeps its record for its return, which
+    /// is no fault; a list that could not be read whole proves nothing.
+    static func mayHideOwedInput(_ inventory: InputInventory?, owed: [String]) -> Bool {
+        guard !owed.isEmpty else { return false }
+        return inventory.map { !$0.unresolvedIDs.isEmpty } ?? true
+    }
+
+    /// What to say once the app lets the microphones go. Records of absent
+    /// headsets are not among the reasons.
+    static func releaseWarning(manual: Bool, exhausted: Bool, failed: Bool) -> Warning? {
+        if manual { return .manualRestore }
+        if exhausted { return .restoreExhausted }
+        return failed ? .restoreUnconfirmed : nil
     }
 
     /// Main thread. Publishes one sweep.
@@ -1494,14 +1511,10 @@ final class MicMuteService: ObservableObject {
         let nextWarning: Warning?
         if isMuted {
             nextWarning = controlsConfirmed ? nil : .muteUnconfirmed
-        } else if outcome.requiresManualLegacyRestore || Self.needsManualCheck {
-            nextWarning = .manualRestore
-        } else if outcome.restoreAttemptsExhausted {
-            nextWarning = .restoreExhausted
-        } else if (!muted && outcome.failed) || hasOutstandingClaims {
-            nextWarning = .restoreUnconfirmed
         } else {
-            nextWarning = nil
+            nextWarning = Self.releaseWarning(manual: outcome.requiresManualLegacyRestore || Self.needsManualCheck,
+                                              exhausted: outcome.restoreAttemptsExhausted,
+                                              failed: !muted && outcome.failed)
         }
         let changedWarning = warning != nextWarning
         if changedWarning { warning = nextWarning }
@@ -1782,6 +1795,7 @@ final class MicMuteService: ObservableObject {
             guard let saved = savedControls[device.uid] else {
                 // A reset interrupted migration before this UID was resolved.
                 outcome.mutedDevices.append(device.uid)
+                outcome.failed = true
                 continue
             }
             var channels = Set(protectedChannels[device.uid] ?? [])

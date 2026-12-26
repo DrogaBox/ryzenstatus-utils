@@ -1,6 +1,52 @@
 # Changelog
 
+## Decoders 0.3.17, loader 1.1.6 and encoding fix 1.5.9: macOS 15.8.4, 15.8.5, 14.8.10 and 26.7.5
+
+The package knows macOS 15.8.4 (24H326), 15.8.5 (24H350), 14.8.10 (23J643) and 26.7.5 (25G450). They were read from Apple's update files and nobody has run them on a card yet, so the lists say so.
+
+The video driver of 15.8.4 and 15.8.5 is one file with the same code as in 15.8.3. The decoders accept drivers by name and refused it, so AV1 and VP9 would have gone back to the processor after that update. The drivers of 14.8.10 and 26.7.5 are the files of 14.8.9 and 26.7.4. As on 14.8.9, only the encoding fix works on 14.8.10.
+
+The decoders changed, so the loader kext has to be installed with them: 1.1.5 does not know them and macOS would keep them out of Safari. VCNJpeg and the sensors do not change. VCNJpeg compares the driver's code by itself and the sensors look at the start of one function; both are the same in the four new versions.
+
 The encoding fix keeps its own history in `encode/CHANGELOG.md`.
+
+## Encoding fix 1.5.8
+
+The encoding fix's kext keeps the video engine of a Radeon from being handed to a program when it is not listening, which is how the hang of 2026-12-23 began. An engine that does not turn off when its last program closes is turned off anyway and loaded again for the next one, and a program that cannot have it is told so. `-vcnpoweroff` in boot-args leaves this part to Apple's driver. It has not run on a card yet; `encode/CHANGELOG.md` has the details.
+
+## Encoding fix 1.5.7, VCNJpeg 1.0.4 and loader 1.1.5
+
+A video job that hangs the card no longer takes the desktop with it. On an RX 6800 XT, on 2026-12-23, one encoder job hung and Apple's driver sent it again 51 times in six minutes, until macOS restarted the Mac. The driver marks the job as empty before sending it again, and its video part throws an empty job away without saying that it is done. The encoding fix's kext now says so, starts the video engine again with the other programs' work, and if the engine keeps hanging or does not come back it switches video off until the next restart, while the rest of the card goes on. It is on by default and `-vcnrecoveroff` turns it off. It was checked with Apple's own driver functions on a made-up card, with that same hang, and never on a real one. If your video engine hangs, `encode/doctor.sh` tells what happened, and I would like to see it.
+
+The encoding fix and VCNJpeg no longer keep a list of macOS builds. They compare the driver functions they use with the ones that were read, so an update that does not change them needs nothing from you. When one changed, the kext stays off and its state says which. The loader still has its list, now with the plug-ins of every release since 1.88.0.
+
+VCNJpeg stops the JPEG block before the Mac sleeps, takes no work until the card is back and starts it clean. One picture that times out no longer turns hardware JPEG off until the restart: the block is reset and goes on, up to a limit. It also keeps 48 MB of the Mac's memory and not 128, which holds 4:2:2 video up to 5760x2880. Bigger video goes to Apple's software decoder unless you add `vcnjpegpool=96` to boot-args, as `jpeg/README.md` explains.
+
+The encoding fix keeps its own history in `encode/CHANGELOG.md`.
+
+## Installer
+
+An install no longer puts an older part over a newer one. It used to replace whatever was not the same build, so a package with VCNEncodeFloor 1.5.5 would have taken 1.5.7 off the EFI, and the window offered that as an update. Now the kexts on the EFI, the encoding service, the decoder plug-ins and the Resolve library stay when their version is higher, the checks and the window call them newer than the package, and a kext that stays still gets its `config.plist` entry repaired. `--allow-older` in the Terminal goes back on purpose.
+
+## GPU sensors 0.10.2
+
+The driver can send a power limit of its own at any moment: macOS changes the power of the GPU, the driver starts again, another program uses the same call. If that limit was above the one held together with an undervolt, the undervolt kept running with the extra power and the kext only wrote the number down. Now it answers within a few milliseconds and sends the held limit again. If the driver insists, more than three times with less than a minute in between, the kext gives in and takes back the undervolt and the limit, and the program has to ask again. Two programs that overrule each other would never stop, and the undervolt is the part that needs the limit.
+
+A lower limit from the driver is left alone, because that can be macOS cooling the card. That also holds when the lower one arrives while the kext still waits to answer a higher one. The kext also remembers it: while the driver wants less than what a program holds, the driver's number is the one that goes to the card, after a new fan curve or undervolt, on a retry, when a program asks for a new limit and on the way back. Once the driver asks for more again, the held limit counts again. A sleep or a new start of the driver clears what it remembers. When the power source changes, the driver sends the limit the card already has once more; that is the kext's own number and not a wish of the driver, so it does not count.
+
+There is one case the kext cannot read. When the driver asks for its normal limit, that can mean "as usual" or "not the raised one any more". It takes the cooler meaning, so a raised limit does not come back by itself after that; asking for it again does it.
+
+One read of the fan and clock settings that failed used to close them until the next sleep or restart: the kext took "no data right now" for "not available on this card". Now the next request simply reads again.
+
+Tested against the model of the card, not on a card.
+
+## GPU sensors 0.10.1
+
+An undervolt held together with a lower power limit no longer gets more power than that limit. The two behave differently over a sleep: the driver wakes up with its own limit and the undervolt still on the card, and nothing may be sent to it for the first seconds. So with 0.10.0 the undervolt could run at full power for about 5 s after a wake, longer if a call failed. Now both go back to stock before the Mac sleeps, in the moment macOS announces the sleep, and the program asks for them again after the wake as it always did. Every other hold works over a sleep as before.
+
+If the card refuses to take the undervolt back, the lower limit now stays with it. 0.10.0 put the full limit back all the same and then turned changes off, which was the wrong way round. A restart clears both, and `NotBack` names both. After a sleep, or if the driver starts its power management again, the kext sends that lower limit first, as soon as the card may be talked to.
+
+The rule behind it is one order in every path: the lower limit goes on before the undervolt and comes off only once the card was read back at stock. The card model used by the tests now watches that at every change, on two cards with different limits. It was not run on a card. An app that does not know 0.10.1 says the GPU package is out of date and leaves GPU control off; the readings go on.
 
 ## GPU sensors 0.10.0
 

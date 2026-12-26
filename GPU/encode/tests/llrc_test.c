@@ -66,38 +66,35 @@ static int gFails;
   } while (0)
 
 // Where the pieces are in each build (unslid; checked against the extracted
-// images of all six stable builds), and the header slack there. Keyed by the
-// VideoToolbox UUID.
+// images of all the stable builds), and the header slack there. Keyed by the
+// name of the table's entry: 26.7.4 and 26.7.5 hold the same images at other
+// addresses.
 typedef struct {
-  const char* vt;
+  const char* macos;
   uint64_t client[kLlrcClientSites];
   uint32_t textA, textB;  // __text's offset in AppleGVA's / the driver's __TEXT
 } Where;
 static const Where kWheres[] = {
-    {"8302B205-B77B-3775-BDE0-80D17E1AC060",
+    {"14.8.9 (23J631), 14.8.10 (23J643)",
      {0x7FF80F8CFEF0, 0x7FF90A3035AD},
      0x1910,
-     0x1390},  // 14.8.9 (23J631)
-    {"BDE8B3B5-A5DD-309C-A9BC-CD116D0D6DF6",
+     0x1390},
+    {"15.8.4 / 15.8.5 (24H326 / 24H350)",
+     {0x7FF812CE0B95, 0x7FF90E435538},
+     0xF40,
+     0x9E0},
+    {"15.8.2 / 15.8.3 (24H232 / 24H241)",
      {0x7FF812CD5B95, 0x7FF90E423538},
      0xF40,
-     0x9E0},  // 15.8.2 / 15.8.3 (24H232 / 24H241)
-    {"4D2D150C-A1D1-32EC-A6A8-13644471BE15",
-     {0x7FF8158438D4, 0x7FF912F7F985},
-     0xF40,
-     0x9E0},  // 26.7.3 (25G342)
-    {"D9520D62-3FA5-368F-A563-CE92B319E44D",
-     {0x7FF8158448D4, 0x7FF912F87985},
-     0xF40,
-     0x9E0},  // 26.7.4 (25G422)
-    {"77355447-71A9-3825-BC86-616EC46C91EC",
-     {0x7FF8158468D4, 0x7FF912F89985},
-     0xF40,
-     0x9E0},  // 26.7.4 (25G429)
+     0x9E0},
+    {"26.7.3 (25G342)", {0x7FF8158438D4, 0x7FF912F7F985}, 0xF40, 0x9E0},
+    {"26.7.4 (25G422)", {0x7FF8158448D4, 0x7FF912F87985}, 0xF40, 0x9E0},
+    {"26.7.4 (25G429)", {0x7FF8158468D4, 0x7FF912F89985}, 0xF40, 0x9E0},
+    {"26.7.5 (25G450)", {0x7FF8158478D4, 0x7FF912F89985}, 0xF40, 0x9E0},
 };
 static const Where* where_for(const LlrcBuild* b) {
   for (size_t i = 0; i < sizeof(kWheres) / sizeof(kWheres[0]); i++)
-    if (!strcmp(kWheres[i].vt, b->uuid[0])) return &kWheres[i];
+    if (!strcmp(kWheres[i].macos, b->macos)) return &kWheres[i];
   return NULL;
 }
 
@@ -134,15 +131,17 @@ static void test_table(const LlrcBuild* b) {
   // llrc_build: all four UUIDs or nothing
   const char* u[kLlrcImages];
   for (int k = 0; k < kLlrcImages; k++) u[k] = b->uuid[k];
-  CHECK(llrc_build(u) == b, "llrc_build does not find %s", b->macos);
+  const LlrcBuild* found = llrc_build(u, NULL);
+  while (found && found != b) found = llrc_build(u, found);
+  CHECK(found == b, "llrc_build does not find %s", b->macos);
   char other[40];
   for (int k = 0; k < kLlrcImages; k++) {
     snprintf(other, sizeof(other), "%s", b->uuid[k]);
     other[0] = other[0] == '0' ? '1' : '0';
     u[k] = other;
-    CHECK(llrc_build(u) == NULL, "llrc_build takes a changed UUID %d", k);
+    CHECK(!llrc_build(u, NULL), "llrc_build takes a changed UUID %d", k);
     u[k] = NULL;
-    CHECK(llrc_build(u) == NULL, "llrc_build takes a missing UUID %d", k);
+    CHECK(!llrc_build(u, NULL), "llrc_build takes a missing UUID %d", k);
     u[k] = b->uuid[k];
   }
   printf(
@@ -478,7 +477,7 @@ static void test_this_mac(void) {
     img[k] = cache_image(kLlrcImage[k], uuid[k], &slide);
     u[k] = uuid[k];
   }
-  const LlrcBuild* b = llrc_build(u);
+  const LlrcBuild* b = llrc_build(u, NULL);
   if (!b) {
     printf("this Mac: not the validated build (%s %s), skipped\n",
            strrchr(kLlrcImage[0], '/') + 1, uuid[0]);
@@ -488,10 +487,12 @@ static void test_this_mac(void) {
   LlrcSites s;
   char why[200] = "";
   none.nHeld = 0;
-  const LlrcBuild* r =
-      llrc_locate(b, img, slide, alter_map, &none, &s, why, sizeof(why));
-  CHECK(r == b, "this Mac (%s): llrc_locate refused: %s", b->macos, why);
-  if (!r) return;
+  const char* first = b->macos;
+  while (b &&
+         !llrc_locate(b, img, slide, alter_map, &none, &s, why, sizeof(why)))
+    b = llrc_build(u, b);
+  CHECK(b, "this Mac (%s): llrc_locate refused: %s", first, why);
+  if (!b) return;
   const Where* w = where_for(b);
   CHECK(w != NULL, "this Mac (%s): no site addresses for this build", b->macos);
   if (!w) return;

@@ -5,7 +5,8 @@ import AppKit
 import Foundation
 import IOKit
 
-/// What the app asks GPUSensors.kext to hold.
+/// What the app asks GPUSensors.kext to hold: always the whole state wanted
+/// on the card, never one part of it.
 enum GPUControlRequest: Equatable, Hashable, Sendable {
     /// A lower power limit in watts, or (kext 0.9.0) a higher one, sent with
     /// `set`'s raise form.
@@ -13,15 +14,43 @@ enum GPUControlRequest: Equatable, Hashable, Sendable {
     /// The whole OD8 state: fan curve, zero RPM, the GFX clocks and the GFX
     /// voltage together.
     case od8(GPUControlOD8Want)
+    /// A power limit and an OD8 state together (kext 0.10.0, `both` in
+    /// `status`). It takes two calls, 2 s apart.
+    case both(watts: UInt32, od8: GPUControlOD8Want)
     /// Back to the start-up values: `release`, never a change.
     case startUp
 
-    /// The stock OD8 state is the way back too.
-    var normalized: GPUControlRequest {
-        if case .od8(let want) = self, want.isStock { return .startUp }
-        return self
+    /// The request for these two parts; nil watts and a stock OD8 state are
+    /// the start-up values of each.
+    static func state(watts: UInt32?, od8: GPUControlOD8Want) -> GPUControlRequest {
+        switch (watts, od8.isStock) {
+        case (let watts?, false): return .both(watts: watts, od8: od8)
+        case (let watts?, true): return .power(watts: watts)
+        case (nil, false): return .od8(od8)
+        case (nil, true): return .startUp
+        }
     }
 
+    /// The power limit in it, nil for the start-up one.
+    var limitW: UInt32? {
+        switch self {
+        case .power(let watts), .both(let watts, _): return watts
+        case .od8, .startUp: return nil
+        }
+    }
+
+    /// The fan, clock and voltage state in it, stock when it has none.
+    var od8State: GPUControlOD8Want {
+        switch self {
+        case .od8(let want), .both(_, let want): return want
+        case .power, .startUp: return .stock
+        }
+    }
+
+    /// The stock OD8 state is the way back too.
+    var normalized: GPUControlRequest { .state(watts: limitW, od8: od8State) }
+
+    /// A power limit alone, or a fan, clock or voltage state alone.
     var isPower: Bool { if case .power = self { return true } else { return false } }
     var isOD8: Bool { if case .od8 = self { return true } else { return false } }
 }
@@ -114,7 +143,8 @@ struct GPUControlSnapshot: Equatable, Sendable {
     }
 
     enum Outcome: Equatable, Sendable {
-        /// The kext refused; nothing is held for this request.
+        /// The kext refused; nothing is held for this request. With a limit
+        /// and an OD8 state asked together, this is the part it refused.
         case refused(GPUControlRequest, GPUControlAnswer)
         /// Still not taken after a minute of tries.
         case gaveUp(GPUControlRequest, GPUControlWait)
@@ -124,6 +154,9 @@ struct GPUControlSnapshot: Equatable, Sendable {
         case otherProgram
         /// Not sent: OD8 was not read cleanly since boot.
         case od8NotRead
+        /// Not sent: a limit and an OD8 state together, and this kext holds
+        /// one at a time (before 0.10.0).
+        case oneAtATime
         /// No answer in 5 s: the app released, as `gpucontrol` does.
         case timedOut
         /// The kext answered "ok" but `status` did not show it: released.
@@ -143,6 +176,12 @@ struct GPUControlSnapshot: Equatable, Sendable {
 
     var status: GPUControlChannelStatus?
     var held: GPUControlRequest?
+    /// `held` is only the first part of what was asked for: the other one
+    /// follows 2 s later, or everything goes back.
+    var isPartial = false
+    /// What is held once all of what was asked for is: never one half of a
+    /// request on its way. What Remembering and the profiles go by.
+    var settled: GPUControlRequest? { isPartial ? nil : held }
     var activity: Activity = .none
     var outcome: Outcome?
     var stopped: GPUControlStop?
@@ -208,6 +247,10 @@ final class GPUControlEngine {
     private var wanted: GPUControlRequest?
     private var wantedOrigin: GPUControlOrigin = .owner
     private var wantedSince: UInt64 = 0
+    /// The request's first part was on the card once, and its other part got
+    /// a time of its own. Only once: a kext that takes everything back at the
+    /// second call must not start the two over for ever.
+    private var renewedWindow = false
     /// The first refusal of the waiting remembered request that passes by
     /// itself (`GPUControlRetryPolicy`), nil before one.
     private var temporarySince: UInt64?
@@ -270,6 +313,7 @@ final class GPUControlEngine {
             // Back to what is held: a request still waiting is dropped, and
             // no refusal of an older request stays on screen.
             if wanted != nil { finishRequest() }
+            snapshot.isPartial = false
             snapshot.outcome = nil
             return
         }
@@ -277,9 +321,19 @@ final class GPUControlEngine {
         wanted = request
         wantedOrigin = origin
         wantedSince = now
+        renewedWindow = false
         temporarySince = nil
         nextTryAt = Swift.max(now, wokeAt.map { $0 + Self.wakeSettleMs } ?? 0)
         snapshot.outcome = nil
+    }
+
+    /// The power limit changed, or nil for the start-up one. With a kext
+    /// that holds both (0.10.0) the fan, clock and voltage state that is held
+    /// or asked for stays with it; an older one gives that back first.
+    func choosePower(_ watts: UInt32?) {
+        guard takesBoth else { return choose(watts.map { .power(watts: $0) } ?? .startUp) }
+        let watts = watts.flatMap { UInt64($0) == snapshot.status?.bootW ? nil : $0 }
+        choose(.state(watts: watts, od8: od8Basis))
     }
 
     /// The whole OD8 state with the GFX maximum lowered: the curve, zero RPM
@@ -321,14 +375,18 @@ final class GPUControlEngine {
     /// goes back to stock (a power limit above the start-up one, a GFX
     /// maximum above stock). Nothing else changes.
     func dropRaises() {
-        let current = wanted ?? snapshot.held
-        switch current {
-        case .power(let watts)?:
-            if let boot = snapshot.status?.bootW, boot != 0, UInt64(watts) > boot { choose(.startUp) }
-        case .od8(let want)? where want.overclock:
-            chooseGfxMaxRaised(nil)
-        default:
-            break
+        guard let current = wanted ?? snapshot.held else { return }
+        var limit = current.limitW
+        if let watts = limit, let boot = snapshot.status?.bootW, boot != 0, UInt64(watts) > boot { limit = nil }
+        var want = current.od8State
+        if want.overclock {
+            want.gfxMaxMHz = nil
+            want.overclock = false
+        }
+        if limit != current.limitW {
+            choose(.state(watts: limit, od8: want))
+        } else if want != current.od8State {
+            chooseOD8(want)
         }
     }
 
@@ -350,12 +408,14 @@ final class GPUControlEngine {
         chooseOD8(want)
     }
 
-    /// A whole OD8 state from the fan or the clock control. The stock state
-    /// gives back an OD8 hold, drops an OD8 request that still waits, and
-    /// otherwise does nothing: it never gives back a power limit.
+    /// A whole OD8 state from the fan or the clock control. A power limit
+    /// that is held or asked for stays with it where the kext holds both. The
+    /// stock state gives back an OD8 hold, drops an OD8 request that still
+    /// waits, and otherwise does nothing: it never gives back a power limit.
     private func chooseOD8(_ want: GPUControlOD8Want) {
-        guard want.isStock else { return choose(.od8(want)) }
-        if case .od8? = snapshot.held {
+        let limit = takesBoth ? (wanted ?? snapshot.held)?.limitW : nil
+        guard want.isStock, limit == nil else { return choose(.state(watts: limit, od8: want)) }
+        if let held = snapshot.held, takesBoth || held.isOD8 {
             choose(.startUp)
         } else if case .od8? = wanted {
             finishRequest()
@@ -367,11 +427,11 @@ final class GPUControlEngine {
 
     /// The OD8 state a fan or clock change starts from: the one asked for,
     /// else the one held, else stock.
-    var od8Basis: GPUControlOD8Want {
-        if case .od8(let want)? = wanted { return want }
-        if wanted == nil, case .od8(let want)? = snapshot.held { return want }
-        return .stock
-    }
+    var od8Basis: GPUControlOD8Want { (wanted ?? snapshot.held)?.od8State ?? .stock }
+
+    /// The kext holds a power limit and an OD8 state together (0.10.0). Known
+    /// from the first `status`, before anything is held or asked for.
+    private var takesBoth: Bool { snapshot.status?.takesBoth ?? false }
 
     /// "Close changes" (kext 0.8.0): give back what this app holds, wait for
     /// the way back, then `disarm` once. No password: anyone may close, and
@@ -408,12 +468,13 @@ final class GPUControlEngine {
         let now = clock()
         wokeAt = now
         if let held {
-            snapshot.held = nil
+            setHeld(nil)
             snapshot.outcome = .backAfterWake
             if reaskAfterWake, wanted == nil {
                 wanted = held
                 wantedOrigin = .remembered
                 wantedSince = now
+                renewedWindow = false
                 temporarySince = nil
             }
         }
@@ -435,7 +496,7 @@ final class GPUControlEngine {
         }
         opened = false
         wanted = nil
-        snapshot.held = nil
+        setHeld(nil)
         snapshot.activity = .none
         if snapshot.stopped == nil { snapshot.stopped = .shutDown }
     }
@@ -520,8 +581,24 @@ final class GPUControlEngine {
     }
 
     private func lose() {
-        snapshot.held = nil
+        setHeld(nil)
         snapshot.outcome = .lost
+    }
+
+    /// What is held now, and whether the rest of the request still follows,
+    /// in one change: nobody sees one without the other.
+    private func setHeld(_ held: GPUControlRequest?, isPartial: Bool = false) {
+        var next = snapshot
+        next.held = held
+        next.isPartial = isPartial
+        snapshot = next
+    }
+
+    /// Gives back what this program holds, all of it.
+    private func giveBack() {
+        _ = channel?.release()
+        lastWriteAt = clock()
+        setHeld(nil)
     }
 
     // MARK: Status
@@ -552,7 +629,7 @@ final class GPUControlEngine {
         }
         if status.flags.contains(.off) {
             let held = snapshot.held != nil || confirming
-            snapshot.held = nil
+            setHeld(nil)
             if held { onNotice?(.writingOff(status.writeOff)) }
             stop(.writingOff(status.writeOffCode), close: false)
             return nil
@@ -587,6 +664,8 @@ final class GPUControlEngine {
         switch request {
         case .power(let watts): return status.heldW == UInt64(watts) && !status.holdsOD8
         case .od8(let want): return want.matches(held: status.od8Held) && !status.holdsPower
+        case .both(let watts, let want):
+            return status.heldW == UInt64(watts) && want.matches(held: status.od8Held)
         case .startUp: return !status.holdsPower && !status.holdsOD8
         }
     }
@@ -597,6 +676,7 @@ final class GPUControlEngine {
         var request = request
         if wantedOrigin == .remembered, let reaskFilter {
             guard let checked = reaskFilter(request)?.normalized, checked != .startUp else {
+                if snapshot.isPartial { giveBack() }
                 finishRequest()
                 return
             }
@@ -614,15 +694,15 @@ final class GPUControlEngine {
         // back: it refuses `arm` and every `set` with "no start-up value" and
         // never shows `ready`, so the request ends as `closed` (nothing to
         // compare with, nothing held), never as `notConfirmed`.
-        if case .power(let watts) = request, Self.bootBelievable(status.bootW), UInt64(watts) == status.bootW {
-            request = .startUp
+        // Next to an OD8 state the same limit is only that state.
+        if let watts = request.limitW, Self.bootBelievable(status.bootW), UInt64(watts) == status.bootW {
+            request = .state(watts: nil, od8: request.od8State)
+            wanted = request
         }
         if request == .startUp {
             if wantedOrigin == .owner { snapshot.ownerReleased = true }
             if snapshot.held != nil || status.flags.contains(.mine) {
-                _ = channel.release()
-                lastWriteAt = now
-                snapshot.held = nil
+                giveBack()
                 // Confirmed once `status` no longer names this program; the
                 // kext's way back itself may still be running.
                 if let after = readStatus(), !after.flags.contains(.mine) {
@@ -638,12 +718,14 @@ final class GPUControlEngine {
             return
         }
         if request == snapshot.held, status.flags.contains(.mine) {
+            snapshot.isPartial = false
             finishRequest()
             return
         }
         if !status.flags.contains(.armed) { return notSent(.closed) }
         if status.flags.contains(.owned), !status.flags.contains(.mine) { return notSent(.otherProgram) }
-        if request.isOD8, !status.flags.contains(.od8Ready) { return notSent(.od8NotRead) }
+        if !request.od8State.isStock, !status.flags.contains(.od8Ready) { return notSent(.od8NotRead) }
+        if case .both = request, !status.takesBoth { return notSent(.oneAtATime) }
         if let wokeAt, now < wokeAt + Self.wakeSettleMs {
             nextTryAt = wokeAt + Self.wakeSettleMs
             snapshot.activity = .afterWake(request)
@@ -651,13 +733,12 @@ final class GPUControlEngine {
         }
         if !status.flags.contains(.ready) { return wait(request, .notReady, every: Self.pollMs) }
         if status.flags.contains(.sleeping) { return wait(request, .sleeping, every: Self.pollMs) }
-        // The kext never holds a power and an OD8 change together: the other
-        // kind goes back first.
-        let otherKind = request.isPower ? status.holdsOD8 : status.holdsPower
-        if otherKind, status.flags.contains(.mine) {
-            _ = channel.release()
-            lastWriteAt = now
-            snapshot.held = nil
+        // Before 0.10.0 the kext never holds a power and an OD8 change
+        // together: the other kind goes back first.
+        let otherKind = !status.takesBoth && (request.isPower ? status.holdsOD8 : status.holdsPower)
+        let part = Self.nextPart(from: snapshot.held, to: request, bootW: status.bootW)
+        if status.flags.contains(.mine), otherKind || part == nil {
+            giveBack()
             switching = true
             sawBusy = true
             quietSince = nil
@@ -686,17 +767,48 @@ final class GPUControlEngine {
             nextTryAt = lastWriteAt + GPUControlWire.minChangeGapMs
             return
         }
-        send(request)
+        send(part ?? request, of: request)
     }
 
-    private func send(_ request: GPUControlRequest) {
+    /// The one call that comes next on the way from what is held to the
+    /// request: a power limit, an OD8 state, or either one's start-up value
+    /// (`.power` with the start-up watts, `.od8(.stock)`). A request that
+    /// changes both takes two calls. In between, the card must not have more
+    /// power than at either end, the kext's own rule for its way back: a
+    /// limit that goes down is changed first, one that goes up last.
+    /// Nil when the call would give back the only thing held: to the kext
+    /// that is "give everything back", so it is asked for as that and the
+    /// rest starts from the start-up values.
+    static func nextPart(from held: GPUControlRequest?, to request: GPUControlRequest,
+                         bootW: UInt64) -> GPUControlRequest? {
+        let now = held ?? .startUp
+        let limitMoves = now.limitW != request.limitW, od8Moves = now.od8State != request.od8State
+        let watts = request.limitW.map(UInt64.init) ?? bootW, wattsNow = now.limitW.map(UInt64.init) ?? bootW
+        if limitMoves, !od8Moves || watts <= wattsNow {
+            guard request.limitW != nil || !now.od8State.isStock else { return nil }
+            return .power(watts: UInt32(clamping: watts))
+        }
+        guard !request.od8State.isStock || now.limitW != nil else { return nil }
+        return .od8(request.od8State)
+    }
+
+    /// One call, `part`, on the way to `request`.
+    private func send(_ part: GPUControlRequest, of request: GPUControlRequest) {
         guard let channel, !isShutDown() else { return }
+        // What is held once the kext takes it.
+        let next: GPUControlRequest
+        if case .power(let watts) = part {
+            let limit = UInt64(watts) == snapshot.status?.bootW ? nil : watts
+            next = .state(watts: limit, od8: snapshot.held?.od8State ?? .stock)
+        } else {
+            next = .state(watts: snapshot.held?.limitW, od8: part.od8State)
+        }
         snapshot.activity = .applying(request)
         lastWriteAt = clock()
         sawBusy = false
         quietSince = nil
         let answer: GPUControlAnswer?
-        switch request {
+        switch part {
         case .power(let watts):
             // Above the start-up limit only in the raise form, and only to a
             // kext that takes it; an older one refuses the value either way.
@@ -706,35 +818,42 @@ final class GPUControlEngine {
             answer = channel.setPower(watts: watts, raise: raise)
         case .od8(let want):
             guard want.scalars() != nil else {
-                refuse(request, GPUControlAnswer(replyCode: GPUControlReply.badArgs.rawValue))
+                refuse(part, GPUControlAnswer(replyCode: GPUControlReply.badArgs.rawValue))
                 return
             }
             freshenReadings?()
             answer = channel.setOD8(want)
-        case .startUp: return
+        case .both, .startUp: return
         }
         guard let answer else {
             stop(.connectionFailed, close: true)
             return
         }
+        // The kext counts its 2 s from the end of the call.
+        lastWriteAt = clock()
         switching = false
         guard let reply = answer.reply else {
-            refuse(request, answer)
+            refuse(part, answer)
             return
         }
         switch reply {
         case .ok:
             guard let status = readStatus(confirming: true) else { return }
-            if status.flags.contains(.mine), Self.matches(request, status) {
-                snapshot.held = request
+            if status.flags.contains(.mine), Self.matches(next, status) {
+                setHeld(next, isPartial: next != request)
                 snapshot.outcome = nil
                 nextPollAt = clock() + Self.pollMs
-            } else {
-                if status.flags.contains(.mine) {
-                    _ = channel.release()
-                    lastWriteAt = clock()
+                guard next == request else {
+                    if !renewedWindow {
+                        renewedWindow = true
+                        wantedSince = clock()
+                        temporarySince = nil
+                    }
+                    nextTryAt = clock() + GPUControlWire.minChangeGapMs
+                    return
                 }
-                snapshot.held = nil
+            } else {
+                if status.flags.contains(.mine) { giveBack() } else { setHeld(nil) }
                 snapshot.outcome = .notConfirmed
             }
             finishRequest()
@@ -749,9 +868,7 @@ final class GPUControlEngine {
             }
         case .timeout:
             // The kext gave back what this program held; say so to it too.
-            _ = channel.release()
-            lastWriteAt = clock()
-            snapshot.held = nil
+            giveBack()
             snapshot.outcome = .timedOut
             finishRequest()
             _ = readStatus()
@@ -761,7 +878,7 @@ final class GPUControlEngine {
             // went off under it, which the owner hears about if the app held
             // something (the notice comes with the status).
             let wasHeld = snapshot.held != nil
-            snapshot.held = nil
+            setHeld(nil)
             if readStatus(confirming: reply == .failed || wasHeld) != nil {
                 // `status` did not say off: stop all the same.
                 if reply == .failed || wasHeld { onNotice?(.writingOff(snapshot.status?.writeOff)) }
@@ -777,9 +894,9 @@ final class GPUControlEngine {
             // with nobody watching: a refusal that passes by itself is tried
             // again for a while. The owner's own choice shows it at once.
             if wantedOrigin == .remembered, GPUControlRetryPolicy.isTemporary(answer) {
-                return retryTemporary(request, answer)
+                return retryTemporary(part, of: request, answer)
             }
-            refuse(request, answer)
+            refuse(part, answer)
         }
     }
 
@@ -787,12 +904,13 @@ final class GPUControlEngine {
     /// every `temporaryRetryMs` (never closer than the kext's 2 s between
     /// writes), until `temporaryRetryWindowMs` after the first such refusal;
     /// then the refusal stands and shows as any other.
-    private func retryTemporary(_ request: GPUControlRequest, _ answer: GPUControlAnswer) {
+    private func retryTemporary(_ part: GPUControlRequest, of request: GPUControlRequest,
+                                _ answer: GPUControlAnswer) {
         let now = clock()
         let since = temporarySince ?? now
         temporarySince = since
         guard GPUControlRetryPolicy.retries(firstRefusalAt: since, now: now) else {
-            return refuse(request, answer)
+            return refuse(part, answer)
         }
         snapshot.activity = .retrying(request, .reply(answer.reply ?? .od8Refused))
         nextTryAt = now + Self.temporaryRetryMs
@@ -816,9 +934,7 @@ final class GPUControlEngine {
             return
         }
         if snapshot.held != nil || status.flags.contains(.mine) {
-            _ = channel.release()
-            lastWriteAt = now
-            snapshot.held = nil
+            giveBack()
             nextTryAt = now + Self.switchPollMs
             return
         }
@@ -851,8 +967,7 @@ final class GPUControlEngine {
     private func wait(_ request: GPUControlRequest, _ why: GPUControlWait, every ms: UInt64) {
         let now = clock()
         if now >= wantedSince + Self.retryWindowMs {
-            snapshot.outcome = .gaveUp(request, why)
-            finishRequest()
+            drop(.gaveUp(request, why))
             return
         }
         snapshot.activity = .retrying(request, why)
@@ -860,11 +975,16 @@ final class GPUControlEngine {
     }
 
     private func refuse(_ request: GPUControlRequest, _ answer: GPUControlAnswer) {
-        snapshot.outcome = .refused(request, answer)
-        finishRequest()
+        drop(.refused(request, answer))
     }
 
-    private func notSent(_ outcome: GPUControlSnapshot.Outcome) {
+    private func notSent(_ outcome: GPUControlSnapshot.Outcome) { drop(outcome) }
+
+    /// The request ends without being held. What was held before it stays;
+    /// if its first part is on the card already, everything goes back: never
+    /// half of what was asked for.
+    private func drop(_ outcome: GPUControlSnapshot.Outcome) {
+        if snapshot.isPartial { giveBack() }
         snapshot.outcome = outcome
         finishRequest()
     }
@@ -883,7 +1003,7 @@ final class GPUControlEngine {
         if close { opened = false }
         wanted = nil
         closeWanted = false
-        snapshot.held = nil
+        setHeld(nil)
         snapshot.activity = .none
         snapshot.stopped = why
         return nil
@@ -980,6 +1100,10 @@ final class GPUControlController: @unchecked Sendable {
     func choose(_ request: GPUControlRequest, origin: GPUControlOrigin = .owner) {
         queue.async { [self] in engine.choose(request, origin: origin); run() }
     }
+
+    /// The power limit alone, nil for the start-up one: see
+    /// `GPUControlEngine.choosePower`.
+    func choosePower(_ watts: UInt32?) { queue.async { [self] in engine.choosePower(watts); run() } }
 
     func chooseGfxMax(_ mhz: Int?) { queue.async { [self] in engine.chooseGfxMax(mhz); run() } }
 

@@ -572,6 +572,33 @@ enum MixerRoutingSupport {
             && targetOutputDeviceUID == defaultOutputDeviceUID
     }
 
+    /// Whether an app at volume 0 can be kept silent by a tap that plays
+    /// nowhere. A dedicated AirPlay route keeps its own engine, and a row
+    /// without audio objects has nothing to mute.
+    static func muteOnlyEligible(volume: Double, isBypassed: Bool, hasAudioObjects: Bool,
+                                 targetOutputDeviceUID: String?) -> Bool {
+        guard !isBypassed, hasAudioObjects, volume == 0 else { return false }
+        return targetOutputDeviceUID.map(isAirPlaySentinel) != true
+    }
+
+    /// How long an app stays at 0 before its engine gives way to a tap without
+    /// output. Coming back from that one takes a new engine, which is heard
+    /// a moment later than a level that only rises.
+    static let muteOnlyWait: Double = 5
+
+    /// What is left of that wait, nil once it is over.
+    static func muteOnlyDelay(mutedAt: Double, now: Double, wait: Double = muteOnlyWait) -> Double? {
+        let elapsed = max(0, now - mutedAt)
+        return elapsed < wait ? wait - elapsed : nil
+    }
+
+    /// Whether a build that just finished still fits its row's volume. A tap
+    /// without output only fits an app at 0. An engine fits any volume, 0
+    /// included, but does not push out a tap that already keeps the app silent.
+    static func acceptsEngine(isMuteOnly: Bool, wantsMuteOnly: Bool, replacesMuteOnly: Bool) -> Bool {
+        isMuteOnly ? wantsMuteOnly : !(wantsMuteOnly && replacesMuteOnly)
+    }
+
     /// Whether a tap already playing an app stays up when its slider lands on
     /// 100% and nothing else needs it.
     ///

@@ -127,6 +127,8 @@ static void advance(uint64_t ms) {
 // The pid of the process making the request (proc_selfpid in the kext).
 static uint32_t gCaller = 100;
 static uint32_t appCaller() { return gCaller; }
+static bool gSleeping = false;
+static bool appAsleep() { return gSleeping; }
 #include "apps_handler.hpp"
 
 static int fails = 0;
@@ -473,6 +475,20 @@ int main(int argc, char** argv) {
         call(A, request(JA_OP_LOAD, off, total, d.data(), d.size()), JA_MAX_IO);
     return x.ok ? x.head.status : 99u;
   };
+  // ---- the Mac sleeps ----
+  gSleeping = true;
+  CHECK(piece(0, 64, 64) == JA_BUSY &&
+            call(A, request(JA_OP_LOAD_USER, 0x1000, 64), JA_MAX_IO)
+                    .head.status == JA_BUSY &&
+            gAppOwner == nullptr,
+        "from just before a sleep nobody gets the decoder: LOAD is told to "
+        "wait");
+  CHECK(call(A, request(JA_OP_INFO), JA_MAX_IO).head.status == JA_OK,
+        "INFO still answers, so a session may open");
+  gSleeping = false;
+  CHECK(load(A, jpeg) == JA_OK, "and gets it again after the wake");
+  call(A, request(JA_OP_RELEASE), JA_MAX_IO);
+
   CHECK(piece(0, 100, 0) == JA_BAD_REQUEST,
         "LOAD with no data is a bad request");
   CHECK(piece(0, 0, 10) == JA_BAD_REQUEST,
@@ -525,8 +541,23 @@ int main(int argc, char** argv) {
   CHECK(poolOk,
         "the block for 8..128 MiB keeps every part inside it, page aligned, "
         "never smaller than the fixed one");
-  CHECK(kPoolDefaultMiB == 128,
-        "the default block is 128 MiB, the size run on the GPU");
+  Pool usual = gP, p96 = gP;
+  appPoolFor(kPoolDefaultMiB, &usual);
+  appPoolFor(96, &p96);
+  jc::Layout video{};
+  CHECK(kPoolDefaultMiB == 48,
+        "the default block takes 48 MiB of the Mac's memory");
+  CHECK(jc::outputLayout(4096, 2160, usual.surfaceCap, &video,
+                         jc::Chroma::k422) &&
+            jc::outputLayout(5760, 2880, usual.surfaceCap, &video,
+                             jc::Chroma::k422) &&
+            usual.bitstreamCap >= 12u << 20,
+        "that holds 4:2:2 video up to 5760x2880 and frames of 12 MiB");
+  CHECK(!jc::outputLayout(7680, 4320, usual.surfaceCap, &video,
+                          jc::Chroma::k422) &&
+            jc::outputLayout(7680, 4320, p96.surfaceCap, &video,
+                             jc::Chroma::k422),
+        "7680x4320 in 4:2:2 needs vcnjpegpool=96");
   Pool p128 = gP, p32 = gP;
   appPoolFor(128, &p128);
   appPoolFor(32, &p32);

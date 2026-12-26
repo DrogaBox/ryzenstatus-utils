@@ -26,6 +26,9 @@ final class ShelfFilePromiseTransfer {
     private var receivedCount = 0
     private var failed = false
     private var copies: [(receiver: Int, url: URL)] = []
+    /// Receivers with two ways to the same picture, and how many of the two
+    /// can still bring it. Zero once it is here.
+    private var racing: [Int: Int] = [:]
     private let completion: (Result) -> Void
 
     init?(temporaryDirectory: URL, storeDirectory: URL, maximumFiles: Int = Int.max,
@@ -47,15 +50,26 @@ final class ShelfFilePromiseTransfer {
 
     /// Must run within the drag destination callback. In particular, fileTypes
     /// is not a file count: legacy sources may list a type only once for a batch.
+    ///
+    /// `promisedItems` are the pasteboard items behind the receivers. Where one
+    /// already carries its picture, that copy and the promised file race and the
+    /// first to arrive is kept. Nothing here waits for either of them.
     @discardableResult
-    func receive(_ receivers: [NSFilePromiseReceiver]) -> Bool {
+    func receive(_ receivers: [NSFilePromiseReceiver], promisedItems: [NSPasteboardItem] = [],
+                 imageName: String = "Image") -> Bool {
         var expected = 0
         var names: [[String]] = []
+        // Without a one-to-one match there is no telling whose picture it is.
+        let carried: [(index: Int, type: String)] = promisedItems.count != receivers.count ? []
+            : receivers.indices.compactMap { index in
+                Self.carriedImageType(promisedItems[index], receiver: receivers[index]).map { (index, $0) }
+            }
+        lock.withLock { racing = Dictionary(uniqueKeysWithValues: carried.map { ($0.index, 2) }) }
         for (index, receiver) in receivers.enumerated() {
             receiver.receivePromisedFiles(atDestination: incomingDirectory,
                                           options: [:], operationQueue: queue) { [self] url, error in
                 var copy: URL?
-                if error == nil, isActive {
+                if error == nil, isAwaiting(index) {
                     copy = try? copyReceivedFile(url)
                 }
                 record(copy, receiver: index, failed: error != nil || copy == nil)
@@ -64,7 +78,7 @@ final class ShelfFilePromiseTransfer {
             // A failed request can have no names, but still reports its error.
             let receivedNames = receiver.fileNames
             names.append(receivedNames)
-            expected += max(1, receivedNames.count)
+            expected += lock.withLock { racing[index] != nil } ? 1 : max(1, receivedNames.count)
         }
         if expected > maximumFiles { cancel() }
         lock.lock()
@@ -72,7 +86,46 @@ final class ShelfFilePromiseTransfer {
         expectedNames = names
         lock.unlock()
         finishIfReady()
+        if !carried.isEmpty { readCarriedImages(carried, in: promisedItems, fallback: imageName) }
         return expected <= maximumFiles
+    }
+
+    private static func carriedImageType(_ item: NSPasteboardItem, receiver: NSFilePromiseReceiver) -> String? {
+        guard item.types.contains(.init("org.chromium.chromium-initiated-drag")) else { return nil }
+        return ShelfPasteboardSupport.chromiumInlineImageType(itemTypes: item.types.map(\.rawValue),
+                                                              promisedTypes: receiver.fileTypes)
+    }
+
+    /// Off `queue`, where AppKit may be holding its place for a promise that
+    /// never comes, and off the main thread, which the browser can keep waiting.
+    private func readCarriedImages(_ carried: [(index: Int, type: String)], in items: [NSPasteboardItem],
+                                   fallback: String) {
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            var remainingBytes = 32 * 1024 * 1024
+            for (index, type) in carried {
+                var url: URL?
+                if isAwaiting(index),
+                   let image = Self.carriedImage(items[index], type: type, fallback: fallback, limit: remainingBytes),
+                   isAwaiting(index) {
+                    remainingBytes -= image.data.count
+                    url = ShelfPersistenceSupport.writeGeneratedFile(image.data, named: image.name, in: storeDirectory)
+                }
+                record(url, receiver: index, failed: url == nil)
+            }
+        }
+    }
+
+    private static func carriedImage(_ item: NSPasteboardItem, type: String, fallback: String,
+                                     limit: Int) -> (data: Data, name: String)? {
+        guard let declared = item.data(forType: .init("com.apple.pasteboard.promised-file-content-type")),
+              declared.count <= 1024,
+              declared.elementsEqual(type.utf8) || (declared.starts(with: "bplist00".utf8)
+                && (try? PropertyListSerialization.propertyList(from: declared, format: nil)) as? String == type),
+              let data = item.data(forType: .init(type)), data.count <= limit,
+              ShelfPasteboardSupport.matchesInlineImage(data, type: type) else { return nil }
+        let source = item.string(forType: .URL).flatMap { $0.utf8.count <= 8192 ? URL(string: $0) : nil }
+        return ShelfPasteboardSupport.inlineImageFileName(sourceURL: source, type: type, fallbackBase: fallback)
+            .map { (data, $0) }
     }
 
     func cancel() {
@@ -86,14 +139,23 @@ final class ShelfFilePromiseTransfer {
         }
     }
 
-    private var isActive: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return !cancelled && !finished
+    /// Whether a file of this receiver would still be used.
+    private func isAwaiting(_ receiver: Int) -> Bool {
+        lock.withLock { !cancelled && !finished && racing[receiver] != 0 }
     }
 
     private func record(_ url: URL?, receiver: Int, failed: Bool) {
         lock.lock()
+        if let left = racing[receiver] {
+            // The other way already brought it, or can still do it.
+            guard left > 0, url != nil || left == 1 else {
+                racing[receiver] = max(0, left - 1)
+                lock.unlock()
+                if let url { Self.discard([url], in: storeDirectory) }
+                return
+            }
+            racing[receiver] = 0
+        }
         receivedCount += 1
         let discard = cancelled || finished
         if let url, !discard { copies.append((receiver, url)) }

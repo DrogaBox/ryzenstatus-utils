@@ -1654,7 +1654,7 @@ private final class NotchMascotAnimationRelay: NSObject, CAAnimationDelegate {
 
 /// Holds the companion in a view. It draws only through its layers and never
 /// takes a click: what it stands on decides what a click does.
-final class NotchMascotHostView: NSView {
+final class NotchMascotHostView: NSView, NotchMovingView {
     let mascot = NotchMascotRig()
     private let stage = CALayer()
     private let visibilityMask = CAShapeLayer()
@@ -1681,7 +1681,7 @@ final class NotchMascotHostView: NSView {
     }
 
     private func syncDancing() {
-        let active = dances && isOnScreen
+        let active = dances && mayMove
         guard (grooveSubscription != nil) != active else { return }
         grooveSubscription = active
             ? NotchAudioLevelService.shared.$spectrum.receive(on: DispatchQueue.main).sink { [weak self] spectrum in
@@ -1981,8 +1981,14 @@ final class NotchMascotHostView: NSView {
             && window?.occlusionState.contains(.visible) == true
     }
 
+    private var mayMove: Bool {
+        NotchFullscreenMotion.allows(self, wants: isOnScreen && (idlesWhenVisible || dances))
+    }
+
+    func syncMotion() { syncIdling() }
+
     private func syncIdling() {
-        mascot.setIdles(idlesWhenVisible, visible: isOnScreen)
+        mascot.setIdles(idlesWhenVisible, visible: mayMove)
         syncDancing()
     }
 

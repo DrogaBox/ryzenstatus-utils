@@ -23,8 +23,9 @@ import Foundation
 ///   counts fail the call, `setOD8` scalars that cannot be a fan point or a
 ///   clock are malformed;
 /// - `set`, `setOd8`, `alive`, `release`, `closed` and `status` with their
-///   replies, a power change and an OD8 change never held together, the
-///   stock OD8 state and the start-up limit as ways back;
+///   replies, a power change and an OD8 change never held together before
+///   0.10.0 (`takesBoth`), the stock OD8 state and the start-up limit as ways
+///   back;
 /// - the worker: ways back, failed changes that turn writing off, the fan
 ///   watchdog, timeouts.
 ///
@@ -92,6 +93,10 @@ final class FakeGPUControlKext: @unchecked Sendable {
     var takesOverclock = false {
         didSet { if takesOverclock { takesGfxMin = true } }
     }
+    /// GPUSensors 0.10.0: one program may hold a power limit and an OD8
+    /// state together, `status` has the `both` flag and `WriteState` has
+    /// `NotBack`. Everything that ends a hold takes back both.
+    var takesBoth = false
     var voltMinMV = 881
     var voltStockMV = 1_075
     /// The card's own top for the GFX maximum (`GfxMaxMHz.Max`).
@@ -134,7 +139,7 @@ final class FakeGPUControlKext: @unchecked Sendable {
 
     /// A GPU write: a change or a way back, as the worker sent it.
     struct Write: Equatable {
-        enum Kind: Equatable { case power(UInt32), od8(GPUControlOD8Want), wayBack }
+        enum Kind: Equatable { case power(UInt32), od8(GPUControlOD8Want), wayBack, limitBack, od8Back }
         var kind: Kind
         var atMs: UInt64
     }
@@ -257,13 +262,13 @@ final class FakeGPUControlKext: @unchecked Sendable {
     /// back, and writing goes off once it is confirmed (`PowerWatchdog`).
     func tripFanWatchdog() {
         locked {
-            if !od8Dirty, heldW > bootW, !tornDown, !owner.isOff, !powerOffAfterWayBack {
+            let watched = GPUControlOD8Held.curve.rawValue | GPUControlOD8Held.unknown.rawValue
+                | GPUControlOD8Held.gfxMin.rawValue | GPUControlOD8Held.gfxMaxUp.rawValue
+            if od8Held & watched == 0, heldW > bootW, !tornDown, !owner.isOff, !powerOffAfterWayBack {
                 powerOffAfterWayBack = true
                 startRevert(owner.release(owner.owner))
                 return
             }
-            let watched = GPUControlOD8Held.curve.rawValue | GPUControlOD8Held.unknown.rawValue
-                | GPUControlOD8Held.gfxMin.rawValue | GPUControlOD8Held.gfxMaxUp.rawValue
             guard od8Held & watched != 0, od8Dirty, !tornDown, !owner.isOff else { return }
             if inSleep {
                 // After the wake Owner goes back, and writing goes off then.
@@ -271,7 +276,14 @@ final class FakeGPUControlKext: @unchecked Sendable {
                 startRevert(owner.release(owner.owner))
                 return
             }
-            if !failRecovery { od8BackConfirmed() }
+            if !failRecovery {
+                od8BackConfirmed()
+                // 0.10.0: one way back, of everything held.
+                if heldW != 0 {
+                    heldW = 0
+                    reverts += 1
+                }
+            }
             _ = owner.release(owner.owner)
             pendingRevert = 0
             revertDoneAt = nil
@@ -317,15 +329,20 @@ final class FakeGPUControlKext: @unchecked Sendable {
                 od8State["Takes"] = NSNumber(value: takes.rawValue)
             }
             if takesOverclock, od8Dirty, let mv = od8HeldWant.voltMV { od8State["VoltHeld"] = NSNumber(value: mv) }
+            var state: [String: Any] = [
+                "WriteOff": NSNumber(value: writeOff.rawValue), "WriteOffText": writeOff.kextText,
+                "Armed": NSNumber(value: owner.isArmed ? 1 : 0), "Owned": NSNumber(value: owner.owner != 0 ? 1 : 0),
+                "HeldW": NSNumber(value: heldW != 0 ? heldW : bootW),
+                "Changes": NSNumber(value: changes), "Reverts": NSNumber(value: reverts),
+                "LastReply": NSNumber(value: lastReply),
+            ]
+            if takesBoth {
+                let left = (heldW != 0 || limitUnknown ? 1 : 0) | (od8Dirty ? 2 : 0)
+                state["NotBack"] = NSNumber(value: owner.isOff ? left : 0)
+            }
             var all: [String: Any] = [
                 "Write": writeText(),
-                "WriteState": [
-                    "WriteOff": NSNumber(value: writeOff.rawValue), "WriteOffText": writeOff.kextText,
-                    "Armed": NSNumber(value: owner.isArmed ? 1 : 0), "Owned": NSNumber(value: owner.owner != 0 ? 1 : 0),
-                    "HeldW": NSNumber(value: heldW != 0 ? heldW : bootW),
-                    "Changes": NSNumber(value: changes), "Reverts": NSNumber(value: reverts),
-                    "LastReply": NSNumber(value: lastReply),
-                ] as [String: Any],
+                "WriteState": state,
                 "OD8Write": od8WriteText(),
                 "OD8WriteState": od8State,
             ]
@@ -535,7 +552,10 @@ final class FakeGPUControlKext: @unchecked Sendable {
         if owner.isOff || owner.isReadOnly { return record(.off) }
         let reply: GPUControlReply
         let ceil = raise ? ceilLocked : 0
-        switch Self.routeSet(boot: bootW, floor: floorLocked, watts: watts, ceil: ceil) {
+        var route = Self.routeSet(boot: bootW, floor: floorLocked, watts: watts, ceil: ceil)
+        // With both held only the limit goes back, as a change would.
+        if case .release = route, holdsBothLocked(client) { route = .change }
+        switch route {
         case .refuse(let refusal):
             reply = refusal
         case .release:
@@ -545,7 +565,7 @@ final class FakeGPUControlKext: @unchecked Sendable {
         case .change:
             var pre = Self.reply(owner.wouldChange(client, nowMs))
             if pre == .ok, !readyLocked { pre = .notReady }
-            if pre == .ok, od8Dirty { pre = .busy }
+            if pre == .ok, od8Dirty, !takesBoth { pre = .busy }
             guard pre == .ok else { return record(pre) }
             if workerStalled { return record(timeout(client: client)) }
             // A raised limit is held under the watchdog: never one it cannot
@@ -558,9 +578,11 @@ final class FakeGPUControlKext: @unchecked Sendable {
 
     private func runSet(client: UInt64, watts: UInt32) -> GPUControlReply {
         if sleepingLocked { return .sleeping }
-        if od8Dirty { return .busy }
+        if od8Dirty, !takesBoth { return .busy }
         let change = Self.reply(owner.change(client, nowMs))
         guard change == .ok else { return change }
+        // 0.10.0: with an OD8 state held nothing was sent and it stays.
+        if !gpuAnswers, od8Dirty { return .busy }
         guard gpuAnswers else {
             // `runSet`, sendLimit Busy or NotSent (kern_control.cpp:805-810):
             // nothing reached the firmware; the change Owner counted goes
@@ -574,6 +596,7 @@ final class FakeGPUControlKext: @unchecked Sendable {
             pendingRevert = 0
             revertDoneAt = nil
             if !failRecovery && !sleepingLocked {
+                if od8Dirty { od8BackConfirmed() }
                 heldW = 0
                 reverts += 1
                 writes.append(Write(kind: .wayBack, atMs: nowMs))
@@ -582,6 +605,12 @@ final class FakeGPUControlKext: @unchecked Sendable {
             }
             turnOffLocked(.sendFailed)
             return .failed
+        }
+        if watts == bootW {
+            heldW = 0
+            reverts += 1
+            writes.append(Write(kind: .limitBack, atMs: nowMs))
+            return .ok
         }
         heldW = watts
         changes += 1
@@ -593,7 +622,7 @@ final class FakeGPUControlKext: @unchecked Sendable {
     private func setOD8(client: UInt64, want: GPUControlOD8Want) -> (GPUControlReply, GPUControlOD8Check) {
         startRevert(owner.expired(nowMs))
         if owner.isOff || owner.isReadOnly { return (record(.off), .ok) }
-        if want.isStock {
+        if want.isStock, !holdsBothLocked(client) {
             // The stock state is the way back, never a change.
             if owner.owner != 0, owner.owner != client { return (record(.busy), .ok) }
             if od8Dirty || owner.owner == client { startRevert(owner.release(client)) }
@@ -601,7 +630,7 @@ final class FakeGPUControlKext: @unchecked Sendable {
         }
         var pre = Self.reply(owner.wouldChange(client, nowMs))
         if pre == .ok, !readyLocked || !od8Ready { pre = .notReady }
-        if pre == .ok, heldW != 0 || limitUnknown { pre = .busy }
+        if pre == .ok, heldW != 0 || limitUnknown, !takesBoth { pre = .busy }
         guard pre == .ok else { return (record(pre), .ok) }
         if workerStalled { return (record(timeout(client: client)), .ok) }
         let (reply, check) = runSetOD8(client: client, want: want)
@@ -610,7 +639,7 @@ final class FakeGPUControlKext: @unchecked Sendable {
 
     private func runSetOD8(client: UInt64, want: GPUControlOD8Want) -> (GPUControlReply, GPUControlOD8Check) {
         if sleepingLocked { return (.sleeping, .ok) }
-        if heldW != 0 || limitUnknown { return (.busy, .ok) }
+        if heldW != 0 || limitUnknown, !takesBoth { return (.busy, .ok) }
         var check = GPUControlOD8Check.ok
         // Never a curve, a raised GFX minimum or (0.9.0) an overclock the
         // watchdog cannot watch.
@@ -640,9 +669,14 @@ final class FakeGPUControlKext: @unchecked Sendable {
                 od8Held = GPUControlOD8Held.unknown.rawValue
             } else {
                 od8BackConfirmed()
+                heldW = 0
             }
             turnOffLocked(.od8Failed)
             return (.failed, .ok)
+        }
+        if want.isStock {
+            od8BackConfirmed(.od8Back)
+            return (.ok, .ok)
         }
         od8Held = want.heldFlags(stockGfxMaxMHz: stockGfxMaxMHz).rawValue
         od8HeldWant = want
@@ -708,6 +742,7 @@ final class FakeGPUControlKext: @unchecked Sendable {
         if od8Ready { flags.insert(.od8Ready) }
         if takesGfxMin { flags.insert(.gfxMin) }
         if takesOverclock { flags.formUnion([.volt, .raise]) }
+        if takesBoth { flags.insert(.both) }
         if owner.isArmed { flags.insert(.armed) }
         if owner.isOff || owner.isReadOnly { flags.insert(.off) }
         if sleepingLocked { flags.insert(.sleeping) }
@@ -777,11 +812,16 @@ final class FakeGPUControlKext: @unchecked Sendable {
         }
     }
 
-    private func od8BackConfirmed() {
+    private func od8BackConfirmed(_ kind: Write.Kind = .wayBack) {
         od8Dirty = false
         od8Held = 0
         od8Reverts += 1
-        writes.append(Write(kind: .wayBack, atMs: nowMs))
+        writes.append(Write(kind: kind, atMs: nowMs))
+    }
+
+    /// 0.10.0: this program holds a limit and an OD8 state.
+    private func holdsBothLocked(_ client: UInt64) -> Bool {
+        takesBoth && client != 0 && owner.owner == client && heldW != 0 && od8Dirty
     }
 
     /// Everything due up to `target`, in time order, then the clock at `target`.
@@ -839,14 +879,19 @@ final class FakeGPUControlKext: @unchecked Sendable {
             od8Dirty = false
             od8Held = 0
             od8Reverts += 1
+            // 0.10.0: one way back, of everything held.
+            if takesBoth, heldW != 0 {
+                heldW = 0
+                reverts += 1
+            }
             if od8OffAfterWayBack { turnOffLocked(.od8Watchdog) }
         } else {
             if !owner.isChanged { heldW = 0 }
             reverts += 1
-            if powerOffAfterWayBack {
-                powerOffAfterWayBack = false
-                turnOffLocked(.powerWatchdog)
-            }
+        }
+        if powerOffAfterWayBack {
+            powerOffAfterWayBack = false
+            turnOffLocked(.powerWatchdog)
         }
     }
 
@@ -862,6 +907,7 @@ final class FakeGPUControlKext: @unchecked Sendable {
             return
         }
         od8BackConfirmed()
+        if takesBoth { heldW = 0 }
         offBackAt = nil
         offBackLeft = 0
     }

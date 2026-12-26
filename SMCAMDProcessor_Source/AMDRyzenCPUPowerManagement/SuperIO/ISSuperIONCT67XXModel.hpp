@@ -188,6 +188,20 @@ inline const uint16_t *fanPwmRegs(Kind kind) {
     }
 }
 
+// Linux REG_PWM_READ tables: the duty the chip gives the fan right now. In an
+// automatic mode it is not in the register above. The last two fans have one
+// register for both.
+inline const uint16_t *fanLivePwmRegs(Kind kind) {
+    static constexpr uint16_t k6106[5] = { 0x04a, 0x04b, 0x04c, 0x0d8, 0x0d9 };
+    static constexpr uint16_t k6775[7] = { 0x001, 0x003, 0x011, 0x013, 0x015, 0xa09, 0xb09 };
+    switch (kind) {
+        case Kind::NCT6106:
+        case Kind::NCT6116:
+        case Kind::NCT6126: return k6106;
+        default: return k6775;
+    }
+}
+
 // Linux fan_from_reg13 / fan_from_reg16 / fan_from_reg_rpm.
 inline uint32_t fanRpmFromReg(Kind kind, uint16_t reg, uint8_t fanDiv) {
     switch (fanReadKind(kind)) {

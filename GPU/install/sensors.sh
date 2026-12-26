@@ -30,6 +30,8 @@
 #   --efi-folder DIR   instead of a partition: a folder that holds EFI/OC (a mounted EFI, a
 #                      USB stick, a copy). Nothing is mounted or unmounted.
 #   --kext DIR         the kext to install (default sensors/build/GPUSensors.kext)
+#   --allow-older      with install: put this kext in also when the one on the EFI is newer.
+#                      Without it a newer one stays; only its config.plist entry is looked after.
 #   --json             with check: print the result as one JSON object (for a front end)
 #
 # What install changes is described in install/efikext.zsh, which loader.sh uses too: the
@@ -67,7 +69,7 @@ PROLOGUE=554889e5415741565350c745e400000000
 show_help() { help_of "$SELF_DIR/sensors.sh"; }
 usage_error() {
   print -r -u2 -- "sensors.sh: $1"
-  print -r -u2 -- "usage: sensors.sh {check [--json] [--efi-folder DIR] | install | uninstall [--efi diskNsM | --efi-folder DIR] | tools | uninstall-tools} [--kext DIR]"
+  print -r -u2 -- "usage: sensors.sh {check [--json] [--efi-folder DIR] | install [--allow-older] | uninstall [--efi diskNsM | --efi-folder DIR] | tools [--allow-older] | uninstall-tools} [--kext DIR]"
   exit 64
 }
 
@@ -90,6 +92,7 @@ while (( $# )); do
       (( $# >= 2 )) && [[ -n $2 ]] || usage_error "--kext needs a folder"
       KEXT=${2:A}
       shift ;;
+    --allow-older) ALLOW_OLDER=1 ;;
     --json) JSON=1 ;;
     -h|--help) show_help; exit 0 ;;
     *) usage_error "unknown option '$1'" ;;
@@ -97,6 +100,7 @@ while (( $# )); do
   shift
 done
 [[ $JSON -eq 1 && $CMD != check ]] && usage_error "--json goes with check only"
+[[ $ALLOW_OLDER -eq 1 && $CMD != install && $CMD != tools ]] && usage_error "--allow-older goes with install and tools only"
 [[ -n $EFI_ID && $CMD == check ]] && usage_error "check looks at every EFI partition; --efi goes with install and uninstall"
 [[ -n $EFI_ID && -n $EFI_DIR ]] && usage_error "give --efi or --efi-folder, not both"
 
@@ -263,13 +267,15 @@ conclude() {
   RESULT_OK=1
   PENDING_REBOOT=0
   look_removed
+  [[ $PENDING == remove ]] && NEWER=""
   local new=$(kext_file_version "$KEXT") on_efi=0
+  # a newer kext stays: what the next boot loads is that one
+  [[ -n $NEWER ]] && new=$NEWER
   [[ -n $READY_ON && -z $STALE_ON && -n $new && $RUN_VERSION != "$new" ]] && on_efi=1
   # what the next boot changes, for the results about a kext that runs now
   local next=""
   (( on_efi )) && next=" GPUSensors $new is on $READY_ON and loads at the next boot."
-  local update=""
-  [[ -n $STALE_ON && $CAN_INSTALL -eq 1 ]] && update=" The kext on $STALE_ON is not the one $(pick "in ${KEXT:h:t}: 'sudo install/sensors.sh install' updates it" "in this app: GPU sensors > Update in this window updates it")."
+  local update=$(kext_note "'sudo install/sensors.sh install'" "GPU sensors > Update in this window")
   # the kext that runs is what check is about; checks marked FAIL only stop a new install
   local blocked=""
   (( CAN_INSTALL )) || blocked=" The checks marked FAIL stop a new install."
@@ -283,7 +289,7 @@ conclude() {
     RESULT="working: GPUSensors is active and has readings ($(pick "sensors/build/gpusensors shows them" "RyzenStatus shows them")).$next$update$TOOLS_NOTE$blocked"
     PENDING_REBOOT=$on_efi
   elif [[ $RUN_STATE == active ]]; then
-    RESULT="GPUSensors is active but the driver has not read its sensors yet. Use the GPU a moment and check again.$next$TOOLS_NOTE$blocked"
+    RESULT="GPUSensors is active but the driver has not read its sensors yet. Use the GPU a moment and check again.$next$update$TOOLS_NOTE$blocked"
     PENDING_REBOOT=$on_efi
   elif [[ -n $RUN_STATE ]]; then
     RESULT="the kext is loaded but does nothing ($RUN_STATE).$next"
@@ -291,17 +297,19 @@ conclude() {
     PENDING_REBOOT=$on_efi
   elif [[ -n $RUN_VERSION ]] && (( on_efi )); then
     # an older (or other) GPUSensors runs, and this one is already on the EFI
-    RESULT="installed on $READY_ON: GPUSensors $new loads at the next boot; $RUN_VERSION runs until then. Reboot from that EFI to start it."
+    RESULT="installed on $READY_ON: GPUSensors $new loads at the next boot; $RUN_VERSION runs until then. Reboot from that EFI to start it.$update"
     PENDING_REBOOT=1
-  elif [[ -n $RUN_VERSION && $RUN_VERSION != "$new" && $CAN_INSTALL -eq 1 ]]; then
+  elif [[ -n $RUN_VERSION && $RUN_VERSION != "$new" && $CAN_INSTALL -eq 1 && -z $NEWER ]]; then
     # an older (or other) GPUSensors runs, one that publishes no status
     RESULT="GPUSensors $RUN_VERSION is loaded; $(pick "${KEXT:h:h:t}/${KEXT:h:t} has" "this app has") $(kext_file_version "$KEXT"). $(pick "'sudo install/sensors.sh install' puts it on your EFI" "GPU sensors > Update in this window puts it on your EFI"); then reboot."
   elif [[ $CAN_INSTALL -eq 0 ]]; then
     RESULT="blocked. Fix the checks marked FAIL first."
     RESULT_OK=0
   elif [[ -n $READY_ON && -z $STALE_ON ]]; then
-    RESULT="installed on $READY_ON, not running yet. Reboot from that EFI to start it."
+    RESULT="installed on $READY_ON, not running yet. Reboot from that EFI to start it.$update"
     PENDING_REBOOT=1
+  elif [[ -n $NEWER ]]; then
+    RESULT="$( (( STALE_ENTRY )) && print "not ready for the next boot" || print installed).$update"
   else
     RESULT="ready. $(pick "'sudo install/sensors.sh install'" "GPU sensors > Install in this window") puts the kext on your EFI; then reboot."
   fi
@@ -309,7 +317,7 @@ conclude() {
 
 check_json() {
   print -rn -- "{\"canInstall\":$([[ $CAN_INSTALL -eq 1 ]] && echo true || echo false),"
-  print -rn -- "\"version\":\"$(jesc "$(kext_file_version "$KEXT")")\",\"running\":\"$(jesc "$RUN_LINE")\","
+  print -rn -- "\"version\":\"$(jesc "$(kext_file_version "$KEXT")")\",\"newer\":\"$NEWER\",\"running\":\"$(jesc "$RUN_LINE")\","
   print -rn -- "\"tools\":\"$TOOLS_STATE\",\"toolsOnly\":$([[ $TOOLS_ONLY -eq 1 ]] && echo true || echo false),"
   print -rn -- "\"toolsInstalled\":$([[ $TOOLS_OURS -eq 1 ]] && echo true || echo false),"
   print -rn -- "\"pending\":\"$PENDING\",\"pendingReboot\":$([[ $PENDING_REBOOT -eq 1 ]] && echo true || echo false),"
@@ -349,7 +357,9 @@ do_install() {
     exit 2
   fi
   kext_install
-  if [[ $EUID -eq 0 && -z $EFI_DIR ]]; then
+  if [[ -n $KEPT ]] && tools_differ; then
+    print -r -- "$TOOLS_KEPT"
+  elif [[ $EUID -eq 0 && -z $EFI_DIR ]]; then
     tools_install || print -r -u2 -- "The kext is in place; the commands were not copied (above). $(pick "'sudo install/sensors.sh tools'" "GPU sensors > Install tools in this window, after the reboot,") tries again."
   fi
   if (( IN_APP )); then
@@ -430,6 +440,17 @@ tool_look() { # name
   TOOL_ST=ok
   TOOL_WHY="$dst"
 }
+# The commands carry no version of their own, so they go with the kext: when that is newer than
+# this package's, the ones that are there and differ from these stay too.
+TOOLS_KEPT="gpucontrol and gpusensors stay as they are too: they go with the newer kext."
+tools_differ() {
+  local name
+  for name in $TOOLS; do
+    tool_look $name
+    [[ $TOOL_ST == old ]] && return 0
+  done
+  return 1
+}
 # The link in $LINK_DIR, for Terminal: ok (points to our real file), missing (a safe folder: it
 # is made by tools), skipped (the folder is not root's alone, so no link), old (our older copy
 # there, from a version that put the file itself in /usr/local/bin) or foreign (someone else's).
@@ -450,7 +471,8 @@ link_look() { # name
     LINK_ST=skipped; LINK_WHY="no link in $LINK_DIR (it is not root's alone)"
   fi
 }
-# TOOLS_STATE: current (both here and the same as the ones to copy), missing (one or both not
+# TOOLS_STATE: current (both here and the same as the ones to copy), newer (they differ, and
+# stay with a newer kext), missing (one or both not
 TOOLS_STATE=current
 TOOLS_ONLY=0
 TOOLS_NOTE=""
@@ -481,6 +503,7 @@ tools_check() {
     esac
   done
   if (( bad )); then TOOLS_STATE=blocked
+  elif (( old )) && [[ -n $NEWER ]]; then TOOLS_STATE=newer
   elif (( old || link_missing )); then TOOLS_STATE=outdated
   elif (( missing )); then TOOLS_STATE=missing
   else TOOLS_STATE=current
@@ -512,6 +535,7 @@ tools_check() {
     how=$(pick "'sudo install/sensors.sh tools' copies them" "installing or updating GPU sensors in this window copies them")
   fi
   case $TOOLS_STATE in
+    newer)            add_check sensors-tools "Commands in $TOOL_DIR" ok "$detail; they go with the newer kext and stay$note" ;;
     current)          add_check sensors-tools "Commands in $TOOL_DIR" ok "$detail$note" ;;
     missing|outdated) add_check sensors-tools "Commands in $TOOL_DIR" warn "$detail; $how (optional)$note" ;;
     blocked)          add_check sensors-tools "Commands in $TOOL_DIR" warn "$detail; programs will not run it as root, and tools leaves it alone$note" ;;
@@ -634,6 +658,10 @@ tools_uninstall() {
 do_tools() {
   [[ -z $EFI_ID && -z $EFI_DIR ]] || usage_error "tools takes no --efi or --efi-folder"
   [[ $EUID -eq 0 ]] || { print -r -u2 -- "tools must run as root: sudo install/$SCRIPT tools"; exit 1; }
+  if (( ! ALLOW_OLDER )) && version_newer "$(kext_version $KBUNDLE)" "$(kext_file_version "$KEXT")" && tools_differ; then
+    print -r -- "$TOOLS_KEPT (--allow-older copies these.)"
+    return 0
+  fi
   tools_install || exit 1
   print -r -- "'sudo $TOOL_DIR/gpucontrol arm' now works from any folder."
 }

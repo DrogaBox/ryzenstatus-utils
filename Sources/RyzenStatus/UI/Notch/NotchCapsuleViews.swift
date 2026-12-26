@@ -582,7 +582,8 @@ struct NotchCapsuleAgentStrip: View {
                     let text = reading(at: date, live: live)
                     Text(text)
                         .font(Font(CapsuleLayout.readingFont as CTFont))
-                        .foregroundStyle(working.first?.tint ?? .white)
+                        .foregroundStyle(tint(at: date, live: live))
+                        .opacity(NotchAgentSupport.limitOpacity(stale: staleSince(at: date, live: live) != nil))
                         .lineLimit(1).fixedSize()
                         // A reading that gains a digit, like an hour passing,
                         // widens the capsule; the service measures the same.
@@ -594,8 +595,18 @@ struct NotchCapsuleAgentStrip: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(working.map(\.displayName).joined(separator: ", "))
-        .accessibilityValue(reading(at: Date(), live: live))
+        .accessibilityValue(FeatureStrings.notchAgents(l10n.language).reading(
+            reading(at: Date(), live: live), staleSince: staleSince(at: Date(), live: live),
+            locale: l10n.language.formattingLocale()))
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
+    }
+
+    private func staleSince(at now: Date, live: [AgentLiveSession]) -> Date? {
+        var snapshot = usage.snapshot
+        snapshot.live = live
+        return NotchAgentSupport.staleStripLimit(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                                                 focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed,
+                                                 claudeAccount: !usage.claudeProfile.isDefault, now: now)
     }
 
     private func reading(at now: Date, live: [AgentLiveSession]) -> String {
@@ -604,6 +615,15 @@ struct NotchCapsuleAgentStrip: View {
         return NotchAgentSupport.stripReading(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
                                               display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining,
                                               focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed, now: now)
+    }
+
+    /// A limit takes the colour of the agent it belongs to.
+    private func tint(at now: Date, live: [AgentLiveSession]) -> Color {
+        var snapshot = usage.snapshot
+        snapshot.live = live
+        return NotchAgentSupport.stripProvider(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                                               focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed,
+                                               now: now)?.tint ?? .white
     }
 }
 
@@ -880,7 +900,7 @@ struct NotchCapsuleKeepAwakeStrip: View {
         let strings = Strings.localized(language)
         if let end { return "\(strings.keepAwakeEndsIn) \(KeepAwakeCard.remainingText(until: end))" }
         let awake = KeepAwakeManager.shared
-        if awake.sessionTrigger == .automation {
+        if awake.sessionTrigger == .automation || awake.waitingForPower {
             return FeatureStrings.keepAwakeAutomation(language).activeStatus(
                 for: awake.activeAutomationConditions, waitingForPower: awake.waitingForPower)
         }

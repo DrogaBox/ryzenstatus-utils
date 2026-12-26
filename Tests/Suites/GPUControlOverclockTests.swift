@@ -511,7 +511,7 @@ enum GPUControlOverclockTests {
                 .filter { $0 != "%%" } ?? []
         }
         let english = GPUControlOverclockStrings.enUS.all
-        suite.expect(english.count == 22, "22 texts")
+        suite.expect(english.count == 23, "23 texts")
         for language in AppLanguage.allCases {
             let table = FeatureStrings.gpuControlOverclock(language).all
             suite.expect(table.count == english.count && table.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty },

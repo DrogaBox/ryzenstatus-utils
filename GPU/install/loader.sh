@@ -18,10 +18,13 @@
 #                      unmounted, and sudo is only needed if the folder needs it.
 #   --kext DIR         the kext to install (default decode/build/VCNVTLoader.kext)
 #   --bundles DIR      the plug-ins the kext must list (default decode/build)
+#   --allow-older      with install: put this kext in also when the one on the EFI is newer.
+#                      Without it a newer one stays; only its config.plist entry is looked after.
 #   --json             with check: print the result as one JSON object (for a front end)
 #
 # What install changes, all of it on the EFI partition:
-#   EFI/OC/Kexts/VCNVTLoader.kext        copied; a copy that was there is replaced
+#   EFI/OC/Kexts/VCNVTLoader.kext        copied; a copy that was there is replaced, unless it
+#                                        is newer
 #   EFI/OC/config.plist                  one entry added to Kernel > Add, after Lilu. A backup
 #                                        named config.plist.backup-<date>-<time>-pre-vcnvtloader
 #                                        is written next to it first, and the edit is checked:
@@ -63,7 +66,7 @@ MIN_LILU=1.7.0
 show_help() { help_of "$SELF_DIR/loader.sh"; }
 usage_error() {
   print -r -u2 -- "loader.sh: $1"
-  print -r -u2 -- "usage: loader.sh {check [--json] [--efi-folder DIR] | install | uninstall [--efi diskNsM | --efi-folder DIR]} [--kext DIR] [--bundles DIR]"
+  print -r -u2 -- "usage: loader.sh {check [--json] [--efi-folder DIR] | install [--allow-older] | uninstall [--efi diskNsM | --efi-folder DIR]} [--kext DIR] [--bundles DIR]"
   exit 64
 }
 
@@ -90,6 +93,7 @@ while (( $# )); do
       (( $# >= 2 )) && [[ -n $2 ]] || usage_error "--bundles needs a folder"
       BUNDLES=${2:A}
       shift ;;
+    --allow-older) ALLOW_OLDER=1 ;;
     --json) JSON=1 ;;
     -h|--help) show_help; exit 0 ;;
     *) usage_error "unknown option '$1'" ;;
@@ -97,6 +101,7 @@ while (( $# )); do
   shift
 done
 [[ $JSON -eq 1 && $CMD != check ]] && usage_error "--json goes with check only"
+[[ $ALLOW_OLDER -eq 1 && $CMD != install ]] && usage_error "--allow-older goes with install only"
 [[ -n $EFI_ID && $CMD == check ]] && usage_error "check looks at every EFI partition; --efi goes with install and uninstall"
 [[ -n $EFI_ID && -n $EFI_DIR ]] && usage_error "give --efi or --efi-folder, not both"
 # VCNVT_FAKE_LIVE is for testing only (tests/loader_install.sh), honoured only with
@@ -193,10 +198,12 @@ preflight() {
 # RUN_LINE (a sentence about it).
 RUN_STATE=""
 RUN_LINE=""
+RUN_VERSION=""
 look_running() {
   local version=$(kext_version com.droga.VCNVTLoader)
   RUN_STATE=""
   RUN_LINE="not loaded"
+  RUN_VERSION=$version
   [[ -n $version ]] || return 0
   RUN_STATE=$(loader_prop Status)
   if [[ -z $RUN_STATE ]]; then
@@ -241,8 +248,7 @@ conclude() {
   local accepted=$ACCEPTED
   RESULT_OK=1
   PENDING_REBOOT=0
-  local update=""
-  [[ -n $STALE_ON && $CAN_INSTALL -eq 1 ]] && update=" The kext on $STALE_ON is not the one $(pick "in ${KEXT:h:t}: 'sudo install/loader.sh install' updates it" "in this app: Loader kext > Update in this window updates it")."
+  local update=$(kext_note "'sudo install/loader.sh install'" "Loader kext > Update in this window")
   # the kext that runs is what check is about; checks marked FAIL only stop a new install
   local blocked=""
   (( CAN_INSTALL )) || blocked=" The checks marked FAIL stop a new install."
@@ -255,12 +261,16 @@ conclude() {
   elif [[ $CAN_INSTALL -eq 0 ]]; then
     RESULT="blocked. Fix the checks marked FAIL first."
     RESULT_OK=0
+  elif [[ -n $NEWER && -z $READY_ON && -z $STALE_ON && $accepted == no && ( -z $RUN_STATE || $RUN_STATE == active ) ]]; then
+    # a newer kext stays, and it was built for other plug-ins than these
+    RESULT="VCNVTLoader $NEWER is newer than this package's $(kext_file_version "$KEXT") and stays, but it lists other plug-ins than the ones $(pick "in ${KEXT:h:t}. The plug-ins it was built with go with it; 'sudo install/loader.sh install --allow-older' goes back to this one" "in this app. The plug-ins it was built with go with it")."
+    RESULT_OK=0
   elif [[ ( $RUN_STATE == active || $RUN_STATE == "no status" ) && $accepted == no ]]; then
     # running, but not for these plug-ins: Safari does not get them until the right kext boots
     local which="the running kext was built for other plug-ins"
     [[ $RUN_STATE == "no status" ]] && which="the running kext is a version before 1.1.0 and does not accept these plug-ins"
     if [[ -n $READY_ON && -z $STALE_ON ]]; then
-      RESULT="$which; the right one is on $READY_ON. Reboot from that EFI."
+      RESULT="$which; the right one is on $READY_ON. Reboot from that EFI.$update"
       PENDING_REBOOT=1
     else
       RESULT="$which. $(pick "Run 'sudo install/loader.sh install'" "Update it in this window (Loader kext > Update)"), then reboot."
@@ -272,8 +282,10 @@ conclude() {
     RESULT="the kext is loaded but does nothing ($RUN_STATE)."
     RESULT_OK=0
   elif [[ -n $READY_ON && -z $STALE_ON ]]; then
-    RESULT="installed on $READY_ON, not running yet. Reboot from that EFI to start it."
+    RESULT="installed on $READY_ON, not running yet. Reboot from that EFI to start it.$update"
     PENDING_REBOOT=1
+  elif [[ -n $NEWER ]]; then
+    RESULT="$( (( STALE_ENTRY )) && print "not ready for the next boot" || print installed).$update"
   else
     RESULT="ready. $(pick "'sudo install/loader.sh install'" "Loader kext > Install in this window") puts the kext on your EFI; then reboot."
   fi
@@ -281,7 +293,7 @@ conclude() {
 
 check_json() {
   print -rn -- "{\"canInstall\":$([[ $CAN_INSTALL -eq 1 ]] && echo true || echo false),"
-  print -rn -- "\"version\":\"$(jesc "$(kext_file_version "$KEXT")")\",\"running\":\"$(jesc "$RUN_LINE")\","
+  print -rn -- "\"version\":\"$(jesc "$(kext_file_version "$KEXT")")\",\"newer\":\"$NEWER\",\"running\":\"$(jesc "$RUN_LINE")\","
   print -rn -- "\"accepted\":\"$ACCEPTED\",\"acceptedDetail\":\"$(jesc "$ACCEPT_WHY")\","
   print -rn -- "\"pendingReboot\":$([[ $PENDING_REBOOT -eq 1 ]] && echo true || echo false),"
   print -rn -- "\"result\":\"$(jesc "$RESULT")\",\"efis\":[${(j:,:)EFI_JSON}],\"checks\":[${(j:,:)CHECKS}]}"
@@ -327,6 +339,8 @@ do_install() {
   # after this kext, in the same run: a note on the plug-ins installed now would send the
   # user to do what the run does next.
   [[ ${GPU_INSTALL_DECODERS_NEXT:-0} == 1 ]] && return 0
+  # nor on a kept kext, which goes with other plug-ins than these
+  [[ -n $KEPT ]] && return 0
   if [[ ! -d $LIVE/$AV1 || ! -d $LIVE/$VP9 ]]; then
     print -r -- "The decoder plug-ins are not installed yet: $(pick "'sudo install/decoders.sh install' before you reboot." "install them in this window (Decoder plug-ins > Install) before you reboot; if that stays unavailable, reboot first and install them then.")"
   elif [[ "$(cdhash_of "$LIVE/$AV1")" != "$(cdhash_of "$BUNDLES/$AV1")" || "$(cdhash_of "$LIVE/$VP9")" != "$(cdhash_of "$BUNDLES/$VP9")" ]]; then

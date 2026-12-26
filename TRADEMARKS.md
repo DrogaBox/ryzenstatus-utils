@@ -4,6 +4,7 @@ The source code in this repository is licensed under GPL-3.0-or-later. That
 license covers copyright in the source code only.
 
 The GPL license does not grant permission to use the RyzenStatus name, logo, icon,
+the Carpintosh (Tosh) character,
 bundle identity, trade dress, official branding, or any signing identity
 controlled by the project maintainer.
 

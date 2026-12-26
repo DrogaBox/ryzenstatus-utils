@@ -21,6 +21,10 @@ struct PermissionGuideStrings {
     let staleHint: String
     let startOver: String
     let relaunch: String
+    /// Input Monitoring by the name macOS gives it, and what is lost while it is
+    /// switched off for the app.
+    let inputMonitoring: String
+    let inputMonitoringOff: String
 }
 
 extension FeatureStrings {
@@ -56,7 +60,9 @@ extension PermissionGuideStrings {
         closeHelp: "닫기",
         staleHint: "목록에서 이미 켜져 있나요? 그 항목은 이전 앱 사본의 것입니다. 다시 시작하여 교체하세요.",
         startOver: "다시 시작",
-        relaunch: "적용하려면 다시 실행"
+        relaunch: "적용하려면 다시 실행",
+        inputMonitoring: "입력 모니터링",
+        inputMonitoringOff: "macOS가 키 입력을 RyzenStatus에 전달하지 않아 ⌘Tab은 macOS가 처리합니다. 이 목록에서 RyzenStatus를 켜세요."
     )
     static let uk = PermissionGuideStrings(
         title: "Залишився один крок",
@@ -68,7 +74,9 @@ extension PermissionGuideStrings {
         closeHelp: "Закрити",
         staleHint: "Вже є в тому списку? Той запис належить попередній копії програми. Почніть заново, щоб замінити її.",
         startOver: "Почати заново",
-        relaunch: "Перезапустити для застосування"
+        relaunch: "Перезапустити для застосування",
+        inputMonitoring: "Контроль вводу",
+        inputMonitoringOff: "macOS не передає натискання клавіш до RyzenStatus, тож ⌘Tab лишається за macOS. Увімкніть RyzenStatus у цьому списку."
     )
 }
 
@@ -83,7 +91,9 @@ extension PermissionGuideStrings {
         closeHelp: "Close",
         staleHint: "Already on in that list? That entry belongs to an earlier copy of the app. Start over to replace it.",
         startOver: "Start over",
-        relaunch: "Relaunch to apply"
+        relaunch: "Relaunch to apply",
+        inputMonitoring: "Input Monitoring",
+        inputMonitoringOff: "macOS keeps the keys you press from RyzenStatus, so ⌘Tab stays with macOS. Turn RyzenStatus on in this list."
     )
 
     static let ptBR = PermissionGuideStrings(
@@ -96,7 +106,9 @@ extension PermissionGuideStrings {
         closeHelp: "Fechar",
         staleHint: "Já está ativado nessa lista? Essa entrada pertence a uma cópia anterior do app. Recomece para substituí-la.",
         startOver: "Recomeçar",
-        relaunch: "Reabrir para aplicar"
+        relaunch: "Reabrir para aplicar",
+        inputMonitoring: "Monitoração de Entrada",
+        inputMonitoringOff: "O macOS não entrega ao RyzenStatus as teclas que você pressiona, então o ⌘Tab fica com o macOS. Ative o RyzenStatus nesta lista."
     )
 
     static let tr = PermissionGuideStrings(
@@ -109,7 +121,9 @@ extension PermissionGuideStrings {
         closeHelp: "Kapat",
         staleHint: "Bu listede zaten açık mı? O kayıt uygulamanın önceki bir kopyasına ait. Değiştirmek için baştan başlayın.",
         startOver: "Baştan başla",
-        relaunch: "Uygulamak için yeniden başlat"
+        relaunch: "Uygulamak için yeniden başlat",
+        inputMonitoring: "Giriş İzleme",
+        inputMonitoringOff: "macOS bastığınız tuşları RyzenStatus’e iletmiyor, bu yüzden ⌘Tab macOS’te kalıyor. Bu listede RyzenStatus’i açın."
     )
 
     static let ru = PermissionGuideStrings(
@@ -122,7 +136,9 @@ extension PermissionGuideStrings {
         closeHelp: "Закрыть",
         staleHint: "Уже включено в этом списке? Эта запись относится к прежней копии приложения. Начните заново, чтобы заменить её.",
         startOver: "Начать заново",
-        relaunch: "Перезапустить для применения"
+        relaunch: "Перезапустить для применения",
+        inputMonitoring: "Мониторинг ввода",
+        inputMonitoringOff: "macOS не передаёт нажатия клавиш в RyzenStatus, поэтому ⌘Tab остаётся за macOS. Включите RyzenStatus в этом списке."
     )
 
     static let es = PermissionGuideStrings(
@@ -135,7 +151,9 @@ extension PermissionGuideStrings {
         closeHelp: "Cerrar",
         staleHint: "¿Ya está activado en esa lista? Esa entrada pertenece a una copia anterior de la app. Empieza de nuevo para reemplazarla.",
         startOver: "Empezar de nuevo",
-        relaunch: "Reabrir para aplicar"
+        relaunch: "Reabrir para aplicar",
+        inputMonitoring: "Monitorización de entrada",
+        inputMonitoringOff: "macOS no le pasa a RyzenStatus las teclas que se pulsan, así que ⌘Tab queda en manos de macOS. Hay que activar RyzenStatus en esta lista."
     )
 
     static let sk = PermissionGuideStrings(
@@ -148,7 +166,9 @@ extension PermissionGuideStrings {
         closeHelp: "Zavrieť",
         staleHint: "Je to v zozname už zapnuté? Táto položka patrí staršej kópii aplikácie. Začnite znova, aby ste ju nahradili.",
         startOver: "Začať znova",
-        relaunch: "Reštartovať na použitie"
+        relaunch: "Reštartovať a použiť",
+        inputMonitoring: "Monitorovanie vstupu",
+        inputMonitoringOff: "macOS neodovzdáva stlačené klávesy aplikácii RyzenStatus, preto ⌘Tab zostáva systému macOS. Zapnite RyzenStatus v tomto zozname."
     )
 
     static let de = PermissionGuideStrings(
@@ -161,7 +181,9 @@ extension PermissionGuideStrings {
         closeHelp: "Schließen",
         staleHint: "In der Liste schon eingeschaltet? Dieser Eintrag gehört zu einer früheren Kopie der App. Neu beginnen, um ihn zu ersetzen.",
         startOver: "Neu beginnen",
-        relaunch: "Zum Übernehmen neu starten"
+        relaunch: "Zum Übernehmen neu starten",
+        inputMonitoring: "Eingabeüberwachung",
+        inputMonitoringOff: "macOS gibt Tastendrücke nicht an RyzenStatus weiter, deshalb bleibt ⌘Tab bei macOS. Schalten Sie RyzenStatus in dieser Liste ein."
     )
 
     static let fr = PermissionGuideStrings(
@@ -174,7 +196,9 @@ extension PermissionGuideStrings {
         closeHelp: "Fermer",
         staleHint: "Déjà activé dans cette liste\u{00A0}? Cette entrée appartient à une copie précédente de l’app. Recommencez pour la remplacer.",
         startOver: "Recommencer",
-        relaunch: "Relancer pour appliquer"
+        relaunch: "Relancer pour appliquer",
+        inputMonitoring: "Surveillance de l’entrée",
+        inputMonitoringOff: "macOS ne transmet pas à RyzenStatus les touches enfoncées, donc ⌘Tab reste à macOS. Activez RyzenStatus dans cette liste."
     )
 
     static let it = PermissionGuideStrings(
@@ -187,7 +211,9 @@ extension PermissionGuideStrings {
         closeHelp: "Chiudi",
         staleHint: "Già attivo in quell’elenco? Quella voce appartiene a una copia precedente dell’app. Ricomincia per sostituirla.",
         startOver: "Ricomincia",
-        relaunch: "Riavvia per applicare"
+        relaunch: "Riavvia per applicare",
+        inputMonitoring: "Monitoraggio input",
+        inputMonitoringOff: "macOS non passa a RyzenStatus i tasti premuti, quindi ⌘Tab resta a macOS. Attiva RyzenStatus in questo elenco."
     )
 
     static let ja = PermissionGuideStrings(
@@ -200,7 +226,9 @@ extension PermissionGuideStrings {
         closeHelp: "閉じる",
         staleHint: "リストではすでにオンになっていますか？その項目は以前のコピーのものです。やり直して置き換えてください。",
         startOver: "やり直す",
-        relaunch: "再起動して適用"
+        relaunch: "再起動して適用",
+        inputMonitoring: "入力監視",
+        inputMonitoringOff: "macOSがキー入力をRyzenStatusに渡さないため、⌘TabはmacOSが処理します。このリストでRyzenStatusをオンにしてください。"
     )
 
     static let zhHans = PermissionGuideStrings(
@@ -213,7 +241,9 @@ extension PermissionGuideStrings {
         closeHelp: "关闭",
         staleHint: "列表里已经打开了？那条记录属于此 App 的早期副本。重新开始以替换它。",
         startOver: "重新开始",
-        relaunch: "重新启动以生效"
+        relaunch: "重新启动以生效",
+        inputMonitoring: "输入监控",
+        inputMonitoringOff: "macOS 不会把按键传给 RyzenStatus，因此 ⌘Tab 仍由 macOS 处理。请在此列表中打开 RyzenStatus。"
     )
 
     static let zhTW = PermissionGuideStrings(
@@ -226,7 +256,9 @@ extension PermissionGuideStrings {
         closeHelp: "關閉",
         staleHint: "清單裡已經開啟了？那筆項目屬於此 App 的早期副本。重新開始以取代它。",
         startOver: "重新開始",
-        relaunch: "重新啟動以套用"
+        relaunch: "重新啟動以套用",
+        inputMonitoring: "輸入監控",
+        inputMonitoringOff: "macOS 不會把按鍵傳給 RyzenStatus，因此 ⌘Tab 仍由 macOS 處理。請在此列表中開啟 RyzenStatus。"
     )
 
     static let zhHK = PermissionGuideStrings(
@@ -239,6 +271,8 @@ extension PermissionGuideStrings {
         closeHelp: "關閉",
         staleHint: "清單裡已經開啟了？那筆項目屬於此 App 的早期副本。重新開始以取代它。",
         startOver: "重新開始",
-        relaunch: "重新啟動以套用"
+        relaunch: "重新啟動以套用",
+        inputMonitoring: "輸入監察",
+        inputMonitoringOff: "macOS 不會把按鍵傳給 RyzenStatus，因此 ⌘Tab 仍由 macOS 處理。請在此列表中開啟 RyzenStatus。"
     )
 }

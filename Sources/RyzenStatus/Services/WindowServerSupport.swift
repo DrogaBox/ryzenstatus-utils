@@ -21,6 +21,7 @@ struct WindowServerWindowCandidate: Equatable {
     let pid: pid_t
     let windowID: CGWindowID
     let frame: CGRect
+    let isFloating: Bool
 }
 
 /// The window server's on-screen list and the scans run over it. Asking for
@@ -121,6 +122,31 @@ enum WindowServerSupport {
         return nil
     }
 
+    /// Look at normal and floating windows during edge-snap hit testing. A
+    /// floating window can cover a normal window. Accessibility later checks
+    /// whether the exact hit on a floating window was Finder Quick Look.
+    static func isSnapEligibleWindowLayer(_ layer: Int) -> Bool {
+        layer == 0 || layer == Int(CGWindowLevelForKey(.floatingWindow))
+    }
+
+    /// Whether a drag of this window may place it. Of the floating ones only
+    /// Quick Look's, which is Finder's. The app is known at the press, so the
+    /// palettes and small players of the others are let go of there, and none
+    /// of their apps is asked about a window during the drag.
+    static func mayPlace(_ candidate: WindowServerWindowCandidate,
+                         bundleIdentifier: @autoclosure () -> String?) -> Bool {
+        !candidate.isFloating || bundleIdentifier() == Defaults.finderBundleIdentifier
+    }
+
+    /// The same once the window itself has answered: Finder has other floating
+    /// windows.
+    static func mayPlace(_ candidate: WindowServerWindowCandidate,
+                         bundleIdentifier: String?,
+                         subrole: @autoclosure () -> String?) -> Bool {
+        mayPlace(candidate, bundleIdentifier: bundleIdentifier)
+            && (!candidate.isFloating || subrole() == "Quick Look")
+    }
+
     /// The frontmost window that answers for a click, with the edges compared
     /// by hand so that a point sitting exactly on the right or bottom edge is
     /// still inside, which `CGRect.contains` would drop. Every condition is
@@ -136,7 +162,7 @@ enum WindowServerSupport {
                   point.x >= bounds.minX, point.x <= bounds.maxX,
                   point.y >= bounds.minY, point.y <= bounds.maxY,
                   let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue,
-                  layer == 0,
+                  isSnapEligibleWindowLayer(layer),
                   (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 > 0,
                   let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
                   pid != ownProcessID,
@@ -145,7 +171,8 @@ enum WindowServerSupport {
             else { continue }
             return WindowServerWindowCandidate(pid: pid,
                                                windowID: CGWindowID(number),
-                                               frame: bounds)
+                                               frame: bounds,
+                                               isFloating: layer != 0)
         }
         return nil
     }

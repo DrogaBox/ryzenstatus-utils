@@ -28,6 +28,7 @@ extension AppFeature {
         case .pastePlain: return hub.descPastePlain
         case .finderCutPaste: return hub.descFinderCutPaste
         case .finderRename: return FeatureStrings.finderRename(language).hubDescription
+        case .finderNewFile: return FeatureStrings.finderNewFile(language).description
         case .shelf: return hub.descShelf
         case .urlCleaner: return hub.descURLCleaner
         case .diskImageInstaller:
@@ -56,6 +57,7 @@ extension AppFeature {
         case .wallpaper: return FeatureStrings.wallpaper(language).hubDescription
         case .portManager: return FeatureStrings.portManager(language).hubDescription
         case .fileTranscription: return FeatureStrings.fileTranscription(language).hubDescription
+        case .hiddenSettings: return FeatureStrings.hiddenSettings(language).hubDescription
         case .worldClock: return FeatureStrings.worldClock(language).hubDescription
         case .cleaningMode: return hub.descCleaningMode
         case .mediaTools: return hub.descMediaTools

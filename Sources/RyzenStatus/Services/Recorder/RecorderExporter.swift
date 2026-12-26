@@ -298,23 +298,17 @@ final class RecorderExporter {
 
         let resolved: [String: Any]?
         if let sharingPlan {
-            resolved = VideoKeyFrameLimit.accepted(Self.sharingVideoSettings(size: outputSize,
-                                                                             frameRate: outputFrameRate,
-                                                                             bitRate: sharingPlan.videoBitRate)) {
-                writer.canApply(outputSettings: $0, forMediaType: .video)
+            resolved = RecorderVideoEncoding(codec: .h264).settings(for: writer) { _ in
+                Self.sharingVideoSettings(size: outputSize, frameRate: outputFrameRate, bitRate: sharingPlan.videoBitRate)
             }
         } else {
-            resolved = RecorderVideoEncoding.automatic.settings(canApply: {
-                writer.canApply(outputSettings: $0, forMediaType: .video)
-            }, hevcEncodes: {
-                RecorderWriter.hevcEncodes(width: Int(outputSize.width), height: Int(outputSize.height))
-            }, for: {
+            resolved = RecorderVideoEncoding.automatic.settings(for: writer) {
                 Self.videoSettings(size: outputSize,
                                    frameRate: outputFrameRate,
                                    capturedFrameRate: frameRate,
                                    quality: document.resolvedQuality,
                                    codec: $0)
-            })
+            }
         }
         guard let resolved else { return .writeFailed }
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: resolved)

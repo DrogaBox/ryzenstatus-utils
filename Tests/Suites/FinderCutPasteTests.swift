@@ -95,6 +95,14 @@ enum FinderCutPasteTests {
         suite.expect(step(.paste) == .move && step(.paste, images: true) == .move, "a paste moves what was cut")
         suite.expect(step(.paste, same: false) == .forgetCut && step(.paste, same: false, images: true) == .saveImage,
                      "something copied after the cut is pasted and the cut files stay where they are")
+        for hasCut in [false, true] {
+            suite.expect(Keys.step(.paste, cutsFiles: true, hasCut: hasCut, clipboardIsTheCut: false,
+                                   clipboardIsMoving: true, pastesImages: true) == .ignore,
+                         "a second paste of files on their way neither copies them nor gives a newer cut up")
+        }
+        suite.expect(Keys.step(.paste, cutsFiles: true, hasCut: true, clipboardIsTheCut: true,
+                               clipboardIsMoving: true, pastesImages: false) == .move,
+                     "files kept back can be pasted again")
         suite.expect(step(.paste, hasCut: false) == .leave && step(.paste, cuts: false) == .leave,
                      "with nothing cut, a paste is Finder's")
         // The tap thread answers alone only where the main thread would have

@@ -1,15 +1,28 @@
 /* macOS Automation permission prompt. */
-"NSAppleEventsUsageDescription" = "RyzenStatus usa Automatización para mover archivos en el Finder, enviar elementos a la Papelera y abrir comandos de Terminal cuando pides acciones de Homebrew.";
+"NSAppleEventsUsageDescription" = "RyzenStatus usa Automatización para saber qué suena en Música, Spotify o Kaset, mover archivos y vaciar la Papelera en el Finder, y reiniciar, apagar, cerrar sesión o abrir comandos de Terminal cuando lo pides.";
 
 /* macOS Screen & System Audio Recording permission prompt. */
-"NSAudioCaptureUsageDescription" = "RyzenStatus accede al audio de cada app solo para ajustar su volumen individual en el mezclador. No se graba nada ni nada sale de tu Mac.";
+"NSAudioCaptureUsageDescription" = "RyzenStatus usa el audio de las apps para el mezclador de volumen y las barras de música de Dynamic Island. Tú decides si quieres incluir el sonido del Mac en grabaciones solo de audio o de pantalla, transmitirlo por AirPlay o compartir una grabación.";
 
 /* macOS Camera permission prompt. */
 "NSCameraUsageDescription" = "RyzenStatus muestra tu cámara solo en la ventana de vista previa que abres, para que compruebes cómo te ves antes de una llamada. No se graba nada ni nada sale de tu Mac.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "RyzenStatus usa tu micrófono para incluir tu voz en las grabaciones de pantalla y monitorizar niveles de audio cuando está activado.";
+"NSMicrophoneUsageDescription" = "RyzenStatus usa el micrófono únicamente si lo activas para una grabación solo de audio o de pantalla. Tú decides si compartes la grabación.";
 
 /* macOS Location permission prompt. */
 "NSLocationUsageDescription" = "RyzenStatus usa tu ubicación solo para calcular el tiempo de trayecto hasta un próximo evento, para que el Dynamic Island te avise de cuándo salir. Tu ubicación no se guarda.";
 "NSLocationWhenInUseUsageDescription" = "RyzenStatus usa tu ubicación solo para calcular el tiempo de trayecto hasta un próximo evento, para que el Dynamic Island te avise de cuándo salir. Tu ubicación no se guarda.";
+
+/* macOS Bluetooth permission prompt. */
+"NSBluetoothAlwaysUsageDescription" = "RyzenStatus usa Bluetooth para mostrar la batería de tus accesorios, avisarte en Dynamic Island cuando se conecta uno y apagar el Bluetooth mientras el Mac está en reposo, si lo pides. Nada sale de tu Mac.";
+
+/* macOS Calendars permission prompt. */
+"NSCalendarsFullAccessUsageDescription" = "RyzenStatus muestra tus próximas citas en el Dynamic Island. Los eventos del calendario no salen de este Mac.";
+
+/* macOS prompts for Desktop, Documents, Downloads, network and removable volumes. */
+"NSDesktopFolderUsageDescription" = "RyzenStatus usa estos archivos solo para lo que le pides, como guardar tus capturas, crear documentos desde el Finder, organizar las descargas de WhatsApp que confirmas o encontrar capturas olvidadas.";
+"NSDocumentsFolderUsageDescription" = "RyzenStatus usa estos archivos solo para lo que le pides, como guardar tus capturas, crear documentos desde el Finder, organizar las descargas de WhatsApp que confirmas o encontrar capturas olvidadas.";
+"NSDownloadsFolderUsageDescription" = "RyzenStatus usa estos archivos solo para lo que le pides, como guardar tus capturas, crear documentos desde el Finder, organizar las descargas de WhatsApp que confirmas o encontrar capturas olvidadas.";
+"NSNetworkVolumesUsageDescription" = "RyzenStatus usa estos archivos solo para lo que le pides, como guardar tus capturas, crear documentos desde el Finder, organizar las descargas de WhatsApp que confirmas o encontrar capturas olvidadas.";
+"NSRemovableVolumesUsageDescription" = "RyzenStatus usa estos archivos solo para lo que le pides, como guardar tus capturas, crear documentos desde el Finder, organizar las descargas de WhatsApp que confirmas o encontrar capturas olvidadas.";

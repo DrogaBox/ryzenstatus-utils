@@ -132,19 +132,19 @@ enum IslandPanelTests {
         // The island's marks follow Monitor > Alerts (the bug: a fixed 85 °C fired with the limit at 90).
         let marksDefaults = ScratchDefaults.make("island-hardware-alerts")
         marksDefaults.set(90, forKey: DefaultsKey.monitorAlertCPUTemperatureThreshold)
-        marksDefaults.set(150, forKey: DefaultsKey.monitorAlertCPUPowerThreshold)
         let thermal = rules.thermalMarks(marksDefaults)
         suite.expect(thermal.trigger == 90 && thermal.release == 83, "the island's hot-CPU mark is the Monitor temperature limit")
         suite.expect(rules.nextStreak(2, value: 85, trigger: thermal.trigger, release: thermal.release) == 2,
                      "85 °C does not count toward a 90 °C limit")
-        let power = rules.powerMarks(marksDefaults)
-        suite.expect(power.trigger == 150 && power.release == 140, "the island's PPT mark is the Monitor CPU power limit")
         marksDefaults.set(0, forKey: DefaultsKey.monitorAlertCPUTemperatureThreshold)
         suite.expect(rules.thermalMarks(marksDefaults).trigger == 90, "an unset temperature limit falls back to 90 °C")
         let now = Date(timeIntervalSinceReferenceDate: 1000)
         suite.expect(rules.cooledDown(nil, now: now, cooldown: 35), "the first alert is always allowed")
         suite.expect(!rules.cooledDown(now.addingTimeInterval(-10), now: now, cooldown: 35), "a recent alert holds the next")
         suite.expect(rules.cooledDown(now.addingTimeInterval(-35), now: now, cooldown: 35), "the cooldown ends")
+        heatAlerts(suite)
+        noticesOfTheService(suite)
+        mascotAtTheLimit(suite)
         // Feeds `readings` (rpm, driven) one second apart and says whether the fan stalls at the end.
         func stallsAfter(_ readings: [(UInt64, Bool)]) -> Bool {
             var track = rules.FanTrack()
@@ -170,16 +170,117 @@ enum IslandPanelTests {
         suite.expect(!service.contains("@unchecked Sendable") && !service.contains("Fan Check")
                      && !service.contains("snapshot.gpuFan"),
                      "no unchecked sendability, no English title, no rule on the GPU fan that never reads zero")
-        if let show = service.range(of: "NotchService.shared.show("),
-           let play = service.range(of: "NotchSoundCueService.shared.play(") {
-            suite.expect(show.lowerBound < play.lowerBound, "an alert plays its sound only once the island took it")
-        } else {
-            suite.expect(false, "the alert service shows notices and plays sounds")
-        }
         let notch = text("Sources/RyzenStatus/Services/Notch/NotchService.swift", suite)
         suite.expect(section(of: notch, from: "private func tearDownPresentation()", to: "\n    }\n")
             .contains("NotchHardwareAlertService.shared.stop()"),
                      "alerts stop with the island's presentation, as on the lock screen")
+    }
+
+    /// What the service itself says about a second-by-second run of readings.
+    private static func noticesOfTheService(_ suite: TestSuite) {
+        let defaults = UserDefaults.standard
+        let keys = [DefaultsKey.notchHardwareAlertsEnabled, DefaultsKey.monitorAlertCPUTemperatureThreshold,
+                    DefaultsKey.monitorAlertCPUPowerThreshold, DefaultsKey.monitorAlertCPUPower]
+        let before = keys.map { defaults.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, before) { defaults.set(value, forKey: key) } }
+        defaults.set(true, forKey: DefaultsKey.notchHardwareAlertsEnabled)
+        defaults.set(90, forKey: DefaultsKey.monitorAlertCPUTemperatureThreshold)
+        // Whatever the Monitor's own notification is set to.
+        defaults.set(80, forKey: DefaultsKey.monitorAlertCPUPowerThreshold)
+        defaults.set(true, forKey: DefaultsKey.monitorAlertCPUPower)
+
+        final class Island { var said: [NotchNotice] = []; var sounds = 0; var takes = true }
+        func run(_ island: Island, _ readings: [(watts: Double, celsius: Double)],
+                 fans: @escaping (Int) -> NotchHardwareAlertService.LiveFans? = { _ in nil }) {
+            var second = 0
+            let service = NotchHardwareAlertService(show: { notice in
+                guard island.takes else { return false }
+                island.said.append(notice)
+                return true
+            }, play: { _ in island.sounds += 1 }, liveFans: { fans(second) })
+            for reading in readings {
+                second += 1
+                if second == 60 { island.takes = true }
+                var snapshot = SystemSnapshot()
+                snapshot.cpuPower = reading.watts
+                snapshot.cpuTemperature = reading.celsius
+                service.evaluate(snapshot, now: Date(timeIntervalSinceReferenceDate: 1000 + Double(second)))
+            }
+        }
+        for (watts, what) in [(125.0, "near"), (142, "at"), (230, "past")] {
+            let island = Island()
+            run(island, Array(repeating: (watts, 70), count: 1800))
+            suite.expect(island.said.isEmpty && island.sounds == 0,
+                         "half an hour \(what) the power limit with a good temperature says nothing (\(island.said.map(\.title)))")
+        }
+        let text = FeatureStrings.notchIslandExtras(L10n.shared.language)
+        let hot = Island()
+        run(hot, Array(repeating: (142, 70), count: 300) + Array(repeating: (142, 92), count: 300))
+        suite.expect(hot.said.map(\.title) == [text.thermalAlert] && hot.said.first?.symbol == "flame.fill" && hot.sounds == 1,
+                     "heat still speaks, once and with its sound (\(hot.said.map(\.title)))")
+        let refused = Island()
+        refused.takes = false
+        run(refused, Array(repeating: (142, 92), count: 59))
+        suite.expect(refused.said.isEmpty && refused.sounds == 0, "a notice the island did not take makes no sound")
+        let later = Island()
+        later.takes = false
+        run(later, Array(repeating: (142, 92), count: 90))
+        suite.expect(later.said.count == 1 && later.sounds == 1, "and comes when it does")
+        let fan = Island()
+        run(fan, Array(repeating: (142, 80), count: 60)) { second in
+            ([FanState(id: 0, name: "CPU", rpm: second < 30 ? 900 : 0, throttlePWM: 128, isKextAuto: true,
+                       controlMode: .auto)], 80)
+        }
+        suite.expect(fan.said.map(\.title) == [text.fanAlert] && fan.sounds == 1, "and so does a fan that stopped")
+        defaults.set(false, forKey: DefaultsKey.notchHardwareAlertsEnabled)
+        let off = Island()
+        run(off, Array(repeating: (142, 95), count: 300))
+        suite.expect(off.said.isEmpty, "with the switch off nothing speaks")
+    }
+
+    /// Full power is work, not an alarm; heat is.
+    private static func mascotAtTheLimit(_ suite: TestSuite) {
+        for watts in [142.0, 230] {
+            var engine = MascotMoodEngine()
+            let share = NotchMascotHardware.powerShare(watts: watts, limit: 142)
+            for second in 0..<600 {
+                let impulse = engine.update(MascotSignals(cpuLoad: 0.3, cpuTemperature: 70, powerShare: share),
+                                            now: Double(second), random: 1)
+                suite.expect(engine.state.ambient == .calm && impulse != .panic && impulse != .sweat,
+                             "\(Int(watts)) W of 142 W leaves the companion calm")
+            }
+            suite.expect(engine.state.glow == 1, "and only lights the chip")
+            let panic = engine.update(MascotSignals(cpuLoad: 0.3, cpuTemperature: 92, powerShare: share), now: 600, random: 1)
+            suite.expect(engine.state.ambient == .overheated && panic == .panic, "heat still alarms it")
+        }
+        let red = NotchMascotDecor.glowColor(mood: .overheated)
+        suite.expect(MascotAmbient.allCases.allSatisfy { ($0 == .overheated) == (NotchMascotDecor.glowColor(mood: $0) == red) },
+                     "and only heat turns the chip's mark red")
+    }
+
+    private static func heatAlerts(_ suite: TestSuite) {
+        let rules = NotchHardwareAlertSupport.self
+        func notices(_ readings: [Double]) -> [Double] {
+            var track = rules.HeatTrack()
+            var at = Date(timeIntervalSinceReferenceDate: 1000)
+            var said: [Double] = []
+            for temperature in readings {
+                at = at.addingTimeInterval(1)
+                track = rules.track(track, temperature: temperature, marks: (90, 83), now: at)
+                if track.due {
+                    said.append(temperature)
+                    track.spoke(temperature)
+                }
+            }
+            return said
+        }
+        func hold(_ temperature: Double, _ count: Int) -> [Double] { Array(repeating: temperature, count: count) }
+        let quiet = Int(rules.quietAfter)
+        suite.expect(notices(hold(91, 600)) == [91], "a hot CPU speaks once")
+        suite.expect(notices(hold(91, 60) + hold(96, 60)) == [91, 96], "a hotter CPU speaks again")
+        suite.expect(notices(hold(91, 60) + [97, 97, 91, 97, 97] + hold(91, 60)) == [91], "a short spike does not")
+        suite.expect(notices(hold(91, 60) + hold(70, quiet - 10) + hold(91, 60)) == [91], "a short pause is the same stretch")
+        suite.expect(notices(hold(91, 60) + hold(70, quiet + 1) + hold(91, 60)) == [91, 91], "after a long calm it speaks again")
     }
 
     private static func coreGridDrivesTheModel(_ suite: TestSuite) {
@@ -545,7 +646,7 @@ enum IslandPanelTests {
                          "process inspector formats keep their arguments in \(code)")
 
             let extras = FeatureStrings.notchIslandExtras(language)
-            suite.expect(![extras.thermalAlert, extras.powerAlert, extras.fanAlert].contains(where: \.isEmpty),
+            suite.expect(!extras.thermalAlert.isEmpty && !extras.fanAlert.isEmpty,
                          "hardware alert titles are filled in \(code)")
 
             let strings = Strings.localized(language)

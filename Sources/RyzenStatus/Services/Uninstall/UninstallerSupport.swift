@@ -17,6 +17,24 @@ enum UninstallerSupport {
         let inode: UInt64
     }
 
+    /// An app the uninstaller itself moved to the Trash. Finder's notice of
+    /// that move can arrive after the removal has finished, and it is not the
+    /// person throwing the app away again.
+    struct OwnTrashMove {
+        static let window: TimeInterval = 10
+        let identity: FileIdentity
+        let until: Date
+
+        init(identity: FileIdentity, now: Date = Date()) {
+            self.identity = identity
+            until = now.addingTimeInterval(Self.window)
+        }
+
+        func explains(_ other: FileIdentity, now: Date = Date()) -> Bool {
+            identity == other && now < until
+        }
+    }
+
     /// An app the uninstaller has agreed to take: its verified bundle
     /// identifier, its standardized path, and the identities that later
     /// prove the bundle on disk is still the one that was selected.
@@ -320,10 +338,13 @@ enum UninstallerSupport {
 
     /// A removal path must still exist below the root that produced it and no
     /// component from the item through that root may have become a symlink.
+    /// The folders that belong to macOS itself are never a leftover.
     static func removalPathIsSafe(_ url: URL, within root: URL) -> Bool {
         var current = url.standardizedFileURL
         let root = root.standardizedFileURL
         guard current.path.hasPrefix(root.path + "/") else { return false }
+        // An app can be named like a folder that macOS keeps in Library.
+        if root.lastPathComponent == "Library", StandingFolders.contains(current, library: root) { return false }
         while current.path.count >= root.path.count {
             guard fileIdentity(at: current) != nil, !isSymbolicLink(current) else { return false }
             if current.path == root.path { return true }
@@ -545,7 +566,14 @@ enum UninstallerSupport {
             let prefix = rawName.split { $0 == "_" || $0 == "-" }.first.map(String.init) ?? ""
             let prefixToken = normalizedToken(prefix)
             if prefixToken.count >= 3, identity.nameTokens.contains(prefixToken) { return .related }
-            if identity.bundleIDs.contains(where: { rawName.hasPrefix($0) }) { return .exact }
+            // The report's date or id must follow right after the identifier:
+            // com.vendor.app2 and com.vendor.app-beta are other apps.
+            if identity.bundleIDs.contains(where: { id in
+                lowerRaw.hasPrefix(id.lowercased())
+                    && lowerRaw.dropFirst(id.count).range(
+                        of: #"^[_-](\d{4}-\d{2}-\d{2}|[0-9a-f]{8}-[0-9a-f]{4}-)"#,
+                        options: .regularExpression) != nil
+            }) { return .exact }
         }
         // A reverse-DNS name is never claimed by a display-name fragment:
         // com.vendor.editor2 must not follow from uninstalling Editor.
@@ -781,17 +809,18 @@ enum UninstallerSupport {
     /// A hidden home folder belongs to the app only when its name is one of
     /// the app's own identifiers or an exact display-name token. Prefixes,
     /// version stems and substrings never claim one, so `~/.sshd` cannot
-    /// follow from an app that merely contains "ssh".
-    static func hiddenHomeFolderMatches(_ name: String, identity: Identity) -> Bool {
+    /// follow from an app that merely contains "ssh". A display name alone is
+    /// only related: another tool of the same name may keep its settings there.
+    static func hiddenHomeFolderMatch(_ name: String, identity: Identity) -> LeftoverMatch {
         let lowered = name.lowercased()
         guard lowered.hasPrefix("."), lowered.count > 1,
               !lowered.contains("/"), !lowered.contains(".."),
-              !hiddenHomeDeniedFolders.contains(lowered) else { return false }
+              !hiddenHomeDeniedFolders.contains(lowered) else { return .none }
         let bare = String(lowered.dropFirst())
-        if identity.bundleIDs.contains(where: { $0.lowercased() == bare }) { return true }
-        if identity.groupIDs.contains(where: { $0.lowercased() == bare }) { return true }
+        if identity.bundleIDs.contains(where: { $0.lowercased() == bare }) { return .exact }
+        if identity.groupIDs.contains(where: { $0.lowercased() == bare }) { return .exact }
         let token = normalizedToken(bare)
-        return token.count >= 3 && identity.nameTokens.contains(token)
+        return token.count >= 3 && identity.nameTokens.contains(token) ? .related : .none
     }
 
     /// Spotlight query scoped later to Library-like roots. Bundle identifiers

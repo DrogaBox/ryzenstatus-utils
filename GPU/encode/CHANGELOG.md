@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.5.9: macOS 15.8.4, 15.8.5, 14.8.10 and 26.7.5
+
+The service patches Apple's files only when it knows them, and in 15.8.4 (24H326) and 15.8.5 (24H350) it knew none of the ones it touches, so every part would have stayed off after that update. The two versions share the same files. Their code was compared with 15.8.3: the encoder, the video driver and VideoToolbox have the same instructions, and in VideoProcessing one function changed, away from everything the service uses. All eight parts find their place there now: preset, wide, async, cc, hevc10, llrc, widedec and encode-controls.
+
+26.7.5 (25G450) brings the same four files as 26.7.4, and everything worked already except `--llrc`. macOS keeps these libraries together in one big file, and there VideoToolbox moved by one page while its data did not, so one instruction that `--llrc` looks for has another distance in it. The service now knows both forms. 14.8.10 (23J643) has the files of 14.8.9 and what works there is the same: preset, wide, llrc and encode-controls.
+
+The kext is the same as in 1.5.8. The driver functions it uses have not changed in any of the four. All of this was checked against Apple's update files, before anybody updated, and not on a card.
+
+## 1.5.8: the video engine is not handed over half way
+
+The hang of 2026-12-23 started before the job that hung. An encoder closed, the video engine did not turn off, and Apple's driver waited five seconds, gave up and left it marked as ready. The next encoder got it like that, waited five more seconds, and its work went to an engine that was not listening.
+
+The kext now turns off an engine that does not rest in a second, so the next program gets it freshly loaded, and a program only gets the engine when the engine said yes. If it does not after being loaded twice, the program is told that there is no hardware encoder and can use the processor. The kext also empties what a player left in the decode queue when an encoder is open, and puts a new encoder at the start of its queue beside a player that stays open. Older cards with another video engine are left to Apple's driver.
+
+`-vcnpoweroff` turns off only this, and `doctor.sh` shows what it did. It has run with Apple's own driver functions on a made-up card, never on a real one.
+
+## 1.5.7: a hung video engine no longer takes the desktop with it
+
+When a video job hangs, Apple's driver resets the queue and sends the job again marked as empty. Its video channels throw an empty job away without saying that it is done, and nobody starts the queue again, so the same job hangs every seven seconds while the desktop waits, until macOS restarts the Mac. The kext now finishes the empty job, cuts the power of the engine, starts it again and lets the other programs go on.
+
+If the engine does not come back, or hangs four times with less than ten minutes between them, or eleven times since the Mac started, video is switched off until the next restart. The programs are told that there is no hardware video, and the rest of the card keeps working. `doctor.sh` shows what happened and `-vcnrecoveroff` turns all of this off. It has run with Apple's own driver functions on a made-up card, never on a real hang.
+
+The kext does not look at the macOS build any more. It compares the driver functions it uses with the ones that were read, and when one changed it stays off and says which one.
+
+## 1.5.6: optional hardware decode of HEVC wider than 4096
+
+The new `--widedec` option of `install.sh`, `watch` and `patch` lets the GPU decode HEVC wider than 4096, up to 8192x4320. Apple's driver has two width limits in its table, 4096 for everybody and 8192 for Apple's own internal apps, and the service makes it use the second one inside each `VTDecoderXPCService`, new or already running. The limit and the change were found by Izzy (wh0ami7), who published them for Sequoia in vcn-video-decoders 1.6.0-rc3 as `widedec`. Here it covers 15.8.2, 15.8.3, 26.7.3 and 26.7.4 (25G422 and 25G429).
+
+It is off unless you ask for it. While reading the rest of the driver for sizes above 4096 I found that it computes the 10-bit reference buffer in 32 bits and the number overflows from 13 reference pictures up at 8192x4320, so the driver would ask for much less memory than the video engine writes. The option also changes the order of those four instructions, which gives the right size, and it is always written before the width limit is lifted. Normal streams of that size use up to 6 reference pictures and were not affected. On an RX 6800 XT with 26.7.4 every picture from 4104x2304 to 8192x4320, in 8 and 10 bits, is equal to the CPU decode, and 8K decodes at 44 to 48 pictures per second. Other cards and Sequoia have not run it yet, so it stays off by default; `tests/widedec_gpu.sh` runs the same check on yours.
+
+`watch` no longer logs a refused process again on every check when it runs as a normal user. A process that it may not signal was taken for closed. It also goes back to checking every 10 ms if the launch notifications fail while it is running, and a stop signal always ends the wait at once. These come from Izzy's version of the same loop. With nothing to do it uses the same CPU as 1.5.5.
+
 ## 1.5.5: the service sleeps until a program starts
 
 `watch` listed every process 100 times per second, all the time, and used about 4 to 5 % of one core with nothing to do. It now waits for launchd to start a process (kqueue `NOTE_FORK` on pid 1) and looks at the list only then, plus one full check right after and then one every 2 seconds. While a program is waiting to be patched it still checks every 10 ms. If the kernel refuses the notification, or with `--llrc`, whose apps are not all started by launchd, it keeps the old polling.

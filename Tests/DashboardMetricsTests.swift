@@ -624,5 +624,11 @@ enum DashboardMetricsTests {
         let usage = source("Sources/RyzenStatus/Services/SystemMonitor/ProcessUsageService.swift", suite)
         suite.expect(kill.contains("ProcessTable.parse(") && usage.contains("ProcessTable.parse("),
                      "both process lists read the one shared ps parser")
+        let page = source("Sources/RyzenStatus/UI/KillProcess/KillProcessView.swift", suite)
+        suite.expect(page.contains("strings.killFailedTitle") && page.contains("strings.killFailedMessage")
+                     && page.components(separatedBy: "{ killRefused = true }").count == 4,
+                     "every kill of the page says so when macOS refuses it")
+        suite.expect(page.contains("DefaultsKey.killProcessCommandBarEnabled") && page.contains("isOn: $inCommandBar"),
+                     "the command bar's process rows have their switch on the page")
     }
 }

@@ -554,7 +554,7 @@ extension WhatsAppDownloadStrings {
         automaticCaption: "每天檢查一次，並將超過期限的相符檔案移至垃圾桶。",
         folder: "監察的資料夾",
         accessReady: "可以取用下載項目",
-        accessDenied: "RyzenStatus 無法取用下載項目。請在「檔案與資料夾」允許取用。",
+        accessDenied: "RyzenStatus 無法取用下載項目。請在「檔案和檔案夾」允許取用。",
         fileTypes: "檔案類型",
         allTypes: "全部",
         image: "圖片",
@@ -585,7 +585,7 @@ extension WhatsAppDownloadStrings {
         localNote: "只檢查本機中繼資料。RyzenStatus 絕不讀取對話或檔案內容。",
         notificationTitle: "WhatsApp 清理",
         notificationFormat: "%1$d 個檔案（%2$@）已移至垃圾桶。%3$d 個失敗。",
-        scanFailed: "無法掃描下載項目。請檢查系統設定中的「檔案與資料夾」。",
+        scanFailed: "無法掃描下載項目。請檢查系統設定中的「檔案和檔案夾」。",
         manageButton: "管理…"
     )
 
@@ -597,7 +597,7 @@ extension WhatsAppDownloadStrings {
         automaticCaption: "每天檢查一次，並將超過期限的相符檔案移至垃圾桶。",
         folder: "監察的資料夾",
         accessReady: "可以取用下載項目",
-        accessDenied: "RyzenStatus 無法取用下載項目。請在「檔案與資料夾」允許取用。",
+        accessDenied: "RyzenStatus 無法取用下載項目。請在「檔案和資料夾」允許取用。",
         fileTypes: "檔案類型",
         allTypes: "全部",
         image: "圖片",
@@ -628,7 +628,7 @@ extension WhatsAppDownloadStrings {
         localNote: "只檢查本機中繼資料。RyzenStatus 絕不讀取對話或檔案內容。",
         notificationTitle: "WhatsApp 清理",
         notificationFormat: "%1$d 個檔案（%2$@）已移至垃圾桶。%3$d 個失敗。",
-        scanFailed: "無法掃描下載項目。請檢查系統設定中的「檔案與資料夾」。",
+        scanFailed: "無法掃描下載項目。請檢查系統設定中的「檔案和資料夾」。",
         manageButton: "管理…"
     )
 
@@ -677,13 +677,13 @@ extension WhatsAppDownloadStrings {
 
     static let uk = WhatsAppDownloadStrings(
         title: "Завантаження WhatsApp",
-        hubDescription: "Тримає під контролем файли WhatsApp у папці «Завантаження»",
+        hubDescription: "Тримає під контролем файли WhatsApp у папці «Викачане»",
         intro: "Знаходить файли, які, за підтвердженням macOS, надійшли з WhatsApp. Вміст файлів і чати ніколи не читаються.",
         automatic: "Прибирати автоматично",
         automaticCaption: "Перевіряє раз на день і переміщує відповідні файли, старші за ваш ліміт, у Смітник.",
         folder: "Відстежувана папка",
-        accessReady: "Папка «Завантаження» доступна",
-        accessDenied: "RyzenStatus не має доступу до папки «Завантаження». Дозвольте його в розділі «Файли і папки».",
+        accessReady: "Папка «Викачане» доступна",
+        accessDenied: "RyzenStatus не має доступу до папки «Викачане». Дозвольте його в розділі «Файли та папки».",
         fileTypes: "Типи файлів",
         allTypes: "Усі",
         image: "Зображення",
@@ -696,7 +696,7 @@ extension WhatsAppDownloadStrings {
         retentionCaption: "Нещодавно змінені файли знову чекають повний термін.",
         daysFormat: "%d дн.",
         manualIntro: "Скануйте будь-коли. Початковий вибір відповідає вашим типам і віковому ліміту; ви можете переглянути кожен підтверджений файл.",
-        noFiles: "У папці «Завантаження» не знайдено підтверджених файлів WhatsApp.",
+        noFiles: "У папці «Викачане» не знайдено підтверджених файлів WhatsApp.",
         resultsFormat: "Підтверджених файлів: %1$d · %2$@",
         selectRules: "Вибрати за моїми правилами",
         cleanSelectedFormat: "Перемістити в Смітник (%1$d) · %2$@",
@@ -714,7 +714,7 @@ extension WhatsAppDownloadStrings {
         localNote: "Перевіряються лише локальні метадані файлів. RyzenStatus ніколи не читає чати чи вміст файлів.",
         notificationTitle: "Прибирання WhatsApp",
         notificationFormat: "Переміщено в Смітник файлів: %1$d (%2$@). Збоїв: %3$d.",
-        scanFailed: "Не вдалося просканувати папку «Завантаження». Перевірте «Файли і папки» в Системних параметрах.",
+        scanFailed: "Не вдалося просканувати папку «Викачане». Перевірте «Файли та папки» в Системних параметрах.",
         manageButton: "Керувати…"
     )
 }

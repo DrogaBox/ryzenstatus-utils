@@ -182,6 +182,9 @@ final class FeatureRuntime: ObservableObject {
                 Self.bindings[feature]?()
             }
         }
+        // A restored backup or the settings file can take New File out while the
+        // app is closed. The Finder reads the menu on its own, so it goes now.
+        if !installed.contains(.finderNewFile) { Self.bindings[.finderNewFile]?() }
         if !installed.isDisjoint(with: monitorFeatures) { Self.syncMonitor() }
         if installed.contains(.notch) {
             NotchService.shared.syncWithPreferences()
@@ -268,6 +271,8 @@ final class FeatureRuntime: ObservableObject {
         .wallpaper: { WallpaperService.shared.syncWithPreferences() },
         // Restores the list at launch; uninstalling stops the running job.
         .fileTranscription: { FileTranscriptionQueue.shared.syncWithPreferences() },
+        // Uninstalling puts everything back; a launch touches nothing.
+        .hiddenSettings: { HiddenSettingsService.syncWithAvailability() },
         .clipboardHistory: {
             ClipboardHistoryService.shared.syncWithPreferences()
             ClipboardAutoClearService.shared.syncWithPreferences()
@@ -275,6 +280,7 @@ final class FeatureRuntime: ObservableObject {
         .pastePlain: { PastePlainService.shared.syncWithPreferences() },
         .finderCutPaste: { FinderCutPaste.shared.syncWithPreferences() },
         .finderRename: { FinderRenameService.shared.syncWithPreferences() },
+        .finderNewFile: { FinderNewFileService.syncWithPreferences() },
         .shelf: {
             ShelfService.shared.syncWithPreferences()
             // The island's media drop lives on the shelf; it only exists

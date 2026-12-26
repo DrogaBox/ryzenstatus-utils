@@ -23,7 +23,7 @@ enum AppFeature: String, CaseIterable {
     case scrollHorizontal, scrollZoom, focusFollowsMouse, linearScroll, scrollSpeed, mouseAcceleration, mouseClickDebounce
     // Clipboard and files
     case clipboardHistory, pastePlain, finderCutPaste, shelf, urlCleaner
-    case finderRename
+    case finderRename, finderNewFile
     case diskImageInstaller
     // Sound
     case mixer, soundOutputSwitcher, micMute, musicBlock, nowPlaying
@@ -38,6 +38,7 @@ enum AppFeature: String, CaseIterable {
     case portManager
     case worldClock
     case fileTranscription
+    case hiddenSettings
     // Dynamic Island
     case notch, notchCalendar, notchNotifications, notchGestures, notchTimer, notchAccessories, notchLyrics,
          notchLiveEqualizer, notchQueue, notchDownloads, notchAgents, notchWatch, notchMascot
@@ -77,7 +78,7 @@ extension AppFeature {
             return .clipboardFiles
         case .diskImageInstaller:
             return .clipboardFiles
-        case .finderRename:
+        case .finderRename, .finderNewFile:
             return .clipboardFiles
         case .mixer, .soundOutputSwitcher, .micMute, .musicBlock, .nowPlaying:
             return .sound
@@ -97,6 +98,8 @@ extension AppFeature {
         case .worldClock:
             return .tools
         case .fileTranscription:
+            return .tools
+        case .hiddenSettings:
             return .tools
         case .notch, .notchCalendar, .notchNotifications, .notchGestures, .notchTimer, .notchAccessories,
              .notchLyrics, .notchLiveEqualizer, .notchQueue, .notchDownloads, .notchAgents, .notchWatch,
@@ -139,6 +142,7 @@ extension AppFeature {
         case .pastePlain: return "doc.plaintext"
         case .finderCutPaste: return "scissors"
         case .finderRename: return "pencil"
+        case .finderNewFile: return "doc.badge.plus"
         case .shelf: return "tray.full"
         case .urlCleaner: return "link"
         case .diskImageInstaller: return "externaldrive.badge.plus"
@@ -175,6 +179,7 @@ extension AppFeature {
         case .wallpaper: return "photo.on.rectangle"
         case .worldClock: return "globe"
         case .fileTranscription: return "waveform.and.mic"
+        case .hiddenSettings: return "gearshape.2"
         case .notch: return "macbook"
         case .notchGestures: return "hand.draw"
         case .notchTimer: return "timer"
@@ -256,6 +261,7 @@ extension AppFeature {
         case .finderCutPaste: return [DefaultsKey.finderCutPasteEnabled,
                                       DefaultsKey.finderPasteImageAsFile]
         case .finderRename: return [DefaultsKey.finderRenameEnabled]
+        case .finderNewFile: return [DefaultsKey.finderNewFileEnabled]
         case .shelf: return [DefaultsKey.shelfEnabled]
         case .urlCleaner: return [DefaultsKey.urlCleanerEnabled]
         case .soundOutputSwitcher: return [DefaultsKey.soundOutputSwitcherEnabled]
@@ -292,6 +298,9 @@ extension AppFeature {
         // On demand: works only on the files dropped on its page.
         case .fileTranscription:
             return []
+        // On demand: each option is one click on its page.
+        case .hiddenSettings:
+            return []
         case .windowLayout, .mixer, .micMute, .keepAwake,
              .quickLauncher, .quickToggles, .quitApps, .colorPicker, .screenOCR, .cleaningMode, .mediaTools,
              .cleaner, .uninstaller, .homebrew, .appUpdates, .whatsAppDownloads, .screenshot, .screenRecorder, .cameraPreview, .scratchpad, .killProcess,
@@ -314,6 +323,8 @@ extension AppFeature {
         case .finderCutPaste: return [.accessibility, .automationFinder]
         // The tap reads Finder's focused element to leave text fields alone.
         case .finderRename: return [.accessibility]
+        // It writes in the folder the Finder shows, the Desktop and Documents too.
+        case .finderNewFile: return [.filesAndFolders]
         // Device priority only changes the default devices; Bluetooth on
         // sleep only flips the controller's power. Neither needs a grant.
         case .audioPriority, .bluetoothSleep: return []
@@ -372,6 +383,8 @@ extension AppFeature {
         case .portManager, .connectedDevices: return []
         // Reads the files dropped on it and writes its text beside them.
         case .fileTranscription: return []
+        // Writes preferences of this user, which need no grant.
+        case .hiddenSettings: return []
         case .clipboardHistory, .shelf, .urlCleaner, .soundOutputSwitcher, .musicBlock, .nowPlaying,
              .extraBrightness, .quickLauncher, .colorPicker, .micMute, .mediaTools,
              .scratchpad, .killProcess, .monitorNetwork, .commandBar,
@@ -422,6 +435,10 @@ extension AppFeature {
         .quitApps,
         // Without the mixer it would add its own panel section.
         .audioPriority,
+        // It changes options of macOS itself.
+        .hiddenSettings,
+        // It adds to the menus of the Finder.
+        .finderNewFile,
     ]
 
     /// Features FeatureRuntime deliberately has no binding for. Every other
@@ -598,6 +615,7 @@ extension AppFeature {
         case .pastePlain: return s.pastePlainName
         case .finderCutPaste: return s.cutPasteName
         case .finderRename: return FeatureStrings.finderRename(language).hubTitle
+        case .finderNewFile: return FeatureStrings.finderNewFile(language).title
         case .shelf: return s.shelfName
         case .urlCleaner: return s.urlCleanerName
         case .diskImageInstaller: return FeatureStrings.diskImageInstaller(language).title
@@ -626,6 +644,7 @@ extension AppFeature {
         case .portManager: return FeatureStrings.portManager(language).title
         case .worldClock: return FeatureStrings.worldClock(language).pageTitle
         case .fileTranscription: return FeatureStrings.fileTranscription(language).title
+        case .hiddenSettings: return FeatureStrings.hiddenSettings(language).title
         case .cleaningMode: return s.cleaningMenuItem
         case .mediaTools: return s.mediaName
         case .cleaner: return s.cleanerName

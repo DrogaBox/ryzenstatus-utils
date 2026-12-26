@@ -11,6 +11,7 @@ struct SwitcherSettings: View {
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var secureInput = SecureInputMonitor.shared
     @State private var switcherCoversSecureInput = AppSwitcher.shared.coversSecureInput
+    @State private var keyboardRefused = false
     @AppStorage(DefaultsKey.switcherEnabled) private var switcherEnabled = true
     @AppStorage(DefaultsKey.switcherShortcut) private var switcherShortcutStorage = GlobalShortcut.switcherDefault.storageValue
     @AppStorage(DefaultsKey.switcherAllWindowsShortcutEnabled) private var allWindowsShortcutEnabled = false
@@ -79,6 +80,9 @@ struct SwitcherSettings: View {
                             PermissionRow(kind: .accessibility)
                         }
                     }
+                    if permissions.accessibility, keyboardRefused {
+                        SettingsCard(title: l10n.s.permissionRequired) { inputMonitoringRow }
+                    }
                     if !permissions.screenRecording,
                        SwitcherSupport.capturesPreviews(simpleMode: switcherSimpleMode) {
                         SettingsCard {
@@ -94,6 +98,28 @@ struct SwitcherSettings: View {
         .toggleStyle(.switch)
         .observesSecureInput(isActive: switcherReplacesSystemShortcuts)
         .onReceive(AppSwitcher.shared.$coversSecureInput) { switcherCoversSecureInput = $0 }
+        .onAppear { keyboardRefused = Permissions.keyboardRefused }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            keyboardRefused = Permissions.keyboardRefused
+        }
+    }
+
+    private var inputMonitoringRow: some View {
+        let text = FeatureStrings.permissionGuide(l10n.language)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                Text(text.inputMonitoring)
+                Spacer()
+                Text(l10n.s.permissionMissing).font(.caption).foregroundStyle(.orange)
+            }
+            Text(text.inputMonitoringOff)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(l10n.s.permissionOpenSettings) { permissions.openInputMonitoringSettings() }
+                .controlSize(.small)
+        }
     }
 
     // MARK: - App switcher

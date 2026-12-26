@@ -545,15 +545,15 @@ final class NotchMascotDecor {
         }
         CATransaction.commit()
         setSpin(look.style == .fan && motion && !sleeping ? Self.spinRate(effort: ambient.effort, mood: mood) : 0)
-        applyGlow(sleeping ? 0 : ambient.glow)
+        applyGlow(sleeping ? 0 : ambient.glow, mood: mood)
         applyGauge()
         applyIdleTails()
         syncMug(animated: motion)
     }
 
     /// The chip's pin-one mark lights up with the package's power: dark at
-    /// idle, a warm glow near its limit, pulsing only when motion is welcome.
-    private func applyGlow(_ glow: Double) {
+    /// idle, brighter near its limit, pulsing only when motion is welcome.
+    private func applyGlow(_ glow: Double, mood: MascotAmbient) {
         chipMark.removeAnimation(forKey: "glow")
         guard look.style == .chip, glow > 0 else {
             chipMark.shadowOpacity = 0
@@ -563,7 +563,7 @@ final class NotchMascotDecor {
             if look.style == .chip { chipMark.fillColor = look.bodyPalette.shade.cgColor }
             return
         }
-        let warm = NotchMascotWearableShapes.rgb(glow >= 0.75 ? 0xFF6A3D : 0xFFC940)
+        let warm = NotchMascotWearableShapes.rgb(Self.glowColor(mood: mood))
         chipMark.fillColor = warm
         chipMark.shadowColor = warm
         chipMark.shadowOffset = .zero
@@ -577,6 +577,12 @@ final class NotchMascotDecor {
         pulse.autoreverses = true
         pulse.loopsForever()
         chipMark.add(pulse, forKey: "glow")
+    }
+
+    /// The mark turns red with heat alone. At its power limit, or past it in
+    /// OC mode, a processor with a good temperature is only working.
+    static func glowColor(mood: MascotAmbient) -> UInt32 {
+        mood == .overheated ? 0xFF6A3D : 0xFFC940
     }
 
     /// Turns a second for a fan with the CPU at `effort`: still when idle,

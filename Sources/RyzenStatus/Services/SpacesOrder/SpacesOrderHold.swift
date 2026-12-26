@@ -20,7 +20,7 @@ enum SpacesRearrangeSetting: Equatable {
 /// The decisions behind keeping Spaces in a fixed order, kept apart from the
 /// system calls so every case can be walked without touching the Dock.
 enum SpacesOrderSupport {
-    static let dockDomain = "com.apple.dock"
+    static let dockDomain = SystemUIProcess.dock.rawValue
     static let preferenceKey = "mru-spaces"
     /// Marker values: the state to put back when the feature lets go.
     static let restoreAbsent = "absent"
@@ -29,11 +29,15 @@ enum SpacesOrderSupport {
     /// put back. The marker still shows that the feature holds it.
     static let restoreOff = "off"
 
-    static func setting(raw: Any?, isForced: Bool) -> SpacesRearrangeSetting {
-        if isForced { return .unsupported }
-        guard let raw else { return .absent }
-        guard let number = raw as? NSNumber else { return .unsupported }
-        return number.boolValue ? .on : .off
+    static func setting(_ reading: SystemPreference.Reading) -> SpacesRearrangeSetting {
+        switch reading {
+        case .unreadable: return .unreadable
+        case .managed: return .unsupported
+        case .value(nil): return .absent
+        case .value(let raw?):
+            guard let number = raw as? NSNumber else { return .unsupported }
+            return number.boolValue ? .on : .off
+        }
     }
 
     enum Step: Equatable {
@@ -172,29 +176,15 @@ struct SpacesOrderSystem {
 extension SpacesOrderSystem {
     static let live = SpacesOrderSystem(
         read: {
-            let key = SpacesOrderSupport.preferenceKey as CFString
-            let domain = SpacesOrderSupport.dockDomain as CFString
-            guard CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-            else { return .unreadable }
-            let raw = CFPreferencesCopyValue(key, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-            return SpacesOrderSupport.setting(raw: raw,
-                                              isForced: CFPreferencesAppValueIsForced(key, domain))
+            SpacesOrderSupport.setting(SystemPreference.read(SpacesOrderSupport.preferenceKey,
+                                                             in: SpacesOrderSupport.dockDomain))
         },
         write: { value in
-            let domain = SpacesOrderSupport.dockDomain as CFString
-            CFPreferencesSetValue(SpacesOrderSupport.preferenceKey as CFString,
-                                  value.map { NSNumber(value: $0) },
-                                  domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-            return CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+            SystemPreference.write(value.map { NSNumber(value: $0) }, for: SpacesOrderSupport.preferenceKey,
+                                   in: SpacesOrderSupport.dockDomain)
         },
-        // A terminated Dock counts as an unexpected exit, so the system
-        // starts it again at once; a clean quit would leave it closed.
-        restartDock: { Shell.run("/usr/bin/killall", ["Dock"]).status == 0 },
-        // The preference domain is the Dock's bundle identifier.
-        dockPID: {
-            NSRunningApplication.runningApplications(withBundleIdentifier: SpacesOrderSupport.dockDomain)
-                .first?.processIdentifier
-        }
+        restartDock: { SystemUIProcess.dock.restart() },
+        dockPID: { SystemUIProcess.dock.processIdentifier }
     )
 }
 

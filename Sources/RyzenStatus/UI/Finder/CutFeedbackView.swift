@@ -30,7 +30,7 @@ struct CutFeedbackView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
         )
-        .animation(.easeOut(duration: 0.18), value: service.marked)
+        .animation(.easeOut(duration: 0.18), value: service.shownItems)
         .animation(.easeOut(duration: 0.18), value: service.lastResult)
     }
 
@@ -47,7 +47,7 @@ struct CutFeedbackView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 Spacer()
-                Text("\(service.marked.count)")
+                Text("\(service.shownItems.count)")
                     .font(.system(size: 12, weight: .bold))
                     .padding(.horizontal, 7).padding(.vertical, 2)
                     .background(Capsule().fill(Color.orange.opacity(0.18)))
@@ -68,7 +68,7 @@ struct CutFeedbackView: View {
             }
 
             VStack(alignment: .leading, spacing: 5) {
-                ForEach(service.marked.prefix(maxRows)) { item in
+                ForEach(service.shownItems.prefix(maxRows)) { item in
                     HStack(spacing: 7) {
                         Image(nsImage: item.icon)
                             .resizable().frame(width: 17, height: 17)
@@ -77,8 +77,8 @@ struct CutFeedbackView: View {
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
-                if service.marked.count > maxRows {
-                    Text("+\(service.marked.count - maxRows)")
+                if service.shownItems.count > maxRows {
+                    Text("+\(service.shownItems.count - maxRows)")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .padding(.leading, 24)

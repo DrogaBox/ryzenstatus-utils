@@ -37,6 +37,8 @@ else
 fi
 TARGET="x86_64-apple-macosx14.0"
 ENTITLEMENTS="Resources/ZenStatus.entitlements"
+FINDER_EXTENSION="RyzenStatusNewFile"
+FINDER_EXTENSION_ENTITLEMENTS="Resources/FinderNewFileExtension/Entitlements.plist"
 # A self-signed code signing identity for local builds. To use your own instead of
 # the default name, set RYZENSTATUS_SIGN_IDENTITY or, for every checkout of this
 # clone, `git config ryzenstatus.signIdentity "<identity name>"`.
@@ -79,6 +81,18 @@ finalize_installed_bundle_after_child() {
             /usr/bin/codesign --force --strip-disallowed-xattrs --sign "$LEGACY_IDENTITY" "$library"
         else
             /usr/bin/codesign --force --strip-disallowed-xattrs --sign - "$library"
+        fi
+    done
+    for library in "$bundle"/Contents/PlugIns/*.appex(N); do
+        if [[ -n "$devid" ]]; then
+            /usr/bin/codesign --force --strip-disallowed-xattrs --options runtime --timestamp \
+                --entitlements "$FINDER_EXTENSION_ENTITLEMENTS" --sign "$devid" "$library"
+        elif security find-identity -p codesigning 2>/dev/null | grep -q "$LEGACY_IDENTITY"; then
+            /usr/bin/codesign --force --strip-disallowed-xattrs \
+                --entitlements "$FINDER_EXTENSION_ENTITLEMENTS" --sign "$LEGACY_IDENTITY" "$library"
+        else
+            /usr/bin/codesign --force --strip-disallowed-xattrs \
+                --entitlements "$FINDER_EXTENSION_ENTITLEMENTS" --sign - "$library"
         fi
     done
     if [[ -n "$devid" ]]; then
@@ -141,6 +155,7 @@ if (( TEST )); then
     "${CLANG[@]}" "${COVER_HELPER_FLAGS[@]}" -fsyntax-only Sources/NowPlayingCover/NowPlayingCover.m
     swiftc -Onone -num-threads 8 -target "$TARGET" -sdk "$SDK" \
         $(find Sources/RyzenStatus -name '*.swift' ! -name main.swift | sort) \
+        Sources/FinderNewFileExtension/FinderNewFileExtension.swift \
         Tests/Suites/*.swift \
         Tests/HardwareLayerTests.swift \
         Tests/IslandPanelTests.swift \
@@ -192,10 +207,19 @@ fi
     -install_name @rpath/NowPlayingCover.dylib \
     Sources/NowPlayingCover/NowPlayingCover.m -o build/NowPlayingCover.dylib
 
-echo "▸ Generating app icon…"
-swift Tools/MakeIcon.swift build/AppIcon.iconset
-iconutil -c icns build/AppIcon.iconset
-xattr -c -r build/AppIcon.iconset build/AppIcon.icns build/MenuBarIcon.png build/MenuBarIcon@2x.png build/BrandMark.png 2>/dev/null || true
+# The New File menu of the Finder lives in an extension of its own, which macOS
+# only loads sandboxed and only from inside the app.
+echo "▸ Compiling the Finder extension…"
+rm -f "build/$FINDER_EXTENSION"
+FINDER_EXTENSION_FLAGS=(-O -target "$TARGET" -sdk "$SDK")
+(( DEV )) && FINDER_EXTENSION_FLAGS+=(-DDEBUG)
+swiftc "${FINDER_EXTENSION_FLAGS[@]}" -parse-as-library -application-extension -emit-executable \
+    Sources/FinderNewFileExtension/FinderNewFileExtension.swift \
+    Sources/RyzenStatus/Core/FinderNewFileSupport.swift \
+    Sources/RyzenStatus/Core/FinderNewFileStrings.swift \
+    -framework AppKit -framework FinderSync -Xlinker -e -Xlinker _NSExtensionMain \
+    -o "build/$FINDER_EXTENSION"
+(( DEV )) || strip -x "build/$FINDER_EXTENSION"
 
 echo "▸ Assembling and signing bundle…"
 STAGE_ROOT="$(mktemp -d)"
@@ -211,6 +235,15 @@ cp CHANGELOG.md "$STAGE/Contents/Resources/CHANGELOG.md"
 for lproj in Resources/*.lproj(N); do
     cp -R "$lproj" "$STAGE/Contents/Resources/"
 done
+cp -R Resources/FinderNewFileTemplates "$STAGE/Contents/Resources/"
+APPEX="$STAGE/Contents/PlugIns/$FINDER_EXTENSION.appex"
+mkdir -p "$APPEX/Contents/MacOS" "$APPEX/Contents/Resources"
+cp "build/$FINDER_EXTENSION" "$APPEX/Contents/MacOS/$FINDER_EXTENSION"
+cp Resources/FinderNewFileExtension/Info.plist "$APPEX/Contents/Info.plist"
+cp -R Resources/FinderNewFileExtension/*.lproj "$APPEX/Contents/Resources/"
+for key in CFBundleShortVersionString CFBundleVersion; do
+    /usr/libexec/PlistBuddy -c "Set :$key $(/usr/libexec/PlistBuddy -c "Print :$key" Resources/Info.plist)" "$APPEX/Contents/Info.plist"
+done
 if (( DEV )); then
     # A distinct identity so the Developer build installs and runs next to the
     # official app, with its own permissions, preferences and login item.
@@ -218,6 +251,9 @@ if (( DEV )); then
     /usr/libexec/PlistBuddy -c "Set :CFBundleName RyzenStatus (Developer)" "$STAGE/Contents/Info.plist"
     /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName RyzenStatus (Developer)" "$STAGE/Contents/Info.plist"
     /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable $EXECUTABLE" "$STAGE/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleURLTypes:0:CFBundleURLName com.ryzenstatus.utils.dev.finder-new-file" "$STAGE/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 ryzenstatus-dev-new-file" "$STAGE/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.ryzenstatus.utils.dev.finder-new-file" "$APPEX/Contents/Info.plist"
     # Stamp the source commit + build time so the running dev app shows (in About)
     # exactly which code it was compiled from. Lets you verify it matches HEAD before
     # testing, instead of unknowingly running a stale build. Dev-only; never shipped.
@@ -227,8 +263,10 @@ if (( DEV )); then
     echo "  stamped dev build: $SHA"
 fi
 printf 'APPL????' > "$STAGE/Contents/PkgInfo"
-cp build/AppIcon.icns "$STAGE/Contents/Resources/AppIcon.icns"
-cp build/MenuBarIcon.png build/MenuBarIcon@2x.png build/BrandMark.png "$STAGE/Contents/Resources/"
+# The finished artwork: the app icon, the menu bar glyph (1x and 2x) and the mark.
+cp Resources/Brand/* "$STAGE/Contents/Resources/"
+# And beside the plain binary, which looks for them there: build/RyzenStatus --selftest.
+cp Resources/Brand/MenuBarIcon.png Resources/Brand/MenuBarIcon@2x.png Resources/Brand/BrandMark.png build/
 if [[ -f Resources/Gifs/dockPreview.gif ]]; then
     mkdir -p "$STAGE/Contents/Resources/Gifs"
     cp Resources/Gifs/dockPreview.gif "$STAGE/Contents/Resources/Gifs/"
@@ -281,11 +319,28 @@ codesign_library() {
     fi
 }
 
+# An extension without its own sandbox entitlement is refused by macOS, so it
+# keeps it whatever the identity.
+codesign_extension() {
+    local target="$1"
+    if [[ -n "$DEVID" ]]; then
+        codesign --force --strip-disallowed-xattrs --options runtime --timestamp \
+            --entitlements "$FINDER_EXTENSION_ENTITLEMENTS" --sign "$DEVID" "$target"
+    elif security find-identity -p codesigning 2>/dev/null | grep -q "$LEGACY_IDENTITY"; then
+        codesign --force --strip-disallowed-xattrs --entitlements "$FINDER_EXTENSION_ENTITLEMENTS" --sign "$LEGACY_IDENTITY" "$target"
+    else
+        codesign --force --strip-disallowed-xattrs --entitlements "$FINDER_EXTENSION_ENTITLEMENTS" --sign - "$target"
+    fi
+}
+
 sign_libraries() {
     local bundle="$1"
     local library
     for library in "$bundle"/Contents/Frameworks/*.dylib(N); do
         codesign_library "$library"
+    done
+    for library in "$bundle"/Contents/PlugIns/*.appex(N); do
+        codesign_extension "$library"
     done
 }
 

@@ -29,6 +29,29 @@ kv=$(kextstat -l -b com.droga.VCNEncodeFloor 2>/dev/null | awk '{print $7}' | tr
 if [[ -n $kv ]]; then
   state=$(ioreg -rd1 -c IOResources -k VCNEncodeFloor | awk -F'"' '$2 == "VCNEncodeFloor" {print $4}')
   say "  VCNEncodeFloor: loaded $kv, ${state:-no state published (older build?)}"
+  # what the kext did with a hung video engine (1.5.7 or newer)
+  hang() {
+    ioreg -a -rd1 -c IOResources -k VCNRecovery 2>/dev/null | plutil -extract 0.VCNRecovery.$1 raw -o - - 2>/dev/null
+  }
+  if rec=$(hang State); then
+    say "  Restart of a hung video engine: $rec"
+    hangs=$(hang Hangs)
+    if [[ $hangs == <1-> ]]; then
+      say "    hangs since the Mac started: $hangs, restarted $(hang Restarts)"
+      say "    the last one, $(date -r $(hang LastTime) '+%Y-%m-%d %H:%M'), engine $(hang LastEngine): $(hang LastResult)"
+      refused=$(hang Refused)
+      [[ $refused == <1-> ]] && say "    programs told that there is no video on the card: $refused"
+    fi
+  fi
+  # what keeps it from hanging: how the engine is turned on and off
+  power() {
+    ioreg -a -rd1 -c IOResources -k VCNPower 2>/dev/null | plutil -extract 0.VCNPower.$1 raw -o - - 2>/dev/null
+  }
+  if rec=$(power State); then
+    say "  Turning the video engine on and off: $rec"
+    say "    encoders opened alone: $(power Pauses); old decode work left behind: $(power Uneven); turned off by force:" \
+      "$(power Forced); loaded twice: $(power Retried); refused: $(power Refused)"
+  fi
 else
   say "  VCNEncodeFloor: not loaded (not in the OpenCore config, disabled, or not rebooted yet)"
   if (( $(uname -r | cut -d. -f1) < 25 )); then
@@ -52,7 +75,8 @@ if [[ -e $plist ]]; then
   done
   say "  options: ${flags:-none (defaults)}"
   if [[ -x $here/bin/vcnencodefix ]] && ! cmp -s $installed $here/bin/vcnencodefix; then
-    say "  the installed binary is not the one in this folder: 'sudo ./install.sh' installs this one"
+    say "  the installed binary is not the one in this folder: 'sudo ./install.sh' installs this one, unless the"
+    say "  installed one is newer (--allow-older installs this one even then)"
   fi
 else
   say "  not installed"

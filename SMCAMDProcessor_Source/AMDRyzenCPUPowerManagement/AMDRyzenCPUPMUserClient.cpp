@@ -91,22 +91,25 @@ void AMDRyzenCPUPMUserClient::releaseOwnedState() {
     if (!provider) return;
     if (provider->superIOLock) {
         IOLockLock(provider->superIOLock);
-        if (provider->superIO) {
-            int fanCount = provider->superIO->getNumberOfFans();
-            int released = 0;
-            for (int i = 0; i < fanCount; i++) {
-                if (provider->fanOwner[i] != (const void *)this) continue;
-                provider->fanOwner[i] = nullptr;
-                provider->fanToCurveMap[i] = -1;
-                provider->fanHandover.forget(i);
+        // A curve can be mapped before a chip is found (selector 90 probes
+        // again), so its owner goes without one too: a fan left to a program
+        // that is gone would be nobody's to give back.
+        const int fanCount = provider->superIO ? provider->superIO->getNumberOfFans() : 0;
+        int released = 0;
+        for (int i = 0; i < AMDRyzenCPUPowerManagement::kMAX_FANS; i++) {
+            if (provider->fanOwner[i] != (const void *)this) continue;
+            provider->fanOwner[i] = nullptr;
+            provider->fanToCurveMap[i] = -1;
+            provider->fanHandover.forget(i);
+            if (i < fanCount) {
                 provider->superIO->setDefaultFanControl(i);
-                provider->lastAppliedPWM[i] = 0;
-                provider->lastPWMAssertMs[i] = 0;
                 released++;
             }
-            if (released) {
-                IOLog("AMDRyzenCPUPMUserClient: released %d fan(s) to BIOS control\n", released);
-            }
+            provider->lastAppliedPWM[i] = 0;
+            provider->lastPWMAssertMs[i] = 0;
+        }
+        if (released) {
+            IOLog("AMDRyzenCPUPMUserClient: released %d fan(s) to BIOS control\n", released);
         }
         IOLockUnlock(provider->superIOLock);
     }
@@ -1079,12 +1082,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (!provider->cppcEppSupported())
                 return kIOReturnUnsupported;
 
-            // controlLock protects cppcActiveMode + applyEPPControl as an atomic
-            // Critical section against concurrent UserClient calls. Turning
-            // it off writes EPP 0 (CPPC cannot be disabled before a reset).
+            // Turning it off writes EPP 0 (CPPC cannot be disabled before a
+            // reset).
             if (provider->controlLock) IOLockLock(provider->controlLock);
-            provider->cppcActiveMode = (arguments->scalarInput[0] == 1);
-            bool applied = provider->applyEPPControl();
+            bool applied = provider->setCppcMode(arguments->scalarInput[0] == 1, provider->cppcEPPValue);
             if (provider->controlLock) IOLockUnlock(provider->controlLock);
 
             if (!applied) return kIOReturnError;
@@ -1104,13 +1105,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (arguments->scalarInput[0] > 0xFF)
                 return kIOReturnBadArgument;
 
-            // controlLock protects cppcEPPValue + applyEPPControl as an atomic
-            // Critical section against concurrent UserClient calls. Asking
-            // for an EPP means wanting it applied, so it engages CPPC too.
+            // Asking for an EPP means wanting it applied, so it engages CPPC
+            // too.
             if (provider->controlLock) IOLockLock(provider->controlLock);
-            provider->cppcEPPValue = (uint8_t)arguments->scalarInput[0];
-            provider->cppcActiveMode = true;
-            bool applied = provider->applyEPPControl();
+            bool applied = provider->setCppcMode(true, (uint8_t)arguments->scalarInput[0]);
             if (provider->controlLock) IOLockUnlock(provider->controlLock);
 
             if (!applied) return kIOReturnError;
@@ -1171,9 +1169,11 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (minPerf != 0 && maxPerf != 0 && minPerf > maxPerf) return kIOReturnBadArgument;
 
             // This client now owns the limits: its clientClose() lifts them.
+            // Limits the CPU did not take leave the old ones and their owner.
             if (provider->controlLock) IOLockLock(provider->controlLock);
             bool applied = provider->setCppcPerfLimits((uint8_t)minPerf, (uint8_t)maxPerf);
-            provider->cppcLimitsOwner = (minPerf != 0 || maxPerf != 0) ? (const void *)this : nullptr;
+            const bool lifting = minPerf == 0 && maxPerf == 0;
+            if (applied || lifting) provider->cppcLimitsOwner = lifting ? nullptr : (const void *)this;
             if (provider->controlLock) IOLockUnlock(provider->controlLock);
 
             if (!applied) return kIOReturnError;
@@ -1702,6 +1702,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 IOLockUnlock(provider->superIOLock);
                 return kIOReturnUnsupported;
             }
+            // Off its curve, or the next curve tick would write over the duty.
+            provider->fanToCurveMap[fanSel] = -1;
             // A duty too low to start a stopped rotor is raised there.
             provider->fanHandover.setManualDuty(*provider->superIO, fanSel, pwm);
             provider->fanOwner[fanSel] = (const void *)this;
@@ -1737,6 +1739,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 IOLockUnlock(provider->superIOLock);
                 return kIOReturnBadArgument;
             }
+            provider->fanToCurveMap[fanSel] = -1;
             provider->fanHandover.forget(fanSel);
             provider->superIO->setDefaultFanControl(fanSel);
             provider->fanOwner[fanSel] = (const void *)this;
@@ -1768,6 +1771,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             }
             int numFan = provider->superIO->getNumberOfFans();
             for (int i = 0; i < numFan; i++) {
+                provider->fanToCurveMap[i] = -1;
                 if(arguments->scalarInput[0]) {
                     provider->fanHandover.setManualDuty(*provider->superIO, i, 0xC8);
                 } else {
@@ -1797,6 +1801,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if(arguments->scalarInputCount != 1)
                 return kIOReturnBadArgument;
 
+            // Range-check before narrowing: a truncating cast would turn
+            // register 0x10000 into register 0.
+            if (arguments->scalarInput[0] > UINT16_MAX)
+                return kIOReturnBadArgument;
             uint16_t reg = (uint16_t)arguments->scalarInput[0];
             uint64_t *dataOut = (uint64_t*) arguments->structureOutput;
             uint32_t maxLen = arguments->structureOutputSize;
@@ -1828,6 +1836,9 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if(arguments->scalarInputCount != 2)
                 return kIOReturnBadArgument;
 
+            // Range-check before narrowing, as in case 98.
+            if (arguments->scalarInput[0] > UINT16_MAX || arguments->scalarInput[1] > UINT8_MAX)
+                return kIOReturnBadArgument;
             uint16_t reg = (uint16_t)arguments->scalarInput[0];
             uint8_t val = (uint8_t)arguments->scalarInput[1];
 
@@ -1868,15 +1879,15 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
 
             const FanCurveInput *input = (const FanCurveInput*) arguments->structureInput;
             uint32_t idx = input->curveIndex;
-            if (idx >= MAX_FAN_CURVES) {
+            // Range-check before narrowing: a truncating cast would turn
+            // sensor 257 into the GPU, a hysteresis of 256 into none and a
+            // ramp rate of 257 into the slowest one.
+            if (idx >= MAX_FAN_CURVES || input->sourceSensor > 1) {
                 return kIOReturnBadArgument;
             }
 
-            uint8_t hyst = (uint8_t)input->hysteresis;
-            if (hyst > 10) hyst = 10;
-            uint8_t ramp = (uint8_t)input->rampRate;
-            if (ramp < 1) ramp = 1;
-            if (ramp > 100) ramp = 100;
+            const uint8_t hyst = input->hysteresis > 10 ? 10 : (uint8_t)input->hysteresis;
+            const uint8_t ramp = input->rampRate < 1 ? 1 : input->rampRate > 100 ? 100 : (uint8_t)input->rampRate;
 
             IOLockLock(provider->superIOLock);
             provider->fanCurves[idx].sourceSensor = (uint8_t)input->sourceSensor;
@@ -1884,8 +1895,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             provider->fanCurves[idx].rampRate     = ramp;
             memcpy(provider->fanCurves[idx].lut, input->lut, 256);
             int fanCount = provider->superIO ? provider->superIO->getNumberOfFans() : 0;
+            // A fan on this curve stays with the program that put it there:
+            // taken here, it would go back to the BIOS when this one closes.
             for (int i = 0; i < fanCount; i++) {
-                if (provider->fanToCurveMap[i] == (int8_t)idx) provider->fanOwner[i] = (const void *)this;
+                if (provider->fanToCurveMap[i] == (int8_t)idx && !provider->fanOwner[i]) provider->fanOwner[i] = (const void *)this;
             }
             fModifiedFanControl = true;
             IOLockUnlock(provider->superIOLock);
@@ -1905,12 +1918,15 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 return kIOReturnBadArgument;
             }
 
-            int fanIdx = (int)arguments->scalarInput[0];
-            int curveIdx = (int)arguments->scalarInput[1];
-
-            if (fanIdx < 0 || fanIdx >= 16 || curveIdx < -1 || curveIdx >= MAX_FAN_CURVES) {
+            // Range-check before narrowing: a truncating cast would turn
+            // fan 2^32 + 3 into fan 3. Auto is -1 in all 64 bits.
+            const uint64_t fan = arguments->scalarInput[0];
+            const int64_t curve = (int64_t)arguments->scalarInput[1];
+            if (fan >= AMDRyzenCPUPowerManagement::kMAX_FANS || curve < -1 || curve >= MAX_FAN_CURVES) {
                 return kIOReturnBadArgument;
             }
+            const int fanIdx = (int)fan;
+            const int curveIdx = (int)curve;
             if (!provider->superIOLock) {
                 return kIOReturnNoDevice;
             }
@@ -1962,11 +1978,11 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             if (t > 120.0f) t = 120.0f;
             if (provider->controlLock) {
                 IOLockLock(provider->controlLock);
-                provider->gpuTempC = t;
+                provider->setGPUTemp(t);
                 provider->gpuTempOwner = (const void *)this;
                 IOLockUnlock(provider->controlLock);
             } else {
-                provider->gpuTempC = t;
+                provider->setGPUTemp(t);
                 provider->gpuTempOwner = (const void *)this;
             }
 
@@ -2140,6 +2156,23 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             arguments->scalarOutput[0] = state;
             arguments->structureOutputSize = sizeof(readings);
             memcpy(arguments->structureOutput, readings, sizeof(readings));
+            break;
+        }
+
+        // Why the chipset last reset the machine or cut its power, read only,
+        // no privilege. Scalar 0: the FCH's S5_RESET_STATUS register as the
+        // driver found it when it started. Its bits stay until they are
+        // written, which this driver never does, so one can be left from an
+        // earlier restart. The main ones: 0 and 9 overheating, 1 power button
+        // held for 4 s, 16 reset button, 17 to 21 restart by software, 25
+        // watchdog, 27 uncorrected error. kIOReturnNoDevice when it was not
+        // read: another processor family, a virtual machine, no answer.
+        case 109: {
+            if (!provider->resetStatusRead)
+                return kIOReturnNoDevice;
+            arguments->scalarOutputCount = 1;
+            arguments->scalarOutput[0] = provider->resetStatus;
+            arguments->structureOutputSize = 0;
             break;
         }
 
@@ -2816,6 +2849,32 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 if (rc == -13) return kIOReturnBusy;
                 return kIOReturnError;
             }
+            break;
+        }
+
+        // Temperatures of the memory modules, read only, no privilege, only
+        // with the boot argument -amddimm. 16 bytes for each module that has
+        // a sensor: slot (uint32, 0-7, SPD address 0x50 + slot), kind
+        // (uint32, 4 or 5 for DDR4 or DDR5), thousandths of a degree Celsius
+        // (int32, 0 = no reading) and age in ms (uint32, 0xFFFFFFFF never
+        // read). Scalar 0: 1 reading, 2 another driver works on the memory
+        // bus, 3 no module has a sensor, 4 the bus does not answer.
+        // kIOReturnNoDevice without the boot argument. The answer never waits
+        // for the bus: the first call only starts it, and it stops 10 s after
+        // the last. Ask once in 2 s. (112-115 had another meaning in a test
+        // version of this driver and stay free.)
+        case 116: {
+            AMDRyzenCPUPowerManagement::DimmReading readings[DimmSensors::kSLOTS];
+            uint32_t count = 0;
+            const uint32_t state = provider->copyDimms(readings, count);
+            if (state == AMDRyzenCPUPowerManagement::kDIMM_NONE)
+                return kIOReturnNoDevice;
+            if (!arguments->structureOutput || arguments->structureOutputSize < sizeof(readings))
+                return kIOReturnBadArgument;
+            arguments->scalarOutputCount = 1;
+            arguments->scalarOutput[0] = state;
+            arguments->structureOutputSize = count * (uint32_t)sizeof(readings[0]);
+            memcpy(arguments->structureOutput, readings, count * sizeof(readings[0]));
             break;
         }
 

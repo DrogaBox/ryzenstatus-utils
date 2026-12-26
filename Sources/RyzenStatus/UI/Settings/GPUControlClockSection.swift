@@ -35,8 +35,7 @@ struct GPUControlClockSection: View {
     /// A lowered maximum the app holds; a raised one (the overclock flag,
     /// GPUSensors 0.9.0) belongs to the Overclock section.
     private static func heldMHz(_ input: GPUControlPageInput) -> Int? {
-        if case .heldByApp(.od8(let want))? = input.state, !want.overclock { return want.gfxMaxMHz }
-        return nil
+        input.heldOD8.overclock ? nil : input.heldOD8.gfxMaxMHz
     }
 
     /// Nil unless OD8 is read cleanly and the kext offers the clock.
@@ -68,7 +67,7 @@ struct GPUControlClockSection: View {
             } else if on, let range, let top {
                 clockRow(range: range, top: top)
             }
-            if case .heldByApp(.power)? = input.state {
+            if input.limitGoesBackFirst {
                 Label(clock.notePowerHeld, systemImage: "info.circle")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -1,5 +1,109 @@
 # Changelog
 
+## [1.98.0] — 2026-12-26 — kexts 3.52.1
+
+Monitors and TVs connected by HDMI or DisplayPort now have a volume. With the volume mixer on, the slider and the volume keys work on them, and nothing runs in the background while they are at full volume.
+
+On a Mac with a Radeon you can change the brightness and contrast of the monitor itself instead of darkening the picture. It is off until you turn on "Adjust the monitor itself" in Settings › Displays, and a monitor that doesn't answer works as before. Under each display, that page now says whether its slider moves the light or only darkens the picture.
+
+Screen recordings can use HEVC on Radeon cards, which makes smaller files. It is off until you turn on Record in HEVC in the recorder's options, and H.264 is still used for the sizes the card doesn't handle well. Recording in HEVC on a Radeon now needs the new Encoding fix from the GPU package, and if the card's video encoder has failed since the Mac started, videos are made with the processor instead.
+
+GPU control can now keep a power limit and an undervolt, a fan curve or a clock change at the same time. With the new GPUSensors, the undervolt never gets more power than the limit you chose with it, also around a sleep.
+
+Hardware Validation tells you how the Mac's last session ended: a normal restart, a kernel panic with the name of its report, or a Mac that was cut off. With the new processor kexts it can also tell a power cut from the power button, the reset button or overheating. When it doesn't know, it says so.
+
+On the ASUS ROG Crosshair VII Hero, Settings › Sensors shows the pump of the water cooler, the VRM, the chipset and the current of the processor. You can keep the pump, the VRM and the chipset in the menu bar.
+
+The island no longer warns about the processor's power. It still speaks up when the processor is too hot or a fan stops.
+
+Cleaning the logs used to throw away the folder where macOS keeps crash reports, and after that no new report was saved. Now only the reports inside go. If an earlier version took that folder, the app puts it back when it opens. The cleaner and the uninstaller also leave the other folders that belong to macOS where they are.
+
+Settings › Now Playing has the options that were missing: the theme of the player, how strong the colors of the cover are, and a switch for the animated covers, which look the album up on Apple's servers. Lyrics and covers used to leave what was looked up in the app's cache folder, so that is gone now, and the old ones are deleted the first time this version opens. The privacy page also tells who the app asks when it looks for updates of your other apps; it only named the App Store.
+
+When a process can't be closed, Kill Process says so instead of leaving it in the list without a word. Its page also has the switch that takes the processes out of the command bar.
+
+When macOS asks whether the app may use your calendar, your folders or another app, the reason now comes in your language. Some of those texts only existed in English, and Slovak and Ukrainian had none.
+
+A few texts were in the wrong language: two of the window switcher's options were in Portuguese when the app was in English, and the messages about supporting the project were in Spanish in eleven languages. They are translated now, and the panes, folders and switches of macOS are called what macOS calls them in each language. The Turkish, Japanese, Korean, Chinese and Slovak texts were read again line by line.
+
+The uninstall script for the Terminal left behind the recent captures and the service that allows GPU changes after a restart. It removes both now, and if something can't be put back it says what and leaves the app where it was.
+
+The window layouts have eighths of the screen now, four across and two down. They have no shortcut until you give them one.
+
+You can make a new file from the Finder's right-click menu: text, Markdown or JSON, a Word, Excel or PowerPoint document, or one for Pages or Numbers, and you choose which ones the menu shows. It is off until you turn on New File in Features, and macOS also asks you to allow the extension in System Settings. While it is off, nothing of it runs.
+
+There is a new page with nine settings macOS has but doesn't show, like the full path in the Finder's title or a Dock whose size can't change by accident. The app keeps how each one was before you touched it. Changes to the Dock and the Finder ask you to keep them, and go back by themselves if you don't answer. One button puts everything back, and uninstalling does it too.
+
+You can see every temperature input of the motherboard's own chip in Settings > Sensors, not only the one it calls the motherboard. Two sensors that used to have the same name now say which is which. This, the load of each thread, the Nuvoton fans and the memory sensors come from wh0ami7's work.
+
+You can show the load of each thread instead of each core, in the menu bar graph and in the Monitor window. Both are off until you turn them on.
+
+If your memory has temperature sensors, the driver can read them with the boot argument -amddimm. It is off by default, nobody has tried it on a real board yet, and it stays off next to Candela ram or macUSPCIO.
+
+Tosh, the capybara, is now the face of the app: its icon, the menu bar, the welcome window and the installer.
+
+This version comes with new kexts, so the ones on your EFI need an update too: 3.52.1 for the AMD processor kexts and 0.10.2 for GPUSensors. If you use the video parts of the GPU package, those are new too: 1.5.9 for the Encoding fix, 1.0.4 for the JPEG decoder, 0.3.17 for the AV1 and VP9 decoders and 1.1.6 for the loader that goes with them. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
+
+The two processor kexts go together, so replace both. If only one of them is new, SMCAMDProcessor now stays off instead of reading wrong values. The app keeps working, but iStat Menus and other apps like it lose the processor's temperature and power until both are the same version.
+
+If you have a fan curve that follows the temperature of the graphics card and the app hangs, the fans no longer stay at the last temperature it sent. After 15 seconds the curve uses the processor's temperature. The fans also go back to the BIOS when the Mac sleeps or shuts down right after waking, where they could be left at a fixed speed. On boards with an ITE sensors chip, the driver now always makes sure it is looking at the right page of the chip before it reads or moves a fan. And if you set a fixed clock and the processor gets too hot, all its cores slow down now, not only some of them.
+
+If the video engine of a Radeon hangs, the new Encoding fix starts it again, so the desktop no longer freezes with it. If it keeps hanging, video on the card stays off until you restart and the rest goes on. It also no longer hands a video engine that hasn't finished turning off to the next program, which is most likely what froze my Mac in December. I tried this with Apple's driver code on a simulated card and never on a real hang, so if yours hangs, please tell me what happened.
+
+The Encoding fix can also let the card decode HEVC videos wider than 4096, like 5K, 6K and 8K, which macOS leaves to the processor. It is off unless you turn it on from the command line, and I only ran it on an RX 6800 XT. The Encoding fix and the JPEG decoder also keep working after a macOS update that leaves the parts of Apple's driver they use as they were, and the JPEG decoder takes 48 MB of memory instead of 128.
+
+The rest is a long list of small fixes.
+
+The GPU package now knows macOS 15.8.4, 15.8.5, 14.8.10 and 26.7.5. On 15.8.4 and 15.8.5 the older one turned itself off, because Apple's video driver there is a new file. Its code is the same as in 15.8.3. 26.7.5 is what I use, on an RX 6800 XT, and 4K AV1 plays on the card there. For the other three I compared the files Apple ships in those updates and haven't run them on a card yet, so if you do, tell me how it goes. After any macOS update the decoders have to be installed again.
+
+The GPU installer no longer replaces a part of your Mac with an older one. If what you have is newer than what comes with the app, it says so and leaves it alone.
+
+Moving files to another disk with cut and paste in Finder is safer. The original goes away only after the copy was compared with it, you can cut something else while the move is still running, and quitting doesn't break it. The clipboard history keeps an SVG drawing as a drawing. In the scratchpad, undo stays in its own note and a checkbox marks its own task.
+
+The clipboard history keeps HEIC pictures and deep colour screenshots that used to be too large for it, and it still finds a file after you move it with cut and paste in Finder.
+
+Clipboard history: when a dictation app puts your previous copy back, it is recognized as that copy again and no longer plays the copy sound. If an edit left two entries with the same text, copying it again joins them and keeps the pin and the note.
+
+A picture you take off the shelf and drop back on it within ten minutes no longer loses its file. And a shelf saved by a newer version keeps the items an older one can't read, so they are there again when you go back to the newer one.
+
+Lyrics files saved in older encodings open with the right letters: Chinese, Japanese, Korean, Cyrillic and Western ones, and UTF-16. A file that isn't text is refused instead of showing garbage.
+
+The panel opens over full-screen apps without taking you to a desktop, and opening RyzenStatus again shows it even with the island on. Steam and other apps like it can now be moved, resized and snapped, and so can Quick Look windows. The green button works in apps that draw their own title bar, and a window you just closed no longer comes back when focus follows the pointer. In the Dock previews you can use a window's menu without the preview closing on you, and choose the apps that show none.
+
+Your mouse acceleration setting comes back when you reconnect the mouse, also with two of the same model. Quick three-finger clicks count, and sliders follow the wheel when you have it inverted. Cmd-Q in Finder does nothing again, as on any Mac.
+
+An app you turn down to 0 in the mixer lets its output rest. The app used to keep the output running to play silence into it; after five seconds it now only holds the sound back, and turning the app up brings it back.
+
+If an app sends out a broken bit of sound while you record the screen, the rest of the recording keeps its sound. It used to go silent from there on.
+
+If you hold a volume key while the sound moves to your headphones, their volume stays where it was. On outputs whose volume macOS handles you see one indicator instead of two. Mic Mute no longer warns about a headset that simply isn't connected. With Bluetooth off during sleep, Bluetooth also comes back on Macs that take a while to find their adapter.
+
+The island stands still while a game or another app covers the screen. Its music bars and other small animations made games stutter.
+
+The Command Bar and the launcher open with less work.
+
+Keeping the Mac awake with the lid closed notices when macOS switches sleep back on by itself, after waking or when the lid or the power changes, and puts it right. Before, it noticed only when you opened the app.
+
+If you turn off Input Monitoring for the app, Command-Tab goes on working: macOS shows its own switcher, and the switcher's page tells you which permission is missing. Before, neither of the two answered.
+
+On boards with a Nuvoton chip, the fan speed in percent is the one the chip is really putting out while the BIOS runs the fan. It used to be estimated from the RPM.
+
+If the driver ever answers with an impossible processor temperature, the app stops showing the last good one as if it were new.
+
+The uninstaller now lists the hidden folder an app keeps in your home, such as .lmstudio. It starts checked only when the folder carries the app's own identifier; when only the name matches, it is listed and left for you to decide. Crash reports of another app whose identifier merely starts the same are no longer offered.
+
+App updates: if one program in the online list comes in a form the app does not know, only that one is skipped. Before, the whole list was dropped.
+
+On a laptop, a Keep Awake session without an end stops when you unplug it, if you asked it to follow the power. The island closes without cutting its animation and leaves the screen before a restart. Lyrics stay with the song when Spotify's crossfade shortens it.
+
+GIFs last as long as the video they come from, and photos taken with the camera turned stay upright. Pictures dragged from Chrome land on the Shelf at once. App Updates no longer picks an update meant for another copy of an app, and the uninstaller offers an app again if you took it out of the Trash and threw it away a second time. The network list no longer says that nothing uses the network when it couldn't measure it.
+
+The question macOS asks for sound used to say that nothing is recorded or leaves your Mac. That isn't true if you record your screen with sound, use AirPlay or share a recording, so now it says what the app really does with it.
+
+On macOS 14, the sound output button of the island shows its icon.
+
+Running RyzenStatus with `--sensors` or `--selftest` in Terminal no longer undoes the mouse acceleration setting of the app that is open, and a mistyped option no longer starts the app a second time.
+
 ## [1.96.0] — 2026-12-24 — kexts 3.48.0
 
 The app now reads 1.96.0 and comes with new kexts, so the ones on your EFI need an update too: 3.48.0 for the AMD processor kexts, 0.4.0 for AMDCCDScheduler and 0.10.0 for GPUSensors. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.

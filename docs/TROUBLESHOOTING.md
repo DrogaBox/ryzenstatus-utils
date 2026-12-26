@@ -88,7 +88,7 @@ NVIDIA cards and NullMoth are not supported or tested.
 
 RyzenStatus does not map USB ports, patch ACPI or install an audio driver, so it does not change how the Mac sleeps or which built-in audio outputs work.
 
-- **The Mac does not sleep, wakes at once, or USB devices stop after a wake.** On a Hackintosh these usually come from the USB port map or ACPI in your EFI, not from this app. A Hardware Validation check for the USB map and for sleep and wake is coming in the next release.
+- **The Mac does not sleep, wakes at once, or USB devices stop after a wake.** On a Hackintosh these usually come from the USB port map or ACPI in your EFI, not from this app. Hardware Validation has a check for the USB map and another for sleep and wake.
 - **No built-in analog audio.** That depends on the audio driver you chose for your EFI (AppleALC with AppleHDA, HDAUniversal, VoodooHDA or others); RyzenStatus does not ship one and works with any of them. The mixer works on each app's audio and needs no driver: it also works with USB, HDMI, DisplayPort and Bluetooth outputs.
 
 ## Resetting permissions
@@ -111,7 +111,7 @@ To wipe RyzenStatus's granted permissions and let macOS ask again from scratch, 
 
 ## Clean uninstall
 
-The bundled script takes out everything RyzenStatus added, the app itself, its preferences and saved state, the login item, its privacy grants, and the optional closed lid `sudoers` rule.
+The bundled script takes out everything RyzenStatus added, the app itself, its preferences, saved state and caches, the login item, its privacy grants, the optional closed lid `sudoers` rule and the service behind **Allow changes after restart too**. It asks for your password only if one of those last two is there, or if sleep was left off.
 
 ```sh
 ./Tools/uninstall.sh

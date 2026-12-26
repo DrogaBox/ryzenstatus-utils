@@ -7,8 +7,10 @@
 #include <kern/clock.h>
 #include <kern/thread.h>
 #include <IOKit/IOPlatformExpert.h>
+#include <IOKit/IOCatalogue.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSData.h>
+#include <libkern/c++/OSOrderedSet.h>
 #include <sys/sysctl.h>
 
 OSDefineMetaClassAndStructors(AMDRyzenCPUPowerManagement, IOService);
@@ -144,6 +146,7 @@ void AMDRyzenCPUPowerManagement::free(){
     // the normal path.
     releaseAcpiCppc();
     releaseBoardEC();
+    releaseDimms();
     if (superIO) { delete superIO; superIO = nullptr; }
     if (pciConfigLock)   { IOSimpleLockFree(pciConfigLock);   pciConfigLock = nullptr; }
     if (superIOLock)     { IOLockFree(superIOLock);           superIOLock = nullptr; }
@@ -164,6 +167,25 @@ void AMDRyzenCPUPowerManagement::free(){
     IOService::free();
 }
 
+// Asked for every personality and every matching dictionary that names this
+// driver as its provider, before the kext behind it is loaded. Holds no lock.
+bool AMDRyzenCPUPowerManagement::matchPropertyTable(OSDictionary *table) {
+    if (!IOService::matchPropertyTable(table)) return false;
+    const auto text = [](OSObject *object) -> const char * {
+        OSString *value = OSDynamicCast(OSString, object);
+        return value ? value->getCStringNoCopy() : nullptr;
+    };
+    const char *builtWith = text(table->getObject(KextPair::kDRIVER_VERSION_KEY));
+    // Not MODULE_VERSION: in this target it is Xcode's module number, "6".
+    const char *version = text(getProperty(KextPair::kDRIVER_VERSION_KEY));
+    if (KextPair::mayAttach(text(table->getObject("IOClass")), builtWith, version)) return true;
+    if (OSCompareAndSwap(0, 1, &pluginRefused)) {
+        IOLog("AMDRyzenCPUPowerManagement: SMCAMDProcessor belongs to version %s of this driver and this is %s. "
+              "It stays off; install both kexts from the same release.\n",
+              builtWith ? builtWith : "3.49.0 or older", version ? version : "unknown");
+    }
+    return false;
+}
 
 #pragma mark - PCI & Board Info Helpers
 
@@ -509,7 +531,7 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
             if (fanGpu >= 0) {
                 float gpuT = (float)provider->gpuTemperatures[fanGpu];
                 if (gpuT > 0.0f && isTempValid(gpuT)) {
-                    provider->gpuTempC = gpuT;
+                    provider->setGPUTemp(gpuT);
                 }
             }
         }
@@ -545,15 +567,27 @@ void AMDRyzenCPUPowerManagement::initWorkLoop() {
     armCoalescedTimeout(timerEvent_tempe, HF_TEMP_SAMPLE_PERIOD);
 }
 
+// Sleep and shutdown: no tick runs when this returns. Disabling a timer does
+// not wait for a tick that is under way, and one that went on behind our back
+// would talk to the SMU while it is powered down, or, as the first tick after
+// a wake, take back the fans that are being handed to the firmware. The gate is
+// held by a tick until it is done. The caller holds no lock of the driver.
 void AMDRyzenCPUPowerManagement::stopWorkLoop() {
-    // The post-wake tick (pendingReinit) re-seeds every window; nothing may
-    // restart the main timer before it.
-    mainSamplingIdle = false;
-    seedNextSample = false;
-    if (timerEvent_main) timerEvent_main->cancelTimeout();
-    if (timerEvent_tempe) timerEvent_tempe->cancelTimeout();
-    if (workLoop) workLoop->disableAllEventSources();
-    serviceInitialized = false;
+    if (!workLoop) return;
+    workLoop->disableAllEventSources();
+    workLoop->runAction([](OSObject *target, void *, void *, void *, void *) -> IOReturn {
+        auto driver = static_cast<AMDRyzenCPUPowerManagement *>(target);
+        // The tick may have armed its timer again. That does nothing now, but
+        // the deadline would fire the moment the timer is enabled.
+        if (driver->timerEvent_main) driver->timerEvent_main->cancelTimeout();
+        if (driver->timerEvent_tempe) driver->timerEvent_tempe->cancelTimeout();
+        // The post-wake tick (pendingReinit) re-seeds every window; nothing may
+        // restart the main timer before it.
+        driver->mainSamplingIdle = false;
+        driver->seedNextSample = false;
+        driver->serviceInitialized = false;
+        return kIOReturnSuccess;
+    }, this);
 }
 
 void AMDRyzenCPUPowerManagement::resumeWorkLoop() {
@@ -564,10 +598,10 @@ void AMDRyzenCPUPowerManagement::resumeWorkLoop() {
     // perceptible lag right after S3 resume. Instead, set the pending flag and
     // let the first timer tick on the workLoop thread do the reinit safely.
     pendingReinit = true;
-    workLoop->enableAllEventSources();
     serviceInitialized = true;
     pwrLastTSC = rdtsc64();
     pwrEnergySeeded = false;
+    workLoop->enableAllEventSources();
     // Give the system 250ms to complete the wake sequence before the kext
     // starts its own rendezvous / MSR work. 1ms was causing a CPU stall spike.
     if (timerEvent_main) timerEvent_main->setTimeoutMS(250);
@@ -627,6 +661,7 @@ bool AMDRyzenCPUPowerManagement::start(IOService *provider){
     }
 
     disablePrivilegeCheck = checkKernelArgument("-amdpnopchk");
+    ISSuperIONCT67XXFamily::restoreEnableRegister = checkKernelArgument("-amdsioenable");
 
     // amdcstate=1 forbids CC6 idle; absent or 0 lets the app switch it on.
     uint32_t amdcstateVal = 0;
@@ -658,6 +693,10 @@ bool AMDRyzenCPUPowerManagement::start(IOService *provider){
     // Support for Zen (17h), Zen 2/3/4 (19h), and Zen 5 (1Ah)
     cpuSupportedByCurrentVersion = (cpuFamily == 0x17 || cpuFamily == 0x19 || cpuFamily == 0x1A)? 1 : 0;
     IOLog("AMDRyzenCPUPowerManagement::start Family %02Xh, Model %02Xh\n", cpuFamily, cpuModel);
+
+    resetStatusRead = readResetStatus(cpuFamily, cpuid_ecx, resetStatus);
+    if (resetStatusRead)
+        IOLog("AMDRyzenCPUPowerManagement: the chipset's reset status is 0x%08X\n", resetStatus);
 
     // Resolve capability profile for detected CPU from all known profiles.
     // Each profile defines whether the kext registers PM dispatch + legacy P-states
@@ -900,6 +939,7 @@ bool AMDRyzenCPUPowerManagement::start(IOService *provider){
     gpuTempOwner = nullptr;
 
     initBoardEC();
+    initDimms();
     initWorkLoop();
 
     PMinit();
@@ -926,6 +966,7 @@ void AMDRyzenCPUPowerManagement::stop(IOService *provider){
     }
     serviceInitialized = false;
     suspendBoardEC();
+    suspendDimms();
 
     // 3. release() and null each timer
     if (timerEvent_main)  { timerEvent_main->release();  timerEvent_main = nullptr; }
@@ -1025,6 +1066,7 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
         wentToSleep = true;
         stopWorkLoop();
         suspendBoardEC();
+        suspendDimms();
         suspendFans("sleep");
         forgetSMUSettingsForSleep();
     } else if (1 == powerStateOrdinal && wentToSleep) {
@@ -1035,6 +1077,7 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
             resumeWorkLoop();
         }
         resumeBoardEC();
+        resumeDimms();
     }
 
     return kIOPMAckImplied;
@@ -1046,8 +1089,34 @@ IOReturn AMDRyzenCPUPowerManagement::setPowerState(unsigned long powerStateOrdin
 void AMDRyzenCPUPowerManagement::systemWillShutdown(IOOptionBits specifier) {
     stopWorkLoop();
     suspendBoardEC();
+    suspendDimms();
     suspendFans("shutdown");
     IOService::systemWillShutdown(specifier);
+}
+
+// Why the chipset last reset the machine or cut its power: S5_RESET_STATUS,
+// one 32-bit register of the FCH's power management block, which sits at this
+// address on every processor from family 17h on. That FCH is part of the
+// processor, so it is the same with any chipset on the board (X470, X570...).
+// Linux reads it the same way (print_s5_reset_status_mmio, gated on Zen and no
+// hypervisor, no list of models). It is only read, and only once at start.
+// Writing it would clear it for whoever reads it next, so a bit can be left
+// from an earlier restart; all ones is a bus error, not an answer.
+// `features` is ECX of CPUID 1: under a hypervisor (bit 31) the address
+// belongs to somebody else.
+bool AMDRyzenCPUPowerManagement::readResetStatus(uint8_t family, uint32_t features, uint32_t &status) {
+    static constexpr uint64_t kS5_RESET_STATUS = 0xFED80300 + 0xC0;
+    if (family < 0x17 || features >> 31) return false;
+    IOMemoryDescriptor *md = IOMemoryDescriptor::withPhysicalAddress((IOPhysicalAddress)kS5_RESET_STATUS,
+                                                                     sizeof(uint32_t), kIODirectionIn);
+    IOMemoryMap *map = md ? md->createMappingInTask(kernel_task, 0, kIOMapAnywhere | kIOMapInhibitCache | kIOMapReadOnly)
+                          : nullptr;
+    const uint32_t value = map ? *(const volatile uint32_t *)map->getVirtualAddress() : 0xFFFFFFFF;
+    OSSafeReleaseNULL(map);
+    OSSafeReleaseNULL(md);
+    if (value == 0xFFFFFFFF) return false;
+    status = value;
+    return true;
 }
 
 // OpenCore with UpdateSMBIOSMode=Custom puts its Mac tables beside the
@@ -1321,6 +1390,157 @@ void AMDRyzenCPUPowerManagement::releaseBoardEC() {
     OSSafeReleaseNULL(boardECLoop);
     OSSafeReleaseNULL(boardECDevice);
     if (boardECLock) { IOLockFree(boardECLock); boardECLock = nullptr; }
+}
+
+#pragma mark - Memory Modules
+
+// Off unless asked for: the bus is the memory's, and what is read there can
+// only be tried on a machine whose modules have a sensor.
+void AMDRyzenCPUPowerManagement::initDimms() {
+    if (dimmLock || !checkKernelArgument("-amddimm")) return;
+    // The same block of the chipset as the reset status, which was read at
+    // start only on a Zen and outside of a virtual machine.
+    if (!resetStatusRead) return;
+    IOMemoryDescriptor *md = IOMemoryDescriptor::withPhysicalAddress((IOPhysicalAddress)0xFED80300, sizeof(uint32_t),
+                                                                     kIODirectionIn);
+    dimmChipset = md ? md->createMappingInTask(kernel_task, 0, kIOMapAnywhere | kIOMapInhibitCache | kIOMapReadOnly)
+                     : nullptr;
+    OSSafeReleaseNULL(md);
+    dimmLock = IOLockAlloc();
+    dimmLoop = IOWorkLoop::workLoop();
+    dimmTimer = IOTimerEventSource::timerEventSource(this, [](OSObject *object, IOTimerEventSource *sender) {
+        AMDRyzenCPUPowerManagement *provider = OSDynamicCast(AMDRyzenCPUPowerManagement, object);
+        if (provider) provider->dimmPass(sender);
+    });
+    if (!dimmChipset || !dimmLock || !dimmLoop || !dimmTimer
+        || dimmLoop->addEventSource(dimmTimer) != kIOReturnSuccess) {
+        releaseDimms();
+        return;
+    }
+    dimms.attach((const volatile uint8_t *)dimmChipset->getVirtualAddress());
+    dimmState = kDIMM_READY;
+    IOLog("AMDRyzenCPUPowerManagement: -amddimm is set; memory modules are read while selector 116 is called\n");
+}
+
+// The chipset has one semaphore for the whole system, so two drivers of the
+// same bus cannot see each other. Candela ram (memory lights) works on this
+// one, and Apple's controllers are IOSMBusController. The catalogue also knows
+// of a Candela that is loaded and has not started yet.
+bool AMDRyzenCPUPowerManagement::anotherMemoryBusDriver() {
+    // macUSPCIO gives any program every port, this bus included.
+    static const char *const kDrivers[] = { "CandelaRAM", "macUSPCIO", "IOSMBusController" };
+    for (const char *name : kDrivers) {
+        OSDictionary *match = serviceMatching(name);
+        OSIterator *it = match ? getMatchingServices(match) : nullptr;
+        const bool running = it && it->getNextObject();
+        OSSafeReleaseNULL(it);
+        OSSafeReleaseNULL(match);
+        if (running) return true;
+    }
+    // The first two are ones that a program can start at any moment.
+    for (int i = 0; i < 2; i++) {
+        OSDictionary *match = OSDictionary::withCapacity(1);
+        const OSString *driver = OSString::withCString(kDrivers[i]);
+        if (match && driver) match->setObject("IOClass", driver);
+        SInt32 generation = 0;
+        OSOrderedSet *drivers = match && match->getCount() ? gIOCatalogue->findDrivers(match, &generation) : nullptr;
+        // Without an answer it could be there.
+        const bool known = !drivers || drivers->getCount() > 0;
+        OSSafeReleaseNULL(drivers);
+        OSSafeReleaseNULL(driver);
+        OSSafeReleaseNULL(match);
+        if (known) return true;
+    }
+    return false;
+}
+
+// One pass, on a work loop of its own: a bus that does not answer holds
+// nobody else. It goes on every kPASS_MS while selector 116 is called.
+void AMDRyzenCPUPowerManagement::dimmPass(IOTimerEventSource *sender) {
+    const bool taken = anotherMemoryBusDriver();
+    if (!taken) dimms.read(getCurrentTimeNs() / 1000000);
+    IOLockLock(dimmLock);
+    // Read with the lock held: a call of selector 116 in between would be newer.
+    const uint64_t nowMs = getCurrentTimeNs() / 1000000;
+    const DimmState before = dimmState;
+    if (taken) dimmState = kDIMM_BUS_TAKEN;
+    else if (!dimms.alive()) dimmState = kDIMM_SILENT;
+    else if (dimms.nothingThere()) dimmState = kDIMM_NOTHING;
+    memcpy(dimmModules, dimms.modules, sizeof(dimmModules));
+    dimmArmed = dimmState == kDIMM_READY && !dimmSuspended && nowMs - dimmDemandMs <= kDIMM_DEMAND_MS;
+    if (dimmArmed) armCoalescedTimeout(sender, DimmSensors::kPASS_MS);
+    const DimmState after = dimmState;
+    IOLockUnlock(dimmLock);
+    if (after != before) {
+        IOLog("AMDRyzenCPUPowerManagement: memory modules not read any more: %s\n",
+              after == kDIMM_BUS_TAKEN ? "another driver has the bus"
+              : after == kDIMM_NOTHING ? "none has a sensor" : "the bus does not answer");
+    }
+}
+
+// Selector 116: what the last pass left, without waiting for one, and the
+// wish for the next. `count` is how many modules have a sensor.
+uint32_t AMDRyzenCPUPowerManagement::copyDimms(DimmReading (&out)[DimmSensors::kSLOTS], uint32_t &count) {
+    bzero(out, sizeof(out));
+    count = 0;
+    if (!dimmLock) return dimmState;
+    const uint64_t nowMs = getCurrentTimeNs() / 1000000;
+    IOLockLock(dimmLock);
+    for (uint32_t slot = 0; slot < DimmSensors::kSLOTS && dimmState == kDIMM_READY; slot++) {
+        const DimmSensors::Module &m = dimmModules[slot];
+        if (m.kind < DimmSensors::kDDR4) continue;
+        const uint64_t age = m.readAtMs && nowMs >= m.readAtMs ? nowMs - m.readAtMs : 0;
+        out[count].slot = slot;
+        out[count].kind = m.kind;
+        out[count].milliCelsius = m.readAtMs && age <= DimmSensors::kSTALE_MS ? m.milliCelsius : 0;
+        out[count].ageMs = !m.readAtMs || age > UINT32_MAX ? UINT32_MAX : (uint32_t)age;
+        count++;
+    }
+    dimmDemandMs = nowMs;
+    if (!dimmArmed && !dimmSuspended && dimmState == kDIMM_READY) {
+        dimmArmed = true;
+        dimmTimer->setTimeoutMS(1);
+    }
+    const uint32_t state = dimmState;
+    IOLockUnlock(dimmLock);
+    return state;
+}
+
+// Sleep, shutdown and stop: no pass runs when this returns. One under way
+// ends after the transaction it is at.
+void AMDRyzenCPUPowerManagement::suspendDimms() {
+    if (!dimmLoop || !dimmTimer) return;
+    IOLockLock(dimmLock);
+    dimmSuspended = true;
+    IOLockUnlock(dimmLock);
+    dimms.cancelled = true;
+    dimmLoop->runAction([](OSObject *target, void *, void *, void *, void *) -> IOReturn {
+        auto provider = static_cast<AMDRyzenCPUPowerManagement *>(target);
+        provider->dimmTimer->cancelTimeout();
+        provider->dimms.forget();
+        IOLockLock(provider->dimmLock);
+        provider->dimmArmed = false;
+        bzero(provider->dimmModules, sizeof(provider->dimmModules));
+        IOLockUnlock(provider->dimmLock);
+        return kIOReturnSuccess;
+    }, this);
+}
+
+void AMDRyzenCPUPowerManagement::resumeDimms() {
+    if (!dimmLock) return;
+    IOLockLock(dimmLock);
+    dimms.cancelled = false;
+    dimmSuspended = false;
+    IOLockUnlock(dimmLock);
+}
+
+void AMDRyzenCPUPowerManagement::releaseDimms() {
+    if (dimmLoop && dimmTimer) dimmLoop->removeEventSource(dimmTimer);
+    OSSafeReleaseNULL(dimmTimer);
+    OSSafeReleaseNULL(dimmLoop);
+    dimms.attach(nullptr);
+    OSSafeReleaseNULL(dimmChipset);
+    if (dimmLock) { IOLockFree(dimmLock); dimmLock = nullptr; }
 }
 
 #pragma mark - MSR Access (read_msr, write_msr)
@@ -1683,7 +1903,10 @@ bool AMDRyzenCPUPowerManagement::applyEPPControl() {
 bool AMDRyzenCPUPowerManagement::applyEPPControlLocked() {
     if (!cppcEppSupported()) return false;
     // Nothing engaged and nothing wanted: leave the firmware's state alone.
-    if (!cppcActiveMode && !cppcEngaged) return true;
+    if (!cppcActiveMode && !cppcEngaged) {
+        cppcPending = false;
+        return true;
+    }
 
     // Off after being on: CPPC_ENABLE cannot be cleared before a reset, so
     // ask for full performance, the closest match to running without CPPC.
@@ -1698,7 +1921,9 @@ bool AMDRyzenCPUPowerManagement::applyEPPControlLocked() {
 
     const bool ok = cppcMsrSupported ? applyEPPMsr(epp, minLimit, maxLimit)
                                      : applyEPPAcpi(epp, minLimit, maxLimit);
+    cppcPending = !ok;
     if (ok) {
+        cppcRetriesLeft = kCppcRetries;
         cppcAppliedEPP = epp;
         IOLog("AMDRyzenCPUPowerManagement::applyEPPControl: CPPC %s, EPP 0x%02X, perf limits %u..%u on every CPU (%s)\n",
               cppcActiveMode ? "autonomous" : "performance", epp, minLimit, maxLimit,
@@ -1710,13 +1935,74 @@ bool AMDRyzenCPUPowerManagement::applyEPPControlLocked() {
 // The limits change under rendezvousLock, the lock the timer and the
 // post-wake tick hold around applyEPPControlLocked(), so no apply reads a
 // torn pair. Lock order controlLock -> rendezvousLock, as everywhere.
+// Limits the CPU did not take are not kept, as in setCppcMode(). Lifting them
+// is: whoever asks for that may be gone, and the timer tries again.
 bool AMDRyzenCPUPowerManagement::setCppcPerfLimits(uint8_t minLimit, uint8_t maxLimit) {
     IOLockLock(rendezvousLock);
+    const uint8_t oldMin = cppcMinPerfLimit, oldMax = cppcMaxPerfLimit;
     cppcMinPerfLimit = minLimit;
     cppcMaxPerfLimit = maxLimit;
     const bool applied = !cppcActiveMode || applyEPPControlLocked();
+    if (!applied && (minLimit != 0 || maxLimit != 0)) {
+        cppcMinPerfLimit = oldMin;
+        cppcMaxPerfLimit = oldMax;
+        (void)applyEPPControlLocked();
+    }
     IOLockUnlock(rendezvousLock);
     return applied;
+}
+
+// A mode or an EPP the CPU did not take is not kept. The caller gets an error,
+// so it must not come into force later, at the next wake or heat throttle, and
+// the status must not call CPPC off while the CPU still runs on it. The old
+// one is written again for the CPUs that did take the new one. With CPPC never
+// on there is no old one to write, so an ACPI request that ran out of time has
+// to be looked at later (settleLateCppc).
+bool AMDRyzenCPUPowerManagement::setCppcMode(bool active, uint8_t epp) {
+    IOLockLock(rendezvousLock);
+    const bool oldActive = cppcActiveMode;
+    const uint8_t oldEPP = cppcEPPValue;
+    cppcOffAsked = !active;
+    cppcActiveMode = active;
+    cppcEPPValue = epp;
+    const bool applied = applyEPPControlLocked();
+    if (!applied) {
+        if (!cppcMsrSupported && !oldActive && !cppcEngaged && acpiCppc.lastResult == -1) cppcLate = true;
+        cppcActiveMode = oldActive;
+        cppcEPPValue = oldEPP;
+        (void)applyEPPControlLocked();
+    } else if (cppcEngaged) {
+        cppcLate = false;
+    }
+    IOLockUnlock(rendezvousLock);
+    return applied;
+}
+
+// Sensor tick, no lock held. Over the limit CPPC goes to full power saving,
+// and back once the package has cooled down. A change the firmware did not take
+// (the ACPI channel can be busy, most likely right after a wake) is tried again
+// a few times; it used to stay undone until the temperature crossed the other
+// limit.
+void AMDRyzenCPUPowerManagement::updateCppcThrottle(float currentTemp) {
+    if (cppcLate) settleLateCppc();
+    const bool start = cppcActiveMode && !cppcThrottled && currentTemp > kTHERMAL_THROTTLE_TEMP_C;
+    const bool end = cppcActiveMode && cppcThrottled && currentTemp < kTHERMAL_THROTTLE_CLEAR_C;
+    if (start || end) {
+        cppcThrottled = start;
+        IOLog(start ? "AMDRyzenCPUPowerManagement: Thermal limit reached (%d.%d C). Throttling CPPC EPP to Power Save.\n"
+                    : "AMDRyzenCPUPowerManagement: Thermal condition cleared (%d.%d C). Restoring CPPC EPP.\n",
+              LogTemp(currentTemp).whole, LogTemp(currentTemp).tenth);
+        cppcRetriesLeft = kCppcRetries;
+    } else if (!cppcPending || cppcRetriesLeft == 0) {
+        cppcRetryTicks = 0;
+        return;
+    } else if (++cppcRetryTicks < kCppcRetryTicks) {
+        return;
+    } else {
+        cppcRetriesLeft--;
+    }
+    cppcRetryTicks = 0;
+    applyEPPControl();
 }
 
 // Linux amd-pstate clamps scaling_min_freq/scaling_max_freq the same way:
@@ -2272,6 +2558,45 @@ bool AMDRyzenCPUPowerManagement::applyEPPAcpi(uint8_t epp, uint8_t minLimit, uin
     }
     cppcEngaged = true;
     return true;
+}
+
+// Sensor tick, no lock held, once after a request to switch CPPC on that got no
+// answer in time. If the firmware took it all the same, the CPU runs on CPPC:
+// then the driver says so, throttles it like any other, and can switch it off.
+// It only reads. While the channel is still busy it costs one look at memory.
+// Whoever switched CPPC off meanwhile gets that: the retries of the tick write it.
+void AMDRyzenCPUPowerManagement::settleLateCppc() {
+    IOLockLock(rendezvousLock);
+    bool refused = false;
+    for (uint32_t id = 0; id < kPccMaxSubspaces; id++) {
+        const PccSubspace &p = acpiCppc.pcc[id];
+        if (!p.present || !p.shm) continue;
+        const uint16_t status = *(volatile uint16_t *)(p.shm->getVirtualAddress() + 6);
+        if (!(status & 0x1)) {
+            IOLockUnlock(rendezvousLock);
+            return;
+        }
+        // Not taken; the registers in memory may still be the ones written here.
+        if (status & 0x4) refused = true;
+    }
+    cppcLate = false;
+    const CpcValue *c = cpcForCpu(0);
+    uint64_t enable = 0, autoSel = 0, epp = 0;
+    if (!refused && c && readAcpiCapabilities()
+        && cpcRead(c[kSlotEnable], enable) && cpcRead(c[kSlotAutoSel], autoSel) && cpcRead(c[kSlotEpp], epp)
+        && (enable || !c[kSlotEnable].isRegister) && (autoSel || !c[kSlotAutoSel].isRegister)) {
+        cppcEngaged = true;
+        cppcAppliedEPP = (uint8_t)epp;
+        if (cppcOffAsked) {
+            cppcPending = true;
+            cppcRetriesLeft = kCppcRetries;
+        } else {
+            cppcActiveMode = true;
+            cppcEPPValue = cppcAppliedEPP;
+        }
+        IOLog("AMDRyzenCPUPowerManagement: the firmware took a late CPPC request, EPP 0x%02X\n", cppcAppliedEPP);
+    }
+    IOLockUnlock(rendezvousLock);
 }
 
 void AMDRyzenCPUPowerManagement::setCPBState(bool enabled){
@@ -3187,6 +3512,8 @@ int AMDRyzenCPUPowerManagement::setOverclockFreqAllCores(uint32_t mhz) {
 
     if (response == SMU_RSP_OK) {
         ocFreqMHzAllCores = mhz;
+        // It replaces what 0x5D wrote before.
+        memset(ocFreqMHzPerCcd, 0, sizeof(ocFreqMHzPerCcd));
         IOLog("AMDRyzenCPUPowerManagement: All-core freq override applied (0x5C, %u MHz).\n", mhz);
         return 0;
     }
@@ -3452,20 +3779,7 @@ void AMDRyzenCPUPowerManagement::updatePackageTemp(){
     PACKAGE_TEMPERATURE_perPackage[0] = currentTemp;
     __sync_synchronize();
 
-    // Dynamic CPPC Throttling Logic
-    if (cppcActiveMode) {
-        if (!cppcThrottled && currentTemp > kTHERMAL_THROTTLE_TEMP_C) {
-            cppcThrottled = true;
-            IOLog("AMDRyzenCPUPowerManagement: Thermal limit reached (%d.%d C). Throttling CPPC EPP to Power Save.\n",
-                  LogTemp(currentTemp).whole, LogTemp(currentTemp).tenth);
-            applyEPPControl();
-        } else if (cppcThrottled && currentTemp < kTHERMAL_THROTTLE_CLEAR_C) {
-            cppcThrottled = false;
-            IOLog("AMDRyzenCPUPowerManagement: Thermal condition cleared (%d.%d C). Restoring CPPC EPP.\n",
-                  LogTemp(currentTemp).whole, LogTemp(currentTemp).tenth);
-            applyEPPControl();
-        }
-    }
+    updateCppcThrottle(currentTemp);
 
     // OC mode heat throttle (why: the kOC_THERMAL_* comment at the top of
     // this file). Runs on the workloop thread that owns this timer and holds
@@ -3515,16 +3829,26 @@ void AMDRyzenCPUPowerManagement::updatePackageTemp(){
 
 // One heat-throttle step (controlLock held): 200 MHz off every fixed frequency
 // this driver holds, never below 2000 MHz, VID untouched. Per-CCD values win,
-// because 0x5D overrides 0x5C for the cores it writes. The user's values are
-// copied out before the first step so they can be given back.
+// because 0x5D overrides 0x5C for the cores it writes; a CCD without one runs
+// at the all-core frequency and is stepped down from there. The user's values
+// are copied out before the first step so they can be given back.
 void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
     bool perCcd = false;
     for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i]) perCcd = true;
 
+    uint32_t inForce[kOC_MAX_CCDS] = {};
+    if (perCcd) {
+        for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) {
+            uint32_t physicalCcd = 0;
+            inForce[i] = ocFreqMHzPerCcd[i];
+            if (!inForce[i] && physicalCcdForIndex(i, physicalCcd)) inForce[i] = ocFreqMHzAllCores;
+        }
+    }
+
     /* what the step can do, before any command: at the floor it costs nothing */
     bool lower = false;
     if (perCcd) {
-        for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i] > kOC_THERMAL_FLOOR_MHZ) lower = true;
+        for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (inForce[i] > kOC_THERMAL_FLOOR_MHZ) lower = true;
     } else {
         lower = ocFreqMHzAllCores > kOC_THERMAL_FLOOR_MHZ;
     }
@@ -3549,7 +3873,7 @@ void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
     bool anyOk = false;
     if (perCcd) {
         for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) {
-            uint32_t cur = ocFreqMHzPerCcd[i];
+            uint32_t cur = inForce[i];
             if (!cur || cur <= kOC_THERMAL_FLOOR_MHZ) continue;
             uint32_t next = cur - kOC_THERMAL_STEP_MHZ;
             if (next < kOC_THERMAL_FLOOR_MHZ) next = kOC_THERMAL_FLOOR_MHZ;
@@ -3595,7 +3919,7 @@ void AMDRyzenCPUPowerManagement::ocThermalStepLocked(float tempC, float limit) {
     }
 
     /* highest fixed MHz in force now, for selector 49 */
-    uint32_t highest = ocFreqMHzAllCores;
+    uint32_t highest = perCcd ? 0 : ocFreqMHzAllCores;
     for (uint8_t i = 0; i < kOC_MAX_CCDS; i++) if (ocFreqMHzPerCcd[i] > highest) highest = ocFreqMHzPerCcd[i];
     ocThermalMHz = highest;
 }
@@ -3677,7 +4001,7 @@ void AMDRyzenCPUPowerManagement::updatePackageEnergy(){
     uint32_t energyDelta = energyValue - (uint32_t)lastUpdateEnergyValue;
 
     // Guard against anomalous wrap-around producing absurd delta values
-    if (energyDelta > 0x80000000u) { lastUpdateEnergyValue = energyValue; return; }
+    if (energyDelta > 0x80000000u) { lastUpdateEnergyValue = energyValue; pwrLastTSC = ctsc; return; }
 
     double seconds = (ctsc - pwrLastTSC) / (double)(xnuTSCFreq);
     if (seconds <= 0.0) { pwrLastTSC = ctsc; return; }
@@ -3795,6 +4119,8 @@ void AMDRyzenCPUPowerManagement::reinitHwState() {
     // Firmware (boot) or S3 (wake) left CPPC_ENABLE in its reset state, so
     // the next applyEPPControl() must write it again.
     cppcEngaged = false;
+    cppcLate = false;
+    cppcRetriesLeft = kCppcRetries;
 
     // -amdcppcactive engages CPPC autonomous mode from boot, before the app
     // runs; the app then sends the EPP it wants. The first tick applies it.
@@ -4141,9 +4467,8 @@ void AMDRyzenCPUPowerManagement::evaluateFanCurves() {
 
     // 1. Get raw current temperatures
     float cpuTemp = getPackageTemp();
-    float gpuTemp = gpuTempC;
-
     uint64_t now = getCurrentTimeNs();
+    float gpuTemp = freshGPUTemp(now / 1000000);
 
     feedFirmwareCPUTemp(cpuTemp, now / 1000000);
 
@@ -4216,10 +4541,16 @@ void AMDRyzenCPUPowerManagement::evaluateFanCurves() {
             if (manualCurve >= 0 && manualCurve < MAX_FAN_CURVES) continue;   // curve fan
             if (fanOwner[fanIdx] == nullptr) continue;                         // nobody owns it
             if (superIO->getFanAutoControlMode(fanIdx)) continue;              // released to BIOS
-            if (superIO->getFanThrottle(fanIdx) >= kTHERMAL_GUARD_PWM) continue;
+            // At duty 0 with the rotor still turning the chip drivers work the
+            // duty out from its speed, so what was written counts as well.
+            const uint8_t duty = superIO->getFanThrottle(fanIdx);
+            if (duty >= kTHERMAL_GUARD_PWM
+                && (!superIO->isFanHeld(fanIdx) || superIO->getHeldDuty(fanIdx) >= kTHERMAL_GUARD_PWM)) continue;
+            // Never below what the chip gives the fan now.
+            const uint8_t guard = duty > kTHERMAL_GUARD_PWM ? duty : kTHERMAL_GUARD_PWM;
             if (!chipTaken) { superIO->beginAccess(); chipTaken = true; }
-            superIO->overrideFanControl(fanIdx, kTHERMAL_GUARD_PWM);
-            lastAppliedPWM[fanIdx] = kTHERMAL_GUARD_PWM;
+            superIO->overrideFanControl(fanIdx, guard);
+            lastAppliedPWM[fanIdx] = guard;
             lastPWMUpdateTime[fanIdx] = now;
         }
     }

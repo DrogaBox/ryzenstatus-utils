@@ -141,6 +141,22 @@ extension GPUControlPageInput {
     /// A request is out, or waits to be tried again: the kext has not taken it.
     var isPending: Bool { GPUControlPageLogic.pending(snapshot) != nil }
 
+    /// What the app holds on the card, for the controls to follow: nil while
+    /// only the first part of a request is out, so each control sees the
+    /// change once, when all of it is held.
+    var held: GPUControlRequest? {
+        guard case .heldByApp(let request)? = state, snapshot?.isPartial != true else { return nil }
+        return request
+    }
+
+    /// The fan, clock and voltage state in it, stock when there is none.
+    var heldOD8: GPUControlOD8Want { held?.od8State ?? .stock }
+
+    /// A power limit is held and this kext cannot hold a fan, clock or
+    /// voltage setting next to it (before 0.10.0): choosing one gives the
+    /// limit back first.
+    var limitGoesBackFirst: Bool { held?.limitW != nil && facts?.takesBoth != true }
+
     /// The kext that runs is not one this app was checked against: older than
     /// the release it carries, or a release outside `checkedReleases`
     /// (GPUSensors 0.9.1 and 0.9.2 panicked this Mac). A kext that publishes
@@ -168,6 +184,8 @@ extension GPUControlPageInput {
         case .heldByApp(.power(let watts))?: return String(format: s.heldPowerFormat, Int(watts))
         // The whole list does not fit the panel row's two lines.
         case .heldByApp(.od8(let want))?: return short ? s.heldOD8Short : s.od8Held(want)
+        case .heldByApp(.both(let watts, let want))?:
+            return short ? String(format: s.heldBothShortFormat, Int(watts)) : s.od8Held(want, watts: Int(watts))
         case .heldByApp(.startUp)?: return s.ready
         case .readOnlyCard?: return s.readOnlyTitle
         case .connectionLost?: return short ? s.lost : s.connectionLost
@@ -190,6 +208,9 @@ struct GPUControlPageNote: Equatable {
         if case .afterWake(.power(let watts)) = snapshot.activity {
             return GPUControlPageNote(sentence: String(format: s.reaskingFormat, Int(watts)), kextText: nil, isProblem: false)
         }
+        if case .afterWake(.both) = snapshot.activity {
+            return GPUControlPageNote(sentence: s.reaskingBoth, kextText: nil, isProblem: false)
+        }
         switch snapshot.outcome {
         case .refused(_, let answer)?:
             let group = GPUControlTextGroup.forReply(answer.replyCode, check: answer.checkCode)
@@ -209,6 +230,7 @@ struct GPUControlPageNote: Equatable {
         case .closed?: return GPUControlPageNote(sentence: s.closedGroup, kextText: nil, isProblem: true)
         case .otherProgram?: return GPUControlPageNote(sentence: s.heldByOther, kextText: nil, isProblem: true)
         case .od8NotRead?: return GPUControlPageNote(sentence: s.od8NotRead, kextText: nil, isProblem: true)
+        case .oneAtATime?: return GPUControlPageNote(sentence: s.exclusiveNote, kextText: nil, isProblem: true)
         case .timedOut?:
             return GPUControlPageNote(sentence: s.timedOut, kextText: GPUControlReply.timeout.kextText, isProblem: true)
         case .notConfirmed?: return GPUControlPageNote(sentence: s.notConfirmed, kextText: nil, isProblem: true)
@@ -275,15 +297,13 @@ struct GPUControlPageContent: View {
         self.title = title
         self.actions = actions
         self.profileActions = profileActions
-        var held: GPUControlOD8Want?
-        if case .heldByApp(.od8(let want))? = input.state { held = want }
-        _draft = State(initialValue: input.fanDraft ?? GPUControlFanDraft(held: held))
+        let held = input.heldOD8
+        _draft = State(initialValue: input.fanDraft ?? GPUControlFanDraft(held: held.isStock ? nil : held))
     }
 
     /// The fan part of the OD8 state the app holds (stock when none).
     private static func heldFan(_ input: GPUControlPageInput) -> GPUControlOD8Want {
-        guard case .heldByApp(.od8(let want))? = input.state else { return .stock }
-        return GPUControlOD8Want(curve: want.curve, zeroRpmOff: want.zeroRpmOff)
+        GPUControlOD8Want(curve: input.heldOD8.curve, zeroRpmOff: input.heldOD8.zeroRpmOff)
     }
 
     private var s: GPUControlPageStrings { strings }
@@ -606,8 +626,9 @@ struct GPUControlPageContent: View {
                 // "Writing": the error next to the problem, with what to do.
                 noteView(note)
             }
-            if case .heldByApp(.od8(let held))? = input.state {
+            if input.facts?.takesBoth != true, !input.heldOD8.isStock {
                 // "Writing": what choosing a limit does, before it is chosen.
+                let held = input.heldOD8
                 Label(held.curve == nil && !held.zeroRpmOff ? clock.noteClockHeld : fan.noteCurveHeld,
                       systemImage: "info.circle")
                     .foregroundStyle(.secondary)
@@ -623,7 +644,7 @@ struct GPUControlPageContent: View {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(s.powerFooter)
-                Text(s.exclusiveNote)
+                Text(input.facts?.takesBoth == true ? s.togetherNote : s.exclusiveNote)
             }
             .font(.caption)
             .foregroundStyle(.secondary)

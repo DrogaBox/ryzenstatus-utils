@@ -32,8 +32,10 @@
 #include "SuperIO/ISSuperIOIT86XXEFamily.hpp"
 #include "SuperIO/FanHandover.hpp"
 #include "SuperIO/AsusEC.hpp"
+#include "SuperIO/DimmSensors.hpp"
 #include "AMDGPU.hpp"
 #include "FirmwareBoard.hpp"
+#include "KextPair.hpp"
 
 #include "Headers/pmRyzenSymbolTable.h"
 
@@ -225,6 +227,10 @@ public:
     virtual bool init(OSDictionary *dictionary = 0) override;
     virtual void free(void) override;
 
+    // Keeps an SMCAMDProcessor of another version away (KextPair.hpp).
+    using IOService::matchPropertyTable;
+    virtual bool matchPropertyTable(OSDictionary *table) override;
+
     virtual bool start(IOService *provider) override;
     virtual void stop(IOService *provider) override;
 
@@ -233,6 +239,12 @@ public:
 
     void fetchOEMBaseBoardInfo();
     static bool readFirmwareBoard(char *vendor, char *name);
+
+    // Selector 109: the chipset's reset status register as it was when the
+    // driver started. Read once, never written.
+    static bool readResetStatus(uint8_t family, uint32_t features, uint32_t &status);
+    uint32_t resetStatus {0};
+    bool resetStatusRead {false};
 
     // Sensors of the board's embedded controller (SuperIO/AsusEC.hpp), read
     // by a thread of their own and only while somebody calls selector 108.
@@ -258,6 +270,30 @@ public:
     void resumeBoardEC();
     void releaseBoardEC();
     uint32_t copyBoardEC(BoardECReading (&out)[AsusEC::kCOUNT]);
+
+    // Memory modules that have a temperature sensor (SuperIO/DimmSensors.hpp),
+    // read by a thread of their own and only while somebody calls selector
+    // 116. Everything here is null without the boot argument -amddimm.
+    enum DimmState : uint32_t {
+        kDIMM_NONE = 0,             // not asked for, or not a processor with that chipset
+        kDIMM_READY = 1,
+        kDIMM_BUS_TAKEN = 2,        // another driver works on the same bus
+        kDIMM_NOTHING = 3,          // no module has a sensor
+        kDIMM_SILENT = 4,           // the bus is never free, or did not finish a read
+    };
+    struct DimmReading {
+        uint32_t slot;              // 0-7, address 0x50 + slot
+        uint32_t kind;              // DDR4 or DDR5
+        int32_t  milliCelsius;      // 0 = no reading
+        uint32_t ageMs;             // 0xFFFFFFFF = never read
+    };
+    static_assert(sizeof(DimmReading) == 16, "selector 116 layout");
+    static constexpr uint64_t kDIMM_DEMAND_MS = 10000;
+    void initDimms();
+    void suspendDimms();
+    void resumeDimms();
+    void releaseDimms();
+    uint32_t copyDimms(DimmReading (&out)[DimmSensors::kSLOTS], uint32_t &count);
 
     // Fan telemetry (tachometers + control mode) is re-read from the Super
     // I/O at most once per kFAN_TELEMETRY_MIN_INTERVAL_MS, from the sensor
@@ -469,6 +505,26 @@ public:
     /// From CAP1 on MSR CPPC, from each _CPC on ACPI CPPC. 0 until known.
     uint8_t cppcHighestPerf_perCore[CPUInfo::MaxCpus] {};
     bool cppcThrottled {false};
+    /// Selectors 24 and 25. The caller holds controlLock; takes
+    /// rendezvousLock. False when the CPU did not take it: the mode and the
+    /// EPP from before stay then.
+    bool setCppcMode(bool active, uint8_t epp);
+    void updateCppcThrottle(float currentTemp);
+    /// The last apply failed. The sensor tick tries again, every
+    /// kCppcRetryTicks and kCppcRetries times at most: a channel that does
+    /// not answer costs up to 20 ms of a CPU each time.
+    static constexpr uint8_t kCppcRetries = 5;
+    static constexpr uint8_t kCppcRetryTicks = 4;
+    bool cppcPending {false};
+    uint8_t cppcRetriesLeft {kCppcRetries};
+    uint8_t cppcRetryTicks {0};
+    /// ACPI only: the request to switch CPPC on got no answer in time, so the
+    /// firmware may still take it. The sensor tick looks once the channel is
+    /// free again.
+    bool cppcLate {false};
+    /// The last request was to switch CPPC off: it counts for a late one too.
+    bool cppcOffAsked {false};
+    void settleLateCppc();
     // CPPC performance range the user asked for (selector 69), the
     // scaling_min_freq / scaling_max_freq of Linux amd-pstate in CPPC perf
     // units. 0 = the CPU's own bound (LowestPerf / HighestPerf). Each core
@@ -828,6 +884,7 @@ public:
     /// Ensures kunc_alert modal is shown at most once until the user dismisses/clears it.
     /// SInt32 for OSCompareAndSwap.
     SInt32 kextAlertDisplayed = 0;
+    UInt32 pluginRefused = 0;      // said once in the log
 
     kern_return_t (*kunc_alert)(int,unsigned,const char*,const char*,const char*,
                                 const char*,const char*,const char*,const char*,const char*,unsigned*) {nullptr};
@@ -889,7 +946,22 @@ public:
     static_assert(sizeof(fanToCurveMap) / sizeof(fanToCurveMap[0]) == kMAX_FANS, "fan array size mismatch");
     static_assert(sizeof(lastAppliedPWM) / sizeof(lastAppliedPWM[0]) == kMAX_FANS, "fan array size mismatch");
     static_assert(sizeof(lastPWMUpdateTime) / sizeof(lastPWMUpdateTime[0]) == kMAX_FANS, "fan array size mismatch");
+    // GPU temperature of the fan curves: the driver's own reading or what a
+    // client sent (selector 103), and when it came. A client that hangs keeps
+    // its connection, so clientClose() never clears its last value; after
+    // kGPU_TEMP_STALE_MS without a new one it counts as no reading and the
+    // curves use the CPU's. The app sends it every 3 s at least.
+    static constexpr uint64_t kGPU_TEMP_STALE_MS = 15000;
     float gpuTempC {0};
+    volatile uint64_t gpuTempMs {0};
+    void setGPUTemp(float celsius) {
+        gpuTempMs = getCurrentTimeNs() / 1000000;
+        gpuTempC = celsius;
+    }
+    float freshGPUTemp(uint64_t nowMs) const {
+        const uint64_t at = gpuTempMs;
+        return nowMs > at && nowMs - at >= kGPU_TEMP_STALE_MS ? 0.0f : gpuTempC;
+    }
     // The client that last set gpuTempC through selector 103. Under controlLock.
     const void *gpuTempOwner {nullptr};
     float curveSmoothedTemp[MAX_FAN_CURVES] {};
@@ -1091,6 +1163,19 @@ private:
     uint64_t boardECDemandMs {0};
     bool boardECArmed {false};
     bool boardECSuspended {false};
+
+    static bool anotherMemoryBusDriver();
+    void dimmPass(IOTimerEventSource *sender);
+    DimmSensors dimms;                      // the worker's, except while it is suspended
+    IOMemoryMap *dimmChipset {nullptr};     // read only
+    IOWorkLoop *dimmLoop {nullptr};
+    IOTimerEventSource *dimmTimer {nullptr};
+    IOLock *dimmLock {nullptr};             // the fields below
+    DimmState dimmState {kDIMM_NONE};
+    DimmSensors::Module dimmModules[DimmSensors::kSLOTS] {};
+    uint64_t dimmDemandMs {0};
+    bool dimmArmed {false};
+    bool dimmSuspended {false};
 
     bool serviceInitialized = false;
 

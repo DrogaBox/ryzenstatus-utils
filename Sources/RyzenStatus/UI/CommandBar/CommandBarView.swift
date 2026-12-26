@@ -244,7 +244,7 @@ struct CommandBarView: View {
             // mid-layout. It is also the handle that carries the bar to
             // wherever the hand wants it; a double-click brings it home.
             if shownAs == .window {
-                BrandMark(width: 22, tint: markTint)
+                BrandMark(height: 18, tint: markTint)
                     .opacity(0.85)
                     .frame(width: 22, height: 22)
                     .allowsHitTesting(false)
@@ -974,7 +974,7 @@ struct CommandBarView: View {
 
     private var emptyState: some View {
         VStack(spacing: 9) {
-            BrandMark(width: 26, tint: markTint)
+            BrandMark(height: 21, tint: markTint)
                 .opacity(0.3)
                 .frame(width: 26, height: 26)
                 .padding(.bottom, 2)

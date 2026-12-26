@@ -57,6 +57,31 @@ when they fail: it lets in only these plug-ins and the next run needs it.
 Every tool has `--help`. The `check` commands change nothing and need no `sudo`. Run them
 first.
 
+## A part newer than this package
+
+An install never puts an older part over a newer one. It compares the version of what is on
+the Mac with its own, number by number (1.10.0 is newer than 1.9.9), and when the Mac's is
+higher it says "kept ... newer than this package's", leaves it, and goes on with the rest.
+That holds for the kexts on the EFI, the service of the encoding fix, the decoder plug-ins,
+the DaVinci Resolve library, and `gpucontrol` and `gpusensors`, which go with GPUSensors.kext.
+The `config.plist` entry of a kext that stays is still checked and repaired. `check` calls
+the part "newer than this package's" and does not offer an update. When the EFI is not
+mounted, the version that is running counts.
+
+The same version of another build is replaced, and so is a part whose version cannot be read;
+the install says so.
+
+To go back to the older part on purpose, use the Terminal and add `--allow-older` to the
+install, for one part or for all of them:
+
+```
+sudo install/loader.sh install --allow-older
+sudo install/install.sh --with-encoder --with-sensors --with-jpeg --allow-older
+```
+
+The loader kext lists the plug-ins of its own package, so go back with the loader and the
+decoders together. The installer window has no button for this.
+
 ## Undo everything
 
 To remove every part this repository installed, in a safe order (EFI kexts first, decoders
@@ -83,8 +108,9 @@ If the Mac does not boot after a change:
 
 - Boot your rescue USB EFI and copy the backup (`config.plist.backup-<date>-<time>-pre-*`,
   saved next to `EFI/OC/config.plist` before each EFI edit) back over `EFI/OC/config.plist`.
-- Or add the kext off switches to OpenCore `boot-args`: `-vcnflooroff` (encoding kext),
-  `-vcnvtoff` (loader kext), `-gpusensoff` (GPU sensors kext), `-vcnjpegoff` (JPEG kext).
+- Or add the kext off switches to OpenCore `boot-args`: `-vcnflooroff` (encoding kext;
+  `-vcnrecoveroff` only its restart of a hung video engine), `-vcnvtoff` (loader kext),
+  `-gpusensoff` (GPU sensors kext), `-vcnjpegoff` (JPEG kext).
 - To boot Apple's original sealed snapshot again: `sudo install/decoders.sh uninstall
   --sealed`, then reboot. It checks that snapshot first (see
   [What `uninstall --sealed` does](#what-uninstall---sealed-does)). **Warning:** the Mac then
@@ -102,8 +128,8 @@ sudo install/decoders.sh repair           # only if check tells you to
 
 The MPEG-2, VC-1 and MPEG-4 plug-ins are built and the loader kext lists them, but they are
 installed only with `--legacy` (or `VCNVT_LEGACY_DECODERS=1`; `install.sh
---with-legacy-decoders` passes it on). They work with the video drivers of macOS 15.8.2, 15.8.3
-and 26.7.2 to 26.7.4, and have not run through VideoToolbox on a GPU yet.
+--with-legacy-decoders` passes it on). They work with the video drivers of macOS 15.8.2 to
+15.8.5 and 26.7.2 to 26.7.5, and have not run through VideoToolbox on a GPU yet.
 With `--legacy`, `check` also looks at the `legacy` column of `validated-builds.json`, and
 `install` puts all five plug-ins in place. Without `--legacy`, `install` and `repair` take off
 the three if an earlier install with `--legacy` left them, and `check` reports them (a warning,

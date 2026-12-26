@@ -47,6 +47,13 @@ enum ReopenRequestSupport {
         return true
     }
 
+    /// Whether opening the app again leaves things as they are: the panel is
+    /// already up, or a window a person can work in is. What floats on screen
+    /// by itself, such as the island, is not a way into the app.
+    static func staysPut(hasVisibleWindows: Bool, panelIsShown: Bool, showsAWindow: () -> Bool) -> Bool {
+        hasVisibleWindows && (panelIsShown || showsAWindow())
+    }
+
     /// Names the sender in the app's log without a full path.
     static func logName(_ sender: Sender?) -> String {
         sender?.bundleIdentifier ?? sender?.executablePath.map { ($0 as NSString).lastPathComponent } ?? "unknown"

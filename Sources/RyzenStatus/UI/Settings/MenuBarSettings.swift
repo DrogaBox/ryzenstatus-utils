@@ -350,6 +350,7 @@ private struct MenuBarGraphThemeSettings: View {
     @AppStorage(DefaultsKey.menuBarGraphLightBackground) private var lightBackground = MenuBarGraphLightBackground.filled.rawValue
     @AppStorage(DefaultsKey.menuBarGraphHistoryWidth) private var historyWidth = MenuBarGraphHistoryWidth.standard.rawValue
     @AppStorage(DefaultsKey.menuBarGraphHistorySpaced) private var historySpaced = false
+    @AppStorage(DefaultsKey.menuBarGraphShowThreads) private var showThreads = false
     @AppStorage(DefaultsKey.menuBarNetworkGraphLayout) private var networkLayout = MenuBarNetworkGraphLayout.mirrored.rawValue
 
     var body: some View {
@@ -374,6 +375,9 @@ private struct MenuBarGraphThemeSettings: View {
             }
             .pickerStyle(.segmented)
             Toggle(strings.spacedColumns, isOn: $historySpaced)
+            if SystemMonitor.hostPhysicalCoreCount < ProcessInfo.processInfo.processorCount {
+                Toggle(strings.threadBars, isOn: $showThreads)
+            }
             Picker(strings.networkLayout, selection: $networkLayout) {
                 Text(strings.networkMirrored).tag(MenuBarNetworkGraphLayout.mirrored.rawValue)
                 Text(strings.networkSplit).tag(MenuBarNetworkGraphLayout.split.rawValue)
@@ -435,6 +439,8 @@ private struct MenuBarGraphThemeSettings: View {
 private struct MenuBarMetricOrderEditor: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var features = FeatureRuntime.shared
+    /// Its first answer says whether this board has readings of its own.
+    @ObservedObject private var boardController = BoardControllerService.shared
     @AppStorage(DefaultsKey.menuBarMetricOrder) private var metricOrder = ""
     @State private var order: [MenuBarMetric] = MenuBarMetric.order(in: .standard)
     @State private var dragging: MenuBarMetric?
@@ -487,14 +493,20 @@ private struct MenuBarMetricOrderEditor: View {
             }
         }
         .padding(.vertical, 2)
-        .onAppear { order = MenuBarMetric.order(in: .standard) }
+        .onAppear {
+            order = MenuBarMetric.order(in: .standard)
+            boardController.probe()
+        }
         .onChange(of: metricOrder) { _, _ in order = MenuBarMetric.order(in: .standard) }
     }
 
     /// Metrics whose family left the hub keep their saved slot but stay out
     /// of the editor until they return.
     private var visibleOrder: [MenuBarMetric] {
-        order.filter { $0.feature.isAvailable && $0.isAvailableOnCurrentHardware }
+        order.filter {
+            $0.feature.isAvailable && $0.isAvailableOnCurrentHardware
+                && ($0.boardSensor == nil || BoardControllerLatest.shared.presence == .present)
+        }
     }
 }
 

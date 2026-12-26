@@ -223,11 +223,13 @@ struct NowPlayingPopupView: View {
               controller.detailsTab == .lyrics,
               service.snapshot.hasTrack else { return }
         let snapshot = service.snapshot
+        let playback = service.playback
         lyricsCenter.ensureLyrics(title: snapshot.displayTitle,
                                   artist: snapshot.artist ?? "",
                                   album: snapshot.album ?? "",
                                   duration: snapshot.duration,
-                                  bundleID: snapshot.appBundleID)
+                                  bundleID: snapshot.appBundleID,
+                                  position: playback?.hasPosition == true ? playback?.position(at: Date()) : nil)
     }
 
     /// The detached window is borderless, so it paints its own card surface;

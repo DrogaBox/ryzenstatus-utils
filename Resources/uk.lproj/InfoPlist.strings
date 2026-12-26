@@ -1,0 +1,28 @@
+/* macOS Automation permission prompt. */
+"NSAppleEventsUsageDescription" = "RyzenStatus використовує Автоматизацію, щоб дізнаватися, що грає в програмах «Музика», Spotify або Kaset, переміщувати файли й спорожняти Смітник у Finder, а також на ваше прохання перезапускати чи вимикати Mac, завершувати сеанс або відкривати команди Термінала.";
+
+/* macOS Screen & System Audio Recording permission prompt. */
+"NSAudioCaptureUsageDescription" = "RyzenStatus використовує звук програм для мікшера гучності та музичних смуг у Dynamic Island. Ви вирішуєте, чи додавати звук Mac до аудіозаписів або записів екрана, транслювати його через AirPlay чи ділитися записом.";
+
+/* macOS Camera permission prompt. */
+"NSCameraUsageDescription" = "RyzenStatus показує вашу камеру лише у вікні попереднього перегляду, яке ви відкриваєте, щоб перевірити свій вигляд перед дзвінком. Нічого не записується й не залишає ваш Mac.";
+
+/* macOS Microphone permission prompt. */
+"NSMicrophoneUsageDescription" = "RyzenStatus використовує мікрофон, лише коли ви вмикаєте його для аудіозапису або запису екрана. Ви вирішуєте, чи ділитися записом.";
+
+/* macOS Location permission prompt. */
+"NSLocationUsageDescription" = "RyzenStatus використовує ваше місцезнаходження лише для розрахунку часу в дорозі до найближчої події, щоб Dynamic Island підказав, коли вирушати. Ваше місцезнаходження не зберігається.";
+"NSLocationWhenInUseUsageDescription" = "RyzenStatus використовує ваше місцезнаходження лише для розрахунку часу в дорозі до найближчої події, щоб Dynamic Island підказав, коли вирушати. Ваше місцезнаходження не зберігається.";
+
+/* macOS Bluetooth permission prompt. */
+"NSBluetoothAlwaysUsageDescription" = "RyzenStatus використовує Bluetooth, щоб показувати заряд ваших аксесуарів, повідомляти в Dynamic Island про їх під’єднання та, якщо ви попросите, вимикати Bluetooth, поки Mac спить. Нічого не залишає ваш Mac.";
+
+/* macOS Calendars permission prompt. */
+"NSCalendarsFullAccessUsageDescription" = "RyzenStatus показує ваші найближчі події в Dynamic Island. Події календаря залишаються на цьому Mac.";
+
+/* macOS prompts for Desktop, Documents, Downloads, network and removable volumes. */
+"NSDesktopFolderUsageDescription" = "RyzenStatus використовує ці файли лише для того, про що ви просите: наприклад, щоб зберігати ваші знімки й записи, створювати документи з Finder, упорядковувати підтверджені вами завантаження WhatsApp або знаходити забуті знімки екрана.";
+"NSDocumentsFolderUsageDescription" = "RyzenStatus використовує ці файли лише для того, про що ви просите: наприклад, щоб зберігати ваші знімки й записи, створювати документи з Finder, упорядковувати підтверджені вами завантаження WhatsApp або знаходити забуті знімки екрана.";
+"NSDownloadsFolderUsageDescription" = "RyzenStatus використовує ці файли лише для того, про що ви просите: наприклад, щоб зберігати ваші знімки й записи, створювати документи з Finder, упорядковувати підтверджені вами завантаження WhatsApp або знаходити забуті знімки екрана.";
+"NSNetworkVolumesUsageDescription" = "RyzenStatus використовує ці файли лише для того, про що ви просите: наприклад, щоб зберігати ваші знімки й записи, створювати документи з Finder, упорядковувати підтверджені вами завантаження WhatsApp або знаходити забуті знімки екрана.";
+"NSRemovableVolumesUsageDescription" = "RyzenStatus використовує ці файли лише для того, про що ви просите: наприклад, щоб зберігати ваші знімки й записи, створювати документи з Finder, упорядковувати підтверджені вами завантаження WhatsApp або знаходити забуті знімки екрана.";

@@ -3,6 +3,7 @@
 
 import AppKit
 import QuartzCore
+import SwiftUI
 
 enum NotchAgentAnimationTests {
     private final class Window: NSWindow {
@@ -90,6 +91,7 @@ enum NotchAgentAnimationTests {
             expect(!view.isMoving, "dismantled agent artwork stays stopped")
             view.removeFromSuperview()
         }
+        restsOverFullscreenApps(window, container, expect)
         weak var released: NotchAgentAnimationView?
         autoreleasepool {
             let view = NotchAgentAnimationView(frame: .zero)
@@ -98,5 +100,64 @@ enum NotchAgentAnimationTests {
             view.removeFromSuperview()
         }
         expect(released == nil, "visibility observation does not retain discarded agent artwork")
+    }
+
+    /// The answer of the window list is made up here, so what is really on this
+    /// Mac's screens changes nothing.
+    private static func restsOverFullscreenApps(_ window: Window, _ container: NSView, _ expect: (Bool, String) -> Void) {
+        let real = NotchFullscreenMotion.check
+        let realOpen = NotchFullscreenMotion.isOpen
+        var covered = Set<CGDirectDisplayID>(), looks = 0, open = false
+        NotchFullscreenMotion.check = { looks += 1; $0(covered) }
+        NotchFullscreenMotion.isOpen = { open }
+        defer { NotchFullscreenMotion.check = real; NotchFullscreenMotion.isOpen = realOpen }
+        guard let display = window.screen?.notchDisplayID else { return }
+        expect(!NotchFullscreenMotion.isChecking, "with nothing moving, no window list is read")
+
+        let agent = NotchAgentAnimationView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+        let bars = NotchEqualizerView(frame: CGRect(x: 0, y: 0, width: 20, height: 12))
+        let spectrum = NotchSpectrumView(frame: CGRect(x: 0, y: 0, width: 60, height: 18))
+        let line = NotchMarqueeScrollView(rootView: AnyView(Text("One long line")))
+        line.frame = CGRect(x: 0, y: 0, width: 30, height: 12)
+        for view in [agent, bars, spectrum, line] { container.addSubview(view) }
+        agent.configurePulse(size: 6, tint: .white, animates: true)
+        bars.configure(animates: true, bars: 5, barWidth: 2, height: 12, tint: .white)
+        spectrum.configure(animates: true, height: 18, tint: .white, levels: nil, style: .retro)
+        line.run(NotchMarqueeMotion(lineWidth: 200, gap: 32, speed: 26, pause: 1.8))
+        func moving() -> [Bool] {
+            [agent.isMoving, bars.isMoving, spectrum.isMoving,
+             line.hosting.layer?.animation(forKey: NotchMarqueeScrollView.scrollKey) != nil]
+        }
+        expect(moving() == [true, true, true, true] && looks == 1 && NotchFullscreenMotion.isChecking,
+               "they all move on a free display, and one look serves them all: \(moving()), \(looks)")
+
+        covered = [display]
+        NotchFullscreenMotion.look()
+        expect(moving() == [false, false, false, false],
+               "nothing moves above an app in full screen: \(moving())")
+        expect(bars.barHeights().contains { $0 > 2 }, "the bars rest as bars, not as the dots of a pause")
+        let resting = bars.barHeights()
+        bars.configure(animates: true, bars: 5, barWidth: 2, height: 12, tint: .white, levels: [1, 1, 1, 1, 1])
+        agent.configurePulse(size: 6, tint: .red, animates: true)
+        expect(bars.barHeights() == resting && !agent.isMoving, "new levels and updates do not wake them there")
+        expect(NotchFullscreenMotion.isChecking, "the look goes on, to see the app leave its full screen")
+
+        // Bars that follow live levels are drawn by each reading, with no clock of their own.
+        bars.configure(animates: true, bars: 5, barWidth: 2, height: 12, tint: .white)
+        open = true
+        NotchFullscreenMotion.look()
+        expect(moving() == [true, true, true, true], "an open island moves there too: \(moving())")
+        open = false
+        NotchFullscreenMotion.look()
+        expect(moving() == [false, false, false, false], "and rests again once it closes: \(moving())")
+
+        covered = [display &+ 1]
+        NotchFullscreenMotion.look()
+        expect(moving() == [true, true, true, true],
+               "they move again once it leaves, whatever covers another display: \(moving())")
+
+        agent.stop(); bars.stop(); spectrum.stop()
+        for view in [agent, bars, spectrum, line] { view.removeFromSuperview() }
+        expect(!NotchFullscreenMotion.isChecking, "once nothing moves, nothing is looked at")
     }
 }

@@ -104,7 +104,8 @@ enum MetricDetailKind: String, Equatable, Identifiable {
 extension MenuBarMetric {
     var detailKind: MetricDetailKind {
         switch self {
-        case .cpu, .cpuTemperature, .cpuPower, .cpuFrequency, .cpuTempPower:
+        case .cpu, .cpuTemperature, .cpuPower, .cpuFrequency, .cpuTempPower,
+             .boardPump, .boardVRM, .boardChipset:
             return .cpu
         case .gpu, .gpuTemperature, .gpuPower, .gpuTempPower:
             return .gpu
@@ -835,8 +836,7 @@ struct MetricDetailView: View {
     }
 
     private func primaryDisk(from reading: DiskReading?) -> DiskDeviceReading? {
-        guard let devices = reading?.devices, !devices.isEmpty else { return nil }
-        return devices.first(where: { $0.isInternal }) ?? devices.first
+        reading?.primaryDevice
     }
 
     private func diskActivity(from reading: DiskReading?) -> (read: Double, write: Double)? {

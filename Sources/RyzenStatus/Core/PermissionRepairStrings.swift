@@ -42,12 +42,12 @@ extension FeatureStrings {
             return .init(title: "İzinleri onar",
                          description: "Bir güncellemeden sonra macOS bir izni açık gösterip yeni sürüm için geçersiz bırakabilir: mikrofon, sistem sesi, kamera, takvimler veya Otomasyon çalışmayı bırakır. Bu, daha önce verdiğiniz izinleri yüklü sürüme yeniden bağlar. Asla yeni bir izin vermez. Tam Disk Erişimi gerektirir.",
                          button: "İzinleri onar",
-                         repairedFormat: "Yeniden bağlanan izinler: %d. Kullanmak için RyzenStatus'u yeniden başlatın.",
+                         repairedFormat: "Yeniden bağlanan izinler: %d. Kullanmak için RyzenStatus'i yeniden başlatın.",
                          nothingToRepair: "Onarılacak bir şey yok: verdiğiniz tüm izinler bu sürüm için geçerli.",
-                         needsFullDiskAccess: "RyzenStatus'un izin listesini okumak için Tam Disk Erişimi'ne ihtiyacı var. Açın, uygulamayı yeniden başlatın ve tekrar deneyin.",
+                         needsFullDiskAccess: "RyzenStatus'in izin listesini okumak için Tam Disk Erişimi'ne ihtiyacı var. Açın, uygulamayı yeniden başlatın ve tekrar deneyin.",
                          openFullDiskAccess: "Tam Disk Erişimi'ni aç",
                          failed: "İzinler onarılamadı.",
-                         relaunch: "RyzenStatus'u yeniden başlat")
+                         relaunch: "RyzenStatus'i yeniden başlat")
         case .ru:
             return .init(title: "Восстановить разрешения",
                          description: "После обновления macOS может оставить разрешение включённым, хотя оно уже не действует для новой версии: перестают работать микрофон, системный звук, камера, календари или автоматизация. Эта функция снова привязывает уже выданные вами разрешения к установленной версии. Она никогда не выдаёт новых. Нужен полный доступ к диску.",
@@ -130,12 +130,12 @@ extension FeatureStrings {
                          relaunch: "重新启动 RyzenStatus")
         case .zhTW:
             return .init(title: "修復權限",
-                         description: "更新後，macOS 可能讓某項權限保持開啟，但它已不適用於新版本：麥克風、系統音訊、相機、行事曆或自動化會停止運作。此功能會把你已授予的權限重新綁定到已安裝的版本。它絕不會授予任何新權限。需要完整磁碟取用權限。",
+                         description: "更新後，macOS 可能讓某項權限保持開啟，但它已不適用於新版本：麥克風、系統音訊、相機、行事曆或自動化會停止運作。此功能會把你已授予的權限重新綁定到已安裝的版本。它絕不會授予任何新權限。需要「完全取用磁碟」權限。",
                          button: "修復權限",
                          repairedFormat: "已重新綁定的權限：%d。重新啟動 RyzenStatus 後生效。",
                          nothingToRepair: "無需修復：你授予的所有權限都適用於此版本。",
-                         needsFullDiskAccess: "RyzenStatus 需要完整磁碟取用權限才能讀取權限列表。請開啟它，重新啟動 App 後再試一次。",
-                         openFullDiskAccess: "打開完整磁碟取用權限",
+                         needsFullDiskAccess: "RyzenStatus 需要「完全取用磁碟」權限才能讀取權限列表。請開啟它，重新啟動 App 後再試一次。",
+                         openFullDiskAccess: "打開「完全取用磁碟」",
                          failed: "無法修復權限。",
                          relaunch: "重新啟動 RyzenStatus")
         case .zhHK:

@@ -4,13 +4,6 @@ set -e
 echo "Building RyzenStatus in Release..."
 swift build -c release --product RyzenStatus
 
-for asset in build/AppIcon.icns build/MenuBarIcon.png build/MenuBarIcon@2x.png build/BrandMark.png; do
-    if [[ ! -f "$asset" ]]; then
-        echo "error: missing $asset — run ./build.sh first to generate icon assets" >&2
-        exit 1
-    fi
-done
-
 APP_NAME="RyzenStatus"
 EXECUTABLE="RyzenStatus"
 STAGE="$HOME/Desktop/$APP_NAME.app"
@@ -28,8 +21,7 @@ for lproj in Resources/*.lproj(N); do
 done
 
 printf 'APPL????' > "$STAGE/Contents/PkgInfo"
-cp build/AppIcon.icns "$STAGE/Contents/Resources/AppIcon.icns"
-cp build/MenuBarIcon.png build/MenuBarIcon@2x.png build/BrandMark.png "$STAGE/Contents/Resources/"
+cp Resources/Brand/* "$STAGE/Contents/Resources/"
 cp CHANGELOG.md "$STAGE/Contents/Resources/CHANGELOG.md"
 # ship the same resources as build.sh — the Dock-preview
 # onboarding movie and highlight images were missing from this bundle,

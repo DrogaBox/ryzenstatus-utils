@@ -79,6 +79,10 @@ struct DockSettings: View {
         }
     }
 
+    private var previewStrings: WindowPreviewExclusionStrings {
+        FeatureStrings.windowPreviewExclusions(l10n.language)
+    }
+
     private var dockPreviewCard: some View {
         SettingsCard(title: l10n.s.dockPreviewName) {
             SettingsRow(symbol: "dock.rectangle", title: l10n.s.dockPreviewEnable, caption: dockPreviewCaption) {
@@ -132,6 +136,10 @@ struct DockSettings: View {
                             caption: l10n.s.dockPreviewQuitAppOnCloseCaption) {
                     Toggle(l10n.s.dockPreviewQuitAppOnClose, isOn: $dockPreviewQuitAppOnClose).labelsHidden()
                 }
+                WindowPreviewExclusionsList(key: DefaultsKey.dockPreviewHiddenApps,
+                                            title: previewStrings.dockHiddenTitle,
+                                            caption: previewStrings.dockHiddenCaption,
+                                            onChange: { dockPreview.syncWithPreferences() })
                 DisclosureGroup(isExpanded: $dockPreviewMoreOptionsExpanded) {
                     SettingsRow(symbol: "dock.rectangle", title: l10n.s.dockPreviewKeepDockVisible,
                                 caption: l10n.s.dockPreviewKeepDockVisibleCaption) {

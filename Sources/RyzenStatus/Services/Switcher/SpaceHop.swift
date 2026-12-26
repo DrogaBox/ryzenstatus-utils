@@ -66,6 +66,10 @@ final class SpaceHop {
     private static let arrivalPollInterval: TimeInterval = 0.05
     private static let arrivalTimeout: TimeInterval = 1.2
 
+    /// The last travel a hop waited for. It outlives the hop on purpose:
+    /// cancelling a hop does not stop a slide macOS already started.
+    private static var lastTravel: (visibleBefore: Set<UInt64>, deadline: DispatchTime)?
+
     /// Hands the activation over to a hop when the selected window sits on a
     /// hidden Space. Returns false when the regular activation path should
     /// proceed.
@@ -73,7 +77,8 @@ final class SpaceHop {
                               appPID: pid_t,
                               windowOwnerPID: pid_t,
                               sourcePID: pid_t?,
-                              app: NSRunningApplication) -> Bool {
+                              app: NSRunningApplication,
+                              isFullscreenVideo: Bool = false) -> Bool {
         let topology = SpaceWindowBridge.topology()
         // The topology decides whether the window can be reached at all, so
         // the check only runs when there is a topology to check against.
@@ -90,10 +95,29 @@ final class SpaceHop {
             targetWasObservedRestored: true,
             knownWindowIDs: WindowActivator.focusSnapshot(ownerPID: windowOwnerPID))
         let hop = SpaceHop(windowID: windowID, appPID: appPID, windowOwnerPID: windowOwnerPID,
-                           sourcePID: sourcePID, focusState: focusState, app: app)
+                           sourcePID: sourcePID, focusState: focusState, app: app,
+                           isFullscreenVideo: isFullscreenVideo)
         current = hop
         hop.start()
         return true
+    }
+
+    /// Runs `goBack` when a slide left over from a replaced hop lands and hides
+    /// the window chosen meanwhile. Mid slide the window server still reports
+    /// the old Space, so that window looked reachable without a hop, and macOS
+    /// ignores a press to turn around until the slide ends.
+    static func afterLeftoverTravel(hiding windowID: CGWindowID, _ goBack: @escaping () -> Void) {
+        guard let travel = lastTravel, .now() < travel.deadline else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + arrivalPollInterval) {
+            guard let visibleNow = SpaceWindowBridge.topology()?.visibleSpaces else { return }
+            switch SpaceHopSupport.leftoverTravel(
+                visibleBefore: travel.visibleBefore, visibleNow: visibleNow,
+                targetIsHidden: { SpaceWindowBridge.isParkedOnHiddenSpace(windowID, visibleSpaces: visibleNow) }) {
+            case .stillSliding: afterLeftoverTravel(hiding: windowID, goBack)
+            case .hidesTarget: goBack()
+            case .harmless: break
+            }
+        }
     }
 
     static func cancelPending() {
@@ -110,6 +134,7 @@ final class SpaceHop {
     private let sourcePID: pid_t?
     private let focusState: SwitcherWindowFocusRetryState
     private let app: NSRunningApplication
+    private let isFullscreenVideo: Bool
     private var cancelled = false
     private var search: HiddenWindowSearch<AXUIElement>?
     private var writeGuard: SwitcherActivationWriteGuard?
@@ -119,13 +144,14 @@ final class SpaceHop {
 
     private init(windowID: CGWindowID, appPID: pid_t, windowOwnerPID: pid_t,
                  sourcePID: pid_t?, focusState: SwitcherWindowFocusRetryState,
-                 app: NSRunningApplication) {
+                 app: NSRunningApplication, isFullscreenVideo: Bool) {
         self.windowID = windowID
         self.appPID = appPID
         self.windowOwnerPID = windowOwnerPID
         self.sourcePID = sourcePID
         self.focusState = focusState
         self.app = app
+        self.isFullscreenVideo = isFullscreenVideo
     }
 
     private func start() {
@@ -169,8 +195,9 @@ final class SpaceHop {
             WindowActivator.raiseWindowOnHiddenSpace($0, pid: windowOwnerPID)
         } ?? false
         let firstStage = SpaceHopSupport.firstStage(appHasWindowOnVisibleSpace: appIsAlreadyHere,
-                                                    directRaiseSucceeded: directRaiseSucceeded)
-        if firstStage == .moveASpace {
+                                                    directRaiseSucceeded: directRaiseSucceeded,
+                                                    isFullscreenVideo: isFullscreenVideo)
+        if firstStage == .moveASpace, !directRaiseSucceeded {
             SpaceWindowBridge.frontWindow(windowID, ownerPID: windowOwnerPID)
         }
         // frontWindow's synthetic press or activating all windows can divert
@@ -214,6 +241,7 @@ final class SpaceHop {
                                 deadline: DispatchTime? = nil,
                                 then completion: @escaping (TravelOutcome) -> Void) {
         let deadline = deadline ?? .now() + Self.arrivalTimeout
+        Self.lastTravel = (visibleBefore, deadline)
         schedule(after: Self.arrivalPollInterval) {
             guard !self.cancelled else { return }
             guard let visibleNow = SpaceWindowBridge.topology()?.visibleSpaces else {

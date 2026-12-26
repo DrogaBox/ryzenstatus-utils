@@ -132,6 +132,33 @@
 //     again and confirmed after each one; that second send is the only one
 //     that does not wait the 2 s between writes, besides the way back.
 //
+//  11. 0.10.1. An OD8 state never gets more power than was held with it: while
+//     it may be on the card a lower limit is not taken off, and is sent again
+//     whenever something may have put the start-up one in its place (an 0xa1, a
+//     sleep, a new start of the driver). If OD8 never goes back to stock the
+//     lower limit stays, writing off or not. A sleep takes the limit but not
+//     the OD8 state, so both go back before it (beforeSleepLocked): when the
+//     system announces the sleep, or else at the start of the driver's own.
+//
+//  12. 0.10.2. The same when the limit comes from the driver. wrapSetLimit
+//     keeps the last limit that somebody else sent (gOthersLimit) and, if it is
+//     above what the OD8 state on the card may have (gOd8Top), signals the
+//     worker, which sends the held one again or lets go of the hold (Outdone
+//     in control_logic.hpp, answerDriver). The kext's own sends do not count,
+//     so it never answers itself. With no OD8 state held nothing is done.
+//     The other way round, a limit of the driver below the kext's is macOS
+//     keeping the card cooler: gDriver keeps the last one asked for, and
+//     sendLimit never sends more than that, whatever for, the way back included.
+//     Asked for higher again, what is held counts again. The driver may ask for
+//     the start-up limit to say "as usual" or to take a raised one down, and
+//     nothing tells the two apart (driverTop in control_logic.hpp).
+//     The driver's word is forgotten when the card starts over: at its sleep, at
+//     a new start of the power management, and when the framebuffer reads a
+//     limit above it (it reads one each time it powers the card up).
+//     When the power source changes, the driver reads the limit and sends the
+//     same again. That is the kext's own number coming back (gOwnW), and no
+//     wish of the driver.
+//
 //  Only on an RX 6800 XT (73BF revision C1) or, read only, an RX 6900 XT (C0),
 //  and only when each function starts with the bytes in control_logic.hpp.
 //  Writing needs more: an RX 6800 XT, exactly one AMD GPU,
@@ -241,6 +268,21 @@ thread_t gWorkerThread{nullptr};
 // Written by set_power_limit only on the worker's thread, cleared by the
 // worker before each 0x6e and read by it after: never shared.
 uint32_t gTagCount{0}, gTagW{0}, gTagResult{0};
+bool gOwnSend{false};  // worker-only: its 0x6e is running
+// The last limit that is not the kext's own 0x6e (0.10.2): 1 << 63 | a number |
+// watts, or 0 once the kext has sent one after it.
+uint64_t gOthersLimit{0};
+uint32_t gOthersSent{0};
+// What an OD8 state on the card may have at most, for set_power_limit to look
+// at; ~0 while there is none. Written under gStateLock (publishTopLocked).
+uint32_t gOd8Top{~0U};
+
+// The last limit the driver asked for, 1 << 63 | a number | watts, or 0 when it
+// did not since the card started over. Unlike gOthersLimit the kext's own sends
+// do not touch it.
+uint64_t gDriver{0};
+// The kext's own limit while it is the last one that was sent, else 0.
+uint32_t gOwnW{0};
 
 semaphore_t gSem{nullptr};  // wakes the worker; signalled lock-free
 // 1 while a token is in the semaphore (or being taken): signals coalesce, so
@@ -259,6 +301,8 @@ bool gWorkerUp{false};       // the worker runs and its notifiers are set
 bool gTornDown{false};       // no driver call ever again
 bool gInFlight{false};       // a ppCWDDE call is running
 gpuctl::Held gHeld;          // everything that is not at its start-up state
+gpuctl::Outdone gOutdone;    // how often the driver put a higher limit
+uint64_t gOthersSeen{0};     // the gOthersLimit that gHeld knows of
 uint64_t gChanges{0}, gReverts{0};
 gpuctl::Reply gLastReply{gpuctl::Reply::Ok};
 uint64_t gNextClient{0};
@@ -334,12 +378,18 @@ uint32_t bootW() {
 // the sleep starts (the SMU still fully up) or is never made.
 // gInSleep is set before the generation moves, so a worker that sees the new
 // generation also sees the sleep. Nothing else here blocks or allocates; the
-// log line is only for a call that outlived the 3 s.
+// log lines are only for a call that outlived the 3 s and for a hold that had
+// to go back first (`sleep`: beforeSleepLocked, 1 s at most, before the flag).
 // Returns whether the calls were paused already; `gen` gets this pause's number.
-bool pauseCalls(const char* why, uint64_t* gen = nullptr) {
+enum class SleepBack { Nothing, Done, NotDone };
+SleepBack beforeSleepLocked();
+void logSleepBack(SleepBack b, const char* when);
+bool pauseCalls(const char* why, bool sleep, uint64_t* gen = nullptr) {
   bool late = false;
+  SleepBack back = SleepBack::Nothing;
   IOLock* lock = gStateLock;  // made in init(), before anything is routed
   if (lock != nullptr) IOLockLock(lock);
+  if (lock != nullptr && sleep) back = beforeSleepLocked();
   bool already = __atomic_exchange_n(&gInSleep, 1, __ATOMIC_SEQ_CST) != 0;
   uint64_t mine = __atomic_add_fetch(&gSleepGen, 1, __ATOMIC_SEQ_CST);
   if (gen != nullptr) *gen = mine;
@@ -357,7 +407,11 @@ bool pauseCalls(const char* why, uint64_t* gen = nullptr) {
     }
     IOLockUnlock(lock);
   }
+  // The card starts over. Not before: the way back above still went by it.
+  __atomic_store_n(&gDriver, 0, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&gOwnW, 0, __ATOMIC_SEQ_CST);
   signalWorker();
+  logSleepBack(back, "at the driver's sleep");
   if (late)
     SYSLOG("gpuctl", "%s: a ppCWDDE call still runs after %u ms; going on", why,
            static_cast<unsigned>(gpuctl::kSleepWaitMs));
@@ -411,7 +465,7 @@ uint64_t wrapPPInit(void* self, void* config) {
   bool again = before != nullptr, already = false;
   uint64_t pause = 0;
   if (again) {
-    already = pauseCalls("the driver starts again", &pause);
+    already = pauseCalls("the driver starts again", false, &pause);
     noteReads();
     if (before != self)
       __atomic_store_n(&gReadsAtNew, __atomic_load_n(&gReads, __ATOMIC_ACQUIRE),
@@ -440,7 +494,8 @@ uint64_t wrapPolicy(void* hwmgr, uint32_t mask) {
 // The power watch. These run in the driver's own path. GetPowerLimit and
 // set_power_limit (which runs under the PowerPlay lock) only store numbers
 // and take no lock; besides the original, set_power_limit only asks which
-// thread it runs on (design v2, F6), and GetPowerLimit signals the worker at
+// thread it runs on (design v2, F6) and signals the worker for a limit above
+// the one held with an OD8 state (0.10.2), and GetPowerLimit signals it at
 // its first read and when it sees a second hwmgr. ppSleep and ppWake signal the
 // worker's semaphore (F5), and ppSleep alone also takes gStateLock for the
 // sleep handshake: it is entered with no AMD lock held, before the original
@@ -454,6 +509,11 @@ uint64_t wrapGetLimit(void* hwmgr, uint32_t* watts) {
         __atomic_compare_exchange_n(&gBoot, &none, (1ULL << 32) | w, false,
                                     __ATOMIC_RELEASE, __ATOMIC_RELAXED);
     __atomic_store_n(&gLastReadW, w, __ATOMIC_RELAXED);
+    // The card has more than the driver asked for: it lost that in a reset.
+    uint64_t driver = __atomic_load_n(&gDriver, __ATOMIC_SEQ_CST);
+    if (w > static_cast<uint32_t>(driver))
+      __atomic_compare_exchange_n(&gDriver, &driver, 0, false, __ATOMIC_SEQ_CST,
+                                  __ATOMIC_SEQ_CST);
     __atomic_fetch_add(&gReads, 1, __ATOMIC_RELEASE);
     // The first read: the worker reads OD8 2 s later, and turns writing off
     // now if the start-up limit is unbelievable.
@@ -475,6 +535,24 @@ uint64_t wrapSetLimit(void* smu, const gpuctl::SetLimit* request) {
   bool have = request != nullptr;
   uint32_t w = have ? request->watts : 0;
   uint32_t source = have ? request->source : 0;
+  thread_t worker = __atomic_load_n(&gWorkerThread, __ATOMIC_ACQUIRE);
+  bool mine = worker != nullptr && current_thread() == worker;
+  uint64_t others = __atomic_load_n(&gOthersLimit, __ATOMIC_SEQ_CST);
+  // Somebody else's, also when the driver sends one during an 0xa1. It counts
+  // whatever the result: the firmware may have it all the same.
+  bool own = mine && gOwnSend;
+  uint64_t last = 0;
+  if (have && !own) {
+    uint64_t n = __atomic_add_fetch(&gOthersSent, 1, __ATOMIC_RELAXED);
+    last = 1ULL << 63 | n << 32 | w;
+    // Before the send: sendLimit looks at it again after each of its own, so
+    // one that crosses that either is seen there or reaches the card later.
+    // Not the kext's own limit sent once more (a change of the power source).
+    if (w != 0 && w != __atomic_load_n(&gOwnW, __ATOMIC_SEQ_CST)) {
+      __atomic_store_n(&gOwnW, 0, __ATOMIC_SEQ_CST);
+      __atomic_store_n(&gDriver, last, __ATOMIC_SEQ_CST);
+    }
+  }
   uint64_t result = reinterpret_cast<t_setlimit>(orgSetLimit)(smu, request);
   if (have) {
     __atomic_store_n(&gLastSetW, w, __ATOMIC_RELAXED);
@@ -483,8 +561,20 @@ uint64_t wrapSetLimit(void* smu, const gpuctl::SetLimit* request) {
                      __ATOMIC_RELAXED);
     __atomic_fetch_add(&gSets, 1, __ATOMIC_RELEASE);
     // The worker's own 0x6e: it confirms the send with these.
-    thread_t worker = __atomic_load_n(&gWorkerThread, __ATOMIC_ACQUIRE);
-    if (worker != nullptr && current_thread() == worker) {
+    if (!own) {
+      __atomic_store_n(&gOthersLimit, last, __ATOMIC_SEQ_CST);
+      // Stored before gOd8Top is read, and the worker writes that one before
+      // it reads this: one of the two always sees the other.
+      if (w > __atomic_load_n(&gOd8Top, __ATOMIC_SEQ_CST)) signalWorker();
+    } else if (static_cast<uint32_t>(result) == 0) {
+      __atomic_store_n(&gOwnW, w, __ATOMIC_SEQ_CST);
+      // Only what was there before this send. The driver's own way here
+      // (setPowerTuneLimit) does not take the PowerPlay lock, so one that came
+      // during the send may be the one the card has: it stays.
+      __atomic_compare_exchange_n(&gOthersLimit, &others, 0, false,
+                                  __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+    }
+    if (mine) {
       __atomic_store_n(&gTagW, w, __ATOMIC_RELAXED);
       __atomic_store_n(&gTagResult, static_cast<uint32_t>(result),
                        __ATOMIC_RELAXED);
@@ -496,7 +586,7 @@ uint64_t wrapSetLimit(void* smu, const gpuctl::SetLimit* request) {
 // Before the driver's own sleep starts; see pauseCalls.
 uint64_t wrapSleep(void* self) {
   __atomic_fetch_add(&gSleeps, 1, __ATOMIC_RELAXED);
-  pauseCalls("sleep");
+  pauseCalls("sleep", true);
   return reinterpret_cast<t_event>(orgSleep)(self);
 }
 // Between the GPU's power-up (before ppWake) and the end of ppWake nothing is
@@ -654,6 +744,22 @@ void turnOffLocked(gpuctl::WriteOff why) {
   }
   IOLockWakeup(gStateLock, &gSlot, false);
 }
+// Under gStateLock, after gHeld changed: what set_power_limit compares with.
+void publishTopLocked() {
+  __atomic_store_n(&gOd8Top, gHeld.od8 ? gHeld.top(bootW()) : ~0U,
+                   __ATOMIC_SEQ_CST);
+}
+// Under gStateLock: whether somebody else's limit is on the card, above the one
+// held with the OD8 state there, and gHeld did not know of it. It does now.
+bool noteOthersLocked() {
+  uint64_t last = __atomic_load_n(&gOthersLimit, __ATOMIC_SEQ_CST);
+  uint32_t w = static_cast<uint32_t>(last);
+  if (last == 0 || last == gOthersSeen || !gHeld.od8 || w <= gHeld.top(bootW()))
+    return false;
+  gOthersSeen = last;
+  gHeld.limitUnsure(w);
+  return true;
+}
 // Under gStateLock: the program loses all it holds, and the worker sends the
 // way back if there is anything to send. Whether it has to be signalled.
 bool dropLocked(uint64_t client) {
@@ -664,6 +770,10 @@ bool dropLocked(uint64_t client) {
 bool sleepingLocked() {
   return gOwner.isSleeping() ||
          __atomic_load_n(&gInSleep, __ATOMIC_SEQ_CST) != 0;
+}
+// What programs are told: also once a sleep took their hold in advance.
+bool saysSleepingLocked() {
+  return sleepingLocked() || gOwner.sleepIsNear(nowMs());
 }
 bool readyLocked() {
   return gWorkerUp && !gTornDown && gCwdde != 0 &&
@@ -725,21 +835,26 @@ gpuctl::Access askAccess() {
     return gpuctl::Access::No;
   return gpuctl::classifyAccess(ret, outSize, out);
 }
-// ceil: the card's ceiling for a request with the raise flag (0.9.0), 0 for
-// everything else (then nothing above the start-up value is built).
-gpuctl::Sent sendLimit(uint32_t boot, uint32_t floor, uint32_t watts,
-                       uint32_t ceil = 0) {
-  if (gReadOnlyCard) return gpuctl::Sent::NotSent;  // never on a read-only card
-  gpuctl::SetLimitIn in;
-  if (!gpuctl::makeSetLimit(boot, floor, watts, &in, ceil, gCardKind,
-                            gAllowMpt))
-    return gpuctl::Sent::Failed;
+// Worker-only: whether a limit of the last sendLimit is on the card, also when
+// a later try of it was not taken.
+bool wLimitOut{false};
+// Worker-only: the driver's last limit when a program asked for a raise.
+uint64_t wDriverAtRaise{0};
+// The most the driver wants the card to have now, ~0 = it said nothing.
+uint32_t driverTop() {
+  return gpuctl::driverTop(__atomic_load_n(&gDriver, __ATOMIC_SEQ_CST),
+                           wDriverAtRaise, bootW());
+}
+gpuctl::Sent sendOnce(gpuctl::SetLimitIn in) {
+  uint32_t watts = in.watts;
   __atomic_store_n(&gTagCount, 0, __ATOMIC_RELAXED);
   __atomic_store_n(&gTagW, 0, __ATOMIC_RELAXED);
   __atomic_store_n(&gTagResult, 0, __ATOMIC_RELAXED);
   uint32_t outSize = 0, ret = 0;
-  if (!callCwdde(&in, sizeof(in), nullptr, &outSize, &ret))
-    return gpuctl::Sent::NotSent;
+  gOwnSend = true;
+  bool called = callCwdde(&in, sizeof(in), nullptr, &outSize, &ret);
+  gOwnSend = false;
+  if (!called) return gpuctl::Sent::NotSent;
   gpuctl::SendSeen seen{__atomic_load_n(&gTagCount, __ATOMIC_RELAXED),
                         __atomic_load_n(&gTagW, __ATOMIC_RELAXED),
                         __atomic_load_n(&gTagResult, __ATOMIC_RELAXED)};
@@ -750,6 +865,29 @@ gpuctl::Sent sendLimit(uint32_t boot, uint32_t floor, uint32_t watts,
          : sent == gpuctl::Sent::NotSent ? "not sent"
                                          : "NOT CONFIRMED");
   return sent;
+}
+// ceil: the card's ceiling for a request with the raise flag (0.9.0), 0 for
+// everything else (then nothing above the start-up value is built). What goes
+// out is never above driverTop (0.10.2); that one may be below the card's floor
+// or no step of 10 W, because the driver sent it itself. If the driver changed
+// its mind during the send, again.
+gpuctl::Sent sendLimit(uint32_t boot, uint32_t floor, uint32_t watts,
+                       uint32_t ceil = 0) {
+  wLimitOut = false;
+  if (gReadOnlyCard) return gpuctl::Sent::NotSent;  // never on a read-only card
+  gpuctl::SetLimitIn in;
+  if (!gpuctl::makeSetLimit(boot, floor, watts, &in, ceil, gCardKind,
+                            gAllowMpt))
+    return gpuctl::Sent::Failed;
+  for (uint32_t tryNo = 1;; tryNo++) {
+    uint32_t top = driverTop();
+    in.watts = top < watts ? top : watts;
+    gpuctl::Sent sent = sendOnce(in);
+    wLimitOut |= sent == gpuctl::Sent::Confirmed;
+    top = driverTop();
+    bool still = in.watts == (top < watts ? top : watts);
+    if (sent != gpuctl::Sent::Confirmed || still || tryNo == 3) return sent;
+  }
 }
 
 bool wAsleep{false};
@@ -824,60 +962,90 @@ gpuctl::PowerRange rangeNow() {
 Od8Result od8WayBackOnce();
 void runSetOd8(uint64_t t, uint64_t client, const gpuctl::Od8Want& want);
 
-const char* leftText(bool limit, bool od8) {
-  return limit && od8 ? "the limit and OD8 are not confirmed back"
-         : limit      ? "the limit is not confirmed back"
-         : od8        ? "OD8 is not confirmed back"
-                      : "nothing is left";
+// Under gStateLock, for the log.
+const char* leftTextLocked() {
+  if (gHeld.od8 && gHeld.lower(bootW()) && gHeld.unsureW == 0)
+    return "OD8 is not confirmed back, so the lower limit stays";
+  return gHeld.both()    ? "the limit and OD8 are not confirmed back"
+         : gHeld.power() ? "the limit is not confirmed back"
+         : gHeld.od8     ? "OD8 is not confirmed back"
+                         : "nothing is left";
 }
-// One try of the way back for one part of the record.
-gpuctl::TryResult backOnce(gpuctl::Part part) {
-  if (part == gpuctl::kPartOd8) {
-    Od8Result o = od8WayBackOnce();
-    return o == Od8Result::Confirmed    ? gpuctl::TryResult::Confirmed
-           : o == Od8Result::NotApplied ? gpuctl::TryResult::Transient
-                                        : gpuctl::TryResult::Failed;
+// Sends a limit that is taken already, once: the start-up one (whatever the
+// floor), or the held one again.
+gpuctl::TryResult limitOnce(uint32_t watts) {
+  uint32_t boot = bootW(), floor = 0, ceil = 0;
+  if (watts != boot) {
+    gpuctl::PowerRange range = rangeNow();
+    floor = range.floorW;
+    if (watts > boot) ceil = range.ceilW;
   }
-  uint32_t boot = bootW();
   gpuctl::Access a = askAccess();
-  // The way back is the start-up value: taken whatever the floor.
-  gpuctl::Sent s = a == gpuctl::Access::Yes ? sendLimit(boot, 0, boot)
-                                            : gpuctl::Sent::NotSent;
+  gpuctl::Sent s = a == gpuctl::Access::Yes
+                       ? sendLimit(boot, floor, watts, ceil)
+                       : gpuctl::Sent::NotSent;
   return gpuctl::tryResult(a, s);
 }
+gpuctl::TryResult od8Once() {
+  Od8Result o = od8WayBackOnce();
+  return o == Od8Result::Confirmed    ? gpuctl::TryResult::Confirmed
+         : o == Od8Result::NotApplied ? gpuctl::TryResult::Transient
+                                      : gpuctl::TryResult::Failed;
+}
 // One round of the way back: each part of the record gets one try, in
-// nextBack's order, and is struck when it is confirmed. A part the GPU was too
-// busy for ends the round, so the next round starts with it again and the
-// order holds; with `all` (writing goes off: better one of them at stock than
-// none) the other part is tried all the same. A part that failed never keeps
-// the other one from going back. The worst result, Confirmed when nothing is
-// left.
+// nextBack's order, and is struck when it is confirmed. A raised limit the GPU
+// was too busy for ends the round, so the next round starts with it again and
+// the order holds; with `all` (writing goes off: better one of them at stock
+// than none) OD8 is tried all the same. OD8 that did not go back keeps a lower
+// limit where it is (0.10.1), and nothing else. The worst result, Confirmed
+// when nothing is left.
+//
+// A higher limit that somebody else sent (0.10.2) is looked at once, before the
+// first part: a driver that sends one after each of ours cannot keep the round
+// from its end. workerPass sees what comes later.
 gpuctl::TryResult backRound(bool all) {
   gpuctl::TryResult worst = gpuctl::TryResult::Confirmed;
   uint32_t boot = bootW(), skip = 0;
+  IOLockLock(gStateLock);
+  noteOthersLocked();
+  IOLockUnlock(gStateLock);
   for (;;) {
     IOLockLock(gStateLock);
     gpuctl::Part part = gpuctl::nextBack(gHeld, boot, skip);
+    uint32_t watts = part == gpuctl::kPartLower ? gHeld.watts : boot;
     IOLockUnlock(gStateLock);
     if (part == gpuctl::kPartNone) return worst;
-    gpuctl::TryResult r = backOnce(part);
+    gpuctl::TryResult r =
+        part == gpuctl::kPartOd8 ? od8Once() : limitOnce(watts);
+    bool ok = r == gpuctl::TryResult::Confirmed;
+    bool failed = r == gpuctl::TryResult::Failed;
     IOLockLock(gStateLock);
-    if (r == gpuctl::TryResult::Confirmed && part == gpuctl::kPartPower) {
-      gHeld.powerBack();
-      gReverts++;
-    } else if (r == gpuctl::TryResult::Confirmed) {
+    if (part == gpuctl::kPartLower) {
+      if (ok) gHeld.unsureW = 0;
+    } else if (part == gpuctl::kPartPower) {
+      if (ok) {
+        gHeld.powerBack();
+        gReverts++;
+      } else if (failed) {
+        gHeld.limitUnsure(boot);
+      }
+    } else if (ok) {
       gHeld.od8Back();
       gOd8Reverts++;
-    } else if (r == gpuctl::TryResult::Failed && part == gpuctl::kPartPower) {
-      gHeld.limitUnknown = true;
-    } else if (r == gpuctl::TryResult::Failed) {
+    } else if (failed) {
       gHeld.od8Bits |= gpuctl::kOd8HeldUnknown;
     }
+    publishTopLocked();
     IOLockUnlock(gStateLock);
-    if (r == gpuctl::TryResult::Confirmed) continue;
+    if (ok) continue;
     skip |= part;
+    // The lower limit was to make OD8's way back safe: OD8 goes back all the
+    // same, which is as good, and says how the round went.
+    if (part == gpuctl::kPartLower) continue;
+    // That 0xa1 may have cost the lower limit: it may be sent once more.
+    if (part == gpuctl::kPartOd8) skip &= ~uint32_t(gpuctl::kPartLower);
     if (worst != gpuctl::TryResult::Failed) worst = r;
-    if (r == gpuctl::TryResult::Transient && !all) return worst;
+    if (!failed && !all && part == gpuctl::kPartPower) return worst;
   }
 }
 
@@ -906,7 +1074,7 @@ void runRevert() {
     if (next == gpuctl::Next::Abort) return;
     IOLockLock(gStateLock);
     bool current = gPendingRevert == id;
-    bool limitLeft = gHeld.power(), od8Left = gHeld.od8;
+    const char* left = leftTextLocked();
     if (next == gpuctl::Next::Done) {
       gOwner.reverted(id, nowMs());
       if (current) {
@@ -931,7 +1099,7 @@ void runRevert() {
     }
     if (next == gpuctl::Next::GiveUp) {
       SYSLOG("gpuctl", "way back %llu failed after %u tries (%s): writing off",
-             id, tryNo, leftText(limitLeft, od8Left));
+             id, tryNo, left);
       return;
     }
     if (!current) return;  // a newer one replaced it: the next pass runs it
@@ -954,6 +1122,14 @@ void undoAndTurnOff(uint64_t client, gpuctl::WriteOff why) {
 }
 
 bool od8DogSees();
+
+// Under gStateLock. A change that was being sent when a coming sleep took the
+// hold: it is on its way back already, so the program hears "sleeping".
+gpuctl::Reply afterSleepTookLocked(gpuctl::Reply reply) {
+  return reply == gpuctl::Reply::Ok && gOwner.sleepIsNear(nowMs())
+             ? gpuctl::Reply::Sleeping
+             : reply;
+}
 
 void runSet() {
   uint64_t t = 0, client = 0;
@@ -1007,7 +1183,11 @@ void runSet() {
   else {
     reply = gpuctl::replyFor(gOwner.change(client, nowMs()));
     go = reply == gpuctl::Reply::Ok;
-    if (go) gHeld.limitUnknown = true;  // before the send, like Owner's mark
+    // Before the send, like Owner's mark. If it is not confirmed the card may
+    // have either limit, or the start-up one.
+    if (go) gHeld.limitUnsure(watts > boot ? watts : boot);
+    if (go && watts > boot)
+      wDriverAtRaise = __atomic_load_n(&gDriver, __ATOMIC_SEQ_CST);
   }
   if (!go) {
     gSlot.finish(t, reply);
@@ -1029,22 +1209,25 @@ void runSet() {
   if (sent == gpuctl::Sent::Failed) {
     reply = gpuctl::Reply::Failed;
   } else if (sent == gpuctl::Sent::Confirmed) {
-    gHeld.limitUnknown = false;
+    gHeld.unsureW = 0;
     gHeld.watts = back ? 0 : watts;
+    publishTopLocked();
     (back ? gReverts : gChanges)++;
     if (!gHeld.any()) dropLocked(client);
     reply = gpuctl::Reply::Ok;
-  } else if (gHeld.od8) {
+  } else if (gHeld.od8 && !wLimitOut) {
     // Busy or not ready: nothing reached the firmware, so the card still has
     // what it had, and the program keeps it (0.10.0).
-    gHeld.limitUnknown = false;
+    gHeld.unsureW = 0;
     reply = gpuctl::Reply::Busy;
   } else {
-    // The same with nothing else held: the change Owner counted goes back
+    // The same with nothing else held, or a limit went out and the next one,
+    // for a driver that changed its mind meanwhile, did not: all goes back
     // (always safe); the program hears "busy".
     dropLocked(client);
     reply = gpuctl::Reply::Busy;
   }
+  reply = afterSleepTookLocked(reply);
   gSlot.finish(t, reply);
   gLastReply = reply;
   IOLockWakeup(gStateLock, &gSlot, false);
@@ -1202,7 +1385,12 @@ gpuctl::Od8Read od8ReadNow() {
   uint32_t ret = 0, odd = 0, oddEscape = 0;
   bool initOdd = false;
   gpuctl::Od8Read r = od8Try(&ret, &odd, &oddEscape, &initOdd);
-  od8Publish(r, ret, odd, oddEscape, initOdd, false, nowMs());
+  // One read that did not work does not take back that OD8 can be used here:
+  // until 0.10.2 every change was refused from then on, until the next wake.
+  // The next request reads again anyway. A read that a sleep stopped is
+  // published: the wake reads again.
+  bool passes = gpuctl::od8Retry(r) && r != gpuctl::Od8Read::NotCalled;
+  od8Publish(r, ret, odd, oddEscape, initOdd, passes, nowMs());
   return r;
 }
 
@@ -1260,6 +1448,13 @@ Od8Result od8Commit(bool* sentPower, uint32_t* retOut) {
   uint32_t odd = 0;
   gpuctl::Od8Read a = gpuctl::od8CheckCurrent(ret, size, wOd8Out, &odd);
   if (a == gpuctl::Od8Read::NoData) return Od8Result::NotApplied;
+  // The call was made, whatever came of it: a lower limit held with it counts
+  // as lost until it is sent again (0.10.1; why: runSetOd8).
+  // So does one that the driver asked for below the start-up limit (0.10.2).
+  IOLockLock(gStateLock);
+  gHeld.lowerLost(bootW());
+  if (driverTop() < bootW()) gHeld.limitUnsure(bootW());
+  IOLockUnlock(gStateLock);
   if (a != gpuctl::Od8Read::Ok) return Od8Result::Failed;
   gpuctl::Od8Read back = od8ReadNow();
   if (back == gpuctl::Od8Read::NoData || back == gpuctl::Od8Read::NotCalled)
@@ -1342,19 +1537,78 @@ bool od8DogSees() {
 // Sends the held limit once more: Confirmed, or why it may be lost.
 gpuctl::TryResult limitAgain(uint32_t watts) {
   uint32_t boot = bootW();
-  gpuctl::PowerRange range = rangeNow();
-  uint32_t ceil = watts > boot ? range.ceilW : 0;
-  gpuctl::Access a = askAccess();
-  gpuctl::Sent s = a == gpuctl::Access::Yes
-                       ? sendLimit(boot, range.floorW, watts, ceil)
-                       : gpuctl::Sent::NotSent;
-  gpuctl::TryResult r = gpuctl::tryResult(a, s);
-  if (r != gpuctl::TryResult::Confirmed) {
-    IOLockLock(gStateLock);
-    gHeld.limitUnknown = true;
-    IOLockUnlock(gStateLock);
-  }
+  gpuctl::TryResult r = limitOnce(watts);
+  IOLockLock(gStateLock);
+  if (r == gpuctl::TryResult::Confirmed)
+    gHeld.unsureW = 0;
+  else
+    gHeld.limitUnsure(watts > boot ? watts : boot);
+  IOLockUnlock(gStateLock);
   return r;
+}
+
+// The answer to a higher limit from somebody else: whatever is held, the
+// start-up one included, once more. Not if a later one of theirs is not above
+// it. That one is on the card, it may be macOS cooling it, and there is nothing
+// left to answer.
+gpuctl::TryResult heldAgain() {
+  IOLockLock(gStateLock);
+  uint32_t watts = gHeld.top(bootW());
+  uint64_t last = __atomic_load_n(&gOthersLimit, __ATOMIC_SEQ_CST);
+  bool lowered =
+      last != 0 && last != gOthersSeen && static_cast<uint32_t>(last) <= watts;
+  if (lowered) gHeld.unsureW = 0;
+  IOLockUnlock(gStateLock);
+  return lowered ? gpuctl::TryResult::Confirmed : limitAgain(watts);
+}
+
+// Somebody else put a limit above the one held with the OD8 state on the card
+// (0.10.2): Outdone says whether the held one goes out again or the hold is let
+// go. workerPass calls this with no way back running.
+void answerDriver() {
+  IOLockLock(gStateLock);
+  bool off = gOwner.isOff(), again = gOutdone.again(nowMs());
+  bool quiet = off && gOutdone.known();
+  uint32_t top = gHeld.top(bootW()), got = gHeld.unsureW;
+  if (off && again && !gReadOnlyCard) {
+    // OD8 never went back, so there is no hold to let go of: the off-back once
+    // more, which sends the limit first.
+    gOffBackLeft = gpuctl::kRevertTries;
+    gOffBackAt = nowMs();
+  }
+  IOLockUnlock(gStateLock);
+  if (!quiet)
+    SYSLOG("gpuctl", "the driver sent %u W, an OD8 state is held at %u W: %s",
+           got, top,
+           again ? "sending that again"
+           : off ? "it keeps doing so, nothing more is sent"
+                 : "it keeps doing so, all goes back");
+  if (off) return;
+  gpuctl::TryResult r = gpuctl::TryResult::Transient;
+  for (uint32_t tryNo = 1; again; tryNo++) {
+    IOLockLock(gStateLock);
+    bool still = gHeld.od8 && gPendingRevert == 0 && !gOwner.isOff();
+    IOLockUnlock(gStateLock);
+    // Its program gave it back, or a sleep began: whoever goes on from here
+    // finds in gHeld that the limit is not sure.
+    if (!still || sleepStarted()) return;
+    r = heldAgain();
+    if (r != gpuctl::TryResult::Transient || tryNo == gpuctl::kOutdoneTries)
+      break;
+    uint64_t until = nowMs() + gpuctl::kOutdoneRetryMs;
+    while (nowMs() < until && !sleepStarted()) waitUntil(until);
+  }
+  if (r == gpuctl::TryResult::Confirmed) return;
+  IOLockLock(gStateLock);
+  uint64_t client = gOwner.owner();
+  // The way back sends the held limit first, then OD8. Nobody to take it from:
+  // off, and the off-back does the same.
+  if (r != gpuctl::TryResult::Failed && !dropLocked(client) &&
+      gPendingRevert == 0)
+    turnOffLocked(gpuctl::WriteOff::RevertFailed);
+  IOLockUnlock(gStateLock);
+  if (r == gpuctl::TryResult::Failed)
+    undoAndTurnOff(client, gpuctl::WriteOff::SendFailed);
 }
 
 // A program's OD8 state, taken from the slot. Mirrors runSet: nothing is
@@ -1388,7 +1642,7 @@ void runSetOd8(uint64_t t, uint64_t client, const gpuctl::Od8Want& want) {
     if (p == Od8Result::Failed) reply = gpuctl::Reply::Od8Refused;
   }
   IOLockLock(gStateLock);
-  bool go = false;
+  bool go = false, over = false;
   if (reply == gpuctl::Reply::Ok) {
     if (!gSlot.wanted(t))
       reply = gpuctl::Reply::Cancelled;
@@ -1397,7 +1651,13 @@ void runSetOd8(uint64_t t, uint64_t client, const gpuctl::Od8Want& want) {
     else {
       reply = gpuctl::replyFor(gOwner.change(client, nowMs()));
       go = reply == gpuctl::Reply::Ok;
-      if (go) gHeld.od8 = true;  // before the send, like Owner's mark
+      if (go) {
+        gHeld.od8 = true;  // before the send, like Owner's mark
+        publishTopLocked();
+        // 0.10.2: with no OD8 state nobody minded a higher limit, but this one
+        // must not start under it.
+        over = noteOthersLocked();
+      }
     }
   }
   if (p == Od8Result::Refused || p == Od8Result::Failed) gOd8LastCheck = check;
@@ -1417,10 +1677,15 @@ void runSetOd8(uint64_t t, uint64_t client, const gpuctl::Od8Want& want) {
   }
   IOLockUnlock(gStateLock);
 
+  gpuctl::TryResult limit = gpuctl::TryResult::Confirmed;
+  if (over) limit = heldAgain();
   bool sentPower = false;
-  uint32_t ret = 0;
-  Od8Result c = od8Commit(&sentPower, &ret);
-  uint32_t mismatch = wOd8Mismatch;
+  uint32_t ret = 0, mismatch = 0;
+  Od8Result c = Od8Result::NotApplied;
+  if (limit == gpuctl::TryResult::Confirmed) {
+    c = od8Commit(&sentPower, &ret);
+    mismatch = wOd8Mismatch;
+  }
   // wOd8First / wOd8Fresh are the reads od8Prepare checked the state against.
   bool raised = gpuctl::od8RaisesGfxMax(want, wOd8First, wOd8Fresh);
   IOLockLock(gStateLock);
@@ -1438,14 +1703,16 @@ void runSetOd8(uint64_t t, uint64_t client, const gpuctl::Od8Want& want) {
     // Not taken, or not read back: the staged state is unknown.
     gHeld.od8Bits = gpuctl::kOd8HeldUnknown;
   }
-  uint32_t heldW = gHeld.watts;
+  publishTopLocked();
+  bool sendIt = gHeld.power();
+  uint32_t heldW = gHeld.top(bootW());
   IOLockUnlock(gStateLock);
 
   // 0.10.0: the call writes the whole OD8 table, the power percent included.
   // Whether the firmware then forgets a limit it got before is not known, so a
-  // held limit is sent again, and confirmed, after every one.
-  gpuctl::TryResult limit = gpuctl::TryResult::Confirmed;
-  if (c == Od8Result::Confirmed && heldW != 0) limit = limitAgain(heldW);
+  // held limit is sent again, and confirmed, after every one. 0.10.2: so is a
+  // lower one of the driver's (od8Commit marks it), with or without a held one.
+  if (c == Od8Result::Confirmed && sendIt) limit = limitAgain(heldW);
 
   if (c == Od8Result::Failed)
     undoAndTurnOff(client, gpuctl::WriteOff::Od8Failed);
@@ -1467,7 +1734,8 @@ void runSetOd8(uint64_t t, uint64_t client, const gpuctl::Od8Want& want) {
     if (!gHeld.any()) dropLocked(client);
     reply = gpuctl::Reply::Ok;
   }
-  bool limitLeft = gHeld.power(), od8Left = gHeld.od8;
+  reply = afterSleepTookLocked(reply);
+  const char* left = leftTextLocked();
   gSlot.finish(t, reply);
   gLastReply = reply;
   gSlotCheck = 0;
@@ -1484,8 +1752,7 @@ void runSetOd8(uint64_t t, uint64_t client, const gpuctl::Od8Want& want) {
            "OD8 change FAILED (ppCWDDE 0x%x, read-back %u, limit %s), way "
            "back: %s: writing off",
            ret, mismatch,
-           limit == gpuctl::TryResult::Failed ? "NOT kept" : "ok",
-           leftText(limitLeft, od8Left));
+           limit == gpuctl::TryResult::Failed ? "NOT kept" : "ok", left);
 }
 
 // The fan watchdog (design v3.1 F), once a second while a curve or (0.9.0)
@@ -1557,13 +1824,12 @@ uint64_t offBackPass() {
     if (gHeld.od8) gHeld.od8Bits |= gpuctl::kOd8HeldUnknown;
   }
   uint32_t left = gOffBackLeft;
-  bool limitLeft = gHeld.power(), od8Left = gHeld.od8;
+  const char* text = leftTextLocked();
   IOLockUnlock(gStateLock);
   if (done)
     SYSLOG("gpuctl", "writing off: all back at start-up values");
   else if (!slept && left == 0)
-    SYSLOG("gpuctl", "writing off: %s after %u more tries",
-           leftText(limitLeft, od8Left),
+    SYSLOG("gpuctl", "writing off: %s after %u more tries", text,
            static_cast<unsigned>(gpuctl::kRevertTries));
   return left != 0 && !slept ? now + gpuctl::kRevertRetryMs : 0;
 }
@@ -1603,6 +1869,7 @@ uint64_t workerPass() {
       IOLockLock(gStateLock);
       gOwner.willSleep();
       gPendingRevert = 0;
+      gHeld.lowerLost(bootW());  // the driver sends its own limit at the wake
       IOLockUnlock(gStateLock);
       continue;
     }
@@ -1645,13 +1912,22 @@ uint64_t workerPass() {
       IOLockLock(gStateLock);
       uint64_t id = gOwner.didWake();
       if (id != 0) gPendingRevert = id;
+      // Writing is off with an OD8 state that never went back, and the wake
+      // took the lower limit it had: the off-back again, which sends that limit
+      // first (0.10.1).
+      bool again = gOwner.isOff() && gHeld.od8 && gHeld.lower(bootW());
+      if (again) {
+        gOffBackLeft = gpuctl::kRevertTries;
+        gOffBackAt = now;
+      }
       IOLockUnlock(gStateLock);
-      if (id != 0) SYSLOG("gpuctl", "after wake: going back");
+      if (id != 0 || again) SYSLOG("gpuctl", "after wake: going back");
       continue;
     }
     IOLockLock(gStateLock);
     uint64_t id = gOwner.expired(nowMs());
     if (id != 0) gPendingRevert = id;
+    bool over = noteOthersLocked();  // a way back sees it in gHeld
     bool revert = gPendingRevert != 0;
     bool set = gSlot.waiting();
     uint64_t deadline = gOwner.deadline();
@@ -1659,6 +1935,10 @@ uint64_t workerPass() {
     if (id != 0) SYSLOG("gpuctl", "30 s without word: going back");
     if (revert) {
       runRevert();
+      continue;
+    }
+    if (over) {
+      answerDriver();
       continue;
     }
     if (set) {
@@ -1679,11 +1959,12 @@ uint64_t workerPass() {
 // connection closed; if that is not over, or a change was still being sent, it
 // gets kPowerOffWaitMs at most, looked at every 10 ms. The drivers hear of the
 // power off after the priority clients (this one), so the GPU is still up. With
-// nothing held it does not wait.
-void finishWayBackLocked() {
+// nothing held it does not wait. Before a sleep (0.10.1) it is over as soon as
+// no OD8 state is left under a lower limit.
+void finishWayBackLocked(bool sleep) {
   uint64_t until = nowMs() + gpuctl::kPowerOffWaitMs;
-  while (gHeld.any() && gWorkerUp && !gTornDown && !sleepingLocked() &&
-         nowMs() < until) {
+  while ((sleep ? gHeld.od8UnderLower(bootW()) : gHeld.any()) && gWorkerUp &&
+         !gTornDown && !sleepingLocked() && nowMs() < until) {
     dropLocked(gOwner.owner());
     // Nobody left to send it: every try was used.
     if (gPendingRevert == 0 && gOffBackLeft == 0 && !gSlot.busy()) return;
@@ -1694,6 +1975,32 @@ void finishWayBackLocked() {
   }
 }
 
+// Before a sleep (0.10.1), under gStateLock. The driver comes back with its own
+// limit and the OD8 state still there, and nothing may be sent until some
+// seconds after the wake, so an OD8 state held under a lower limit goes back
+// now: OD8, then the limit. Asked twice. First when the system announces the
+// sleep: like the power off, this priority client hears of it before any driver
+// is told to sleep. Then at the start of the driver's own sleep, for one that
+// came unannounced or a hold taken since; ppSleep is entered with the GPU up
+// and no AMD lock held, so this wait blocks nobody (phase 0d, sleep-race). With
+// any other hold it does nothing. What is not back in time goes back after the
+// wake, the lower limit first.
+SleepBack beforeSleepLocked() {
+  if (!gHeld.od8UnderLower(bootW()) || !gWorkerUp || gTornDown ||
+      sleepingLocked())
+    return SleepBack::Nothing;
+  if (!gOwner.isOff()) gOwner.sleepNears(nowMs());
+  finishWayBackLocked(true);
+  return gHeld.od8UnderLower(bootW()) ? SleepBack::NotDone : SleepBack::Done;
+}
+void logSleepBack(SleepBack b, const char* when) {
+  if (b == SleepBack::Nothing) return;
+  SYSLOG("gpuctl", "%s: a change under a lower limit %s", when,
+         b == SleepBack::Done
+             ? "went back first"
+             : "is NOT back; after the wake, the lower limit goes first");
+}
+
 // Teardown: the GPU went away, or the Mac is powering off or restarting.
 // Nothing is sent from now on. Power off and restart only wait while something
 // is held (finishWayBackLocked); GPU termination waits at most kTeardownWaitMs
@@ -1701,7 +2008,7 @@ void finishWayBackLocked() {
 void teardown(bool gpuGone) {
   bool late = false;
   IOLockLock(gStateLock);
-  if (!gpuGone) finishWayBackLocked();
+  if (!gpuGone) finishWayBackLocked(false);
   gTornDown = true;
   // The object dies with the GPU: drop it here too, so the pointer itself
   // never names a dead object (review F3; gTornDown already stops every call).
@@ -1729,6 +2036,12 @@ IOReturn onSystemPower(void*, void*, UInt32 message, IOService*, void*,
   if (message == kIOMessageSystemWillPowerOff ||
       message == kIOMessageSystemWillRestart)
     teardown(false);
+  if (message == kIOMessageSystemWillSleep) {
+    IOLockLock(gStateLock);
+    SleepBack back = beforeSleepLocked();
+    IOLockUnlock(gStateLock);
+    logSleepBack(back, "a sleep is coming");
+  }
   return kIOReturnSuccess;
 }
 IOReturn onGpuMessage(void*, void*, UInt32 message, IOService*, void*,
@@ -2064,7 +2377,7 @@ void GPUControl::status(uint64_t client, uint64_t out[gpuctl::kStatusCount]) {
   f |= gpuctl::kFlagBoth;    // 0.10.0: a limit and an OD8 state together
   if (gOwner.isArmed()) f |= gpuctl::kFlagArmed;
   if (gOwner.isOff()) f |= gpuctl::kFlagOff;
-  if (sleepingLocked()) f |= gpuctl::kFlagSleeping;
+  if (saysSleepingLocked()) f |= gpuctl::kFlagSleeping;
   if (gOwner.isReverting() || gPendingRevert != 0) f |= gpuctl::kFlagReverting;
   if (changedLocked()) f |= gpuctl::kFlagChanged;
   if (gOwner.owner() != 0) f |= gpuctl::kFlagOwned;
@@ -2298,7 +2611,7 @@ const char* GPUControl::writeText() {
                      : "waiting for the driver's library";
   else if (!gOwner.isArmed())
     text = "closed: sudo gpucontrol arm opens it until restart";
-  else if (sleepingLocked())
+  else if (saysSleepingLocked())
     text = "armed: the Mac is between sleep and wake";
   else if (gOwner.isReverting() || gPendingRevert != 0)
     text = "armed: going back to the start-up limit";

@@ -1035,9 +1035,8 @@ actor ProcessorModel {
         // metric[1] = CPU Package Temperature (°C) — update the thread-safe cache
         if outputStr.count > 1 {
             let temp = Double(outputStr[1])
-            if temp > 0 && temp <= 125.0 {
-                powerCache.setCPUTemp(temp)
-            }
+            // An impossible reading clears it, as a failed one does.
+            powerCache.setCPUTemp(temp > 0 && temp <= 125.0 ? temp : 0)
         }
 
         // Single-owner SMU PM-table refresh on the telemetry tick. The
@@ -1984,6 +1983,81 @@ actor ProcessorModel {
             chipID: UInt16(truncatingIfNeeded: info[1]),
             step10uV: UInt16(truncatingIfNeeded: info[2]),
             inputs: (0..<count).map { SuperIOVoltageInput(index: $0, raw: raw[$0], pin: pins[$0]) })
+    }
+
+    // MARK: - Board temperatures (Super I/O, kext 3.47.0+)
+
+    /// Every temperature input of the Super I/O chip (selector 107). Empty
+    /// with an older kext, without a chip, or when the chip has none.
+    nonisolated func getBoardTemperatures() -> [BoardTemperature] {
+        let kextVersion = identityCache.kextVersion
+        guard !isTerminating, !kextVersion.isEmpty,
+              kextVersion.compare("3.47.0", options: .numeric) != .orderedAscending else { return [] }
+        var bytes = [UInt8](repeating: 0, count: BoardTemperature.recordSize * BoardTemperature.maxInputs)
+        var size = bytes.count
+        let status = safeIOConnectCallMethod(AMDKextSelector.boardTemperatureRead.id, nil, 0, nil, 0,
+                                             nil, nil, &bytes, &size)
+        guard status == KERN_SUCCESS, size <= bytes.count else { return [] }
+        return BoardTemperature.parse(Array(bytes.prefix(size))) ?? []
+    }
+
+    // MARK: - Memory modules (kext 3.52.0+)
+
+    /// The memory modules that have a sensor (selector 116), nil when there is
+    /// nothing to ask for again: an older kext, no boot argument -amddimm, or
+    /// a bus that the kext leaves alone. The kext answers at once with what
+    /// its last pass left, so the first answer is empty.
+    nonisolated func getMemoryModules() -> [MemoryModuleTemperature]? {
+        let kextVersion = identityCache.kextVersion
+        guard !isTerminating, !kextVersion.isEmpty else { return [] }
+        guard kextVersion.compare("3.51.0", options: .numeric) == .orderedDescending else { return nil }
+        var state: UInt64 = 0
+        var stateCount: UInt32 = 1
+        var bytes = [UInt8](repeating: 0, count: MemoryModuleTemperature.recordSize * MemoryModuleTemperature.maxModules)
+        var size = bytes.count
+        let status = safeIOConnectCallMethod(AMDKextSelector.memoryModuleRead.id, nil, 0, nil, 0,
+                                             &state, &stateCount, &bytes, &size)
+        // The app's own answer for a closed connection is the same code.
+        if status == kIOReturnNoDevice { return isConnected ? nil : [] }
+        if status == kIOReturnUnsupported { return nil }
+        guard status == KERN_SUCCESS, stateCount == 1, size <= bytes.count else { return [] }
+        return state == 1 ? MemoryModuleTemperature.parse(Array(bytes.prefix(size))) : nil
+    }
+
+    // MARK: - Board controller (kext 3.48.0+)
+
+    /// The sensors of the board's embedded controller (selector 108). The
+    /// kext answers at once with what its last pass left and goes on reading
+    /// for ten seconds, so this never waits for the controller. A board that
+    /// is not in the kext's list answers that there is no such device.
+    nonisolated func getBoardController() -> BoardControllerAnswer {
+        let kextVersion = identityCache.kextVersion
+        guard !isTerminating, !kextVersion.isEmpty else { return .unavailable }
+        guard kextVersion.compare("3.48.0", options: .numeric) != .orderedAscending else { return .absent }
+        var state: UInt64 = 0
+        var stateCount: UInt32 = 1
+        var bytes = [UInt8](repeating: 0, count: BoardControllerAnswer.recordSize * BoardControllerAnswer.maxSensors)
+        var size = bytes.count
+        let status = safeIOConnectCallMethod(AMDKextSelector.boardControllerRead.id, nil, 0, nil, 0,
+                                             &state, &stateCount, &bytes, &size)
+        // The app's own answer for a closed connection is the same code.
+        if status == kIOReturnNoDevice { return isConnected ? .absent : .unavailable }
+        guard status == KERN_SUCCESS else { return .unavailable }
+        return .parse(state: stateCount > 0 ? state : nil, bytes: Array(bytes.prefix(min(size, bytes.count))))
+    }
+
+    /// Why the chipset last reset the machine or cut its power (selector 109),
+    /// or nil when the kext is 3.48.0 or older, or could not read it.
+    nonisolated func getResetStatus() -> UInt32? {
+        let kextVersion = identityCache.kextVersion
+        guard !isTerminating, !kextVersion.isEmpty,
+              kextVersion.compare("3.48.0", options: .numeric) == .orderedDescending else { return nil }
+        var value: UInt64 = 0
+        var count: UInt32 = 1
+        var size = 0
+        guard safeIOConnectCallMethod(AMDKextSelector.resetStatusRead.id, nil, 0, nil, 0,
+                                      &value, &count, nil, &size) == KERN_SUCCESS, count == 1 else { return nil }
+        return UInt32(exactly: value)
     }
 
     // MARK: - SMC Fan Control

@@ -527,6 +527,39 @@ else
   run_engine STUB_DISKUTIL=norootkey install --force; rc=$?
   check "no RootTo: install succeeds and the new snapshot holds both plug-ins" "[[ $rc -eq 0 ]] && both_ours $W/snaps/\$(root_name) && ! grep -q -i 'do not restart' $W/out.txt"
   cleanup
+
+  # plug-ins newer than the ones to install stay; --allow-older puts these in their place
+  higher() { # version folder...
+    local v=$1 t; shift
+    for t in "$@"; do
+      /usr/bin/plutil -replace CFBundleShortVersionString -string $v $t/$PLUG/AV1VCNDecoder.bundle/Contents/Info.plist
+      /usr/bin/codesign -f -s - $t/$PLUG/AV1VCNDecoder.bundle 2>/dev/null
+    done
+  }
+  shown() { /usr/bin/plutil -extract CFBundleShortVersionString raw $1/$PLUG/AV1VCNDecoder.bundle/Contents/Info.plist; }
+  new_world 1
+  higher 99.10.0 $W/live $W/snaps/$BOOT_NAME
+  run_engine install; rc=$?
+  check "newer plug-ins on the volume: install ends well, says they stay, changes nothing" "[[ $rc -eq 0 && \$(blesses) -eq 0 && \$(shown $W/live) == 99.10.0 ]] && grep -q 'kept the decoder plug-ins 99.10.0, which are newer' $W/out.txt && unmounted"
+  run_engine install --allow-older --force; rc=$?
+  check "newer plug-ins and --allow-older: these are put in" "[[ $rc -eq 0 && \$(blesses) -eq 1 && \$(shown $W/live) != 99.10.0 ]] && both_ours $W/snaps/\$(root_name) && unmounted"
+  cleanup
+  new_world 1
+  higher 0.0.1 $W/live $W/snaps/$BOOT_NAME
+  run_engine install --force; rc=$?
+  check "older plug-ins on the volume: replaced, as always" "[[ $rc -eq 0 && \$(blesses) -eq 1 && \$(shown $W/live) != 0.0.1 ]]"
+  cleanup
+  new_world 1
+  higher unknown $W/live $W/snaps/$BOOT_NAME
+  run_engine install --force; rc=$?
+  check "plug-ins whose version cannot be read: replaced, and it says so" "[[ $rc -eq 0 && \$(shown $W/live) != unknown ]] && grep -q 'AV1VCNDecoder.bundle there cannot be read; it is replaced' $W/out.txt"
+  cleanup
+  new_world 1
+  higher 99.10.0 $W/live $W/snaps/$BOOT_NAME
+  rm -rf $W/live/$PLUG/AppleGVAHEVCDecoder.bundle $W/snaps/$BOOT_NAME/$PLUG/AppleGVAHEVCDecoder.bundle
+  run_engine repair --force; rc=$?
+  check "repair with newer plug-ins there: Apple's come back, the newer ones stay" "[[ $rc -eq 0 && -f $W/live/$PLUG/AppleGVAHEVCDecoder.bundle/Contents/Info.plist && \$(shown $W/live) == 99.10.0 ]] && [[ \$(shown $W/snaps/\$(root_name)) == 99.10.0 ]] && grep -q 'kept the decoder plug-ins 99.10.0' $W/out.txt && unmounted"
+  cleanup
 fi
 
 /bin/rm -rf -- $CACHE

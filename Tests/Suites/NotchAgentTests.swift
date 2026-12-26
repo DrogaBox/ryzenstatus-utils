@@ -34,6 +34,7 @@ enum NotchAgentTests {
         AgentCodexResetTests.run(suite)
         preferences(suite)
         agentDefaults(suite)
+        archiveAfterStop(suite)
         formatting(suite)
         NotchAgentAnimationTests.run { suite.expect($0, $1) }
     }
@@ -2317,6 +2318,33 @@ enum NotchAgentTests {
                         && NotchAgentSupport.restingLimit(resting, focus: .mostUsed, now: now)
                             .map { $0.provider == .claude && $0.window.usedPercent == 95 } == true,
                      "the resting island falls back to the most used window only when no account reports the chosen one")
+        let aged = now.addingTimeInterval(AgentClaudeAppUsage.freshness)
+        func stale(_ snapshot: AgentUsageSnapshot, _ readout: NotchAgentReadout = .limit, account: Bool = false, at date: Date) -> Date? {
+            NotchAgentSupport.staleStripLimit(snapshot, readout: readout, focus: .mostUsed, claudeAccount: account, now: date)
+        }
+        suite.expect(stale(limited, at: aged) == now && stale(limited, at: aged.addingTimeInterval(-1)) == nil
+                        && stale(limited, at: now.addingTimeInterval(86_401)) == now,
+                     "the strip quiets a limit read as long ago as the card does, also once its window renewed")
+        suite.expect([.elapsed, .tokens, .cost].allSatisfy { stale(limited, $0, at: aged) == nil } && stale(short, at: aged) == nil,
+                     "a reading that is not a limit never looks old, nor the time in place of an unknown one")
+        let checked = now.addingTimeInterval(NotchAgentSupport.accountStaleness)
+        suite.expect(stale(limited, account: true, at: checked) == now && stale(limited, at: checked) == nil
+                        && NotchAgentSupport.staleLimit(resting, provider: .codex, claudeAccount: true, now: aged) == nil,
+                     "a chosen Claude profile's limit looks old as soon as its account card does, and only that one")
+        let codexLimited = snapshot([session(.codex, startedAgo: 754)], limits: [.claude: both, .codex: codexWeek])
+        suite.expect(stale(codexLimited, at: aged) == nil,
+                     "a working agent's current limit does not look old because of another agent's")
+        suite.expect(NotchAgentSupport.staleLimit(resting, provider: .claude, claudeAccount: false, now: aged) == now
+                        && NotchAgentSupport.staleLimit(resting, provider: .claude, claudeAccount: false, now: now) == nil
+                        && NotchAgentSupport.staleLimit(resting, provider: .codex, claudeAccount: false, now: aged) == nil
+                        && NotchAgentSupport.staleLimit(resting, provider: .cursor, claudeAccount: false, now: aged) == nil,
+                     "the resting island quiets only the allowance whose own reading is old")
+        suite.expect(NotchAgentSupport.limitOpacity(stale: true) < NotchAgentSupport.limitOpacity(stale: false),
+                     "an old limit shows quieter than a current one")
+        let english = Locale(identifier: "en_US")
+        let spoken = NotchAgentStrings.enUS.reading("21%", staleSince: Date().addingTimeInterval(-7_260), locale: english)
+        suite.expect(NotchAgentStrings.enUS.reading("21%", staleSince: nil, locale: english) == "21%"
+                        && spoken == "21%, Updated 2 hours ago", "VoiceOver says how old a quieter limit is")
         let expiredAt = now.addingTimeInterval(86_401)
         suite.expect(NotchAgentSupport.stripReading(limited, readout: .limit, display: .remaining, now: expiredAt)
                         == AgentFormat.percent(1),
@@ -2712,6 +2740,38 @@ enum NotchAgentTests {
                      "with the section off, nothing reads the agents' logs")
         suite.expect(!SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchAgentsOptInMigrated),
                      "the local migration marker never travels in settings backups")
+    }
+
+    /// Reading every log again takes minutes with months of history, so only
+    /// the section itself going away takes the saved reading with it.
+    private static func archiveAfterStop(_ suite: TestSuite) {
+        let defaults = ScratchDefaults.make("notch-agents-archive")
+        for feature in [AppFeature.notch, .notchAgents] { defaults.set(true, forKey: feature.availabilityKey) }
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        defaults.set(true, forKey: DefaultsKey.notchAgentsEnabled)
+        suite.expect(AgentUsageService.keepsArchive(in: defaults), "quitting with the section on keeps the reading")
+        suite.expect(!AgentUsageService.keepsArchive(false, in: defaults),
+                     "a different set of agents or another Claude account starts over")
+
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
+        suite.expect(!NotchAgentSupport.isEnabled(in: defaults) && AgentUsageService.keepsArchive(in: defaults),
+                     "turning the island off stops reading and keeps what was read")
+        defaults.set(false, forKey: AppFeature.notch.availabilityKey)
+        suite.expect(AgentUsageService.keepsArchive(in: defaults), "so does uninstalling the island alone")
+        defaults.set(true, forKey: AppFeature.notch.availabilityKey)
+
+        for island in [false, true] {
+            defaults.set(island, forKey: DefaultsKey.notchEnabled)
+            defaults.set(false, forKey: DefaultsKey.notchAgentsEnabled)
+            suite.expect(!AgentUsageService.keepsArchive(in: defaults), "turning the section off removes it (island on: \(island))")
+            defaults.set(true, forKey: DefaultsKey.notchAgentsEnabled)
+            defaults.set(NotchModule.agents.rawValue, forKey: DefaultsKey.notchHiddenModules)
+            suite.expect(!AgentUsageService.keepsArchive(in: defaults), "hiding the section removes it (island on: \(island))")
+            defaults.removeObject(forKey: DefaultsKey.notchHiddenModules)
+            defaults.set(false, forKey: AppFeature.notchAgents.availabilityKey)
+            suite.expect(!AgentUsageService.keepsArchive(in: defaults), "uninstalling the section removes it (island on: \(island))")
+            defaults.set(true, forKey: AppFeature.notchAgents.availabilityKey)
+        }
     }
 
     private static func preferences(_ suite: TestSuite) {

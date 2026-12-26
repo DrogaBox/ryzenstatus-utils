@@ -596,7 +596,8 @@ enum CommandBarCatalog {
             run: { value in
                 guard let value else { return }
                 let level = Double(value) / 100
-                guard AppVolumeMixer.setSystemOutputVolume(level) else {
+                guard AppVolumeMixer.shared.setSoftwareOutput(volume: level)
+                        || AppVolumeMixer.setSystemOutputVolume(level) else {
                     NSSound.beep()
                     return
                 }

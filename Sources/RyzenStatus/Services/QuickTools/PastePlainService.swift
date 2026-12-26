@@ -66,7 +66,10 @@ final class PastePlainService: ObservableObject {
         // and held modifier keys don't matter to a menu press. The
         // strip-and-restore dance below stays as the fallback for every
         // app without that command.
-        if plain != nil, pressNativeMatchStyleItem() { return }
+        if plain != nil,
+           QuickToolsSupport.allowsNativeMatchStylePaste(
+               bundleIdentifier: NSWorkspace.shared.frontmostApplication?.bundleIdentifier),
+           pressNativeMatchStyleItem() { return }
 
         var releasedHotkey = false
         let willPostShortcut = { [weak self] in

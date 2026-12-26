@@ -74,6 +74,14 @@ enum MenuBarGraphGeometry {
         }
         return groups.map { $0.reduce(0, +) / Double($0.count) }
     }
+
+    /// The bars of the core graph: one for each physical core, or one for each
+    /// hardware thread in the kernel's order.
+    static func coreLoads(_ cores: [CoreSnapshot], showThreads: Bool,
+                          percent: (CoreSnapshot) -> Float = { $0.loadPct }) -> [Double] {
+        guard showThreads else { return physicalCoreLoads(cores, percent: percent) }
+        return cores.map { min(1, max(0, Double(percent($0)) / 100)) }
+    }
 }
 
 /// Draws the menu bar graph boxes and their contents in the image's own

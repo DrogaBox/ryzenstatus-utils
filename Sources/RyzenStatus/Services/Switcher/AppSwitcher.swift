@@ -570,14 +570,14 @@ final class AppSwitcher: ObservableObject {
     /// Dock's ⌘Tab handler is a symbolic hotkey, not an event the session tap
     /// can swallow. Switch those hotkeys off only while this tap is actually
     /// installed, so a missing Accessibility grant never kills both switchers,
-    /// and only while it can hear the keyboard, so Secure Event Input never
-    /// does either.
+    /// and only while it can hear the keyboard, so neither Secure Event Input
+    /// nor Input Monitoring switched off does.
     private func applyNativeHotkeySuppression() {
         let (apps, windows, allWindows, capturing) = routeLock.withLock {
             (routeShortcut, routeWindowShortcut, routeAllWindowsShortcut, routeCapturing)
         }
         let takeOver = UserDefaults.standard.bool(
-            forKey: DefaultsKey.switcherTakeOverSystemShortcuts)
+            forKey: DefaultsKey.switcherTakeOverSystemShortcuts) && !Permissions.keyboardRefused
         SystemShortcutTakeover.setWanted(
             SwitcherSupport.nativeHotkeyIDs(
                 takeOverSystemShortcuts: takeOver,
@@ -605,7 +605,8 @@ final class AppSwitcher: ObservableObject {
                       && UserDefaults.standard.bool(forKey: DefaultsKey.switcherEnabled),
                   accessibilityGranted: AXIsProcessTrusted(),
                   sessionIsActive: SessionActivity.shared.isActive),
-              UserDefaults.standard.bool(forKey: DefaultsKey.switcherTakeOverSystemShortcuts)
+              UserDefaults.standard.bool(forKey: DefaultsKey.switcherTakeOverSystemShortcuts),
+              !Permissions.keyboardRefused
         else { return [] }
         return SwitcherSupport.nativeHotkeyIDs(
             takeOverSystemShortcuts: true,

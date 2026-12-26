@@ -106,6 +106,7 @@ struct AppUpdatesListView: View {
     private var lastCheckLine: String {
         guard let last = updates.lastCheck else { return text.neverChecked }
         let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: l10n.language.rawValue)
         formatter.unitsStyle = .full
         formatter.dateTimeStyle = .named
         return String(format: text.lastCheckFormat,

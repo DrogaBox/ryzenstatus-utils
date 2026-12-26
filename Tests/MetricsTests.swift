@@ -16,6 +16,11 @@ import QuartzCore
 struct MetricsTests {
     static func main() {
         ScratchDefaults.replaceStandard()
+        if CommandLine.arguments.contains(FinderNewFileTests.childFlag) {
+            let suite = TestSuite()
+            FinderNewFileTests.checkMainRunLoopWakeup(suite)
+            suite.finish()
+        }
         if CommandLine.arguments.contains(UIRefreshCostTests.childFlag) {
             UIRefreshCostTests.childMain()
         }
@@ -2354,6 +2359,9 @@ struct MetricsTests {
         expect(registeredDefaults[DefaultsKey.menuBarGraphHistoryWidth] as? String == "standard"
                && registeredDefaults[DefaultsKey.menuBarGraphHistorySpaced] as? Bool == false,
                "menu bar history graphs default to the standard width with touching columns")
+        expect(registeredDefaults[DefaultsKey.menuBarGraphShowThreads] as? Bool == false
+               && registeredDefaults[DefaultsKey.showPmThreads] as? Bool == false,
+               "the cores are one bar each, and the Monitor window lists no threads, until somebody asks")
         expect(registeredDefaults[DefaultsKey.menuBarNetworkGraphLayout] as? String == "mirrored",
                "the menu bar network graph mirrors upload and download by default")
         expect(Defaults.sanitizedMenuBarGraphTheme("softPurple") == "softPurple",
@@ -2438,6 +2446,16 @@ struct MetricsTests {
         expect(physicalLoads.count == 2, "SMT siblings fold into their physical core")
         expectClose(physicalLoads.first ?? -1, 0.5, "a physical core averages its own threads")
         expectClose(physicalLoads.last ?? -1, 0.2, "each physical core keeps its own siblings")
+        expect(MenuBarGraphGeometry.coreLoads(smtCores, showThreads: false) == physicalLoads,
+               "the core graph has a bar for each core unless threads are asked for")
+        let threadLoads = MenuBarGraphGeometry.coreLoads(smtCores, showThreads: true)
+        expect(threadLoads.count == 4 && zip(threadLoads, [0.8, 0.2, 0.1, 0.3]).allSatisfy { abs($0 - $1) < 0.001 },
+               "with threads each one has its own bar, in the kernel's order")
+        expect(CoreSnapshot.shortNames(smtCores) == ["C1T1", "C1T2", "C2T1", "C2T2"],
+               "a thread is named after its core, so four threads never read as four cores")
+        expect(CoreSnapshot.shortNames(smtCores.filter { !$0.isLogical }) == ["C1", "C2"],
+               "without threads a core is just a core")
+        expect(CoreSnapshot.shortNames([]).isEmpty, "no cores yet, no names")
         let systemCores = [
             CoreSnapshot(id: 0, freqMHz: 4000, loadPct: 80, isLogical: false, systemPct: 30),
             CoreSnapshot(id: 1, freqMHz: 4000, loadPct: 20, isLogical: true, systemPct: 10),
@@ -3402,6 +3420,92 @@ struct MetricsTests {
                                                 anchorTolerance: 36),
                    "\(action.rawValue) accepts a larger minimum-sized window on the same anchors")
         }
+        let javaPath = "/opt/java/bin/java"
+        let javaIdentity = MouseAppExceptionSupport.executablePathIdentity(javaPath)
+        expect(DockPreviewSupport.opensPreview(bundleIdentifier: "com.apple.finder", executablePath: nil, hiddenApps: [])
+               && DockPreviewSupport.opensPreview(bundleIdentifier: "com.apple.finder", executablePath: nil,
+                                                  hiddenApps: ["com.apple.Safari"])
+               && !DockPreviewSupport.opensPreview(bundleIdentifier: "com.apple.Safari", executablePath: nil,
+                                                   hiddenApps: ["com.apple.Safari"]),
+               "only the listed apps open no Dock preview")
+        expect(javaIdentity != nil
+               && !DockPreviewSupport.opensPreview(bundleIdentifier: nil, executablePath: javaPath,
+                                                   hiddenApps: [javaIdentity ?? ""])
+               && DockPreviewSupport.opensPreview(bundleIdentifier: nil, executablePath: "/opt/java/bin/other",
+                                                  hiddenApps: [javaIdentity ?? ""]),
+               "a program that is not an app is listed by its path")
+        expect((registeredDefaults[DefaultsKey.dockPreviewHiddenApps] as? [String]) == []
+               && SettingsBackupSupport.thumbnailPauseListKeys.contains(DefaultsKey.dockPreviewHiddenApps),
+               "every app opens a Dock preview until one is listed, and paths stay out of backups")
+        for language in AppLanguage.allCases {
+            let previews = FeatureStrings.windowPreviewExclusions(language)
+            expect(!previews.dockHiddenTitle.isEmpty && !previews.dockHiddenCaption.isEmpty
+                   && previews.dockHiddenTitle != previews.listTitle,
+                   "\(language) names the list of apps with no Dock preview")
+        }
+        // Eighths split the screen into a 4 by 2 grid for ultrawide displays
+        //. The inner columns anchor to their outer side, like the
+        // middle quarter columns.
+        let eighthLayouts: [(WindowLayoutAction, UInt32, String, CGRect, CGRect)] = [
+            (.topLeftEighth, 72, DefaultsKey.windowLayoutShortcutTopLeftEighth,
+             CGRect(x: 0, y: 470, width: 360, height: 430),
+             CGRect(x: 0, y: 400, width: 600, height: 500)),
+            (.topCenterLeftEighth, 73, DefaultsKey.windowLayoutShortcutTopCenterLeftEighth,
+             CGRect(x: 360, y: 470, width: 360, height: 430),
+             CGRect(x: 360, y: 400, width: 600, height: 500)),
+            (.topCenterRightEighth, 74, DefaultsKey.windowLayoutShortcutTopCenterRightEighth,
+             CGRect(x: 720, y: 470, width: 360, height: 430),
+             CGRect(x: 480, y: 400, width: 600, height: 500)),
+            (.topRightEighth, 75, DefaultsKey.windowLayoutShortcutTopRightEighth,
+             CGRect(x: 1080, y: 470, width: 360, height: 430),
+             CGRect(x: 840, y: 400, width: 600, height: 500)),
+            (.bottomLeftEighth, 76, DefaultsKey.windowLayoutShortcutBottomLeftEighth,
+             CGRect(x: 0, y: 40, width: 360, height: 430),
+             CGRect(x: 0, y: 40, width: 600, height: 500)),
+            (.bottomCenterLeftEighth, 77, DefaultsKey.windowLayoutShortcutBottomCenterLeftEighth,
+             CGRect(x: 360, y: 40, width: 360, height: 430),
+             CGRect(x: 360, y: 40, width: 600, height: 500)),
+            (.bottomCenterRightEighth, 78, DefaultsKey.windowLayoutShortcutBottomCenterRightEighth,
+             CGRect(x: 720, y: 40, width: 360, height: 430),
+             CGRect(x: 480, y: 40, width: 600, height: 500)),
+            (.bottomRightEighth, 79, DefaultsKey.windowLayoutShortcutBottomRightEighth,
+             CGRect(x: 1080, y: 40, width: 360, height: 430),
+             CGRect(x: 840, y: 40, width: 600, height: 500)),
+        ]
+        for (action, shortcutID, defaultsKey, target, anchored) in eighthLayouts {
+            expect(WindowLayoutGeometry.rect(for: action,
+                                             current: currentWindow,
+                                             visibleFrame: visibleFrame) == target,
+                   "\(action.rawValue) targets its cell in the 4 by 2 grid")
+            expect(WindowLayoutGeometry.anchoredRect(for: action,
+                                                     targetRect: target,
+                                                     actualSize: CGSize(width: 600, height: 500),
+                                                     visibleFrame: visibleFrame) == anchored,
+                   "\(action.rawValue) preserves its requested horizontal and vertical anchors")
+            expect(WindowLayoutGeometry.accepts(actualRect: anchored,
+                                                targetRect: target,
+                                                action: action,
+                                                anchorTolerance: 36),
+                   "\(action.rawValue) accepts a larger minimum-sized window on the same anchors")
+            expect(action.shortcutID == shortcutID
+                    && WindowLayoutAction(shortcutID: shortcutID) == action
+                    && action.shortcutKey == defaultsKey
+                    && action.supportsShortcut
+                    && action.defaultShortcut == nil
+                    && Defaults.registeredDefaults[defaultsKey] as? String
+                        == WindowLayoutAction.clearedShortcutStorageValue,
+                   "\(action.rawValue) supports an optional shortcut without claiming a default")
+            expect(WindowLayoutAction.allCases.allSatisfy { $0 == action || $0.symbolName != action.symbolName },
+                   "\(action.rawValue) draws a glyph no other placement uses")
+            expect(WindowEdgeSnapPlacementGroup.eighths.actions.contains(action),
+                   "\(action.rawValue) can be picked for a snap area")
+        }
+        expect(WindowLayoutGeometry.rect(for: .topCenterLeftEighth, current: currentWindow,
+                                         visibleFrame: visibleFrame, windowGap: 16)
+               == CGRect(x: 368, y: 478, width: 344, height: 422),
+               "an inner eighth gives up half the window gap on each shared edge")
+        expect(Set(WindowLayoutAction.allCases.map(\.shortcutID)).count == WindowLayoutAction.allCases.count,
+               "no two window layout actions share a hot key number")
         let nextDisplayFrame = CGRect(x: 1440, y: 80, width: 1920, height: 1000)
         let rightHalfWindow = CGRect(x: 720, y: 40, width: 720, height: 860)
         expect(WindowLayoutGeometry.rectForDisplay(current: rightHalfWindow,
@@ -3709,7 +3813,6 @@ struct MetricsTests {
             .appendingPathComponent("ryzenstatus-media-visibility-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: mediaVisibilityDir,
                                                  withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: mediaVisibilityDir) }
         let visibleMediaOutput = mediaVisibilityDir.appendingPathComponent("Visible.gif")
         FileManager.default.createFile(atPath: visibleMediaOutput.path,
                                        contents: Data([0x47, 0x49, 0x46, 0x38]),
@@ -3749,6 +3852,8 @@ struct MetricsTests {
         }
         expect((UInt32(intentionallyHiddenMediaOutputStat.st_flags) & UInt32(UF_HIDDEN)) != 0,
                "Media output visibility respects dot-prefixed manual filenames")
+        // Not in a defer: this function ends in an exit, which runs none.
+        try? FileManager.default.removeItem(at: mediaVisibilityDir)
         expect(MediaSupport.recognitionLanguages(for: "pt-BR") == ["pt-BR", "en-US"],
                "Media OCR language defaults include the app language and English")
         expect(MediaSupport.recognitionLanguages(for: "tr") == ["tr-TR", "en-US"],
@@ -4144,6 +4249,39 @@ struct MetricsTests {
         expect(ShelfPersistenceSupport.sanitized(oversizedShelf) { _ in true }.count
                    == ShelfPersistenceSupport.maxLeaves,
                "shelf restore caps the number of items")
+
+        // A newer version's kind of entry, on the shelf and inside a pile.
+        let newerKind = #"{"kind":"hologram","title":"later","path":"/tmp/later.holo"}"#
+        let newerInPile = newerKind.replacingOccurrences(of: "later", with: "inside")
+        func shelfJSON(_ items: [ShelfPersistedItem]) -> String {
+            (try? JSONEncoder().encode(items)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        }
+        func shelfTitles(_ blob: Data?) -> [String] {
+            let list = blob.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]]
+            return list?.compactMap { $0["title"] as? String } ?? []
+        }
+        let pileJSON = shelfJSON([shelfBatch]).dropFirst().dropLast()
+            .replacingOccurrences(of: #""children":["#, with: #""children":["# + newerInPile + ",")
+        let mixedShelf = Data("[\(newerKind),\(shelfJSON([shelfText]).dropFirst().dropLast()),\(pileJSON)]".utf8)
+        if case let .partial(read) = ShelfPersistenceSupport.load(mixedShelf) {
+            let saved = ShelfPersistenceSupport.encode(read, replacing: mixedShelf)
+            expect(shelfTitles(saved) == ["Hello", "batch", "later", "inside"],
+                   "saving a shelf keeps the entries this version cannot read, those inside a pile too")
+            let again = ShelfPersistenceSupport.encode([shelfLink], replacing: saved)
+            expect(shelfTitles(again) == ["example.com", "later", "inside"],
+                   "they are kept once in every save after it, whatever happens to the rest")
+            let emptied = ShelfPersistenceSupport.encode([], replacing: again)
+            expect(shelfTitles(emptied) == ["later", "inside"] && ShelfPersistenceSupport.load(emptied) == .unreadable,
+                   "emptying the shelf does not drop them either")
+        } else {
+            expect(false, "a shelf with entries of a newer version is read in part")
+        }
+        let healthyShelf = try? JSONEncoder().encode([shelfText, shelfBatch])
+        expect(shelfTitles(ShelfPersistenceSupport.encode([shelfLink], replacing: healthyShelf)) == ["example.com"]
+                   && shelfTitles(ShelfPersistenceSupport.encode([shelfLink], replacing: nil)) == ["example.com"]
+                   && shelfTitles(ShelfPersistenceSupport.encode([shelfLink], replacing: Data("no list".utf8))) == ["example.com"]
+                   && shelfTitles(ShelfPersistenceSupport.encode([shelfLink], replacing: Data(#"[{"kind":1e999}]"#.utf8))) == ["example.com"],
+               "a list that was read whole, none, and one that is no list leave nothing behind")
 
         expect(ClipboardHistoryBatch.listOwnsCopyShortcut(batchCount: 2)
                    && !ClipboardHistoryBatch.listOwnsCopyShortcut(batchCount: 0),
@@ -6250,6 +6388,25 @@ struct MetricsTests {
             identity: UninstallerSupport.spotlightIdentity(for: "/Users/test/Library/Application Support/Sample",
                                                            identity: uninstallerIdentity)) == .related,
                "outside the technical folders the same display name is a related leftover")
+        for (report, match) in [
+            ("com.example.sample_2026-12-26-101500_Mac.crash", UninstallerSupport.LeftoverMatch.exact),
+            ("com.example.Sample-2026-12-26-101500.ips", .exact),
+            ("com.example.sample_0B5C7E1A-12AB-4C3D-9E8F-001122334455.plist", .exact),
+            ("com.example.sample2_2026-12-26-101500_Mac.crash", .none),
+            ("com.example.sample-beta_2026-12-26-101500_Mac.crash", .none),
+            ("com.example.samplepro-2026-12-26-101500.ips", .none),
+        ] {
+            expect(UninstallerSupport.leftoverMatch(report, identity: uninstallerIdentity,
+                                                    crashReporter: true) == match,
+                   "a crash report belongs to the app its whole identifier names: \(report)")
+        }
+        for (folder, match) in [
+            (".com.example.sample", UninstallerSupport.LeftoverMatch.exact),
+            (".Sample", .related), (".sample2", .none), (".ssh", .none), ("sample", .none),
+        ] {
+            expect(UninstallerSupport.hiddenHomeFolderMatch(folder, identity: uninstallerIdentity) == match,
+                   "a hidden home folder starts checked only by identifier: \(folder)")
+        }
         let groupIdentity = UninstallerSupport.spotlightIdentity(
             for: "/Users/test/Library/Group Containers/ABCDE12345.com.example.shared",
             identity: uninstallerIdentity)
@@ -7001,7 +7158,7 @@ struct MetricsTests {
         expect(bundleLocalizations.contains("tr"), "Info.plist declares Turkish as a bundle localization")
         expect(bundleLocalizations.contains("ko"), "Info.plist declares Korean as a bundle localization")
         let baseAudioPrompt = infoPlist?["NSAudioCaptureUsageDescription"] as? String ?? ""
-        expect(baseAudioPrompt.contains("RyzenStatus taps individual app audio"),
+        expect(baseAudioPrompt.contains("RyzenStatus uses each app's audio"),
                "base audio permission prompt is an English fallback")
         let baseMicPrompt = infoPlist?["NSMicrophoneUsageDescription"] as? String ?? ""
         expect(baseMicPrompt.contains("microphone"),
@@ -7009,14 +7166,14 @@ struct MetricsTests {
         let turkishInfoPlistStrings = (try? String(contentsOfFile: "Resources/tr.lproj/InfoPlist.strings",
                                                    encoding: .utf8)) ?? ""
         expect(turkishInfoPlistStrings.contains("NSAudioCaptureUsageDescription")
-               && turkishInfoPlistStrings.contains("Hiçbir şey kaydedilmez"),
+               && turkishInfoPlistStrings.contains("ses mikseri"),
                "Turkish InfoPlist.strings localizes the audio permission prompt")
         expect(turkishInfoPlistStrings.contains("NSMicrophoneUsageDescription"),
                "Turkish InfoPlist.strings localizes the microphone permission prompt")
         let koreanInfoPlistStrings = (try? String(contentsOfFile: "Resources/ko.lproj/InfoPlist.strings",
                                                    encoding: .utf8)) ?? ""
         expect(koreanInfoPlistStrings.contains("NSAudioCaptureUsageDescription")
-               && koreanInfoPlistStrings.contains("어떤 오디오도 녹음되거나"),
+               && koreanInfoPlistStrings.contains("각 앱의 오디오를 사용해"),
                "Korean InfoPlist.strings localizes the audio permission prompt")
         expect(koreanInfoPlistStrings.contains("NSMicrophoneUsageDescription"),
                "Korean InfoPlist.strings localizes the microphone permission prompt")
@@ -7268,7 +7425,7 @@ struct MetricsTests {
 
         // MARK: Features hub catalog
 
-        expect(AppFeature.allCases.count == 87, "feature catalog has 87 features")
+        expect(AppFeature.allCases.count == 89, "feature catalog has 89 features")
         expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         expect(AppFeature.allCases.map(\.rawValue) == [
@@ -7279,7 +7436,7 @@ struct MetricsTests {
             "quitWindowProtection",
             "scrollHorizontal", "scrollZoom", "focusFollowsMouse", "linearScroll", "scrollSpeed", "mouseAcceleration", "mouseClickDebounce",
             "clipboardHistory", "pastePlain", "finderCutPaste", "shelf", "urlCleaner",
-            "finderRename", "diskImageInstaller",
+            "finderRename", "finderNewFile", "diskImageInstaller",
             "mixer", "soundOutputSwitcher", "micMute", "musicBlock", "nowPlaying",
             "audioPriority",
             "keepAwake", "brightness", "extraBrightness",
@@ -7287,7 +7444,7 @@ struct MetricsTests {
             "quickLauncher", "quickToggles", "quitApps", "colorPicker", "screenOCR", "cleaningMode", "mediaTools",
             "cleaner", "uninstaller", "homebrew", "appUpdates", "whatsAppDownloads", "screenshot", "screenRecorder", "cameraPreview", "radialMenu",
             "scratchpad", "killProcess", "commandBar",
-            "wallpaper", "portManager", "worldClock", "fileTranscription",
+            "wallpaper", "portManager", "worldClock", "fileTranscription", "hiddenSettings",
             "notch", "notchCalendar", "notchNotifications", "notchGestures", "notchTimer", "notchAccessories", "notchLyrics",
             "notchLiveEqualizer", "notchQueue", "notchDownloads", "notchAgents", "notchWatch", "notchMascot",
             "monitorCPU", "monitorGPU", "monitorMemory", "monitorNetwork", "monitorDisk", "monitorPower",
@@ -10218,6 +10375,23 @@ struct MetricsTests {
                    "Lyrics import: plain files import untimed")
             expect(NowPlayingLyricsImport.payload(from: Data(count: NowPlayingLyricsImport.maximumBytes + 1)) == nil,
                    "Lyrics import: oversized files are refused")
+            func named(_ name: CFStringEncodings) -> String.Encoding {
+                String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(name.rawValue)))
+            }
+            let gb18030 = named(.GB_18030_2000)
+            for (line, encoding) in [("你好", gb18030), ("月亮代表我的心", gb18030),
+                                     ("こんにちは世界", String.Encoding.shiftJIS), ("Привет мир", .windowsCP1251),
+                                     ("corazón", .isoLatin1), ("La canción más triste", .windowsCP1252),
+                                     ("schön für dich", .isoLatin1), ("月亮代表我的心", named(.big5)),
+                                     ("사랑해요 그대를", named(.EUC_KR)), ("corazón", .utf16)] {
+                let imported = "[00:01.00]\(line)\n".data(using: encoding).flatMap(NowPlayingLyricsImport.payload)
+                expect(imported?.isTimed == true && imported?.lines.first?.text == line,
+                       "Lyrics import: a file that is not UTF-8 keeps its letters: \(line)")
+            }
+            expect(NowPlayingLyricsImport.payload(from: Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10,
+                                                              0x4A, 0x46, 0x49, 0x46, 0x00, 0x01])) == nil
+                   && NowPlayingLyricsImport.payload(from: Data([0xE9, 0x00, 0x6E])) == nil,
+                   "Lyrics import: bytes that are no text are refused")
 
             // Scripting dictionaries
             let sdef = """
@@ -11461,7 +11635,7 @@ struct MetricsTests {
         expect(userClientCpp.range(of: "case 58:\\s*\\{[\\s\\S]*?rendezvousLock\\) IOLockLock", options: .regularExpression) != nil,
                "selector 58 must serialize the probe run under rendezvousLock")
         // 3.39.0: EPP selectors apply for real and say so.
-        expect(userClientCpp.range(of: "case 25:\\s*\\{[\\s\\S]*?hasPrivilege\\(25\\)[\\s\\S]*?cppcActiveMode = true;[\\s\\S]*?applyEPPControl\\(\\)", options: .regularExpression) != nil,
+        expect(userClientCpp.range(of: "case 25:\\s*\\{[\\s\\S]*?hasPrivilege\\(25\\)[\\s\\S]*?provider->setCppcMode\\(true, \\(uint8_t\\)arguments->scalarInput\\[0\\]\\)", options: .regularExpression) != nil,
                "selector 25 engages CPPC and applies the EPP it stores")
         expect(userClientCpp.range(of: "case 24:\\s*\\{[\\s\\S]*?if \\(!applied\\) return kIOReturnError;", options: .regularExpression) != nil,
                "selector 24 reports a CPPC write that did not land")
@@ -14791,12 +14965,15 @@ struct MetricsTests {
                 ("NotchAgentTests", NotchAgentTests.run),
                 ("NotchMascotCheatsTests", NotchMascotCheatsTests.run),
                 ("HardwareLayerTests", HardwareLayerTests.run),
+                ("BrandArtTests", BrandArtTests.run),
                 ("DashboardMetricsTests", DashboardMetricsTests.run),
                 ("NotchMascotRuntimeTests", NotchMascotRuntimeTests.run),
                 ("LeakHistoryTests", LeakHistoryTests.run),
                 ("GPUSensorsTests", GPUSensorsTests.run),
                 ("AMDLegacyGPUTests", AMDLegacyGPUTests.run),
                 ("BoardVoltageTests", BoardVoltageTests.run),
+                ("BoardControllerTests", BoardControllerTests.run),
+                ("BoardTemperatureTests", BoardTemperatureTests.run),
                 ("KextSelectorBoundsTests", KextSelectorBoundsTests.run),
                 ("AwdlActivityTests", AwdlActivityTests.run),
                 ("MixerPanTests", MixerPanTests.run),
@@ -14805,6 +14982,8 @@ struct MetricsTests {
                 ("MixerLimiterRestTests", MixerLimiterRestTests.run),
                 ("MixerUnityTapTests", MixerUnityTapTests.run),
                 ("MixerVolumeKeyTests", MixerVolumeKeyTests.run),
+                ("SoftwareOutputVolumeTests", SoftwareOutputVolumeTests.run),
+                ("FramebufferDDCTests", FramebufferDDCTests.run),
                 ("MicMuteReleaseTests", MicMuteReleaseTests.run),
                 ("MixerRecoveryTests", MixerRecoveryTests.run),
                 ("AirPlayLaneTests", AirPlayLaneTests.run),
@@ -14830,6 +15009,7 @@ struct MetricsTests {
                 ("GPUControlFanTests", GPUControlFanTests.run),
                 ("GPUControlClockTests", GPUControlClockTests.run),
                 ("GPUControlOverclockTests", GPUControlOverclockTests.run),
+                ("GPUControlBothTests", GPUControlBothTests.run),
                 ("GPUControlProfileTests", GPUControlProfileTests.run),
                 ("GPUControlA11yTests", GPUControlA11yTests.run),
                 ("GPUControlReleaseTests", GPUControlReleaseTests.run),
@@ -14864,6 +15044,24 @@ struct MetricsTests {
                 ("TextSnippetExpansionTests", TextSnippetExpansionTests.run),
                 ("SwitcherWindowRulesTests", SwitcherWindowRulesTests.run),
                 ("AutoQuitWindowTests", AutoQuitWindowTests.run),
+                ("DockPreviewMenuTests", DockPreviewMenuTests.run),
+                ("ClosedWindowTests", ClosedWindowTests.run),
+                ("DisplayPowerTests", DisplayPowerTests.run),
+                ("FeatureListScrollTests", FeatureListScrollTests.run),
+                ("PointerExceptionTests", PointerExceptionTests.run),
+                ("GreenButtonTests", GreenButtonTests.run),
+                ("FullScreenOverlayTests", FullScreenOverlayTests.run),
+                ("WindowLayoutOwnerTests", WindowLayoutOwnerTests.run),
+                ("FullScreenVideoTests", FullScreenVideoTests.run),
+                ("MouseReconnectTests", MouseReconnectTests.run),
+                ("MiddleClickRepeatTests", MiddleClickRepeatTests.run),
+                ("WheelDirectionMarkTests", WheelDirectionMarkTests.run),
+                ("ShortcutFieldTabTests", ShortcutFieldTabTests.run),
+                ("FinderQuitTests", FinderQuitTests.run),
+                ("StartupDiskTests", StartupDiskTests.run),
+                ("StageManagerStripTests", StageManagerStripTests.run),
+                ("QuickLookSnapTests", QuickLookSnapTests.run),
+                ("CleaningPermissionTests", CleaningPermissionTests.run),
                 ("UpdateInstallerAppSelectionTests", UpdateInstallerAppSelectionTests.run),
                 ("SessionPeaksTests", SessionPeaksTests.run),
                 ("MonitorAlertSustainTests", MonitorAlertSustainTests.run),
@@ -14872,15 +15070,21 @@ struct MetricsTests {
                 ("SystemWideAudioProcessorsTests", SystemWideAudioProcessorsTests.run),
                 ("IntelOnlyCodeTests", IntelOnlyCodeTests.run),
                 ("SystemChecksTests", SystemChecksTests.run),
+                ("RestartDiagnosticsTests", RestartDiagnosticsTests.run),
                 ("UIRefreshCostTests", UIRefreshCostTests.run),
                 ("SmoothScrollGlideTests", SmoothScrollGlideTests.run),
                 ("SingleInstanceTests", SingleInstanceTests.run),
+                ("SpacesOrderTests", SpacesOrderTests.run),
+                ("HiddenSettingsTests", HiddenSettingsTests.run),
+                ("FinderNewFileTests", FinderNewFileTests.run),
+                ("DiagnosticCommandTests", DiagnosticCommandTests.run),
                 ("IdleCostTests", IdleCostTests.run),
                 ("PanelReopenTests", PanelReopenTests.run),
                 ("IslandCostTests", IslandCostTests.run),
                 ("SingleInstanceHandOverTests", SingleInstanceHandOverTests.run),
                 ("SingleInstanceTakeoverTests", SingleInstanceTakeoverTests.run),
                 ("RecorderQuitTests", RecorderQuitTests.run),
+                ("RecorderEncoderCareTests", RecorderEncoderCareTests.run),
                 ("RecorderEncodingTests", RecorderEncodingTests.run),
                 ("RecorderEndingTests", RecorderEndingTests.run),
                 ("RecorderDiskSpaceTests", RecorderDiskSpaceTests.run),
@@ -14889,12 +15093,34 @@ struct MetricsTests {
                 ("CleanerDeveloperTests", CleanerDeveloperTests.run),
                 ("CleanerResultsTests", CleanerResultsTests.run),
                 ("CleanerScheduleTests", CleanerScheduleTests.run),
+                ("CleanerFolderTests", CleanerFolderTests.run),
                 ("ScratchDefaultsTests", ScratchDefaultsTests.run),
                 ("StringCatalogTests", StringCatalogTests.run),
                 ("DefaultsChangeObserverTests", DefaultsChangeObserverTests.run),
                 ("CommandBarOpeningTests", CommandBarOpeningTests.run),
                 ("SavedListTests", SavedListTests.run),
                 ("ClipboardHistoryPanelTests", ClipboardHistoryPanelTests.run),
+                ("KeepAwakeSessionTests", KeepAwakeSessionTests.run),
+                ("VolumeKeyOwnerTests", VolumeKeyOwnerTests.run),
+                ("IslandAwayTests", IslandAwayTests.run),
+                ("MonitorSpeakerTests", MonitorSpeakerTests.run),
+                ("BluetoothWakeTests", BluetoothWakeTests.run),
+                ("CutPasteMovesTests", CutPasteMovesTests.run),
+                ("ClipboardDrawingTests", ClipboardDrawingTests.run),
+                ("UninstallerTrashOfferTests", UninstallerTrashOfferTests.run),
+                ("PasteTargetTests", PasteTargetTests.run),
+                ("MediaConversionTests", MediaConversionTests.run),
+                ("AgentReadingsTests", AgentReadingsTests.run),
+                ("ScratchpadUndoTests", ScratchpadUndoTests.run),
+                ("AppUpdatePackagesTests", AppUpdatePackagesTests.run),
+                ("ShelfImageDropTests", ShelfImageDropTests.run),
+                ("PermissionPromptTests", PermissionPromptTests.run),
+                ("TextLanguageTests", TextLanguageTests.run),
+                ("NowPlayingNetworkTests", NowPlayingNetworkTests.run),
+                ("NetworkAppsReadingTests", NetworkAppsReadingTests.run),
+                ("CaptureAgeTests", CaptureAgeTests.run),
+                ("ClipboardMovedFilesTests", ClipboardMovedFilesTests.run),
+                ("ClipboardImageFormatsTests", ClipboardImageFormatsTests.run),
             ]
             for (name, run) in suites { suite.run(name) { run(suite) } }
             checks += suite.checks
@@ -14916,8 +15142,8 @@ struct MetricsTests {
 
             if let userClientSrc = try? String(contentsOf: userClientURL, encoding: .utf8) {
                 let selectors = AMDKextSelector.allKnownSelectors
-                expect(selectors.count == 73,
-                       "AMDKextSelector enumerates all 73 app-used IOKit selectors (got \(selectors.count))")
+                expect(selectors.count == 77,
+                       "AMDKextSelector enumerates all 77 app-used IOKit selectors (got \(selectors.count))")
                 expect(AMDKextSelector.corePower.rawValue == 60, "corePower selector is 60")
                 expect(userClientSrc.contains("provider->corePowerW_perCore[i]")
                        && userClientSrc.contains("if (numPhyCores > CPUInfo::MaxCpus) numPhyCores = CPUInfo::MaxCpus;"),
@@ -14987,7 +15213,7 @@ struct MetricsTests {
                        "the first rendezvous after a pause only seeds; no published window spans the pause")
                 expect(driverSrc.contains("instructionDelta_perCore[cpu_num] = (insCount - last) & kIRPERF_MASK;"),
                        "the 48-bit instructions-retired counter wraps without freezing its delta")
-                expect(driverSrc.contains("mainSamplingIdle = false;\n    seedNextSample = false;\n    if (timerEvent_main) timerEvent_main->cancelTimeout();"),
+                expect(driverSrc.contains("driver->mainSamplingIdle = false;\n        driver->seedNextSample = false;\n        driver->serviceInitialized = false;"),
                        "sleep clears the idle state so nothing restarts the sampler before the post-wake tick")
                 expect(driverSrc.contains("IOLockLock(provider->rendezvousLock);\n            provider->reinitHwState();"),
                        "the post-wake reinit holds rendezvousLock like writePstate")
@@ -15057,8 +15283,9 @@ struct MetricsTests {
                        && providerFeed.contains("value = kFIRMWARE_TEMP_FAILSAFE_C;")
                        && providerFeed.contains("if (!superIO->feedCPUTemperature(value)) return;"),
                        "the firmware curves' CPU input is fed on every sensor tick, with a high value when no reading is trusted")
-                expect(it86Feed.contains("ISLPCPort::writeByte(lpcPortSel, kSPECIAL_CFG_REG, static_cast<uint8_t>(ecSpecialConfig & ~smbusBitmap));")
-                       && it86Feed.contains("ISLPCPort::writeByte(lpcPortSel, kSPECIAL_CFG_REG, ecSpecialConfig);"),
+                expect(it86Feed.contains("    if (smbusBitmap)\n        setSMBusAccess(false);\n    savedBank = readByte(kBANK_REG);")
+                       && it86Feed.contains("        writeByte(kBANK_REG, savedBank);\n    if (smbusBitmap)\n        setSMBusAccess(true);")
+                       && it86Feed.contains("on ? ecSpecialConfig : static_cast<uint8_t>(ecSpecialConfig & ~smbusBitmap)"),
                        "IT86xxE switches the controller's SMBus access off around its register accesses and back on")
                 expect(!it86Feed.contains("writeByte(0x14"),
                        "IT86xxE leaves register 0x14 alone")

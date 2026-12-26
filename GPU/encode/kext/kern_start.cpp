@@ -21,13 +21,18 @@
 //  AMDRadeonX6800HWLibs; AMDRadeonX6000HWServices picks one per GPU (natively
 //  X6000 for the RX 6800 / 6800 XT / 6900 XT; setups with NootRX load X6800).
 //  Their PEM_CWDDEPM_PMRequest is the same code, so the plugin hooks whichever
-//  loads. It only routes the function when the library is one of the builds the
-//  payload layout was read from in IDA (LC_UUID, kX6000Builds / kX6800Builds).
-//  On 26.7.3 and 15.8.x the function is found by its symbol; Sonoma 14.8.9
-//  ships both libraries stripped, so there it is routed at its offset from the
-//  image header after its first 32 bytes are compared. Its state is published
-//  as the property "VCNEncodeFloor" on IOResources (ioreg -rd1 -c IOResources |
-//  grep VCNEncodeFloor).
+//  loads. It only routes the function when its whole code is the one the
+//  payload layout was read from in IDA (encode_code.hpp, made from the kernel
+//  collections of 14.8.9 to 26.7.5 named there). The macOS build
+//  is not looked at: an update that leaves the function alone changes nothing,
+//  and one that touches it leaves the plugin off. The function is found by its
+//  symbol, or by its code in Sonoma 14.8.9, which ships both libraries
+//  stripped. The state is published as the property "VCNEncodeFloor" on
+//  IOResources (ioreg -rd1 -c IOResources | grep VCNEncodeFloor).
+//
+//  Apart from that, and on by itself: when Apple's driver finds a video queue
+//  hung, the plugin starts the video engine again, which Apple's driver does
+//  not (recover_logic.hpp; its state is the property "VCNRecovery").
 //
 //  The floor must stay inside each chip's own video clock levels, and the same
 //  driver family also runs chips whose top levels are below it (an RX 5600 XT
@@ -43,12 +48,12 @@
 //  (decode); -vcnhevc10 (experimental, off by default) prepares HEVC Main10
 //  on supported AMD accelerators and publishes it only while the root service
 //  (vcnencodefix) sets hw.vcnhevc10=1 (state in "VCNHEVC10" on IOResources);
+//  -vcnrecoveroff leaves a hung video engine to Apple's driver;
 //  -vcnfloordbg / -vcnfloorbeta are Lilu's usual debug / beta switches.
 //
 #include <IOKit/IOLocks.h>
 #include <IOKit/IOService.h>
 #include <libkern/libkern.h>
-#include <mach-o/loader.h>
 #include <sys/errno.h>
 #include <sys/sysctl.h>
 
@@ -64,8 +69,11 @@
 #include <Headers/plugin_start.hpp>
 #pragma clang diagnostic pop
 
+#include "code_find.hpp"
+#include "encode_code.hpp"
 #include "floor_logic.hpp"
 #include "hevc10_gate.hpp"
+#include "recover.hpp"
 
 // 132297 in 10 kHz units: VCLK soft minimum 1322 MHz, which the firmware rounds
 // up to its 1400 MHz level; the DCLK request of PEM_CWDDEPM_PMRequest is 0, so
@@ -81,66 +89,6 @@ static constexpr size_t kOffClientType = 16;
 static constexpr size_t kOffMinMclk = 36;
 static constexpr size_t kOffVclkFloor = 60;
 static constexpr int kMaxLogs = 32;
-
-// Validated builds. In each, PEM_CWDDEPM_PMRequest reads the same payload
-// fields at the same offsets as AMDRadeonX6000HWLibs of 26.7.3 (compared in
-// Hex-Rays: 15.8.x is identical line for line, and X6800 differs from X6000
-// only in the source line numbers its log calls pass).
-struct HWLibsBuild {
-  const char* macos;
-  uint8_t uuid[16];
-  size_t offset;  // 0: route by symbol; else the function's offset from the
-                  // image header (stripped kext)
-  uint8_t prologue[32];  // the function's first bytes when routed by offset
-};
-static const HWLibsBuild kX6000Builds[]{
-    {"26.7.4 (25G422, 25G429)",
-     {0xf8, 0x07, 0x02, 0x34, 0x57, 0xb0, 0x31, 0x07, 0xac, 0x79, 0xf3, 0xaa,
-      0x1c, 0x81, 0x60, 0x72},
-     0,
-     {}},
-    {"26.7.3 (25G342)",
-     {0x5c, 0xd4, 0xbc, 0x0c, 0xc2, 0x25, 0x36, 0x5f, 0xa8, 0x72, 0xc8, 0x85,
-      0x57, 0x5b, 0x9a, 0x19},
-     0,
-     {}},
-    {"15.8.2 (24H232), 15.8.3 (24H241)",
-     {0x9e, 0x9a, 0x8a, 0x30, 0x56, 0xf9, 0x35, 0x56, 0x8e, 0x40, 0x37, 0xbb,
-      0xfe, 0x44, 0x42, 0x45},
-     0,
-     {}},
-    {"14.8.9 (23J631)",
-     {0x66, 0x24, 0x82, 0x9b, 0xbd, 0x01, 0x30, 0x35, 0x88, 0x04, 0x3b, 0x1a,
-      0x9a, 0xee, 0xba, 0x18},
-     0xf3536,
-     {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41,
-      0x54, 0x53, 0x48, 0x81, 0xec, 0x08, 0x02, 0x00, 0x00, 0x49, 0x89,
-      0xd6, 0x49, 0x89, 0xf7, 0x49, 0x89, 0xfc, 0x48, 0x89, 0x7d}},
-};
-static const HWLibsBuild kX6800Builds[]{
-    {"26.7.4 (25G422, 25G429)",
-     {0xc3, 0xc1, 0xd1, 0x91, 0xcc, 0x3d, 0x38, 0xf3, 0xbb, 0xbe, 0x2f, 0x99,
-      0xb7, 0x4f, 0xe0, 0xf1},
-     0,
-     {}},
-    {"26.7.3 (25G342)",
-     {0x27, 0x7b, 0x80, 0x59, 0x8c, 0x8e, 0x3a, 0x34, 0x8b, 0x72, 0x19, 0x4a,
-      0xe9, 0x37, 0xaa, 0xe1},
-     0,
-     {}},
-    {"15.8.2 (24H232), 15.8.3 (24H241)",
-     {0x07, 0x01, 0x2a, 0x5e, 0x6c, 0x6e, 0x38, 0xf2, 0x8b, 0x35, 0x05, 0xad,
-      0xdf, 0xd3, 0x2f, 0x1f},
-     0,
-     {}},
-    {"14.8.9 (23J631)",
-     {0x96, 0x84, 0x96, 0xe1, 0xbd, 0x86, 0x3a, 0x39, 0x9a, 0x0a, 0x2f, 0x13,
-      0xe8, 0x89, 0xed, 0xd8},
-     0x364fe,
-     {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41,
-      0x54, 0x53, 0x48, 0x81, 0xec, 0x08, 0x02, 0x00, 0x00, 0x49, 0x89,
-      0xd6, 0x49, 0x89, 0xf7, 0x49, 0x89, 0xfc, 0x48, 0x89, 0x7d}},
-};
 
 static uint32_t gFloor = kDefaultFloor;
 static bool gAllClients = false;
@@ -186,17 +134,11 @@ static KernelPatcher::KextInfo kHWLibs[]{
      {},
      KernelPatcher::KextInfo::Unloaded},
 };
-// Per entry of kHWLibs: its short name and validated builds.
-struct HWLibsKind {
-  const char* name;
-  const HWLibsBuild* builds;
-  size_t count;
-};
-static const HWLibsKind kKinds[]{
-    {"AMDRadeonX6000HWLibs", kX6000Builds, arrsize(kX6000Builds)},
-    {"AMDRadeonX6800HWLibs", kX6800Builds, arrsize(kX6800Builds)},
-};
-static_assert(arrsize(kKinds) == arrsize(kHWLibs), "one kind per library");
+// Per entry of kHWLibs: the code its function has to be.
+static const codecheck::Table* const kFloorCode[]{&encodecode::kFloor6000,
+                                                  &encodecode::kFloor6800};
+static_assert(arrsize(kFloorCode) == arrsize(kHWLibs), "one per library");
+static_assert(recover::kLibraries == arrsize(kHWLibs), "the same libraries");
 
 static void publishState(const char* state) {
   IOService* res = IOService::getResourceService();
@@ -618,28 +560,6 @@ static const t_pmRequest kWrappers[]{wrapPMRequest<0>, wrapPMRequest<1>};
 static_assert(arrsize(kWrappers) == arrsize(kHWLibs),
               "one wrapper per library");
 
-// Returns true when the Mach-O image at `address` has the LC_UUID `want`.
-static bool imageHasUuid(mach_vm_address_t address, size_t size,
-                         const uint8_t want[16]) {
-  if (address == 0 || size < sizeof(mach_header_64)) return false;
-  auto mh = reinterpret_cast<const mach_header_64*>(address);
-  if (mh->magic != MH_MAGIC_64 ||
-      mh->sizeofcmds > size - sizeof(mach_header_64))
-    return false;
-  auto p = reinterpret_cast<const uint8_t*>(mh + 1);
-  auto end = p + mh->sizeofcmds;
-  for (uint32_t i = 0; i < mh->ncmds && p + sizeof(load_command) <= end; i++) {
-    auto lc = reinterpret_cast<const load_command*>(p);
-    if (lc->cmdsize < sizeof(load_command) || p + lc->cmdsize > end)
-      return false;
-    if (lc->cmd == LC_UUID && lc->cmdsize >= sizeof(uuid_command))
-      return memcmp(reinterpret_cast<const uuid_command*>(lc)->uuid, want,
-                    16) == 0;
-    p += lc->cmdsize;
-  }
-  return false;
-}
-
 static void publishActive() {
   if (!floorAllowed())
     publishState(
@@ -696,63 +616,43 @@ static void checkGpus(void*, KernelPatcher&) {
   if (gRouted) publishActive();
 }
 
+static void hookFloor(size_t k, KernelPatcher& patcher, size_t index,
+                      mach_vm_address_t address, size_t size) {
+  const codecheck::Table& code = *kFloorCode[k];
+
+  const uint8_t* found[encodecode::kFloor6000Count]{};
+  bool stripped = false;
+  codecheck::Fault f =
+      codecheck::find(patcher, index, address, size, code, found, &stripped);
+  if (!f.ok()) {
+    static char text[320];
+    codecheck::explain(text, sizeof(text), code, f);
+    SYSLOG("vcnfloor", "%s", text);
+    publishState(text);
+    return;
+  }
+  if (codecheck::route(patcher, index, address, size,
+                       code.functions[encodecode::kPMRequest],
+                       found[encodecode::kPMRequest], stripped,
+                       reinterpret_cast<mach_vm_address_t>(kWrappers[k]),
+                       reinterpret_cast<mach_vm_address_t&>(orgPMRequest[k]))) {
+    gRouted = true;
+    SYSLOG("vcnfloor", "routed %s, VCN encode clock floor %u%s", code.image,
+           gFloor, gAllClients ? " (all VCN clients)" : "");
+    publishActive();
+  } else {
+    SYSLOG("vcnfloor", "route failed, driver left as it is");
+    publishState("off: route failed");
+  }
+}
+
 static void onHWLibsLoad(void*, KernelPatcher& patcher, size_t index,
                          mach_vm_address_t address, size_t size) {
   size_t k = 0;
   while (k < arrsize(kHWLibs) && kHWLibs[k].loadIndex != index) k++;
   if (k == arrsize(kHWLibs)) return;
-  const HWLibsKind& kind = kKinds[k];
-
-  const HWLibsBuild* build = nullptr;
-  for (size_t i = 0; i < kind.count; i++)
-    if (imageHasUuid(address, size, kind.builds[i].uuid))
-      build = &kind.builds[i];
-  if (build == nullptr) {
-    SYSLOG("vcnfloor", "%s is not a validated build, doing nothing", kind.name);
-    publishState(k == 0 ? "off: AMDRadeonX6000HWLibs build not validated"
-                        : "off: AMDRadeonX6800HWLibs build not validated");
-    return;
-  }
-  bool routed = false;
-  if (build->offset == 0) {
-    KernelPatcher::RouteRequest requests[]{
-        {"_PEM_CWDDEPM_PMRequest", kWrappers[k], orgPMRequest[k]},
-    };
-    routed = patcher.routeMultiple(index, requests, address, size);
-  } else {
-    mach_vm_address_t from = address + build->offset;
-    if (build->offset + sizeof(build->prologue) > size ||
-        memcmp(reinterpret_cast<const void*>(from), build->prologue,
-               sizeof(build->prologue)) != 0) {
-      SYSLOG("vcnfloor",
-             "PEM_CWDDEPM_PMRequest not at the expected place, doing nothing");
-      publishState("off: function not found");
-      return;
-    }
-    // routeMultiple only takes symbols, so the stripped build uses the
-    // address-based call Lilu marks deprecated.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    auto wrapper = patcher.routeFunction(
-        from, reinterpret_cast<mach_vm_address_t>(kWrappers[k]), true);
-#pragma clang diagnostic pop
-    if (patcher.getError() == KernelPatcher::Error::NoError && wrapper != 0) {
-      orgPMRequest[k] = reinterpret_cast<t_pmRequest>(wrapper);
-      routed = true;
-    }
-  }
-  if (routed) {
-    gRouted = true;
-    SYSLOG("vcnfloor", "routed %s on %s, VCN encode clock floor %u%s",
-           kind.name, build->macos, gFloor,
-           gAllClients ? " (all VCN clients)" : "");
-    publishActive();
-  } else {
-    SYSLOG("vcnfloor", "route failed (%d), driver left as it is",
-           patcher.getError());
-    patcher.clearError();
-    publishState("off: route failed");
-  }
+  hookFloor(k, patcher, index, address, size);
+  recover::library(k, patcher, index, address, size);
 }
 
 static const char* bootargOff[]{"-vcnflooroff"};
@@ -819,6 +719,11 @@ PluginConfiguration ADDPR(config){
       } else {
         publishHevc10("off");
       }
-      lilu.onPatcherLoadForce(checkGpus, nullptr);
-      lilu.onKextLoadForce(kHWLibs, arrsize(kHWLibs), onHWLibsLoad, nullptr);
+      recover::start();
+      // Not the ...Force calls: those stop the Mac when Lilu refuses.
+      if (lilu.onPatcherLoad(checkGpus, nullptr) != LiluAPI::Error::NoError)
+        SYSLOG("vcnfloor", "Lilu refused the callback, GPU check skipped");
+      if (lilu.onKextLoad(kHWLibs, arrsize(kHWLibs), onHWLibsLoad, nullptr) !=
+          LiluAPI::Error::NoError)
+        publishState("off: Lilu refused the kext load callback");
     }};

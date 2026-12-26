@@ -254,12 +254,15 @@ final class SmoothScrollService: ObservableObject {
         }
         // Apps on this feature's exception list get their wheel raw: the
         // glide would arrive as a much longer move inside apps that read the
-        // wheel themselves.
+        // wheel themselves. The receiver named on the event is exact even when
+        // the pointer alone cannot tell whose window that is.
+        let targetProcessID = event.getIntegerValueField(.eventTargetUnixProcessID)
         let exceptions = MouseAppExceptions.shared
         guard !exceptions.excludesPointerTarget(
                 .smoothScroll,
                 at: event.location,
-                sourceProcessID: sourceProcessID) else {
+                sourceProcessID: sourceProcessID,
+                targetProcessID: targetProcessID) else {
             glide.cancel()
             return Unmanaged.passUnretained(event)
         }
@@ -293,7 +296,7 @@ final class SmoothScrollService: ObservableObject {
         // Our panels, including clipboard history, handle the original
         // notch. The fast capture loupe uses glide frames to zoom. Stepped
         // zoom already took the raw event above.
-        guard let processID = pid_t(exactly: event.getIntegerValueField(.eventTargetUnixProcessID)),
+        guard let processID = pid_t(exactly: targetProcessID),
               processID > 0,
               // AppKit translates Shift-wheel to horizontal on the CGEvent it wraps.
               // Read the window from the replay copy so the modifier sees the original axes.
@@ -423,6 +426,10 @@ final class SmoothScrollService: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
+        // The replay copies this event's metadata, so a flipped glide has to
+        // say so the way the inverter's own events do.
+        ScrollWheelSupport.markGlide(template, vertical: vertical, horizontal: horizontal,
+                                     invertsVertical: invertVertical < 0, invertsHorizontal: invertHorizontal < 0)
         let speedScale = speedKey == nil ? 1.0 : Double(speed.multiplier)
         let taken = glide.add(.init(
             vertical: vertical * step * speedScale,

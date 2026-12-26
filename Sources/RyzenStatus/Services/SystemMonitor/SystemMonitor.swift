@@ -962,6 +962,9 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
         case .connectedDevices:
             // ConnectedDevicesMonitor owns this list; nothing to sample here.
             break
+        case .boardPump, .boardVRM, .boardChipset:
+            // BoardControllerService asks the kext while one is pinned.
+            break
         }
     }
 
