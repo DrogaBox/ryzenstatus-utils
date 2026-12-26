@@ -436,6 +436,14 @@ extension DefaultsKey {
     static let windowLayoutShortcutBottomLeftSixth = "windowLayoutShortcutBottomLeftSixth"
     static let windowLayoutShortcutBottomCenterSixth = "windowLayoutShortcutBottomCenterSixth"
     static let windowLayoutShortcutBottomRightSixth = "windowLayoutShortcutBottomRightSixth"
+    static let windowLayoutShortcutTopLeftEighth = "windowLayoutShortcutTopLeftEighth"
+    static let windowLayoutShortcutTopCenterLeftEighth = "windowLayoutShortcutTopCenterLeftEighth"
+    static let windowLayoutShortcutTopCenterRightEighth = "windowLayoutShortcutTopCenterRightEighth"
+    static let windowLayoutShortcutTopRightEighth = "windowLayoutShortcutTopRightEighth"
+    static let windowLayoutShortcutBottomLeftEighth = "windowLayoutShortcutBottomLeftEighth"
+    static let windowLayoutShortcutBottomCenterLeftEighth = "windowLayoutShortcutBottomCenterLeftEighth"
+    static let windowLayoutShortcutBottomCenterRightEighth = "windowLayoutShortcutBottomCenterRightEighth"
+    static let windowLayoutShortcutBottomRightEighth = "windowLayoutShortcutBottomRightEighth"
 
     // Per-app exceptions for mouse features.
     static let smoothScrollExceptions = "smoothScrollExceptions"  // [String]
