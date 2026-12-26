@@ -1425,7 +1425,8 @@ void AMDRyzenCPUPowerManagement::initDimms() {
 // one, and Apple's controllers are IOSMBusController. The catalogue also knows
 // of a Candela that is loaded and has not started yet.
 bool AMDRyzenCPUPowerManagement::anotherMemoryBusDriver() {
-    static const char *const kDrivers[] = { "CandelaRAM", "IOSMBusController" };
+    // macUSPCIO gives any program every port, this bus included.
+    static const char *const kDrivers[] = { "CandelaRAM", "macUSPCIO", "IOSMBusController" };
     for (const char *name : kDrivers) {
         OSDictionary *match = serviceMatching(name);
         OSIterator *it = match ? getMatchingServices(match) : nullptr;
@@ -1434,17 +1435,21 @@ bool AMDRyzenCPUPowerManagement::anotherMemoryBusDriver() {
         OSSafeReleaseNULL(match);
         if (running) return true;
     }
-    OSDictionary *match = OSDictionary::withCapacity(1);
-    const OSString *driver = OSString::withCString("CandelaRAM");
-    if (match && driver) match->setObject("IOClass", driver);
-    SInt32 generation = 0;
-    OSOrderedSet *drivers = match && match->getCount() ? gIOCatalogue->findDrivers(match, &generation) : nullptr;
-    // Without an answer it could be there.
-    const bool known = !drivers || drivers->getCount() > 0;
-    OSSafeReleaseNULL(drivers);
-    OSSafeReleaseNULL(driver);
-    OSSafeReleaseNULL(match);
-    return known;
+    // The first two are ones that a program can start at any moment.
+    for (int i = 0; i < 2; i++) {
+        OSDictionary *match = OSDictionary::withCapacity(1);
+        const OSString *driver = OSString::withCString(kDrivers[i]);
+        if (match && driver) match->setObject("IOClass", driver);
+        SInt32 generation = 0;
+        OSOrderedSet *drivers = match && match->getCount() ? gIOCatalogue->findDrivers(match, &generation) : nullptr;
+        // Without an answer it could be there.
+        const bool known = !drivers || drivers->getCount() > 0;
+        OSSafeReleaseNULL(drivers);
+        OSSafeReleaseNULL(driver);
+        OSSafeReleaseNULL(match);
+        if (known) return true;
+    }
+    return false;
 }
 
 // One pass, on a work loop of its own: a bus that does not answer holds
@@ -1452,8 +1457,9 @@ bool AMDRyzenCPUPowerManagement::anotherMemoryBusDriver() {
 void AMDRyzenCPUPowerManagement::dimmPass(IOTimerEventSource *sender) {
     const bool taken = anotherMemoryBusDriver();
     if (!taken) dimms.read(getCurrentTimeNs() / 1000000);
-    const uint64_t nowMs = getCurrentTimeNs() / 1000000;
     IOLockLock(dimmLock);
+    // Read with the lock held: a call of selector 116 in between would be newer.
+    const uint64_t nowMs = getCurrentTimeNs() / 1000000;
     const DimmState before = dimmState;
     if (taken) dimmState = kDIMM_BUS_TAKEN;
     else if (!dimms.alive()) dimmState = kDIMM_SILENT;

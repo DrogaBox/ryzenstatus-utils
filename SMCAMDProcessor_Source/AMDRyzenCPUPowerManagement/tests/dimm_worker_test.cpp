@@ -36,7 +36,12 @@ struct OSObject {
 struct IOLock { bool held = false; };
 static IOLock *IOLockAlloc() { gLive++; return new IOLock; }
 static void IOLockFree(IOLock *lock) { gLive--; delete lock; }
-static void IOLockLock(IOLock *lock) { if (lock->held) abort(); lock->held = true; }
+static void (*gBeforeLock)();   // what another thread does while this one comes to the lock
+static void IOLockLock(IOLock *lock) {
+    if (auto before = gBeforeLock) { gBeforeLock = nullptr; before(); }
+    if (lock->held) abort();
+    lock->held = true;
+}
 static void IOLockUnlock(IOLock *lock) { if (!lock->held) abort(); lock->held = false; }
 
 static std::string gBootArgs;
@@ -241,12 +246,14 @@ static void testSleep() {
 }
 
 static void testOtherDrivers() {
-    for (int what = 0; what < 4; what++) {
+    for (int what = 0; what < 6; what++) {
         Kext *k = machine();
         if (what == 0) gRunning = { "CandelaRAM" };
         if (what == 1) gRunning = { "IOSMBusController" };
         if (what == 2) gKnown = { "CandelaRAM" };       // loaded, not started yet
         if (what == 3) gNoAnswer = true;
+        if (what == 4) gRunning = { "macUSPCIO" };
+        if (what == 5) gKnown = { "macUSPCIO" };
         ask(k); run(k, 1000);
         CHECK(ask(k).state == Kext::kDIMM_BUS_TAKEN && gBus.accesses == 0, "case %d: the bus is left to the other driver", what);
         gRunning.clear(); gKnown.clear(); gNoAnswer = false;
@@ -264,6 +271,19 @@ static void testOtherDrivers() {
     for (int i = 0; i < 10; i++) { ask(k); run(k, 1000); }
     const Answer a = ask(k);
     CHECK(a.state == Kext::kDIMM_BUS_TAKEN && a.size == 0 && gBus.accesses == 0, "one that is loaded later has the bus too");
+    done(k);
+}
+
+// Selector 116 is called while a pass comes to the lock, a millisecond later than the pass began to look.
+static void testAskedInBetween() {
+    static Kext *k;
+    k = machine();
+    ask(k);
+    gBus.nowUs += 1000;
+    k->dimmTimer->due = 0;
+    gBeforeLock = [] { gBus.nowUs += 2000; ask(k); k->dimmTimer->due = 0; };
+    k->dimmTimer->action(k, k->dimmTimer);
+    CHECK(k->dimmTimer->due != 0, "a call that is newer than the pass keeps the passes going");
     done(k);
 }
 
@@ -288,6 +308,7 @@ int main() {
     testDemand();
     testSleep();
     testOtherDrivers();
+    testAskedInBetween();
     testEnds();
     CHECK(gLive == 0, "%d objects left behind", gLive);
     printf("memory modules worker: %d checks, %d failures\n", gChecks, gFailures);

@@ -2020,6 +2020,7 @@ actor ProcessorModel {
                                              &state, &stateCount, &bytes, &size)
         // The app's own answer for a closed connection is the same code.
         if status == kIOReturnNoDevice { return isConnected ? nil : [] }
+        if status == kIOReturnUnsupported { return nil }
         guard status == KERN_SUCCESS, stateCount == 1, size <= bytes.count else { return [] }
         return state == 1 ? MemoryModuleTemperature.parse(Array(bytes.prefix(size))) : nil
     }

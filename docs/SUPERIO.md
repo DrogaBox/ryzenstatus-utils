@@ -242,8 +242,8 @@ duty. It reads 0 even though the fan is spinning. So:
 On the NCT67xx family, while the BIOS runs a fan its duty is read from the
 register the chip itself puts out (`REG_PWM_READ` in Linux's `nct6775`), and
 the commanded one only while the driver holds the fan. The estimate remains for
-a live register that reads 0. Channels 5 and 6 of the NCT6106, NCT6116 and
-NCT6126 have one register for both, there and here.
+a live register that reads 0. On the NCT6791 and later, channels 5 and 6
+(counted from 0) have one register for both, there and here.
 
 The estimate is a display convenience, not a control input. Two consequences
 worth knowing:
@@ -522,6 +522,17 @@ it has turned is a valid 0.
 45 C) and the chipset (48 to 49 C), also after a sleep. They have not been
 compared with the BIOS screen yet.
 
+### The board's name
+
+The driver takes it from OpenCore's `oem-board` variable, which exists only with
+bit 3 of `ExposeSensitiveData`. Without it, and with `UpdateSMBIOSMode=Custom`,
+the firmware's own SMBIOS tables are still where they were and the device tree
+points to them (`FirmwareBoard.hpp`). The log says which board was found:
+
+```sh
+/usr/bin/log show --last boot --predicate 'eventMessage BEGINSWITH "MB: "'
+```
+
 ## Memory modules with a sensor (kext after 3.51.0, `-amddimm`)
 
 Some memory modules have a temperature sensor: most DDR5 ones, in their hub,
@@ -561,17 +572,6 @@ driver keeps what it read there when it found the chip. After a wake it compares
 and logs when something is missing. With the boot argument `-amdsioenable` it
 also switches on again what was on before, and never switches anything off. It
 does that before it takes a fan again. Not tried on hardware.
-
-### The board's name
-
-The driver takes it from OpenCore's `oem-board` variable, which exists only with
-bit 3 of `ExposeSensitiveData`. Without it, and with `UpdateSMBIOSMode=Custom`,
-the firmware's own SMBIOS tables are still where they were and the device tree
-points to them (`FirmwareBoard.hpp`). The log says which board was found:
-
-```sh
-/usr/bin/log show --last boot --predicate 'eventMessage BEGINSWITH "MB: "'
-```
 
 ## NCT6687D on MSI boards (kext 3.44.0)
 

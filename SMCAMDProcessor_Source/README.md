@@ -77,8 +77,8 @@ The prebuilt pair ships inside every RyzenStatus release, in the disk image and 
 - **`-amdnoidle`**: leaves the idle loop to macOS (`hlt` only), for troubleshooting.
 - **`amdwakecore=1`**: starts with the wake choice used until 3.46 (`debug.amd_wake_core`).
 - **`-amdnoec`**: leaves the embedded controller of ASUS boards alone.
-- **`-amddimm`**: reads the temperature of memory modules that have a sensor, over the chipset's memory bus, while RyzenStatus shows it. Only reads. Off by default because it has not been tried on hardware yet. It stays off next to Candela ram; do not use it with another program that controls memory lights.
-- **`-amdsioenable`**: after a sleep, switches back on the parts of a Nuvoton NCT67xx chip that the BIOS left off (register `0x30`). Not tried on hardware yet. Without it the driver only logs the difference.
+- **`-amddimm`**: reads the temperature of memory modules that have a sensor, over the chipset's memory bus, while RyzenStatus shows it. Only reads. Off by default because it has not been tried on hardware yet. It stays off next to Candela ram and macUSPCIO; do not use it with another program that controls memory lights.
+- **`-amdsioenable`**: after a sleep, switches back on the parts of a Nuvoton chip, NCT6791 or later, that the BIOS left off (register `0x30`). Not tried on hardware yet. Without it the driver only logs the difference.
 - **`amdpp1ratio=<percent>`**: on Zen 1 and Zen 2, sets the P1 state as a percentage of P0 (80 by default).
 - **`-amdpdbg`**: verbose driver logging, for troubleshooting.
 
