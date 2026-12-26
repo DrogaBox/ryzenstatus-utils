@@ -80,7 +80,7 @@ extension FeatureStrings {
                          stayLonger: "もっといて", sayGoodbye: "さよならする", giveTreat: "おやつをあげる", everyone: "全員")
         case .ko:
             return .init(visits: "손님",
-                         visitsCaption: "다른 동반자들이 가끔 데스크톱에 들러 당신의 동반자와, 또 서로 놀다가 몇 분 뒤에 떠납니다.",
+                         visitsCaption: "다른 동반자들이 가끔 데스크탑에 들러 당신의 동반자와, 또 서로 놀다가 몇 분 뒤에 떠납니다.",
                          off: "끔", rare: "드물게", normal: "보통", frequent: "자주", atOnce: "동시에 최대",
                          stayLonger: "더 있다 가기", sayGoodbye: "작별 인사", giveTreat: "간식 주기", everyone: "모두")
         case .zhHans:
