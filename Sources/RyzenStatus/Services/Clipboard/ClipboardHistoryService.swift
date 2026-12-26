@@ -901,10 +901,6 @@ final class ClipboardHistoryService: ObservableObject {
                 return
             }
             guard !source.excluded, let content else { return }
-            if UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryCopySound),
-               let sound = UserDefaults.standard.string(forKey: DefaultsKey.clipboardHistoryCopySoundName) {
-                NSSound(named: sound)?.playAtOutputLevel()
-            }
             // A copy out of the history's own panel, such as text selected in
             // the preview, is of an entry already there, and its app stays.
             let keepsSource = source.fromHistoryPanel
@@ -921,6 +917,10 @@ final class ClipboardHistoryService: ObservableObject {
                 self.touch([restored.id])
                 self.latestPasteboardEntry = self.entries.first { $0.id == restored.id }
                 return
+            }
+            if UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryCopySound),
+               let sound = UserDefaults.standard.string(forKey: DefaultsKey.clipboardHistoryCopySoundName) {
+                NSSound(named: sound)?.playAtOutputLevel()
             }
             switch content {
             case .transient: break
@@ -960,8 +960,10 @@ final class ClipboardHistoryService: ObservableObject {
         // app types, is no copy either, and is left unread the same way.
         let types = pasteboard.types ?? []
         let names = types.map(\.rawValue)
-        if ClipboardHistorySensitiveText.isConcealed(names) { return nil }
+        // Temporary first: isConcealed also counts those marks, and neither
+        // answer records anything.
         if ClipboardHistorySensitiveText.isTransient(names) { return .transient }
+        if ClipboardHistorySensitiveText.isConcealed(names) { return nil }
         // Files first: a Finder copy also carries name strings, and a browser
         // image copy also carries URL text, so richer content wins over its
         // own textual fallbacks.
