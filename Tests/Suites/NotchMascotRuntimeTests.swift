@@ -239,17 +239,17 @@ enum NotchMascotRuntimeTests {
     }
 
     private static func backgroundLifeStopsWithTheIsland(_ suite: TestSuite) {
-        let service = source("Services/Notch/NotchService.swift")
-        let teardown = body(of: "private func tearDownPresentation()", in: service)
+        let service = SourceText.type("Services/Notch/NotchService.swift")
+        let teardown = body(of: "func tearDownPresentation()", in: service)
         suite.expect(teardown.contains("suspendMascotLife()"), "tearing the island down stops the companion's background life")
-        let suspend = body(of: "private func suspendMascotLife()", in: service)
+        let suspend = body(of: "func suspendMascotLife()", in: service)
         suite.expect(suspend.contains("mascotIslandPlayTick?.cancel()")
                      && suspend.contains("NotchMascotAutomation.shared.sync(islandRunning: false)")
                      && suspend.contains("NotchMascotCheats.shared.stop()")
                      && suspend.contains("endMascotIslandPlay()")
                      && suspend.contains("NotchMascotRPG.flush()"),
                      "suspending stops the tick, automation, the cheat listener and a play, and saves the RPG state")
-        suite.expect(body(of: "private func withdrawFromMissingScreen()", in: service).contains("tearDownPresentation()"),
+        suite.expect(body(of: "func withdrawFromMissingScreen()", in: service).contains("tearDownPresentation()"),
                      "a missing screen goes through the same teardown")
         let sync = body(of: "func syncWithPreferences()", in: service)
         let beforeGuard = sync.components(separatedBy: "guard screenIndex(in: NSScreen.screens)").first ?? sync
@@ -263,7 +263,7 @@ enum NotchMascotRuntimeTests {
     }
 
     private static func desktopSoundsBelongToTheOuting(_ suite: TestSuite) {
-        let desktop = source("Services/Notch/NotchMascotDesktop.swift")
+        let desktop = SourceText.type("Services/Notch/NotchMascotDesktop.swift")
         let helper = body(of: "private func sound(", in: desktop)
         let direct = desktop.components(separatedBy: "NotchMascotSound.play(").count - 1
         let inHelper = helper.components(separatedBy: "NotchMascotSound.play(").count - 1
@@ -277,7 +277,7 @@ enum NotchMascotRuntimeTests {
     }
 
     private static func reduceMotionAndLowPower(_ suite: TestSuite) {
-        let desktop = source("Services/Notch/NotchMascotDesktop.swift")
+        let desktop = SourceText.type("Services/Notch/NotchMascotDesktop.swift")
         suite.expect(body(of: "func hop(dx: CGFloat, dy: CGFloat)", in: desktop).contains("!holdsStill")
                      && body(of: "func stroll(to x: CGFloat", in: desktop).contains("!holdsStill"),
                      "with Reduce Motion it neither hops nor strolls on its own")
@@ -286,13 +286,13 @@ enum NotchMascotRuntimeTests {
         let activity = body(of: "private func startActivity()", in: desktop)
         suite.expect(activity.contains("if !lowPower {") && activity.contains("if !reduceMotion, maybeDanceSolo()"),
                      "Low Power Mode and Reduce Motion gate what it starts on its own")
-        let service = source("Services/Notch/NotchService.swift")
-        suite.expect(body(of: "private func tryMascotOccasion(", in: service).contains("isLowPowerModeEnabled"),
+        let service = SourceText.type("Services/Notch/NotchService.swift")
+        suite.expect(body(of: "func tryMascotOccasion(", in: service).contains("isLowPowerModeEnabled"),
                      "occasions wait on the desktop in Low Power Mode")
     }
 
     private static func displayLinkGoesWithTheOuting(_ suite: TestSuite) {
-        let desktop = source("Services/Notch/NotchMascotDesktop.swift")
+        let desktop = SourceText.type("Services/Notch/NotchMascotDesktop.swift")
         suite.expect(body(of: "func dismiss()", in: desktop).contains("invalidateTicking()")
                      && body(of: "private func finishHome(", in: desktop).contains("invalidateTicking()"),
                      "going in invalidates the display link")

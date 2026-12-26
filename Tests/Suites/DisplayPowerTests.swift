@@ -28,7 +28,7 @@ enum DisplayPowerTests {
         requests.record(2, result: .success)
         suite.expect(requests.ids.isEmpty, "until one attempt works")
 
-        let source = SourceText.service("Display/BrightnessService.swift")
+        let source = SourceText.type("Services/Display/BrightnessService.swift")
         suite.expect(source.contains("deferredRestoration.record(display.id, result: result)\n                syncLidObserver()"),
                      "the service records the refusal it got")
         suite.expect(source.contains("guard !deferredRestoration.ids.contains(id), !pendingDisplayIDs.contains(id)"),

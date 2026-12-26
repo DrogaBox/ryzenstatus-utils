@@ -26,7 +26,7 @@ enum WindowLayoutOwnerTests {
         suite.expect(helpers == [10: [11]], "only a helper with a normal window counts, once (\(helpers))")
         suite.expect(asked == [11, 10, 20], "and each process is asked about once (\(asked))")
 
-        let source = SourceText.service("WindowLayout/WindowLayoutService.swift")
+        let source = SourceText.type("Services/WindowLayout/WindowLayoutService.swift")
         suite.expect(!source.contains("app.activationPolicy == .regular else { return nil }"),
                      "keyboard, drag and edge snapping judge windows the same way")
         suite.expect(source.contains("lazy var helpers"), "an app with a window of its own costs nothing more")

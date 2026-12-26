@@ -53,7 +53,7 @@ HOLDS=(
     # No fan write reaches a driver, and none can mark the driver missing.
     "Services/AMD/FanCurveController.swift|    private func enqueueKextWrite(_ job: @escaping @MainActor @Sendable (FanCurveController) async -> Void) {"
     # The island's own window must never come up on a display.
-    "Services/Notch/NotchService.swift|    func syncWithPreferences() {"
+    "Services/Notch/NotchService+Lifecycle.swift|    func syncWithPreferences() {"
 )
 for hold in "${HOLDS[@]}"; do
     file="$WORK/src/${hold%%|*}"

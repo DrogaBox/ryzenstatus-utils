@@ -125,7 +125,7 @@ extension NotchMascotDesktop {
         travel(toFrame: screen.frame, x: x, pace: pace, within: limit, then: done)
     }
 
-    private func travel(toFrame frame: CGRect, x: CGFloat?, pace: CGFloat, within limit: TimeInterval,
+    func travel(toFrame frame: CGRect, x: CGFloat?, pace: CGFloat, within limit: TimeInterval,
                         then done: ((Bool) -> Void)?) -> Bool {
         guard isOut, !isTravelling, standsIdle, let feet else { return false }
         let displays = Self.displays

@@ -222,7 +222,7 @@ extension NotchMascotDesktop {
     }
 
     /// A glow of `color` about its figure, or none.
-    private func setGlow(_ color: CGColor?) {
+    func setGlow(_ color: CGColor?) {
         guard let layer = host?.layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
