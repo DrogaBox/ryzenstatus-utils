@@ -369,8 +369,9 @@ struct HiddenSettingRow: Equatable {
         // Without the key there is nothing left to take out.
         case .damaged: return current == nil ? .nothing : .lost
         case .record(let record):
-            // Saved and never written, or put back by hand.
-            if HiddenSettingsSupport.isExactly(current, record.before) { return .nothing }
+            // Saved and never written, or put back by hand. Whatever its type:
+            // macOS does not write 1 over true, so it could not be made exact.
+            if HiddenSettingsSupport.means(current, sameAs: record.before, for: setting) { return .nothing }
             return HiddenSettingsSupport.means(current, sameAs: record.wrote, for: setting) ? .undo : .changedOutside
         }
     }

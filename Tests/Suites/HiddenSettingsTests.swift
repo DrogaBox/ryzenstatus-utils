@@ -395,6 +395,11 @@ enum HiddenSettingsTests {
         let writes = mac.writes
         suite.expect(mac.owed(.dockDelay) == .nothing && mac.engine.undo(.dockDelay) == .done && mac.writes == writes
                         && mac.savesNothing, "put back by hand, there is nothing to undo")
+        let locked = Mac(stored: [.dockSizeLocked: true])
+        suite.expect(change(locked, .dockSizeLocked, to: .off), "the lock goes off")
+        locked.stored[.dockSizeLocked] = 1
+        suite.expect(locked.owed(.dockSizeLocked) == .nothing && locked.engine.undoAll().leftAlone.isEmpty && locked.savesNothing,
+                     "also when it was put back with another type")
     }
 
     private static func backToWhatItHad(_ suite: TestSuite) {
