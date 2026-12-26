@@ -1349,7 +1349,7 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Bypass de Privilégios Root (-amdpnopchk)",
         pnopchkActiveBadge: "Ativo (-amdpnopchk)",
         pnopchkInactiveBadge: "Inativo",
-        pnopchkGuidance: "Permite ajustar fans e EPP sem senha de administrador.",
+        pnopchkGuidance: "Permite ajustar ventoinhas, EPP e P-States sem pedir a senha de administrador a cada mudança.",
 
         copyAmdArgsButton: "Copiar Boot-Args AMD",
         copyAmdArgsGuidance: "Se o OpenCore redefine a NVRAM ao iniciar, clique para copiar só os boot-args AMD do app e colá-los no seu config.plist.",
@@ -1427,7 +1427,7 @@ extension AMDPowerFeatureStrings {
         pmTableCaptureLabel: "Idade do instantâneo",
         pmTableExport: "Exportar instantâneo…",
         pmTableUnavailable: "Aguardando a primeira leitura da tabela PM neste boot…",
-        diagBundleButton: "Copiar diagnóstico do buzão SMU",
+        diagBundleButton: "Copiar diagnóstico da mailbox SMU",
         diagBundleCopied: "Diagnóstico copiado para a área de transferência",
         diagBundleDenied: "Requer root ou boot-arg -amdpnopchk",
         hardwareRiskBanner: "Aviso: alterações de overclocking, tensões e limites de potência podem desestabilizar o sistema e danificar ou queimar permanentemente a CPU, a placa ou a memória. Use por sua conta e risco: os autores deste software não se responsabilizam por danos, perda de dados ou hardware morto (nem por mais nada, incluindo uma invasão alienígena).",
@@ -1592,7 +1592,7 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Root-Bypass (-amdpnopchk)",
         pnopchkActiveBadge: "Aktiv (-amdpnopchk)",
         pnopchkInactiveBadge: "Inaktiv",
-        pnopchkGuidance: "Ermöglicht Anpassungen ohne Administratorpasswort.",
+        pnopchkGuidance: "Damit lassen sich Lüfter, EPP und P-States anpassen, ohne jedes Mal das Administratorpasswort einzugeben.",
 
         copyAmdArgsButton: "AMD Boot-Args kopieren",
         copyAmdArgsGuidance: "Falls OpenCore das NVRAM beim Start zurücksetzt: Klicke, um nur die AMD-Boot-Argumente dieser App zu kopieren und in deine config.plist einzusetzen.",
@@ -1835,7 +1835,7 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Contournement privilèges root (-amdpnopchk)",
         pnopchkActiveBadge: "Actif (-amdpnopchk)",
         pnopchkInactiveBadge: "Inactif",
-        pnopchkGuidance: "Permet d'ajuster les ventilateurs et l'EPP sans mot de passe administrateur.",
+        pnopchkGuidance: "Permet d'ajuster les ventilateurs, l'EPP et les P-States sans demander le mot de passe administrateur à chaque changement.",
 
         copyAmdArgsButton: "Copier les boot-args AMD",
         copyAmdArgsGuidance: "Si OpenCore réinitialise la NVRAM au démarrage, cliquez pour copier uniquement les boot-args AMD de l'app, à coller dans votre config.plist.",
@@ -2078,7 +2078,7 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Bypass privilegi root (-amdpnopchk)",
         pnopchkActiveBadge: "Attivo (-amdpnopchk)",
         pnopchkInactiveBadge: "Inattivo",
-        pnopchkGuidance: "Consente modifiche senza password di amministratore.",
+        pnopchkGuidance: "Consente di regolare ventole, EPP e P-States senza chiedere la password di amministratore a ogni modifica.",
 
         copyAmdArgsButton: "Copia boot-args AMD",
         copyAmdArgsGuidance: "Se OpenCore reimposta la NVRAM all'avvio, fai clic per copiare solo i boot-args AMD dell'app e incollarli nel tuo config.plist.",
@@ -2564,7 +2564,7 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Root Yetki Atlama (-amdpnopchk)",
         pnopchkActiveBadge: "Aktif (-amdpnopchk)",
         pnopchkInactiveBadge: "Devre Dışı",
-        pnopchkGuidance: "Yönetici şifresi olmadan fan ve EPP ayarına izin verir.",
+        pnopchkGuidance: "Fanları, EPP'yi ve P-States'i her değişiklikte yönetici parolası istemeden ayarlamanızı sağlar.",
 
         copyAmdArgsButton: "AMD Boot-Args Kopyala",
         copyAmdArgsGuidance: "OpenCore açılışta NVRAM'i sıfırlıyorsa, yalnızca uygulamanın AMD boot-args dizesini kopyalayıp config.plist dosyanıza yapıştırmak için tıklayın.",
@@ -2807,7 +2807,7 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Root権限バイパス (-amdpnopchk)",
         pnopchkActiveBadge: "有効 (-amdpnopchk)",
         pnopchkInactiveBadge: "無効",
-        pnopchkGuidance: "管理者パスワードなしでファンやEPPの調整を許可します。",
+        pnopchkGuidance: "変更のたびに管理者パスワードを入力せずに、ファン、EPP、P-Statesを調整できます。",
 
         copyAmdArgsButton: "AMD起動引数をコピー",
         copyAmdArgsGuidance: "OpenCoreが起動時にNVRAMをリセットする場合は、クリックしてこのアプリのAMD用boot-argsだけをコピーし、config.plistに貼り付けてください。",
@@ -3050,7 +3050,7 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Root 권한 우회 (-amdpnopchk)",
         pnopchkActiveBadge: "활성 (-amdpnopchk)",
         pnopchkInactiveBadge: "비활성",
-        pnopchkGuidance: "관리자 암호 없이 팬 및 EPP 조절을 허용합니다.",
+        pnopchkGuidance: "변경할 때마다 관리자 암호를 입력하지 않고 팬, EPP, P-States를 조절할 수 있습니다.",
 
         copyAmdArgsButton: "AMD 부팅 플래그 복사",
         copyAmdArgsGuidance: "OpenCore가 시동 시 NVRAM을 재설정한다면, 클릭하여 이 앱의 AMD boot-args만 복사한 다음 config.plist에 붙여넣으세요.",
@@ -3293,7 +3293,7 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Root 权限绕过 (-amdpnopchk)",
         pnopchkActiveBadge: "已激活 (-amdpnopchk)",
         pnopchkInactiveBadge: "未激活",
-        pnopchkGuidance: "允许在不输入密码的情况下调整风扇和 EPP。",
+        pnopchkGuidance: "允许调整风扇、EPP 和 P-States，无需每次更改都输入管理员密码。",
 
         copyAmdArgsButton: "复制 AMD 引导参数",
         copyAmdArgsGuidance: "如果 OpenCore 在启动时重置 NVRAM，请点按以仅拷贝本应用的 AMD boot-args，然后粘贴到 config.plist。",
@@ -3536,7 +3536,7 @@ extension AMDPowerFeatureStrings {
         pnopchkTitle: "Root 權限繞過 (-amdpnopchk)",
         pnopchkActiveBadge: "已啟用 (-amdpnopchk)",
         pnopchkInactiveBadge: "未啟用",
-        pnopchkGuidance: "允許在無需密碼的情況下調整風扇與 EPP。",
+        pnopchkGuidance: "允許調整風扇、EPP 與 P-States，不必每次更改都輸入管理者密碼。",
 
         copyAmdArgsButton: "複製 AMD 開機參數",
         copyAmdArgsGuidance: "如果 OpenCore 在開機時重置 NVRAM，請按一下以僅拷貝本 App 的 AMD boot-args，然後貼至 config.plist。",
