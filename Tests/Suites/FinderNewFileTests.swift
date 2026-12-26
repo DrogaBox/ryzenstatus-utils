@@ -762,7 +762,7 @@ enum FinderNewFileTests {
             // exFAT has neither an exclusive rename nor hard links.
             let reserved = try FinderNewFileCreator.create(payload, filename: "Untitled", suffix: "xlsx", in: directory,
                                                            publish: FinderNewFileCreator.publishReserving)
-            suite.expect(reserved.lastPathComponent == "Untitled 3.xlsx" && (try Data(contentsOf: reserved)) == payload,
+            suite.expect(try reserved.lastPathComponent == "Untitled 3.xlsx" && Data(contentsOf: reserved) == payload,
                          "a volume without exclusive publishing gets the complete document under a free name")
             suite.expect(try Data(contentsOf: first) == competing && Data(contentsOf: numbered) == payload,
                          "reserving a name leaves the documents that were there alone")
