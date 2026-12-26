@@ -570,11 +570,18 @@ final class FinderCutPaste: ObservableObject {
         }
     }
 
+    struct MovedFile: Equatable {
+        let from: String
+        let to: String
+    }
+
     struct MoveTally: Equatable {
         var moved = 0
         var failed = 0
         /// Files the person kept back at Finder's password dialog.
         var stillCut: [URL] = []
+        /// Where each file moved here went. Finder does not say where it put its own.
+        var files: [MovedFile] = []
     }
 
     private func move(_ urls: [URL], into dir: URL, id: Int) {
@@ -610,7 +617,9 @@ final class FinderCutPaste: ObservableObject {
                 poller?.cancel()
                 finishedBytes += plan.sizes[index] ?? 0
                 switch outcome {
-                case .moved: tally.moved += 1
+                case .moved(let dest):
+                    tally.moved += 1
+                    tally.files.append(.init(from: src.standardizedFileURL.path, to: dest.standardizedFileURL.path))
                 case .failed: tally.failed += 1
                 case .needsPrivileges:
                     refused.append(src)
@@ -706,6 +715,9 @@ final class FinderCutPaste: ObservableObject {
     }
 
     private func finishPaste(_ id: Int, _ tally: MoveTally) {
+        if !tally.files.isEmpty {
+            ClipboardHistoryService.shared.noteMovedFiles(tally.files.map { ($0.from, $0.to) })
+        }
         guard let move = moves.end(id) else { return }
         // Files kept back are cut again, unless another cut or copy came since.
         if !tally.stillCut.isEmpty, marked.isEmpty,
@@ -723,7 +735,8 @@ final class FinderCutPaste: ObservableObject {
     }
 
     enum MoveOutcome {
-        case moved
+        /// Where the file is now.
+        case moved(URL)
         case failed
         case needsPrivileges
     }
@@ -735,7 +748,7 @@ final class FinderCutPaste: ObservableObject {
                      willCopy: (URL) -> Void = { _ in }) -> MoveOutcome {
         // A no-op move (already in the destination) counts as success.
         if src.deletingLastPathComponent().standardizedFileURL.path == dir.standardizedFileURL.path {
-            return .moved
+            return .moved(src)
         }
         guard fm.fileExists(atPath: src.path) else { return .failed }
         let dest = names.reserveDestination(for: src.lastPathComponent, in: dir, fm: fm)
@@ -743,7 +756,7 @@ final class FinderCutPaste: ObservableObject {
         willCopy(dest)
         do {
             try CutPasteTransfer.move(src, to: dest, fm: fm)
-            return .moved
+            return .moved(dest)
         } catch {
             return CutPastePrivilegeSupport.needsPrivileges(error) ? .needsPrivileges : .failed
         }

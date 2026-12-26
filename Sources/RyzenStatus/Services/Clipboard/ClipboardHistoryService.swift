@@ -166,6 +166,16 @@ final class ClipboardHistoryService: ObservableObject {
         }
     }
 
+    /// Finder Cut/Paste moved these files: the rows that hold them follow.
+    func noteMovedFiles(_ moves: [(from: String, to: String)]) {
+        var updated = entries
+        var changed = false
+        for index in updated.indices where updated[index].relocateFiles(moves) { changed = true }
+        guard changed else { return }
+        entries = updated
+        save()
+    }
+
     /// Skips capturing pasteboard changes up to the given change count. Quick
     /// tools that rewrite the pasteboard transiently (paste as plain text)
     /// use this so their intermediate writes never churn the history.
