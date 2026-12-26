@@ -86,11 +86,11 @@ struct MonitorControlStrings {
             movesLightThenDarkens: "Regola la luce dello schermo stesso, poi scurisce l’immagine.")
         case .ja: return .init(
             toggle: "モニタ本体を調整",
-            caption: "画像を暗くする代わりに、DDC/CIでモニタ本体の明るさとコントラストを変えます。モニタのメニューでDDC/CIをオンにする必要がある場合があります。応答しないモニタでは、これまでどおり画像を暗くします。",
+            caption: "画面を暗くする代わりに、DDC/CIでモニタ本体の明るさとコントラストを変えます。モニタのメニューでDDC/CIをオンにする必要がある場合があります。応答しないモニタでは、これまでどおり画面を暗くします。",
             contrast: "コントラスト",
             movesLight: "ディスプレイ本体の明るさを変えます。",
-            darkensPicture: "画像を暗くします。ディスプレイ本体の明るさは変わりません。",
-            movesLightThenDarkens: "ディスプレイ本体の明るさを変え、その先は画像を暗くします。")
+            darkensPicture: "画面を暗くします。ディスプレイ本体の明るさは変わりません。",
+            movesLightThenDarkens: "ディスプレイ本体の明るさを変え、その先は画面を暗くします。")
         case .ko: return .init(
             toggle: "모니터 자체 조절",
             caption: "화면을 어둡게 하는 대신 DDC/CI로 모니터 자체의 밝기와 대비를 바꿉니다. 모니터 메뉴에서 DDC/CI를 켜야 할 수도 있습니다. 응답하지 않는 모니터는 지금처럼 화면을 어둡게 합니다.",

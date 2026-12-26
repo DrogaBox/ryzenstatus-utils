@@ -128,12 +128,12 @@ extension WindowPreviewExclusionStrings {
 
     static let ja = WindowPreviewExclusionStrings(
         sectionTitle: "ウインドウのサムネイル",
-        listTitle: "これらのAppで一時停止",
-        addButton: "Appを追加…",
+        listTitle: "これらのアプリで一時停止",
+        addButton: "アプリを追加…",
         removeButton: "削除",
-        caption: "これらのAppが前面にある間は、ウインドウのサムネイルを更新しません。",
-        dockHiddenTitle: "これらのAppではプレビューを表示しない",
-        dockHiddenCaption: "DockでこれらのAppにポインタを合わせても、プレビューは開きません。アイコンは通常どおり使えます。"
+        caption: "これらのアプリが前面にある間は、ウインドウのサムネイルを更新しません。",
+        dockHiddenTitle: "これらのアプリではプレビューを表示しない",
+        dockHiddenCaption: "Dockでこれらのアプリにポインタを合わせても、プレビューは開きません。アイコンは通常どおり使えます。"
     )
 
     static let ko = WindowPreviewExclusionStrings(
