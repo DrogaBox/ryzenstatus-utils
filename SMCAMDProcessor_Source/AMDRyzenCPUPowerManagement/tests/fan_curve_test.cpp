@@ -21,10 +21,13 @@ static uint64_t getCurrentTimeNs() { return gNowMs * 1000000; }
 struct Handover { bool suspended() { return false; } };
 struct Chip {
     int duty = -1;      // -1: the firmware's
+    int turning = 0;    // at duty 0 the drivers give the duty the rotor's speed would take
     int getNumberOfFans() { return 1; }
     void updateFanControl() {}
     bool getFanAutoControlMode(int) { return duty < 0; }
-    uint8_t getFanThrottle(int) { return duty < 0 ? 0 : (uint8_t)duty; }
+    uint8_t getFanThrottle(int) { return duty < 0 ? 0 : duty == 0 ? (uint8_t)turning : (uint8_t)duty; }
+    bool isFanHeld(int) { return duty >= 0; }
+    uint8_t getHeldDuty(int) { return duty < 0 ? 0 : (uint8_t)duty; }
     void beginAccess() {}
     void endAccess() {}
     void overrideFanControl(int, uint8_t pwm) { duty = pwm; }
@@ -107,6 +110,20 @@ int main() {
         CHECK(k.chip.duty >= 200, "110 C: duty %d", k.chip.duty);
         k.run(120000);
         CHECK(k.chip.duty >= 78 && k.chip.duty <= 84, "the CPU at 40 C: duty %d", k.chip.duty);
+    }
+    // A manual fan at duty 0 whose rotor still turns fast, and the CPU at 90 C.
+    for (int turning : { 0, 250 }) {
+        const int guard = turning > kTHERMAL_GUARD_PWM ? turning : kTHERMAL_GUARD_PWM;
+        Kext k;
+        k.fanToCurveMap[0] = -1;
+        k.fanOwner[0] = &k;
+        k.chip.duty = 0;
+        k.chip.turning = turning;
+        k.run(500);
+        CHECK(k.chip.duty == 0, "manual, at 40 C: duty %d", k.chip.duty);
+        k.package = 90.0f;
+        k.run(500);
+        CHECK(k.chip.duty == guard, "manual at 0, at 90 C, the rotor at %d: duty %d", turning, k.chip.duty);
     }
     // Never sent, and 0 ("no reading").
     for (bool sent : { false, true }) {

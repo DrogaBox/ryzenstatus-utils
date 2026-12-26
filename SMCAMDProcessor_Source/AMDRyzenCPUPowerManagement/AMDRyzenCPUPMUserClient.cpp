@@ -91,22 +91,25 @@ void AMDRyzenCPUPMUserClient::releaseOwnedState() {
     if (!provider) return;
     if (provider->superIOLock) {
         IOLockLock(provider->superIOLock);
-        if (provider->superIO) {
-            int fanCount = provider->superIO->getNumberOfFans();
-            int released = 0;
-            for (int i = 0; i < fanCount; i++) {
-                if (provider->fanOwner[i] != (const void *)this) continue;
-                provider->fanOwner[i] = nullptr;
-                provider->fanToCurveMap[i] = -1;
-                provider->fanHandover.forget(i);
+        // A curve can be mapped before a chip is found (selector 90 probes
+        // again), so its owner goes without one too: a fan left to a program
+        // that is gone would be nobody's to give back.
+        const int fanCount = provider->superIO ? provider->superIO->getNumberOfFans() : 0;
+        int released = 0;
+        for (int i = 0; i < AMDRyzenCPUPowerManagement::kMAX_FANS; i++) {
+            if (provider->fanOwner[i] != (const void *)this) continue;
+            provider->fanOwner[i] = nullptr;
+            provider->fanToCurveMap[i] = -1;
+            provider->fanHandover.forget(i);
+            if (i < fanCount) {
                 provider->superIO->setDefaultFanControl(i);
-                provider->lastAppliedPWM[i] = 0;
-                provider->lastPWMAssertMs[i] = 0;
                 released++;
             }
-            if (released) {
-                IOLog("AMDRyzenCPUPMUserClient: released %d fan(s) to BIOS control\n", released);
-            }
+            provider->lastAppliedPWM[i] = 0;
+            provider->lastPWMAssertMs[i] = 0;
+        }
+        if (released) {
+            IOLog("AMDRyzenCPUPMUserClient: released %d fan(s) to BIOS control\n", released);
         }
         IOLockUnlock(provider->superIOLock);
     }
@@ -1699,6 +1702,8 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 IOLockUnlock(provider->superIOLock);
                 return kIOReturnUnsupported;
             }
+            // Off its curve, or the next curve tick would write over the duty.
+            provider->fanToCurveMap[fanSel] = -1;
             // A duty too low to start a stopped rotor is raised there.
             provider->fanHandover.setManualDuty(*provider->superIO, fanSel, pwm);
             provider->fanOwner[fanSel] = (const void *)this;
@@ -1734,6 +1739,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 IOLockUnlock(provider->superIOLock);
                 return kIOReturnBadArgument;
             }
+            provider->fanToCurveMap[fanSel] = -1;
             provider->fanHandover.forget(fanSel);
             provider->superIO->setDefaultFanControl(fanSel);
             provider->fanOwner[fanSel] = (const void *)this;
@@ -1765,6 +1771,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             }
             int numFan = provider->superIO->getNumberOfFans();
             for (int i = 0; i < numFan; i++) {
+                provider->fanToCurveMap[i] = -1;
                 if(arguments->scalarInput[0]) {
                     provider->fanHandover.setManualDuty(*provider->superIO, i, 0xC8);
                 } else {
@@ -1888,8 +1895,10 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
             provider->fanCurves[idx].rampRate     = ramp;
             memcpy(provider->fanCurves[idx].lut, input->lut, 256);
             int fanCount = provider->superIO ? provider->superIO->getNumberOfFans() : 0;
+            // A fan on this curve stays with the program that put it there:
+            // taken here, it would go back to the BIOS when this one closes.
             for (int i = 0; i < fanCount; i++) {
-                if (provider->fanToCurveMap[i] == (int8_t)idx) provider->fanOwner[i] = (const void *)this;
+                if (provider->fanToCurveMap[i] == (int8_t)idx && !provider->fanOwner[i]) provider->fanOwner[i] = (const void *)this;
             }
             fModifiedFanControl = true;
             IOLockUnlock(provider->superIOLock);

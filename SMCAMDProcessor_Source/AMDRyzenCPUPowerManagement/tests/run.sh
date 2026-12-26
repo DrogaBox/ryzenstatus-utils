@@ -124,6 +124,13 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     -I"$OUT" fan_mapping_test.cpp -o "$OUT/fan_mapping_test"
 "$OUT/fan_mapping_test"
 
+cut_out ../AMDRyzenCPUPMUserClient.cpp "        case 95: {" "        // Read raw SuperIO register" > "$OUT/fan_owner_selectors.inc"
+cut_out ../AMDRyzenCPUPMUserClient.cpp "        case 101: {" "        // Set GPU temperature (used by the app" >> "$OUT/fan_owner_selectors.inc"
+cut_out ../AMDRyzenCPUPMUserClient.cpp "void AMDRyzenCPUPMUserClient::releaseOwnedState(" "IOReturn AMDRyzenCPUPMUserClient::clientClose(" > "$OUT/fan_owner_release.inc"
+xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$OUT" fan_owner_test.cpp -o "$OUT/fan_owner_test"
+"$OUT/fan_owner_test"
+
 cut_out ../AMDRyzenCPUPMUserClient.cpp "        case 98: {" "        // Map physical fan to curve" > "$OUT/selector_range.inc"
 xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -I"$OUT" selector_range_test.cpp -o "$OUT/selector_range_test"

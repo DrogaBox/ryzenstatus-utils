@@ -140,12 +140,8 @@ class ISSuperIOIT86XXEFamily : public ISSuperIOSMCFamily
     static constexpr const char *kTEMPERATURE_NAMES[] = {
         "TMPIN1", "TMPIN2", "TMPIN3", "TMPIN4", "TMPIN5", "TMPIN6" };
 
-    // The voltage registers are in bank 0 (bank select is bits 6:5 of
-    // register 0x06). beginAccess() selects it when it takes the chip from
-    // the EC; without SMBus bits to toggle nothing does, so the voltage
-    // pass selects bank 0 itself and puts back what it found.
-    uint8_t enterBank0();
-    void leaveBank0(uint8_t found);
+    // SMBus access of the EC to the chip, as the firmware had it or off.
+    void setSMBusAccess(bool on);
 
     //
     // Temperature input 1 (register 0x29) is what the firmware fan curves of
