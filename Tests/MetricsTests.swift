@@ -15101,8 +15101,9 @@ struct MetricsTests {
                        && providerFeed.contains("value = kFIRMWARE_TEMP_FAILSAFE_C;")
                        && providerFeed.contains("if (!superIO->feedCPUTemperature(value)) return;"),
                        "the firmware curves' CPU input is fed on every sensor tick, with a high value when no reading is trusted")
-                expect(it86Feed.contains("ISLPCPort::writeByte(lpcPortSel, kSPECIAL_CFG_REG, static_cast<uint8_t>(ecSpecialConfig & ~smbusBitmap));")
-                       && it86Feed.contains("ISLPCPort::writeByte(lpcPortSel, kSPECIAL_CFG_REG, ecSpecialConfig);"),
+                expect(it86Feed.contains("    if (smbusBitmap)\n        setSMBusAccess(false);\n    savedBank = readByte(kBANK_REG);")
+                       && it86Feed.contains("        writeByte(kBANK_REG, savedBank);\n    if (smbusBitmap)\n        setSMBusAccess(true);")
+                       && it86Feed.contains("on ? ecSpecialConfig : static_cast<uint8_t>(ecSpecialConfig & ~smbusBitmap)"),
                        "IT86xxE switches the controller's SMBus access off around its register accesses and back on")
                 expect(!it86Feed.contains("writeByte(0x14"),
                        "IT86xxE leaves register 0x14 alone")
