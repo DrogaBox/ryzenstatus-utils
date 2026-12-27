@@ -3,8 +3,8 @@
 
 import Foundation
 
-/// The fan section of Settings > GPU control: the curve editor and zero RPM
-/// (plan 7.3, phase 3). `%%` is a literal percent in the format strings.
+/// The fan section of Settings > GPU control: the curve editor and zero RPM.
+/// `%%` is a literal percent in the format strings.
 struct GPUControlFanStrings {
     let section: String
     let curveToggle: String
@@ -58,7 +58,7 @@ struct GPUControlFanStrings {
     }
 
     /// The rule a curve check names, nil for the checks that are not about a
-    /// point (those use the grouped sentence, plan 13).
+    /// point (those use the grouped sentence).
     func rule(_ check: GPUControlOD8Check, limitC: Int) -> String? {
         switch check {
         case .curveRange: return ruleRange

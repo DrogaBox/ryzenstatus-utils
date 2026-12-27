@@ -171,16 +171,18 @@ void AMDRyzenCPUPowerManagement::free(){
 // driver as its provider, before the kext behind it is loaded. Holds no lock.
 bool AMDRyzenCPUPowerManagement::matchPropertyTable(OSDictionary *table) {
     if (!IOService::matchPropertyTable(table)) return false;
-    const auto text = [table](const char *key) -> const char * {
-        OSString *value = OSDynamicCast(OSString, table->getObject(key));
+    const auto text = [](OSObject *object) -> const char * {
+        OSString *value = OSDynamicCast(OSString, object);
         return value ? value->getCStringNoCopy() : nullptr;
     };
-    const char *builtWith = text(KextPair::kDRIVER_VERSION_KEY);
-    if (KextPair::mayAttach(text("IOClass"), builtWith, xStringify(MODULE_VERSION))) return true;
+    const char *builtWith = text(table->getObject(KextPair::kDRIVER_VERSION_KEY));
+    // Not MODULE_VERSION: in this target it is Xcode's module number, "6".
+    const char *version = text(getProperty(KextPair::kDRIVER_VERSION_KEY));
+    if (KextPair::mayAttach(text(table->getObject("IOClass")), builtWith, version)) return true;
     if (OSCompareAndSwap(0, 1, &pluginRefused)) {
         IOLog("AMDRyzenCPUPowerManagement: SMCAMDProcessor belongs to version %s of this driver and this is %s. "
               "It stays off; install both kexts from the same release.\n",
-              builtWith ? builtWith : "3.49.0 or older", xStringify(MODULE_VERSION));
+              builtWith ? builtWith : "3.49.0 or older", version ? version : "unknown");
     }
     return false;
 }

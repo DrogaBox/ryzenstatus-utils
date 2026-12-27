@@ -257,19 +257,6 @@ enum WindowEnumerator {
                             filterPID: filterPID).subtracting(prohibitedHelperPIDs))
     }
 
-    /// Starts the window server's own window list on a queue of its own.
-    ///
-    /// The list is the longest wait of a session, and the Accessibility batch
-    /// does not need it, so a session starts the capture before it takes the
-    /// AppKit snapshot and the walk takes the capture when it arrives.
-    static func beginWindowServerCapture(isCancelled: @escaping () -> Bool) -> WindowServerWindowList {
-        // Sample before the query is queued. A window focused while the query
-        // runs then changes this revision, and reconcile keeps that focus.
-        let historyRevision = WindowUseTracker.shared.historyRevision
-        return WindowServerWindowList.begin(isCancelled: isCancelled,
-                                            historyRevision: historyRevision)
-    }
-
     /// Queues the source app's Accessibility window list on the shared worker
     /// cap. The worker waits for this capture's window ids before the read, so
     /// the caller does not block and the list cannot precede the CG candidates
@@ -331,49 +318,6 @@ enum WindowEnumerator {
                         screenFrames: NSScreen.screens.map(\.frame),
                         displayIDsByUUID: SpaceWindowBridge.displayIDsByUUID(),
                         floatingOwnWindowIDs: floatingOwnWindowIDs)
-    }
-
-    /// `scopedToFrontmostPID` is set for a session that shows only the front
-    /// app's windows; the cap then spends its slots on that app alone.
-    ///
-    /// `sourcePID` names the session source. `sourcePrefetch` is that app's
-    /// window list when the caller already queued it; otherwise a qualifying
-    /// source is read after the window-server metadata, on the same worker
-    /// cap. The read never adds an app to the candidate set.
-    ///
-    /// `windowServerCapture` is a window server list the caller already
-    /// started. The source read may overlap its metadata fetch. A walk without
-    /// one starts its own.
-    static func enumerateSwitcherWindows(groupByApp: Bool,
-                                         preservingGroupedWindows: Bool,
-                                         snapshot: Snapshot,
-                                         windowsOnly: Bool = false,
-                                         displayScope: DisplayScope? = nil,
-                                         scopedToFrontmostPID: pid_t? = nil,
-                                         sourcePID: pid_t? = nil,
-                                         sourcePrefetch: WindowEnumeratorAccessibilityPrefetch<AXUIElement>? = nil,
-                                         windowServerCapture: WindowServerWindowList? = nil,
-                                         resolveSource: (([SwitcherItem]) -> SwitcherItem?)? = nil,
-                                         isCancelled: @escaping () -> Bool = { false }) -> WindowList {
-        let appRules = SwitcherAppRule.rules(
-            storedValue: UserDefaults.standard.dictionary(forKey: DefaultsKey.switcherAppRules))
-        let result = listWindows(
-            appRules: appRules,
-            groupByApp: groupByApp,
-            preservingGroupedWindows: preservingGroupedWindows,
-            marksHiddenSpaces: true,
-            includesFullscreenAcrossSpaces: true,
-            snapshot: snapshot,
-            windowsOnly: windowsOnly,
-            displayScope: displayScope,
-            scopedToFrontmostPID: scopedToFrontmostPID,
-            sourcePID: sourcePID,
-            sourcePrefetch: sourcePrefetch,
-            windowServerCapture: windowServerCapture,
-            resolveSource: resolveSource,
-            isCancelled: isCancelled
-        )
-        return result
     }
 
     static func rememberSwitcherWindows(

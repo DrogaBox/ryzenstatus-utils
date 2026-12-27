@@ -52,9 +52,6 @@ final class WhatsAppDownloadManager: ObservableObject {
     var selectedCount: Int { candidates.filter(\.include).count }
     var selectedBytes: Int64 { candidates.filter(\.include).reduce(0) { $0 + $1.size } }
     var eligibleCount: Int { candidates.filter { $0.eligibleForRules && !$0.excluded }.count }
-    var automaticEligibleCount: Int {
-        candidates.filter { $0.eligibleForAutomaticCleanup && !$0.excluded }.count
-    }
     var totalBytes: Int64 { candidates.reduce(0) { $0 + $1.size } }
 
     var downloadsURL: URL? {
@@ -65,10 +62,6 @@ final class WhatsAppDownloadManager: ObservableObject {
         operationToken = UUID()
         candidates = []
         phase = .idle
-    }
-
-    func setReviewVisible(_ visible: Bool) {
-        reviewVisible = visible
     }
 
     func scan() {
@@ -165,17 +158,6 @@ final class WhatsAppDownloadManager: ObservableObject {
                                   forKey: DefaultsKey.whatsAppDownloadsExclusions)
         candidates[index].excluded = true
         candidates[index].include = false
-    }
-
-    func removeExclusion(_ id: String) {
-        guard let index = candidates.firstIndex(where: { $0.id == id }) else { return }
-        var exclusions = Set(UserDefaults.standard.stringArray(
-            forKey: DefaultsKey.whatsAppDownloadsExclusions) ?? [])
-        exclusions.remove(id)
-        UserDefaults.standard.set(Array(exclusions).sorted(),
-                                  forKey: DefaultsKey.whatsAppDownloadsExclusions)
-        candidates[index].excluded = false
-        candidates[index].include = candidates[index].eligibleForRules
     }
 
     func reveal(_ id: String) {

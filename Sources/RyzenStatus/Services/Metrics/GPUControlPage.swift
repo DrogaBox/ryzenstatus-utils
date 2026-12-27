@@ -7,7 +7,7 @@ import Security
 /// What the GPU control page knows about the kext's write path, from one
 /// place: the channel's `status` while the controller's connection is open
 /// (fresher, and the only one that knows which connection holds), else the
-/// properties of the whole-table read (plan 7.4).
+/// properties of the whole-table read.
 struct GPUControlFacts: Equatable, Sendable {
     enum Source: Equatable, Sendable { case channel, properties }
 
@@ -141,7 +141,7 @@ struct GPUControlFacts: Equatable, Sendable {
     }
 }
 
-/// Where the write path stands, as the page shows it (plan 7.4), in the
+/// Where the write path stands, as the page shows it, in the
 /// kext's own order of checks (`writeText()`).
 enum GPUControlPageState: Equatable, Sendable {
     /// The kext speaks another version of the channel.
@@ -229,7 +229,7 @@ enum GPUControlPageLogic {
         return floor >= boot ? .nothingToLower(boot) : .range(floorW: floor, maxW: top)
     }
 
-    /// The pop-up's values (plan 7.1): the start-up value first, then every
+    /// The pop-up's values: the start-up value first, then every
     /// multiple of the step below it down to the card's own floor. Only the
     /// start-up value while the floor is not known or is the start-up value.
     /// Empty for a start-up value the kext would not believe.
@@ -268,7 +268,7 @@ enum GPUControlPageLogic {
     }
 }
 
-// MARK: - Opening writing (plan 4, D1 = A2 with B as the fallback)
+// MARK: - Opening writing
 
 /// Whether the app may offer "Open writing…": it runs
 /// `/Library/PrivilegedHelperTools/gpucontrol arm` as root through the administrator dialog,
@@ -428,7 +428,7 @@ enum GPUControlArmTool {
         return dict[kSecCodeInfoIdentifier as String] as? String
     }
 }
-// MARK: - Remembering the setting (plan 8, D4 = at launch and at wake)
+// MARK: - Remembering the setting, at launch and at wake
 
 /// What the app remembers: only what it held, confirmed by the kext.
 enum GPUControlRemembered: Equatable, Sendable {
@@ -508,7 +508,7 @@ enum GPUControlRemembered: Equatable, Sendable {
 enum GPUControlRememberPolicy {
     /// Remembering works at all: the box is on, and this is not a
     /// development build (which could take the control from the installed
-    /// app; plan 8).
+    /// app).
     static func isActive(enabled: Bool, isDeveloperBuild: Bool) -> Bool {
         enabled && !isDeveloperBuild
     }
@@ -631,7 +631,7 @@ enum GPUControlRememberPolicy {
     }
 }
 
-// MARK: - The GFX maximum clock (plan 7.1, phase 4)
+// MARK: - The GFX maximum clock
 
 /// The clock control's numbers. The range is 1500 MHz (the kext's floor,
 /// `kOd8GfxFloorMHz`) to the stock maximum the kext publishes
@@ -957,7 +957,7 @@ enum GPUControlOverclockLogic {
     }
 }
 
-/// Which channel the app connects at launch (plan 11.1).
+/// Which channel the app connects at launch.
 enum GPUControlConnectionMode: Equatable, Sendable {
     case none
     case real

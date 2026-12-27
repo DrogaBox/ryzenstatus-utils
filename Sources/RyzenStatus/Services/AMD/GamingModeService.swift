@@ -39,7 +39,6 @@ final class GamingModeService: ObservableObject {
     private var activationGeneration = 0
 
     private let activeKey = DefaultsKey.gamingModeActive
-    private let presetKey = DefaultsKey.amdPowerPreset
     // restoreAutoEppKey removed: AutoEppService.suspend()/resume() make the
     // snapshot-in-UserDefaults pattern unnecessary and race-free.
 

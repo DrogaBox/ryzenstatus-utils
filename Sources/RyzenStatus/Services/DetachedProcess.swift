@@ -51,13 +51,4 @@ enum DetachedProcess {
         return pid
     }
 
-    /// The same detachment for a command that can only travel as a shell
-    /// string: the elevated installer goes through the system administrator
-    /// prompt, which takes one command, not an argument vector.
-    static func detachedShellCommand(quotedArgv: String) -> String {
-        let setsid = "/usr/bin/perl -e 'use POSIX (); "
-            + "POSIX::setsid(); $SIG{HUP} = \"IGNORE\"; exec @ARGV; exit 127'"
-        return "set -- \(quotedArgv); { if [ -x /usr/bin/perl ]; then exec \(setsid) \"$@\"; "
-            + "else exec /usr/bin/nohup \"$@\"; fi; } >/dev/null 2>&1 &"
-    }
 }

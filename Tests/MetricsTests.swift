@@ -301,24 +301,6 @@ struct MetricsTests {
                    "\(language.rawValue) AMD Power strings are localized")
         }
 
-        // Fan Curve math tests
-        expect(FanCurve.stepPWM(current: 50.0, target: 100.0, rampPerSec: 10.0, dt: 1.0) == 60.0,
-               "stepPWM ramps up by rampPerSec * dt")
-        expect(FanCurve.stepPWM(current: 50.0, target: 55.0, rampPerSec: 10.0, dt: 1.0) == 55.0,
-               "stepPWM clamps to target when delta < step")
-        expect(FanCurve.stepPWM(current: 80.0, target: 20.0, rampPerSec: 10.0, dt: 2.0) == 60.0,
-               "stepPWM ramps down correctly")
-        expect(FanCurve.stepPWM(current: 50.0, target: 100.0, rampPerSec: 0.0, dt: 1.0) == 100.0,
-               "stepPWM allows immediate target when rampPerSec <= 0")
-
-        // Hysteresis tests
-        let (eff1, anc1) = FanCurve.applyHysteresis(anchor: 50.0, raw: 51.5, threshold: 2.0)
-        expect(eff1 == 50.0 && anc1 == 50.0, "applyHysteresis holds anchor when within threshold")
-        let (eff2, anc2) = FanCurve.applyHysteresis(anchor: 50.0, raw: 52.5, threshold: 2.0)
-        expect(eff2 == 52.5 && anc2 == 52.5, "applyHysteresis updates anchor when above threshold")
-        let (eff3, anc3) = FanCurve.applyHysteresis(anchor: 50.0, raw: 47.0, threshold: 2.0)
-        expect(eff3 == 47.0 && anc3 == 47.0, "applyHysteresis updates anchor when below threshold")
-
         // Mapping compaction tests
         let compacted1 = FanCurve.compactMappingsOnDeletion(mappings: [0: 0, 1: 1, 2: 2], deletedIndex: 1)
         expect(compacted1 == [0: 0, 1: -1, 2: 1], "compactMappingsOnDeletion resets deleted mapping to -1 and shifts higher curve indices")
@@ -1990,10 +1972,6 @@ struct MetricsTests {
                "standard menu bar spacing is a valid stored choice")
         expect(Defaults.sanitizedMenuBarMetricSpacing("banana") == "compact",
                "unknown menu bar spacing values fall back to the compact default")
-        expect(Defaults.sanitizedMenuBarMetricAppearance("bars") == "bars",
-               "bar appearance is a valid stored choice")
-        expect(Defaults.sanitizedMenuBarMetricAppearance("banana") == "values",
-               "unknown menu bar appearances fall back to numeric values")
         expect(MenuBarMetricAppearance.values.isText && MenuBarMetricAppearance.classic.isText,
                "numeric menu bar values (and the old classic duplicate) draw as text")
         expect(!MenuBarMetricAppearance.bars.isText && !MenuBarMetricAppearance.sparkline.isText,
@@ -3785,8 +3763,6 @@ struct MetricsTests {
                     "Media FPS clamps high")
         expectClose(MediaSupport.sanitizedFPS(-1), 12,
                     "Media FPS falls back when invalid")
-        expect(MediaSupport.sanitizedPixelDimension(641, fallback: 1280) == 640,
-               "Media pixel dimensions stay even")
         expect(MediaSupport.scaledEvenSize(source: CGSize(width: 1920, height: 1080), maxDimension: 1000)
                == CGSize(width: 1000, height: 562),
                "Media scaling keeps aspect ratio with even dimensions")
@@ -4405,10 +4381,6 @@ struct MetricsTests {
                "settings search filters out non-matches")
         expect(SettingsSearchSupport.matches(query: "  switcher ", title: "Switcher"),
                "settings search trims surrounding whitespace")
-        expect(SettingsSearchSupport.filteredIndices(query: "mo",
-                                                     sections: [["Monitor", "Shelf"], ["Mouse"]])
-                   == [[0], [0]],
-               "settings search keeps matching rows per section")
         expect(SettingsSearchSupport.matches(query: "lid", title: "Energy",
                                              keywords: ["Keep going with the lid closed"]),
                "settings search finds a page by an option living inside it")
@@ -7210,22 +7182,6 @@ struct MetricsTests {
         expectClose(nettopRows.last?.bytesIn ?? -1, 16_245, "nettop parser reads numeric bytes in")
         expectClose(nettopRows.last?.bytesOut ?? -1, 20_641, "nettop parser reads numeric bytes out")
 
-        var nettopStream = NetworkProcessDeltaStreamParser()
-        let streamLines = [
-            "time,,bytes_in,bytes_out,",
-            "08:31:45.865507,Codex.78844,78288,477660,",
-            "time,,bytes_in,bytes_out,",
-            "08:31:46.871245,Codex.78844,416,98,",
-            "08:31:46.871247,launchd.1,0,0,",
-            "time,,bytes_in,bytes_out,",
-        ]
-        let streamedSections = streamLines.compactMap { nettopStream.consumeCSVLine($0) }
-        expect(streamedSections.count == 1,
-               "nettop stream parser skips the initial cumulative section")
-        expect(streamedSections.first?.count == 1,
-               "nettop stream parser emits only active rows from the first delta section")
-        expectClose(streamedSections.first?.first?.bytesIn ?? -1, 416,
-                    "nettop stream parser does not publish cumulative bytes")
         expect(NetworkProcessSupport.nettopArguments == ["-P", "-d", "-x", "-J", "bytes_in,bytes_out", "-L", "1", "-s", "1"],
                "nettop per-app sampling asks for one cumulative section and computes deltas in app")
 

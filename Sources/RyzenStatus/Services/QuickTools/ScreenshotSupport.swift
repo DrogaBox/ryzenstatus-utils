@@ -928,19 +928,6 @@ enum ScreenshotSupport {
                                  difference: Double(totalDifference) / Double(rowCount * columns.count))
     }
 
-    static func scrollingPixelRange(sampleColumns: Range<Int>,
-                                    sampleWidth: Int,
-                                    imageWidth: Int) -> Range<Int>? {
-        guard sampleWidth > 0, imageWidth > 0,
-              sampleColumns.lowerBound >= 0,
-              sampleColumns.upperBound <= sampleWidth,
-              !sampleColumns.isEmpty else { return nil }
-        let lower = sampleColumns.lowerBound * imageWidth / sampleWidth
-        let upper = (sampleColumns.upperBound * imageWidth + sampleWidth - 1) / sampleWidth
-        guard lower >= 0, upper <= imageWidth, lower < upper else { return nil }
-        return lower..<upper
-    }
-
     /// Restores the pixels-per-point scale stored as standard PNG DPI.
     static func captureScale(fromDPI dpi: Double?) -> CGFloat? {
         guard let dpi, dpi.isFinite else { return nil }

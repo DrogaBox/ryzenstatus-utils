@@ -252,16 +252,6 @@ enum WallpaperSupport {
         return Array(items[start..<end])
     }
 
-    static func targetScreenIDs(allDisplays: Bool,
-                                screenIDs: [UInt32],
-                                pointerScreenID: UInt32?) -> [UInt32] {
-        if allDisplays { return screenIDs }
-        if let pointerScreenID, screenIDs.contains(pointerScreenID) {
-            return [pointerScreenID]
-        }
-        return screenIDs.first.map { [$0] } ?? []
-    }
-
     static let systemWallpaperSettingsURL = URL(
         string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension"
     )

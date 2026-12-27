@@ -55,9 +55,6 @@ final class AppActivationTracker {
         mru.firstIndex(of: pid) ?? Int.max
     }
 
-    /// The app the user is currently in (front of the MRU).
-    var frontmostPid: pid_t? { mru.first }
-
     @objc private func appActivated(_ note: Notification) {
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
         record(app.processIdentifier)

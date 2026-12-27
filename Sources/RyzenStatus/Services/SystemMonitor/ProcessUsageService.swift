@@ -68,7 +68,6 @@ final class ProcessUsageService {
     }
     private var cacheFreshSeconds: TimeInterval { configuredCacheFreshSeconds }
     private var staleCacheSeconds: TimeInterval { max(60.0, configuredCacheFreshSeconds * 10.0) }
-    private let minimumGPUSampleInterval: TimeInterval = 0.8
     private let maximumCachedRows = 60
     private var cpuCache: CachedRows?
     /// Every app's CPU and memory from one listing, for a table that shows
@@ -100,8 +99,7 @@ final class ProcessUsageService {
     private let networkSamplerLock = NSLock()
     private var networkSamplerRunning = false
     private var networkSamplerGeneration = 0
-    /// BUG-08 fix: leakingPIDs is now read-only publicly. All mutations go through
-    /// cacheLock to prevent the data race with InsightEngine.evaluate on arbitrary threads.
+    /// Written only under cacheLock: InsightEngine.evaluate reads it on any thread.
     private var _leakingPIDs: Set<pid_t> = []
     /// Thread-safe snapshot of PIDs whose memory footprint appears to be leaking.
     func leakingPIDsCopy() -> Set<pid_t> {

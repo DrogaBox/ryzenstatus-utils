@@ -3,7 +3,7 @@
 
 import SwiftUI
 
-/// The GPU power limit in the menu bar panel (plan 7.2): a standard menu
+/// The GPU power limit in the menu bar panel: a standard menu
 /// `Picker` with the page's values and the state in one line ("Settings":
 /// what changes with the moment goes where the task is). Only with a kext
 /// that has the write path; a limit left on shows here every time the panel

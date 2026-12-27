@@ -4,8 +4,7 @@
 import AppKit
 import SwiftUI
 
-/// The GFX maximum clock section of Settings > GPU control (plan 7.1,
-/// phase 4): a switch, then a slider from 1500 MHz to the stock maximum with
+/// The GFX maximum clock section of Settings > GPU control: a switch, then a slider from 1500 MHz to the stock maximum with
 /// a field and a stepper. Only ever lower than stock.
 struct GPUControlClockSection: View {
     let input: GPUControlPageInput
@@ -304,7 +303,7 @@ struct GPUControlTickSlider: NSViewRepresentable {
             moved(to: sender.doubleValue, event: NSApp.currentEvent?.type)
         }
 
-        /// The request goes out when the thumb is let go (plan 7.1), not on
+        /// The request goes out when the thumb is let go, not on
         /// every step of the drag; with the arrow keys, once they pause, so
         /// holding one down sends one request, not one per step.
         func moved(to value: Double, event: NSEvent.EventType?) {

@@ -406,23 +406,10 @@ enum NotchLayout {
         return path
     }
 
-    /// Content clearance under a camera of the usual height.
-    static let nominalContentTop: CGFloat = 42
-
     static func preferredWidth(_ layout: NotchSize, custom: CGFloat) -> CGFloat {
         switch layout {
         case .compact: return 480
         case .spacious: return 560
-        case .custom: return custom
-        }
-    }
-
-    /// The island as a preset presents it on a display whose camera leaves
-    /// the usual clearance; custom keeps the chosen height.
-    static func nominalHeight(_ layout: NotchSize, custom: CGFloat) -> CGFloat {
-        switch layout {
-        case .compact: return nominalContentTop + chromeHeight + compactContentHeight
-        case .spacious: return nominalContentTop + chromeHeight + spaciousContentHeight
         case .custom: return custom
         }
     }
@@ -1863,7 +1850,6 @@ enum NotchSupport {
         isPlaying && watchesMusicActivity(in: defaults)
     }
 
-
     static func showsInCaptures(in defaults: UserDefaults = .standard) -> Bool {
         defaults.object(forKey: DefaultsKey.notchShowInCaptures) as? Bool ?? true
     }
@@ -1925,14 +1911,6 @@ enum NotchSupport {
                            ?? defaultEarlyBatteryThreshold)
     }
 
-    /// The menu bar's battery reading follows the same warning unless the
-    /// person keeps it to the island.
-    static func menuBarBatteryWarning(percent: Int?, externalConnected: Bool,
-                                      in defaults: UserDefaults = .standard) -> BatteryWarning {
-        guard defaults.object(forKey: DefaultsKey.notchLowBatteryMenuBar) as? Bool ?? true else { return .none }
-        return batteryWarning(percent: percent, externalConnected: externalConnected, in: defaults)
-    }
-
     /// The closed island stays out of sight until the pointer reaches it.
     /// Unless set to show activity, it shows no notices while it waits.
     static func hidesUntilHover(in defaults: UserDefaults = .standard) -> Bool {
@@ -1965,12 +1943,6 @@ enum NotchSupport {
         case .music: return modules(in: defaults).contains(.music)
         case .agents: return NotchAgentSupport.sectionShows(in: defaults)
         }
-    }
-
-    /// The open island shows level readings in a row along its bottom instead
-    /// of over its top row.
-    static func levelReadingBelow(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: DefaultsKey.notchLevelBelow)
     }
 
     static func visibleIdleContent(isPlaying: Bool, in defaults: UserDefaults = .standard) -> NotchIdleContent {
@@ -2384,11 +2356,6 @@ struct NotchGeometry: Equatable {
     var screenRoom: CGFloat {
         screen.height - (floatsBelowMenuBar
             ? NotchFloatingLayout.drop(barHeight: menuBarHeight, margin: floatingGap ?? 0) : 0)
-    }
-
-    /// The visible top edge of a floating island, below the menu bar.
-    var floatingIslandTop: CGFloat? {
-        floatsBelowMenuBar ? NotchFloatingLayout.islandTop(screen: screen, barHeight: menuBarHeight) : nil
     }
 
     /// An empty floating island has no opaque camera block. Its activation
@@ -2841,7 +2808,7 @@ struct NotchGeometry: Equatable {
         CGSize(width: max(0, size.width - NotchLayout.horizontalInset * 2),
                height: max(0, size.height - headerTopInset - headerChromeHeight))
     }
-    var appPanelSize: CGSize { contentSize(for: expandedSize(module: .tools, panel: true)) }
+
     func frame(for size: CGSize) -> CGRect {
         CGRect(x: screen.midX + surfaceShift - size.width / 2,
                y: screen.maxY - floatingDrop - size.height,

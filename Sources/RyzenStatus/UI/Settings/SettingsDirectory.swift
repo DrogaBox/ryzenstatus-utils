@@ -764,14 +764,4 @@ enum SettingsDirectory {
         sections(s, language: language, superKeySource: superKeySource, state: .current).flatMap(\.items)
     }
 
-    /// The rows the command bar offers: everything the directory lists except
-    /// the pages an action row already opens, which would otherwise appear
-    /// twice leading to the same place.
-    static func commandBarItems(_ s: Strings,
-                                language: AppLanguage,
-                                superKeySource: SuperKeySource,
-                                excluding covered: Set<SettingsPage>) -> [SettingsDirectoryItem] {
-        allItems(s, language: language, superKeySource: superKeySource)
-            .filter { !covered.contains($0.page) }
-    }
 }

@@ -19,7 +19,6 @@ struct WhatsAppDownloadsSettings: View {
     @AppStorage(DefaultsKey.whatsAppDownloadsLastCleanupCount) private var lastCount = 0
     @AppStorage(DefaultsKey.whatsAppDownloadsLastCleanupBytes) private var lastBytes: Int = 0
     @AppStorage(DefaultsKey.whatsAppDownloadsLastCleanupFailed) private var lastFailed = 0
-    @AppStorage(DefaultsKey.whatsAppDownloadsLastCleanupAutomatic) private var lastAutomatic = false
     @AppStorage(DefaultsKey.whatsAppDownloadsAutomaticStartDate) private var autoStartDate = 0.0
     @AppStorage(DefaultsKey.whatsAppDownloadsIncludeExisting) private var includeExisting = false
     @AppStorage(DefaultsKey.whatsAppOrganizerEnabled) private var organizerEnabled = false
@@ -34,7 +33,6 @@ struct WhatsAppDownloadsSettings: View {
     @State private var firstRunSheet = false
     @State private var showOrganizerDestination = false
     @State private var showManualScanResults = false
-    @State private var previousAutomatic = false
 
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()

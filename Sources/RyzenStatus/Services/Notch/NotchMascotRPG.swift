@@ -383,9 +383,6 @@ public final class NotchMascotRPGState: ObservableObject {
     /// Winged boots from the shop make the steps quicker for a while.
     var stepBuffActive: Bool { stepBuffUntil > Date() }
 
-    /// The wizard's charm leaves trails behind the arms for a while.
-    var enchantActive: Bool { enchantUntil > Date() }
-
     func collect(gold amount: Int) {
         guard amount > 0 else { return }
         goldCoins += amount
@@ -493,17 +490,4 @@ public final class NotchMascotRPGState: ObservableObject {
         return true
     }
 
-    func resetProgress() {
-        heartContainers = NotchMascotRPG.baseHeartContainers
-        currentHearts = Double(NotchMascotRPG.baseHeartContainers)
-        hourglassVitality = NotchMascotRPG.maxVitality
-        goldCoins = 0
-        discoveredSynergies = []
-        lastHint = nil
-        NotchMascotShop.resetOwned(for: nil)
-        shopStock = []
-        saveStock()
-        purchases += 1
-        flush()
-    }
 }

@@ -469,11 +469,6 @@ enum MediaSupport {
         return min(maxFPS, max(1, value.rounded()))
     }
 
-    static func sanitizedPixelDimension(_ value: Double, fallback: Int, min: Int = 64, max: Int = 7680) -> Int {
-        guard value.isFinite, value > 0 else { return even(fallback) }
-        return even(Swift.min(max, Swift.max(min, Int(value.rounded()))))
-    }
-
     static func sanitizedImageDimension(_ value: Int, fallback: Int, min: Int = 1, max: Int = 20_000) -> Int {
         let clean = value > 0 ? value : fallback
         return Swift.min(max, Swift.max(min, clean))

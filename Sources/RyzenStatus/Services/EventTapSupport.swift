@@ -38,10 +38,6 @@ final class EventTapLifetime {
     /// Whether this tap can still be re-armed.
     var isActive: Bool { lock.withLock { !stopped } }
 
-    /// How many times the re-arm policy was consulted. A stopped lifetime
-    /// never asks again.
-    var policyConsultations: Int { lock.withLock { policyAsks } }
-
     /// The decision for a `tapDisabledByTimeout`/`tapDisabledByUserInput`
     /// notice. Must be called on the thread that serves the tap.
     func recovery() -> EventTapRecovery {

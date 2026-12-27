@@ -101,13 +101,13 @@ kext_source_fingerprint() {
         | xargs -0 shasum -a 256 | shasum -a 256 | awk '{print $1}'
 }
 KEXT_PAIR_SOURCES=(SMCAMDProcessor_Source/AMDRyzenCPUPowerManagement SMCAMDProcessor_Source/SMCAMDProcessor SMCAMDProcessor_Source/Config)
-KEXT_PAIR_SOURCE_SHA="bacee35c4b7dfa4d362e55cae94915330979366b531be0d371ab635dd053305b"
+KEXT_PAIR_SOURCE_SHA="051fac493c22e5b07eb73680a3171b951cf74eee52d0464e8d57f666e991e860"
 KEXT_CCD_SOURCES=(SMCAMDProcessor_Source/AMDCCDScheduler/AMDCCDScheduler.cpp SMCAMDProcessor_Source/AMDCCDScheduler/Info.plist SMCAMDProcessor_Source/AMDCCDScheduler/build.sh)
 KEXT_CCD_SOURCE_SHA="e4f5de2c32eb62a2a01c6ccdb41837ed5dd7dae4dea6ceea7da1f85331fde987"
-KEXT_PIN_DRIVER_MACHO="f7a04ab20e42135f628649150ed0b88f961d02ceb77b27b4754cec7e78d7a548"
-KEXT_PIN_DRIVER_PLIST="7e96d2b1b18c757c6576262c4c9eeba3a38f044ca6b8b9037d79c41db316eb22"
-KEXT_PIN_PLUGIN_MACHO="f6a17637475ad07e9c1f0719c49db105a093da068263a490fa5f27535573940d"
-KEXT_PIN_PLUGIN_PLIST="4505b856fe9bdcd13e26998886959c7ff85834d236a4b42b574b5eb0ba9fbbb2"
+KEXT_PIN_DRIVER_MACHO="322e91535eedee2035fdf886ca537a78543cb7577747d88d28ee6bb3a26edae6"
+KEXT_PIN_DRIVER_PLIST="8d8525f535bc78d089366befacfaa13b8852aeda7e54fa509b9e86c5e1cacdfc"
+KEXT_PIN_PLUGIN_MACHO="9ada6fae14a44147012677d5e96b935c3330f959c5ed2731aaeec0c0e452efae"
+KEXT_PIN_PLUGIN_PLIST="93d2c3d70a9e5bf4dd522b5be3cb4616396f1354267d580d3b6653f37754e7e4"
 if [[ ! -d "$KEXT_DRIVER" || ! -d "$KEXT_PLUGIN" ]] && [[ -f "ReleaseAssets/AMDRyzenCPUPowerManagement-Kexts.zip" ]]; then
     # Structural pre-check: assert the archive's top level is exactly the two
     # kext bundles. Unlike a hash this never needs updating on a rebuild, and it
@@ -214,6 +214,13 @@ if [[ -d "$KEXT_DRIVER" && -d "$KEXT_PLUGIN" ]]; then
         staged_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$staged_plist" 2>/dev/null || true)"
         if [[ "$staged_short" != "$SOURCE_KEXT_VERSION" || "$staged_build" != "$SOURCE_KEXT_BUILD" ]]; then
             echo "    $staged.kext is $staged_short ($staged_build), $XCCONFIG says $SOURCE_KEXT_VERSION ($SOURCE_KEXT_BUILD)" >&2
+            KEXT_VERSION_OK=""
+        fi
+        # The driver compares these two and keeps SMCAMDProcessor off when they
+        # differ. In 3.50.0 to 3.52.0 it compared another value and never let it in.
+        staged_pair="$(/usr/libexec/PlistBuddy -c "Print :IOKitPersonalities:wtf.spinach.${staged}:AMDRyzenDriverVersion" "$staged_plist" 2>/dev/null || true)"
+        if [[ "$staged_pair" != "$SOURCE_KEXT_VERSION" ]]; then
+            echo "    $staged.kext names driver version '$staged_pair', $XCCONFIG says $SOURCE_KEXT_VERSION: SMCAMDProcessor would stay off" >&2
             KEXT_VERSION_OK=""
         fi
     done

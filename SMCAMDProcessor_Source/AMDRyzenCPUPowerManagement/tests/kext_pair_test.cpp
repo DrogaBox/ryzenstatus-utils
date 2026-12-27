@@ -7,6 +7,7 @@
 //
 //  usage: kext_pair_test <driver version> <its compatible version>
 //             <plugin version> <driver version it asks for> <key in its personality>
+//             <key in the driver's personality>
 //
 
 #include <map>
@@ -41,10 +42,12 @@ __attribute__((format(printf, 1, 2))) static void IOLog(const char *format, ...)
     gLine = line;
     gLines++;
 }
-static std::string gVersion;
-#define xStringify(x) gVersion.c_str()
 static bool gFamilyMatches = true;
-struct IOService { bool matchPropertyTable(OSDictionary *) { return gFamilyMatches; } };
+struct IOService {
+    OSDictionary properties;   // what the kernel copies from the driver's personality
+    OSObject *getProperty(const char *key) { return properties.getObject(key); }
+    bool matchPropertyTable(OSDictionary *) { return gFamilyMatches; }
+};
 struct AMDRyzenCPUPowerManagement : IOService {
     UInt32 pluginRefused = 0;
     bool matchPropertyTable(OSDictionary *table);
@@ -57,7 +60,7 @@ static int gChecks, gFailures;
     if (!(condition)) { gFailures++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } \
 } while (0)
 
-struct Driver { std::string version, compatible; bool asksThePlugin; };
+struct Driver { std::string version, compatible; bool asksThePlugin; std::string key; };
 struct Plugin { std::string version, asks, key; };
 
 static long number(const std::string &v) {
@@ -77,23 +80,26 @@ static bool matches(const Plugin &p, const Driver &d) {
     OSDictionary table;
     table.entries["IOClass"] = &className;
     if (!p.key.empty()) table.entries["AMDRyzenDriverVersion"] = &key;
-    gVersion = d.version;
+    OSString own(d.key.c_str());
     AMDRyzenCPUPowerManagement driver;
+    if (!d.key.empty()) driver.properties.entries["AMDRyzenDriverVersion"] = &own;
     return driver.matchPropertyTable(&table);
 }
 static bool runs(const Plugin &p, const Driver &d) { return matches(p, d) && kernelLoads(p, d); }
 
 int main(int argc, char **argv) {
-    if (argc != 6) return 2;
-    const Driver now { argv[1], argv[2], true };
+    if (argc != 7) return 2;
+    const Driver now { argv[1], argv[2], true, argv[6] };
     const Plugin plugin { argv[3], argv[4], argv[5] };
     CHECK(now.version == plugin.version, "one version for both: %s, %s", now.version.c_str(), plugin.version.c_str());
     CHECK(now.compatible == now.version, "the driver is compatible with %s only", now.version.c_str());
+    CHECK(now.key == now.version, "the driver's personality names %s, not \"%s\"", now.version.c_str(), now.key.c_str());
     CHECK(plugin.asks == now.version && plugin.key == now.version, "the plugin asks for %s and names %s",
           plugin.asks.c_str(), plugin.key.c_str());
 
     // What a Mac can have after any update that replaced one, both or none.
-    const Driver drivers[] = { { "3.48.0", "3.16.0", false }, { "3.49.0", "3.16.0", false }, now, { "3.99.0", "3.99.0", true } };
+    const Driver drivers[] = { { "3.48.0", "3.16.0", false, "" }, { "3.49.0", "3.16.0", false, "" }, now,
+                               { "3.99.0", "3.99.0", true, "3.99.0" } };
     const Plugin plugins[] = { { "3.48.0", "3.16.0", "" }, { "3.49.0", "3.16.0", "" }, plugin, { "3.99.0", "3.99.0", "3.99.0" } };
     for (const Driver &d : drivers) {
         for (const Plugin &p : plugins) {
@@ -107,9 +113,12 @@ int main(int argc, char **argv) {
     // The kernel alone would let this one in, which is why the driver looks.
     CHECK(kernelLoads(plugins[1], now), "the kernel does not refuse an old plugin beside a new driver");
 
+    CHECK(!matches(plugin, { now.version, now.compatible, true, "" }), "a driver that does not know its version");
+
     // Everybody else who matches on the driver, and the log.
-    gVersion = now.version;
+    OSString own(now.key.c_str());
     AMDRyzenCPUPowerManagement driver;
+    driver.properties.entries["AMDRyzenDriverVersion"] = &own;
     OSDictionary table;
     gLines = 0;
     CHECK(driver.matchPropertyTable(&table), "the app looks the driver up by its class alone");

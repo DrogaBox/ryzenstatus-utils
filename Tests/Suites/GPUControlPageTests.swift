@@ -259,7 +259,7 @@ enum GPUControlPageTests {
         return facts.map { GPUControlPageLogic.state(facts: $0, snapshot: h.engine.snapshot) }
     }
 
-    /// Every state of plan 7.4 that `status` shows, made by the model.
+    /// Every state that `status` shows, made by the model.
     private static func statesFromStatus(_ suite: TestSuite) {
         do {
             let h = Harness(armed: false)

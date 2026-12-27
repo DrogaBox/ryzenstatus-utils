@@ -44,7 +44,6 @@ enum AppUpdatesSupport {
         /// Stable across sources, app renames and settings restores on another Mac.
         var bundleID: String? = nil
 
-        var canInstallInPlace: Bool { source == .packageManager && token != nil }
         var isSelectable: Bool { source != .onlineCatalog }
         var versionSummary: String { "\(installedVersion) → \(latestVersion)" }
     }

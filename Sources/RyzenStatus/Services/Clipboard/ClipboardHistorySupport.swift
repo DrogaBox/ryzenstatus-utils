@@ -844,7 +844,6 @@ struct ClipboardHistorySearchCache {
     private var cachedImageLabel: String?
 
     var cachedEntryCount: Int { foldedEntries.count }
-    var candidateCount: Int { cachedCandidates.count }
     private(set) var foldCount = 0
 
     mutating func candidates(for entries: [ClipboardHistoryEntry],
@@ -906,10 +905,6 @@ struct ClipboardHistorySearchCache {
             }
         }
         foldedEntries = retained
-    }
-
-    func isCached(id: UUID) -> Bool {
-        foldedEntries[id] != nil
     }
 
     mutating func clear() {

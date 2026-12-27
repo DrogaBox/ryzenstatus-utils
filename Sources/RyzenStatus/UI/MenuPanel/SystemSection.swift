@@ -438,10 +438,6 @@ struct SystemSection: View {
         }
     }
 
-    private func emptyBreakdownText(for kind: BreakdownKind) -> String {
-        l10n.s.energyAppsIdle
-    }
-
     private func breakdownValue(_ row: ProcessUsage, for kind: BreakdownKind) -> String {
         kind == .memory ? formatMemory(UInt64(row.value)) : String(format: "%.1f%%", row.value)
     }
@@ -533,45 +529,6 @@ struct SystemSection: View {
         let physical = cores.filter { !$0.isLogical }
         guard !physical.isEmpty else { return 0 }
         return physical.reduce(0.0) { $0 + Double($1.freqMHz) } / Double(physical.count) / 1000
-    }
-
-    private func temperatureCell(icon: String, label: String, value: Double?) -> some View {
-        VStack(spacing: 3) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
-                Text(label)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-            }
-            Text(value.map { MetricFormat.temperature($0, unit: displayTemperatureUnit) } ?? "-")
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.primary.opacity(0.045))
-        )
-    }
-
-    private func powerCell(label: String, watts: Double) -> some View {
-        VStack(spacing: 3) {
-            Text(label)
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-            Text(String(format: "%.0f W", watts))
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.primary.opacity(0.045))
-        )
     }
 
     private var displayTemperatureUnit: TemperatureUnit {
@@ -960,7 +917,6 @@ struct SystemSection: View {
             .padding(.leading, 16)
         }
     }
-
 
     private func memoryRowContent(isInteractive: Bool) -> some View {
         HStack(spacing: 8) {

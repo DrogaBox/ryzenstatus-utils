@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.98.0] — 2026-12-26 — kexts 3.52.0
+## [1.98.0] — 2026-12-26 — kexts 3.52.1
 
 Monitors and TVs connected by HDMI or DisplayPort now have a volume. With the volume mixer on, the slider and the volume keys work on them, and nothing runs in the background while they are at full volume.
 
@@ -42,7 +42,7 @@ If your memory has temperature sensors, the driver can read them with the boot a
 
 Tosh, the capybara, is now the face of the app: its icon, the menu bar, the welcome window and the installer.
 
-This version comes with new kexts, so the ones on your EFI need an update too: 3.52.0 for the AMD processor kexts and 0.10.2 for GPUSensors. If you use the video parts of the GPU package, those are new too: 1.5.9 for the Encoding fix, 1.0.4 for the JPEG decoder, 0.3.17 for the AV1 and VP9 decoders and 1.1.6 for the loader that goes with them. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
+This version comes with new kexts, so the ones on your EFI need an update too: 3.52.1 for the AMD processor kexts and 0.10.2 for GPUSensors. If you use the video parts of the GPU package, those are new too: 1.5.9 for the Encoding fix, 1.0.4 for the JPEG decoder, 0.3.17 for the AV1 and VP9 decoders and 1.1.6 for the loader that goes with them. Update the app first, or together with them: an older app doesn't know the new GPUSensors and leaves GPU control off.
 
 The two processor kexts go together, so replace both. If only one of them is new, SMCAMDProcessor now stays off instead of reading wrong values. The app keeps working, but iStat Menus and other apps like it lose the processor's temperature and power until both are the same version.
 
@@ -54,7 +54,7 @@ The Encoding fix can also let the card decode HEVC videos wider than 4096, like 
 
 The rest is a long list of small fixes.
 
-The GPU package now knows macOS 15.8.4, 15.8.5, 14.8.10 and 26.7.5. On 15.8.4 and 15.8.5 the older one turned itself off, because Apple's video driver there is a new file. Its code is the same as in 15.8.3. I compared the files Apple ships in those updates and haven't run any of the four on a card yet, so if you do, tell me how it goes. After any macOS update the decoders have to be installed again.
+The GPU package now knows macOS 15.8.4, 15.8.5, 14.8.10 and 26.7.5. On 15.8.4 and 15.8.5 the older one turned itself off, because Apple's video driver there is a new file. Its code is the same as in 15.8.3. 26.7.5 is what I use, on an RX 6800 XT, and 4K AV1 plays on the card there. For the other three I compared the files Apple ships in those updates and haven't run them on a card yet, so if you do, tell me how it goes. After any macOS update the decoders have to be installed again.
 
 The GPU installer no longer replaces a part of your Mac with an older one. If what you have is newer than what comes with the app, it says so and leaves it alone.
 

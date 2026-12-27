@@ -11,7 +11,6 @@ import Metal
 import IOKit.kext
 import os
 
-
 actor ProcessorModel {
     static let shared = ProcessorModel()
 
@@ -21,7 +20,6 @@ actor ProcessorModel {
     /// programmed the kext through it has to program it again.
     static let kextReconnectedNotification = Notification.Name("KextReconnected")
     static let kextUnloadedNotification = Notification.Name("KextUnloaded")
-
 
     // `iokitLock` removed. It was declared for exactly this purpose
     // but never locked anywhere in the codebase (only two stale comments
@@ -153,7 +151,6 @@ actor ProcessorModel {
         }
     }
 
-
     class TerminationState: @unchecked Sendable {
         private let lock = NSLock()
         private var _isTerminating = false
@@ -241,7 +238,6 @@ actor ProcessorModel {
 
     private var PStateDef : [UInt64] = []
     private var PStateCur : Int = 0
-    private var instructionDelta : [UInt64] = []
     private var loadIndex : [Float] = []
     private var previousCpuLoadInfo : [processor_cpu_load_info] = []
     private var PStateDefClock : [Float] = []
@@ -453,15 +449,6 @@ actor ProcessorModel {
         let temps = gpuCache.temperatures
         return temps.first ?? 0
     }
-    /// Latest GPU power from kext (selectors 27-29). 0 if unavailable.
-    nonisolated var lastKextGPUPower: Double {
-        let powers = gpuCache.powers
-        return powers.first ?? 0
-    }
-    /// Number of GPUs detected by kext (selector 27).
-    nonisolated var lastKextGPUCount: Int { gpuCache.count }
-
-    private var cpuListedAsSupported : Bool = false
 
     var systemConfig : [String : String] = [:]
     var cpuidBasic : [UInt64] = []
@@ -560,14 +547,6 @@ actor ProcessorModel {
 
         cpuProfile = Self.decodeProfileFlags(flags, archName: name)
         Self.eppWritesTakeEffect = cpuProfile.eppApplied
-    }
-
-    var isLegacyPStateSupported: Bool {
-        // Use kext profile when available, fallback to family heuristic
-        if !cpuProfile.archName.isEmpty {
-            return cpuProfile.legacyPstateAllowed
-        }
-        return cpuFamily > 0 && cpuFamily <= 0x17
     }
 
     init() {
@@ -844,25 +823,6 @@ actor ProcessorModel {
         }
     }
 
-    func alertDontQuit(message : String){
-        Task { @MainActor in
-            let alert = NSAlert()
-            alert.messageText = NSLocalizedString("Kext Update Available", comment: "")
-            alert.informativeText = message
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: NSLocalizedString("Later", comment: ""))
-            alert.addButton(withTitle: NSLocalizedString("Download", comment: ""))
-            NSApp.activate(ignoringOtherApps: true)
-            let res = alert.runModal()
-
-            if res == .alertSecondButtonReturn {
-                if let url = URL(string: "https://github.com/DrogaBox/SMCAMDProcessor-personal") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-        }
-    }
-
     // MARK: - Kernel IOKit Calls
 
     nonisolated private func logKernelError(_ status: kern_return_t) {
@@ -940,11 +900,6 @@ actor ProcessorModel {
         }
     }
 
-    @discardableResult
-    nonisolated func kernelSetStructSuccess(selector: UInt32, data: Data) -> Bool {
-        kernelSetStruct(selector: selector, data: data) == KERN_SUCCESS
-    }
-
     nonisolated func kernelGetString(selector : UInt32, args : [UInt64]) -> String {
         if isTerminating || Task.isCancelled { return "" }
         var argcpy = args
@@ -980,10 +935,6 @@ actor ProcessorModel {
         var argcpy = args
         return safeIOConnectCallMethod( selector, &argcpy, UInt32(args.count), nil, 0,
                                    nil, nil, nil, nil)
-    }
-
-    nonisolated func kernelSetUInt64(selector: UInt32, args: [UInt64]) -> Bool {
-        kernelSetUInt64Status(selector: selector, args: args) == KERN_SUCCESS
     }
 
     /// Human-readable message for failed kernel write calls (localized).
@@ -1263,15 +1214,6 @@ actor ProcessorModel {
         }
     }
 
-    func refreshPStateDef() {
-        loadPStateDefClock()
-    }
-
-    nonisolated func getHPCpus() -> Int{
-        let o = kernelGetUInt64(count: 1, selector: AMDKextSelector.hpCpusRead)
-        return o.count > 0 ? Int(o[0]) : 0
-    }
-
     /// Where a P-state write goes. One rule for `setPState(state:)` and
     /// `getPState()`, so the table the UI shows and the write always agree.
     enum PStateRoute: Equatable {
@@ -1400,10 +1342,6 @@ actor ProcessorModel {
         return safeIOConnectCallMethod( AMDKextSelector.eppValue.id, &input, 1, nil, 0, nil, nil, nil, nil)
     }
 
-    func getPStateDef() -> [UInt64]{
-        return PStateDef
-    }
-
     func getValidPStateClocks() -> [Float] {
         if validPStateLength <= 0 || PStateDefClock.isEmpty {
             return [3300.0] // Safe fallback: return at least one valid value
@@ -1417,10 +1355,6 @@ actor ProcessorModel {
             loadMetric()
         }
         return cachedMetric
-    }
-
-    func getNumOfCore() -> Int {
-        numberOfCores
     }
 
     func getLoadIndex() -> [Float] {
@@ -1459,11 +1393,6 @@ actor ProcessorModel {
     func setLPM(enabled: Bool) -> kern_return_t {
         var input: [UInt64] = [UInt64(enabled ? 1 : 0)]
         return safeIOConnectCallMethod( AMDKextSelector.lpm.id, &input, 1, nil, 0, nil, nil, nil, nil)
-    }
-
-    nonisolated func getInstructionDelta() -> [UInt64]{
-        let o = kernelGetUInt64(count: 1, selector: AMDKextSelector.deltaInstructions.id)
-        return o.count > 0 ? [o[0]] : [0]
     }
 
     static func sysctlString(key : String) -> String {
@@ -1642,36 +1571,6 @@ actor ProcessorModel {
         powerCache.setGPU(Double(power), entryID: primary?.id)
     }
 
-    func getGPUTemp() async -> Float {
-        await updateGPUStatsCache()
-        return cachedGPUStats.temp
-    }
-
-    func getGPUPower() async -> Float {
-        await updateGPUStatsCache()
-        return cachedGPUStats.power
-    }
-
-    func getGPUUtilization() async -> Float {
-        await updateGPUStatsCache()
-        return cachedGPUStats.util
-    }
-
-    func getGPUVramUsed() async -> Float {
-        await updateGPUStatsCache()
-        return cachedGPUStats.vram
-    }
-
-    func getGPUFanRPM() async -> Float {
-        await updateGPUStatsCache()
-        return cachedGPUStats.fan
-    }
-
-    func getGPUFreq() async -> Float {
-        await updateGPUStatsCache()
-        return cachedGPUStats.freq
-    }
-
     nonisolated func getCCDTemperatures() -> [Float] {
         var scalerOut: UInt64 = 0
         var outputCount: UInt32 = 1
@@ -1753,27 +1652,6 @@ actor ProcessorModel {
     /// selector (pre-3.34.2) or kext absent.
     nonisolated func getCoreC6Residency(logicalCores: Int = 64) -> [UInt16] {
         return kernelGetUInt16s(count: logicalCores, selector: AMDKextSelector.coreC6Residency.id)
-    }
-
-    /// UInt32 variant of the kernelGet* family. Same guard/clamp semantics as
-    /// `kernelGetUInt16s` (see that method for the buffer contract).
-    nonisolated func kernelGetUInt32s(count: Int, selector: UInt32) -> [UInt32] {
-        if isTerminating || Task.isCancelled { return [] }
-        var scalarOut: UInt64 = 0
-        var scalarOutCount: UInt32 = 1
-        var output = [UInt32](repeating: 0, count: count)
-        var outputSize = MemoryLayout<UInt32>.size * count
-
-        let status = safeIOConnectCallMethod( selector, nil, 0, nil, 0,
-                                         &scalarOut, &scalarOutCount,
-                                         &output, &outputSize)
-        guard status == KERN_SUCCESS else {
-            logKernelError(status)
-            return []
-        }
-
-        let valid = min(count, outputSize / MemoryLayout<UInt32>.size)
-        return Array(output.prefix(valid))
     }
 
     /// SVI2 core / SoC voltages (kext 3.36.0+, selector 59). Nil when the

@@ -154,37 +154,4 @@ enum UpdateServiceSupport {
 
     // MARK: - Release Candidate Selection
 
-    struct ReleaseCandidate {
-        let tagName: String
-        let isPrerelease: Bool
-        let isDraft: Bool
-        let dmgURL: URL?
-        let dmgExpectedBytes: Int64?
-        let body: String?
-    }
-
-    /// Selects the best update candidate from a list of releases based on channel preferences.
-    static func selectUpdate(from candidates: [ReleaseCandidate],
-                             currentVersion: String,
-                             includeBetas: Bool) -> ReleaseCandidate? {
-        let eligible = candidates.filter { candidate in
-            guard !candidate.isDraft else { return false }
-            guard candidate.dmgURL != nil else { return false }
-
-            let parsed = SemanticVersion(raw: candidate.tagName)
-            let isBeta = candidate.isPrerelease || (parsed?.isPrerelease ?? false)
-
-            if !includeBetas && isBeta {
-                return false
-            }
-            return isNewer(candidate.tagName, than: currentVersion)
-        }
-
-        // Sort candidate versions in descending order (highest version first)
-        return eligible.sorted { (lhs, rhs) -> Bool in
-            guard let vL = SemanticVersion(raw: lhs.tagName),
-                  let vR = SemanticVersion(raw: rhs.tagName) else { return false }
-            return vL > vR
-        }.first
-    }
 }

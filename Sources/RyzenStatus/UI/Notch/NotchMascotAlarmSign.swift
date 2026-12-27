@@ -84,13 +84,26 @@ final class NotchMascotAlarmSign {
         open.allowsMultipleSelection = false
         open.canChooseDirectories = false
         open.level = NSWindow.Level(rawValue: (panel?.level.rawValue ?? NSWindow.Level.floating.rawValue) + 1)
+        // The open panel says it itself when a file has no sound to play, and
+        // stays up for another one.
+        let check = SoundCheck()
+        open.delegate = check
         choosingSound = true
         NSApp.activate(ignoringOtherApps: true)
         open.begin { [weak self] response in
+            withExtendedLifetime(check) { open.delegate = nil }
             self?.choosingSound = false
             let added = response == .OK ? open.url.flatMap(NotchMascotAlarmSounds.add) : nil
             done(added)
             self?.panel?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private final class SoundCheck: NSObject, NSOpenSavePanelDelegate {
+        func panel(_ sender: Any, validate url: URL) throws {
+            guard !NotchMascotAlarmSounds.plays(url) else { return }
+            let text = FeatureStrings.notchMascotAlarms(L10n.shared.language)
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: text.cannotPlay])
         }
     }
 }

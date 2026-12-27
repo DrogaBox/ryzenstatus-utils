@@ -54,10 +54,6 @@ final class WallpaperService: ObservableObject {
 
     var isAvailable: Bool { AppFeature.wallpaper.isAvailable }
 
-    var ownFolderSources: [OwnSource] {
-        ownSources.filter(\.isFolder)
-    }
-
     // folders + unreachable + file bookmarks with no gallery cell (after catalog is ready)
     var removableChipSources: [OwnSource] {
         // while scanning, every file bookmark would look like an orphan

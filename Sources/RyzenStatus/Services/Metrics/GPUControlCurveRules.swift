@@ -6,7 +6,7 @@ import Foundation
 /// The kext's checks of an OD8 state (`od8CheckWant`, `od8StockCurveAt`,
 /// `od8WantCurveAt`, `od8SameLayout` and `od8StockGfxMax` in
 /// GPUSensors.kext's `control_logic.hpp`), copied so the fan curve editor can
-/// say while editing whether the kext would take the curve (plan 10, D5).
+/// say while editing whether the kext would take the curve.
 ///
 /// Only the kext's constants are copied (22 C gap, 30 C first point,
 /// 1500 MHz floor, 25 MHz drift); every range, stock value and feature bit
@@ -315,7 +315,7 @@ enum GPUControlCurvePreview: Equatable, Sendable {
 
 /// The editor's draft: what the page sends with "Apply curve".
 struct GPUControlFanDraft: Equatable, Sendable {
-    /// The one curve run on the card (plan 7.3).
+    /// The one curve run on the card.
     static let testedCurve = [(30, 20), (40, 36), (44, 52), (46, 68), (48, 100)]
         .map { GPUControlFanPoint(temperatureC: $0.0, speedPercent: $0.1) }
 

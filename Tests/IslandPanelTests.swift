@@ -170,8 +170,8 @@ enum IslandPanelTests {
         suite.expect(!service.contains("@unchecked Sendable") && !service.contains("Fan Check")
                      && !service.contains("snapshot.gpuFan"),
                      "no unchecked sendability, no English title, no rule on the GPU fan that never reads zero")
-        let notch = text("Sources/RyzenStatus/Services/Notch/NotchService.swift", suite)
-        suite.expect(section(of: notch, from: "private func tearDownPresentation()", to: "\n    }\n")
+        let notch = SourceText.type("Services/Notch/NotchService.swift")
+        suite.expect(section(of: notch, from: "func tearDownPresentation()", to: "\n    }\n")
             .contains("NotchHardwareAlertService.shared.stop()"),
                      "alerts stop with the island's presentation, as on the lock screen")
     }
@@ -420,14 +420,14 @@ enum IslandPanelTests {
                      "nothing to show, nothing to read")
         let center = text("Sources/RyzenStatus/Services/Notch/NotchCapsuleCenter.swift", suite)
         suite.expect(!center.contains("DateFormatter()"), "the clock uses a format style")
-        let notch = text("Sources/RyzenStatus/Services/Notch/NotchService.swift", suite)
+        let notch = SourceText.type("Services/Notch/NotchService.swift")
         let sync = section(of: notch, from: "func syncWithPreferences()", to: "\n    }\n")
         if let guardRange = sync.range(of: "guard !suspended else"), let call = sync.range(of: "syncCapsuleCenter()") {
             suite.expect(guardRange.lowerBound < call.lowerBound, "a preference change while locked does not restart the timer")
         } else {
             suite.expect(false, "the preference sync guards the suspended island and syncs the capsule's middle")
         }
-        suite.expect(section(of: notch, from: "private func syncCapsuleCenter()", to: "\n    }\n").contains("geometry.floats"),
+        suite.expect(section(of: notch, from: "func syncCapsuleCenter()", to: "\n    }\n").contains("geometry.floats"),
                      "the timer follows the display style")
 
         var snapshot = SystemSnapshot()

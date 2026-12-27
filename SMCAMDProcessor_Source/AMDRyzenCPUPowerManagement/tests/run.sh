@@ -89,7 +89,8 @@ xcrun clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefin
     "$(plist AMDRyzenCPUPowerManagement OSBundleCompatibleVersion)" \
     "$(plist SMCAMDProcessor CFBundleShortVersionString)" \
     "$(plist SMCAMDProcessor 'OSBundleLibraries.wtf\.spinach\.AMDRyzenCPUPowerManagement')" \
-    "$(plist SMCAMDProcessor 'IOKitPersonalities.wtf\.spinach\.SMCAMDProcessor.AMDRyzenDriverVersion')"
+    "$(plist SMCAMDProcessor 'IOKitPersonalities.wtf\.spinach\.SMCAMDProcessor.AMDRyzenDriverVersion')" \
+    "$(plist AMDRyzenCPUPowerManagement 'IOKitPersonalities.wtf\.spinach\.AMDRyzenCPUPowerManagement.AMDRyzenDriverVersion')"
 
 {
     cut_out $DRIVER.cpp "void AMDRyzenCPUPowerManagement::stopWorkLoop(" "// The thread holds a reference"

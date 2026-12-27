@@ -2209,11 +2209,6 @@ enum ClipboardImageStore {
         ClipboardHistoryImageSupport.isImageFilePath(path)
     }
 
-    /// Downsampled preview for a copied image file on disk, cached.
-    static func fileThumbnail(atPath path: String, maxPixelSize: CGFloat = 480) -> NSImage? {
-        thumbnail(for: .file(path: path, maxPixelSize: maxPixelSize))
-    }
-
     /// A cache hit returns the retained image; a miss decodes once on the
     /// caller's thread and stores it with the bitmap cost it really occupies.
     private static func thumbnail(for source: ThumbnailSource) -> NSImage? {

@@ -134,11 +134,6 @@ struct NotchMascotSettingsStrings {
         }
     }
 
-    /// What a search finds its page by, besides its name.
-    var searchKeywords: [String] {
-        [hint, visits, reactions, hidesWhenIdle, style, robot, shape, color, side, frequency, commandBar, keywords]
-    }
-
     func frequency(_ frequency: NotchMascotVisitFrequency) -> String {
         switch frequency {
         case .rare: return rare
