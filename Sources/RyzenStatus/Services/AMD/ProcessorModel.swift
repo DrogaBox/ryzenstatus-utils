@@ -700,10 +700,7 @@ actor ProcessorModel {
         var scalerOut: UInt64 = 0
         var outputCount: UInt32 = 0
 
-        // 64 bytes comfortably covers any semver plus pre-release
-        // and build metadata. The kext requires
-        // maxLen >= sizeof(xStringify(MODULE_VERSION)) including the NUL, so a
-        // 16-byte buffer made any 16+ character version string fail the call.
+        // The kext asks for room for its whole version string, the NUL included; 64 bytes covers any.
         let maxStrLength = 64
         var outputStr: [CChar] = [CChar](repeating: 0, count: maxStrLength)
         var outputStrCount: Int = maxStrLength
@@ -727,8 +724,10 @@ actor ProcessorModel {
             versionKnown = true
         } else if versionResult == KERN_SUCCESS, outputStrCount > 0 {
             let upper = min(outputStrCount - 1, outputStr.count - 1)
-            if upper >= 0 {
-                identityCache.set(version: String(cString: Array(outputStr[0...upper])))
+            // Up to 3.52.1 the kext answers "6", Xcode's module number: newer than any version, it would turn on what the kext may not have.
+            let answered = upper >= 0 ? String(cString: Array(outputStr[0...upper])) : ""
+            if answered.contains(".") {
+                identityCache.set(version: answered)
                 versionKnown = true
             }
         }

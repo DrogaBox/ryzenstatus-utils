@@ -1,11 +1,5 @@
-// ============================================================
-// Version.xcconfig — ÚNICA fuente de verdad para la versión
-// ============================================================
-// Para bumpar la versión de todo el proyecto, solo edita
-// MARKETING_VERSION y CURRENT_PROJECT_VERSION aquí.
-// Todos los targets (kext, app, SMCAMDPlugin, APGLaunchHelper)
-// heredan estos valores automáticamente.
-// ============================================================
+// Version.xcconfig: the one place with the version of both kexts. To raise it, change the two lines below;
+// every target takes them from here.
 
-MARKETING_VERSION = 3.52.1
-CURRENT_PROJECT_VERSION = 3.52.1
+MARKETING_VERSION = 3.52.2
+CURRENT_PROJECT_VERSION = 3.52.2

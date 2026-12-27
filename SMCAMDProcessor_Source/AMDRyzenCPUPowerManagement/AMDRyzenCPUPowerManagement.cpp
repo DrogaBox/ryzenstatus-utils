@@ -100,9 +100,9 @@ static void setupWakeCore() {
 #pragma mark - Lifecycle (init, free, start, stop)
 
 bool AMDRyzenCPUPowerManagement::init(OSDictionary *dictionary){
-    strncpy(kMODULE_VERSION, xStringify(MODULE_VERSION), sizeof(kMODULE_VERSION) - 1);
-    kMODULE_VERSION[sizeof(kMODULE_VERSION) - 1] = '\0';
-    IOLog("AMDRyzenCPUPowerManagement v%s, init\n", xStringify(MODULE_VERSION));
+    OSString *version = dictionary ? OSDynamicCast(OSString, dictionary->getObject(KextPair::kDRIVER_VERSION_KEY)) : nullptr;
+    strlcpy(driverVersion, version ? version->getCStringNoCopy() : "unknown", sizeof(driverVersion));
+    IOLog("AMDRyzenCPUPowerManagement v%s, init\n", driverVersion);
 
     IOLog("AMDRyzenCPUPowerManagement::enter dlinking..\n");
 
@@ -176,7 +176,6 @@ bool AMDRyzenCPUPowerManagement::matchPropertyTable(OSDictionary *table) {
         return value ? value->getCStringNoCopy() : nullptr;
     };
     const char *builtWith = text(table->getObject(KextPair::kDRIVER_VERSION_KEY));
-    // Not MODULE_VERSION: in this target it is Xcode's module number, "6".
     const char *version = text(getProperty(KextPair::kDRIVER_VERSION_KEY));
     if (KextPair::mayAttach(text(table->getObject("IOClass")), builtWith, version)) return true;
     if (OSCompareAndSwap(0, 1, &pluginRefused)) {
