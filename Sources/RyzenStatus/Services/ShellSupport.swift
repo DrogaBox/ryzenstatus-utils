@@ -96,15 +96,6 @@ enum AdminShell {
         }
     }
 
-    /// Runs the administrator request inside this signed process so system
-    /// policy can identify the app that initiated it. Reserved for the updater;
-    /// other administrative tools retain their bounded subprocess behavior.
-    static func runInProcess(_ command: String, prompt: String, completion: @escaping (Bool) -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            completion(runSync(command, prompt: prompt, origin: .signedApp))
-        }
-    }
-
     /// Brings the app forward so the administrator dialog opens in focus. Safe
     /// from any thread: hops to the main thread when it is not already on it.
     private static func bringAppToFront() {

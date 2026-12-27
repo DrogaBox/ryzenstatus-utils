@@ -72,7 +72,6 @@ struct MenuPanelView: View {
     @AppStorage(DefaultsKey.monitorShowNetwork) private var showNetwork = true
     @AppStorage(DefaultsKey.monitorShowDisk) private var showDisk = true
     @AppStorage(DefaultsKey.monitorShowPower) private var showPower = true
-    @AppStorage(DefaultsKey.monitorShowFanControlBeta) private var showFanControlBeta = false
     @AppStorage(DefaultsKey.panelShowAmdPower) private var showAmdPower = true
     @AppStorage(DefaultsKey.panelShowKeepAwake) private var showKeepAwake = true
     @AppStorage(DefaultsKey.panelShowNowPlaying) private var showNowPlaying = true
@@ -90,7 +89,6 @@ struct MenuPanelView: View {
     @State private var updateBannerHeight: CGFloat = 0
     @State private var selectedSection: PanelSectionID = .system
     @State private var selectedMetric: MetricDetailKind?
-    @FocusState private var focusedSection: PanelSectionID?
     let isDetachedWindow: Bool
     var notchSize: CGSize? = nil
 
@@ -134,9 +132,8 @@ struct MenuPanelView: View {
             syncMonitorSampling()
         }
         .onDisappear {
-            // BUG-11 fix: Always stand down the monitor when the panel disappears.
-            // The previous guard skipped this when isSwitchingMetricAnchor was true,
-            // causing the monitor to sample at full rate indefinitely if the view was destroyed mid-transition.
+            // Always, also with isSwitchingMetricAnchor: a view destroyed in the middle of
+            // a switch would leave the monitor sampling at full rate for good.
             SystemMonitor.shared.setMenuPanelNeeds(.none)
         }
         .onChange(of: monitorNeeds) { _, _ in
@@ -2428,7 +2425,6 @@ struct UtilityActionButton: View {
     }
 }
 
-
 struct PanelToggleRow: View {
     let title: String
     let caption: String
@@ -2682,8 +2678,6 @@ struct PanelBetaBadge: View {
             .accessibilityLabel(text)
     }
 }
-
-
 
 // MARK: - Overlay scroll container
 

@@ -204,7 +204,6 @@ enum MonitorMemoryMetric: String, CaseIterable {
     }
 }
 
-
 /// One drawable piece of the menu bar title: glue text between blocks, or a
 /// block the renderer draws as a cached image.
 enum MenuBarSegment {
@@ -248,7 +247,6 @@ struct MenuBarRender {
 enum MenuBarRenderer {
     private static let statusFontSize: CGFloat = 11.6
     private static let dualFontSize: CGFloat = 9.5
-    private static let dualLineHeight: CGFloat = 10.0
     private static let blockHeight: CGFloat = 20
     /// Width of the stacked three letter name beside bars, graphs and
     /// two-line readings.
@@ -838,13 +836,6 @@ enum MenuBarRenderer {
         default: color = .labelColor
         }
         return [.font: font, .foregroundColor: color]
-    }
-
-    /// Where to draw a line of `font` so its digits sit centered in `height`.
-    private static func centeredOrigin(for font: NSFont, in height: CGFloat) -> CGFloat {
-        let digitHeight = font.capHeight
-        let baseline = (height - digitHeight) / 2
-        return baseline + font.descender
     }
 
     private static func metricBlockImage(label: String,

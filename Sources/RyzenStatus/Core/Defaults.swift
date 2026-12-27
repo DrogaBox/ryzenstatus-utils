@@ -113,17 +113,6 @@ enum KeepAwakeActiveIcon: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Nudge down the menu bar canvas, in points. Symbols carrying their mass
-    /// above the shape's middle — steam over a cup, a bulb over its base — read
-    /// as sitting high when their ink is centered geometrically.
-    var menuBarDrop: CGFloat {
-        switch self {
-        case .coffee: return 1
-        case .light: return 0.5
-        case .ryzenstatus, .eye, .moon: return 0
-        }
-    }
-
     func title(_ strings: Strings) -> String {
         switch self {
         case .ryzenstatus: return strings.keepAwakeActiveIconRyzenStatus
@@ -210,7 +199,6 @@ enum Defaults {
     static let defaultMouseClickDebounceWindowMs = 25
     static let allowedMouseClickDebounceWindowRange = 5...100
     static let allowedMenuBarMetricSpacings = ["standard", "compact"]
-    static let allowedMenuBarMetricAppearances = MenuBarMetricAppearance.allCases.map(\.rawValue)
     static let defaultMenuBarMetricOrder = [
         "cpu", "cpuTemperature", "cpuPower", "cpuFrequency", "cpuTempPower",
         "gpu", "gpuTemperature", "gpuPower", "gpuTempPower",
@@ -434,7 +422,7 @@ enum Defaults {
         DefaultsKey.shelfShakeToOpen: true,
         // Pressing Shift during a drag is new Shelf behavior, so it stays opt-in.
         DefaultsKey.shelfShiftToOpen: false,
-        // On by default (owner's call): it costs nothing until the shelf itself
+        // On by default: it costs nothing until the shelf itself
         // is on, and then the shelf lives handily under the menu bar icon.
         DefaultsKey.shelfDropZoneEnabled: true,
         // Closing after a drop is new behavior, so it arrives OFF for people
@@ -753,7 +741,7 @@ enum Defaults {
         DefaultsKey.menuBarDiskUsage: false,
         DefaultsKey.menuBarDiskActivity: false,
         DefaultsKey.menuBarPeripheralBattery: false,
-        DefaultsKey.menuBarMetricSpacing: "compact",  // owner's call: compact by default in 3.1.8
+        DefaultsKey.menuBarMetricSpacing: "compact",
         DefaultsKey.menuBarMetricAppearance: "values",
         DefaultsKey.menuBarUsageBarNormalColor: "#64D2FF",
         DefaultsKey.menuBarUsageBarElevatedColor: "#FFD60A",
@@ -896,7 +884,7 @@ enum Defaults {
         DefaultsKey.scratchpadRetention: ScratchpadRetention.never.rawValue,
         DefaultsKey.scratchpadCloseOnClickOutside: false,
         DefaultsKey.micMuteActive: false,
-        DefaultsKey.micMuteMenuBarIndicator: true,  // owner's call: on by default in 3.1.8 (badge only shows while muted)
+        DefaultsKey.micMuteMenuBarIndicator: true,  // the badge only shows while muted
         DefaultsKey.quickLauncherShortcutEnabled: true,
         DefaultsKey.quickLauncherShortcut: GlobalShortcut.quickLauncherDefault.storageValue,
         DefaultsKey.quickLauncherHiddenItems: "",
@@ -1570,10 +1558,6 @@ enum Defaults {
     static func sanitizedMenuBarMetricSpacing(_ spacing: String) -> String {
         // Corrupt values fall back to the registered default (compact).
         allowedMenuBarMetricSpacings.contains(spacing) ? spacing : "compact"
-    }
-
-    static func sanitizedMenuBarMetricAppearance(_ appearance: String) -> String {
-        allowedMenuBarMetricAppearances.contains(appearance) ? appearance : "values"
     }
 
     static func sanitizedMenuBarGraphTheme(_ theme: String) -> String {

@@ -688,8 +688,6 @@ struct NowPlayingArtworkStreamSurface<StaticContent: View>: View {
 
     @State private var streamReadyForDisplay = false
 
-    private let crossfadeDuration: Double = _artworkStreamCrossfadeDuration
-
     var body: some View {
         ZStack {
             staticContent()

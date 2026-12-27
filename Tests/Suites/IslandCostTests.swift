@@ -322,20 +322,20 @@ enum IslandCostTests {
     /// The check of what lies below the island, and the pointer it follows,
     /// end with the pointer gone, whatever the bar still holds.
     private static func fullMenuBarAtRest(_ suite: TestSuite) {
-        let service = source("Services/Notch/NotchService.swift")
+        let service = SourceText.type("Services/Notch/NotchService.swift")
         func body(_ start: String) -> String {
             guard let from = service.range(of: start),
                   let end = service.range(of: "\n    }\n", range: from.upperBound..<service.endIndex) else { return "" }
             return String(service[from.lowerBound..<end.upperBound])
         }
-        suite.expect(body("private func updateStatusItemOverlap()").contains("NotchMenuBarLayout.yieldsToStatusItem("),
+        suite.expect(body("func updateStatusItemOverlap()").contains("NotchMenuBarLayout.yieldsToStatusItem("),
                      "where the pointer is decides whether the island steps aside")
-        suite.expect(body("private func readStatusItemOverlap()")
+        suite.expect(body("func readStatusItemOverlap()")
                         .contains("if !inside, !statusItemOverlap {\n            stopStatusItemOverlapMonitoring()"),
                      "a full bar does not keep the window list timer running with the pointer away")
-        suite.expect(body("private func stopStatusItemOverlapMonitoring()").contains("syncStatusItemPointerMonitoring()"),
+        suite.expect(body("func stopStatusItemOverlapMonitoring()").contains("syncStatusItemPointerMonitoring()"),
                      "nor the pointer followed")
-        let following = body("private func syncStatusItemPointerMonitoring()")
+        let following = body("func syncStatusItemPointerMonitoring()")
         suite.expect(following.contains("guard running, !suspended, followingItem || inside,"),
                      "the pointer is followed only while it is on the island or on the item it left to")
         suite.expect([".leftMouseUp", ".rightMouseUp", ".otherMouseUp"].allSatisfy(following.contains),
@@ -358,7 +358,7 @@ enum IslandCostTests {
         suite.expect(!shown && layouts == 2, "the end of the drag, once more (\(layouts))")
         for _ in 0..<50 { report(false) }
         suite.expect(layouts == 2, "a click anywhere else, never (\(layouts))")
-        let service = source("Services/Notch/NotchService.swift")
+        let service = SourceText.type("Services/Notch/NotchService.swift")
         suite.expect(service.components(separatedBy: "if NotchSupport.dragHintChanges(").count == 3,
                      "both reports of a drag ask first")
     }
@@ -433,8 +433,8 @@ enum IslandCostTests {
         listed.wait()
         settle()
         suite.expect(answers == [[1], [3]], "and the next check reads again (\(answers))")
-        let service = source("Services/Notch/NotchService.swift")
-        suite.expect(service.contains("private func readAppFullscreen() {\n        NotchAppFullscreen.checkCoveredDisplays {"),
+        let service = SourceText.type("Services/Notch/NotchService.swift")
+        suite.expect(service.contains("func readAppFullscreen() {\n        NotchAppFullscreen.checkCoveredDisplays {"),
                      "the check that repeats is the one off the main thread")
     }
 }

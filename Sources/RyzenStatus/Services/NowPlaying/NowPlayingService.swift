@@ -877,12 +877,6 @@ final class NowPlayingService: ObservableObject {
         gestureSkips.send(forward)
     }
 
-    /// Opens the app that owns the island's current reading.
-    func openPlayingApp() {
-        guard let track = playback?.track else { openSourceApp(); return }
-        NowPlayingApplication.open(track)
-    }
-
     // MARK: - Scripting dictionaries
 
     /// Reads which scripting commands the playing app declares and whether

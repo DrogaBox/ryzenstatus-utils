@@ -16,7 +16,6 @@ struct NotchIslandExtrasStrings {
     /// A whole number of minutes, as `%d`.
     let travelMinutes: String
     let focus: String
-    let focusHint: String
     let focusOn: String
     let focusOff: String
     /// The system's name for its built-in Focus.
@@ -38,7 +37,6 @@ extension FeatureStrings {
             car: "Driving", walking: "Walking", transit: "Transit",
             timeToLeave: "Time to leave", travelMinutes: "%d min",
             focus: "Focus",
-            focusHint: "Shows when a Focus turns on or off.",
             focusOn: "On", focusOff: "Off",
             doNotDisturb: "Do Not Disturb",
             thermalAlert: "CPU Thermal Alert", fanAlert: "Fan Stopped")
@@ -51,7 +49,6 @@ extension FeatureStrings {
             car: "De carro", walking: "A pé", transit: "Transporte público",
             timeToLeave: "Hora de sair", travelMinutes: "%d min",
             focus: "Foco",
-            focusHint: "Mostra quando um modo Foco é ativado ou desativado.",
             focusOn: "Ativado", focusOff: "Desativado",
             doNotDisturb: "Não Perturbe",
             thermalAlert: "Alerta térmico da CPU", fanAlert: "Ventoinha parada")
@@ -64,7 +61,6 @@ extension FeatureStrings {
             car: "En coche", walking: "A pie", transit: "Transporte público",
             timeToLeave: "Hora de salir", travelMinutes: "%d min",
             focus: "Concentración",
-            focusHint: "Muestra cuándo se activa o desactiva un modo de concentración.",
             focusOn: "Activado", focusOff: "Desactivado",
             doNotDisturb: "No molestar",
             thermalAlert: "Alerta térmica de la CPU", fanAlert: "Ventilador detenido")
@@ -77,7 +73,6 @@ extension FeatureStrings {
             car: "Autom", walking: "Pešo", transit: "MHD",
             timeToLeave: "Čas vyraziť", travelMinutes: "%d min",
             focus: "Môj čas",
-            focusHint: "Zobrazí, keď sa režim Môj čas zapne alebo vypne.",
             focusOn: "Zapnuté", focusOff: "Vypnuté",
             doNotDisturb: "Nerušiť",
             thermalAlert: "Teplotné upozornenie CPU", fanAlert: "Ventilátor stojí")
@@ -90,7 +85,6 @@ extension FeatureStrings {
             car: "Mit dem Auto", walking: "Zu Fuß", transit: "ÖPNV",
             timeToLeave: "Zeit zum Aufbrechen", travelMinutes: "%d Min.",
             focus: "Fokus",
-            focusHint: "Zeigt an, wenn ein Fokus ein- oder ausgeschaltet wird.",
             focusOn: "Ein", focusOff: "Aus",
             doNotDisturb: "Nicht stören",
             thermalAlert: "CPU-Temperaturwarnung", fanAlert: "Lüfter steht")
@@ -103,7 +97,6 @@ extension FeatureStrings {
             car: "En voiture", walking: "À pied", transit: "Transports en commun",
             timeToLeave: "Heure de partir", travelMinutes: "%d min",
             focus: "Concentration",
-            focusHint: "Indique quand un mode Concentration s’active ou se désactive.",
             focusOn: "Activé", focusOff: "Désactivé",
             doNotDisturb: "Ne pas déranger",
             thermalAlert: "Alerte thermique du processeur", fanAlert: "Ventilateur arrêté")
@@ -116,7 +109,6 @@ extension FeatureStrings {
             car: "In auto", walking: "A piedi", transit: "Mezzi pubblici",
             timeToLeave: "Ora di partire", travelMinutes: "%d min",
             focus: "Full immersion",
-            focusHint: "Mostra quando una modalità Full immersion si attiva o si disattiva.",
             focusOn: "Attiva", focusOff: "Disattivata",
             doNotDisturb: "Non disturbare",
             thermalAlert: "Avviso termico CPU", fanAlert: "Ventola ferma")
@@ -129,7 +121,6 @@ extension FeatureStrings {
             car: "На машине", walking: "Пешком", transit: "Транспорт",
             timeToLeave: "Пора выходить", travelMinutes: "%d мин",
             focus: "Фокусирование",
-            focusHint: "Показывает, когда режим фокусирования включается или выключается.",
             focusOn: "Вкл.", focusOff: "Выкл.",
             doNotDisturb: "Не беспокоить",
             thermalAlert: "Перегрев процессора", fanAlert: "Вентилятор остановился")
@@ -142,7 +133,6 @@ extension FeatureStrings {
             car: "Araçla", walking: "Yürüyerek", transit: "Toplu taşıma",
             timeToLeave: "Çıkma zamanı", travelMinutes: "%d dk",
             focus: "Odak",
-            focusHint: "Bir Odak modu açıldığında veya kapandığında gösterir.",
             focusOn: "Açık", focusOff: "Kapalı",
             doNotDisturb: "Rahatsız Etme",
             thermalAlert: "CPU sıcaklık uyarısı", fanAlert: "Fan durdu")
@@ -155,7 +145,6 @@ extension FeatureStrings {
             car: "車", walking: "徒歩", transit: "公共交通機関",
             timeToLeave: "出発の時間", travelMinutes: "%d分",
             focus: "集中モード",
-            focusHint: "集中モードのオン／オフを表示します。",
             focusOn: "オン", focusOff: "オフ",
             doNotDisturb: "おやすみモード",
             thermalAlert: "CPU温度警告", fanAlert: "ファン停止")
@@ -168,7 +157,6 @@ extension FeatureStrings {
             car: "자동차", walking: "도보", transit: "대중교통",
             timeToLeave: "출발 시간", travelMinutes: "%d분",
             focus: "집중 모드",
-            focusHint: "집중 모드가 켜지거나 꺼질 때 표시합니다.",
             focusOn: "켬", focusOff: "끔",
             doNotDisturb: "방해금지 모드",
             thermalAlert: "CPU 온도 경고", fanAlert: "팬 멈춤")
@@ -181,7 +169,6 @@ extension FeatureStrings {
             car: "驾车", walking: "步行", transit: "公共交通",
             timeToLeave: "该出发了", travelMinutes: "%d 分钟",
             focus: "专注模式",
-            focusHint: "在专注模式打开或关闭时显示。",
             focusOn: "已打开", focusOff: "已关闭",
             doNotDisturb: "勿扰模式",
             thermalAlert: "CPU 温度警告", fanAlert: "风扇已停转")
@@ -194,7 +181,6 @@ extension FeatureStrings {
             car: "開車", walking: "步行", transit: "大眾運輸",
             timeToLeave: "該出發了", travelMinutes: "%d 分鐘",
             focus: "專注模式",
-            focusHint: "在專注模式開啟或關閉時顯示。",
             focusOn: "已開啟", focusOff: "已關閉",
             doNotDisturb: "勿擾模式",
             thermalAlert: "CPU 溫度警告", fanAlert: "風扇已停轉")
@@ -207,7 +193,6 @@ extension FeatureStrings {
             car: "駕車", walking: "步行", transit: "公共交通",
             timeToLeave: "是時候出發", travelMinutes: "%d 分鐘",
             focus: "專注模式",
-            focusHint: "在專注模式開啟或關閉時顯示。",
             focusOn: "已開啟", focusOff: "已關閉",
             doNotDisturb: "請勿打擾",
             thermalAlert: "CPU 溫度警告", fanAlert: "風扇已停轉")
@@ -220,7 +205,6 @@ extension FeatureStrings {
             car: "Автомобілем", walking: "Пішки", transit: "Громадський транспорт",
             timeToLeave: "Час виходити", travelMinutes: "%d хв",
             focus: "Зосередження",
-            focusHint: "Показує, коли режим зосередження вмикається або вимикається.",
             focusOn: "Увімк.", focusOff: "Вимк.",
             doNotDisturb: "Не турбувати",
             thermalAlert: "Перегрів процесора", fanAlert: "Вентилятор зупинився")

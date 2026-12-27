@@ -371,8 +371,4 @@ final class AmdPresetController: ObservableObject {
         if autoPreset != preset { autoPreset = preset }
     }
 
-    /// Clears any stale privilege warning (called after the user dismisses it).
-    func clearPrivilegeMessage() {
-        privilegeMessage = nil
-    }
 }

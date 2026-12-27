@@ -9,8 +9,6 @@ struct ProcessUsageRow: View {
     var iconSize: CGFloat = 15
     var leadingPadding: CGFloat = 0
 
-    @State private var showingDetail = false
-
     var body: some View {
         Button {
             ProcessInspectorWindowController.shared.present(for: row)

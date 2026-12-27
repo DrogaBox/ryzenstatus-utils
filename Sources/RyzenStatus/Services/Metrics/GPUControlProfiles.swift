@@ -344,7 +344,6 @@ struct GPUControlProfileLoad: Equatable, Sendable {
     var raiseNeedsOverclock = false
     var blocked: GPUControlProfileBlock?
 
-    var wentOut: Bool { request != nil }
 }
 
 /// What saving one profile came to.

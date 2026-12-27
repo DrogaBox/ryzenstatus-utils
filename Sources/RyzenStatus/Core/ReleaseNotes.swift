@@ -24,16 +24,6 @@ struct ReleaseNotes {
         return parsed
     }
 
-    /// Every version listed in the changelog, in document order (newest first).
-    /// Used to surface the releases a user skipped between updates.
-    static func allVersions(changelog: String? = bundledChangelog()) -> [String] {
-        guard let changelog else { return [] }
-        return changelog
-            .components(separatedBy: .newlines)
-            .compactMap { header(in: $0)?.version }
-            .filter { $0 != "Unreleased" }
-    }
-
     /// Raw markdown body of a version's changelog section (everything between its
     /// `## [version]` header and the next one), so the Developer build can feed
     /// the update preview real notes. Empty when the version is absent.

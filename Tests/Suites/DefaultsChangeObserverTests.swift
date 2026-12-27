@@ -48,7 +48,7 @@ enum DefaultsChangeObserverTests {
         let sources = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/RyzenStatus", isDirectory: true)
-        for path in ["App/StatusItemController.swift", "Services/Notch/NotchService.swift",
+        for path in ["App/StatusItemController.swift", "Services/Notch/NotchService+Lifecycle.swift",
                      "UI/MenuBarMetricsPreview.swift", "UI/Settings/MenuBarSettings.swift",
                      "Services/Audio/MixerEffects.swift"] {
             let source = (try? String(contentsOf: sources.appendingPathComponent(path), encoding: .utf8)) ?? ""

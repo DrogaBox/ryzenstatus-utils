@@ -40,7 +40,6 @@ final class MicMuteService: ObservableObject {
     }
     @Published private(set) var warning: Warning?
     @Published private(set) var shortcutRegistrationFailed = false
-    var hasUnconfirmedInputs: Bool { warning == .muteUnconfirmed }
 
     var controlSymbol: String {
         if warning != nil { return "exclamationmark.triangle" }

@@ -4,7 +4,7 @@
 import Charts
 import SwiftUI
 
-/// The fan section of Settings > GPU control (plan 7.3): zero RPM, the
+/// The fan section of Settings > GPU control: zero RPM, the
 /// custom curve with its five points, a chart that only shows, the live
 /// sentence from the kext's own rules, and "Apply curve".
 struct GPUControlFanSection: View {

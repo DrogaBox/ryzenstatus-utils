@@ -128,7 +128,6 @@ struct CursorTranscriptPrefix {
     private var check: Check?
     private var queued = false
     var needsVerification: Bool { check != nil || queued }
-    var checkedBytes: UInt64 { check?.offset ?? 0 }
 
     mutating func matches(_ file: CursorTranscriptAccess.File, offset: UInt64, grew: Bool) -> Bool {
         if grew && offset > 0 { queued = true }

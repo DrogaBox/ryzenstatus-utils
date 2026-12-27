@@ -122,10 +122,6 @@ struct SystemSnapshot {
         ccdTemperatures.indices.contains(0) ? ccdTemperatures[0] : nil
     }
 
-    /// Temperature for CCD1 (°C) if reported by kext, nil otherwise
-    var ccd1Temperature: Float? {
-        ccdTemperatures.indices.contains(1) ? ccdTemperatures[1] : nil
-    }
 }
 
 /// What parts of the menu panel are actually visible right now. The popover can
@@ -286,7 +282,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
     private var lastSyncedPlan: SamplingPlan?
     private var lastCPUUsage: Double?
     private var lastCPUSystemUsage: Double?
-    private var lastMemoryReading: (used: UInt64, appUsed: UInt64, total: UInt64, pressure: MemoryPressure)?
     private var cores: [CoreSnapshot] = []
     private var ccdTemperatures: [Double] = []
     private var cpuVoltages: (core: Double?, soc: Double?) = (nil, nil)
@@ -693,6 +688,7 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
                 if !oldPlan.needCPU && plan.needCPU {
                     self.cpuHistory = MetricHistory(capacity: self.historyCapacity)
                     self.cpuSystemHistory = MetricHistory(capacity: self.historyCapacity)
+                    self.cpuFreqHistory = MetricHistory(capacity: self.historyCapacity)
                 }
                 if !oldPlan.needGPUUsage && plan.needGPUUsage { self.gpuHistory = MetricHistory(capacity: self.historyCapacity) }
                 if !oldPlan.needMemory && plan.needMemory {
@@ -773,13 +769,15 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
     /// strides.
     private var samplesInForeground: Bool {
         Self.samplesInForeground(fullMonitor: fullMonitorVisible, menuPanel: menuPanelNeeds,
-                                dashboard: dashboardNeeds.merging(loggingNeeds))
+                                dashboard: dashboardNeeds.merging(loggingNeeds),
+                                island: notchVisible || notchDetailNeeds.any)
     }
 
-    /// A full monitor surface, the menu panel or the Monitor window on screen.
+    /// A full monitor surface, the menu panel, the Monitor window or the open
+    /// island's System page or metric on screen.
     static func samplesInForeground(fullMonitor: Bool, menuPanel: SystemMonitorPanelNeeds,
-                                    dashboard: SystemMonitorPanelNeeds) -> Bool {
-        fullMonitor || menuPanel.any || dashboard.any
+                                    dashboard: SystemMonitorPanelNeeds, island: Bool) -> Bool {
+        fullMonitor || menuPanel.any || dashboard.any || island
     }
 
     private var shouldRun: Bool { fullMonitorVisible || menuPanelNeeds.any || notchDetailNeeds.any || dashboardNeeds.any || loggingNeeds.any || notchVisible || notchAccessoryMonitoring || menuBarActive || alertsActive }
@@ -824,8 +822,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
         }
     }
 
-
-
     private struct CachedMemoryReading {
         var used: UInt64
         var appUsed: UInt64
@@ -839,7 +835,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
         var updatedAt: TimeInterval
         var missedSamples: Int
     }
-
 
     private func currentPlan(defaults: UserDefaults) -> SamplingPlan {
         var plan = SamplingPlan()
@@ -1068,11 +1063,8 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
         }
         if (plan.needAMDPower || plan.needCPU || plan.needCPUTemperature), amdRefreshDue, !amdRefreshInFlight {
             amdRefreshInFlight = true
-            // BUG-07 fix: the queue.async that reads lastAmdSnapshot / isKextAvailable
-            // was dispatched at the same time as the Task, so the queue would race with
-            // the Task and read stale values from the previous tick.
-            // Fix: the Task now explicitly triggers the queue dispatch itself, guaranteeing
-            // the snapshot properties are written before the queue reads them.
+            // The answer is written on the queue that reads it. The tick below does not
+            // wait for it and shows the one before: a kext read is slow.
             Task { [weak self] in
                 await ProcessorModel.shared.refreshPowerCache()
                 let snap = await ProcessorModel.shared.snapshotTelemetry(forceMetric: false)
@@ -1083,11 +1075,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
                 }
                 DispatchQueue.main.async { self?.amdRefreshInFlight = false }
             }
-            // NOTE: The main queue.async below still fires concurrently with the AMD Task.
-            // It uses the *previous tick's* AMD values which is acceptable — AMD reads are
-            // expensive and intentionally staggered by one tick. The critical fix above
-            // ensures lastAmdSnapshot is coherently written by the Task before the *next*
-            // queue.async reads it, preventing torn reads across rapid successive ticks.
         }
         queue.async { [weak self] in
             guard let self else { return }
@@ -1119,7 +1106,7 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
             if plan.needCPU {
                 if take(.cpu) {
                     cpuSampled = true
-                    // Fetch per-core metrics only when CPU is actually being sampled (F3.2)
+                    // Fetch per-core metrics only when CPU is actually being sampled
                     let (cores, ccdTemps) = self.readCoreUsageAndTelemetry(now: now)
                     self.cores = cores
                     self.ccdTemperatures = ccdTemps.map { Double($0) }
@@ -1185,7 +1172,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
                     next.memoryPressure = cached.pressure
                 }
             }
-
 
             if plan.needMemory || plan.needGPUUsage {
                 if take(.memory) {
@@ -1476,8 +1462,10 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
                 let peak = max(self.lastPeakCPUFreq, rawAvg)
                 next.peakCPUFreq = peak
                 next.avgCPUFreq = rawAvg
-                self.cpuFreqHistory.push(rawAvg / 1000.0)
-                if cpuSampled { LongHistoryStore.shared.record(.cpuClock, rawAvg) }
+                if cpuSampled {
+                    self.cpuFreqHistory.push(rawAvg / 1000.0)
+                    LongHistoryStore.shared.record(.cpuClock, rawAvg)
+                }
             }
             if let kextCores = self.lastAmdSnapshot?.numPhysicalCores, kextCores > 0 {
                 next.numPhysicalCores = kextCores
@@ -1563,7 +1551,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
         memoryCache = held
         return (held, false)
     }
-
 
     // MARK: - Sensor preparation
 
@@ -1754,31 +1741,6 @@ final class SystemMonitor: ObservableObject, @unchecked Sendable {
     }
 
     // MARK: - GPU usage
-
-    /// "Device Utilization %" published by the graphics accelerator
-    /// (AGXAccelerator on Apple Silicon).
-    private static func extractUtilization(from stats: [String: Any]) -> Double? {
-        let keys = [
-            "Device Utilization %",
-            "GPU Activity",
-            "GPU Core Utilization",
-            "GPU Busy",
-            "Hardware Activity",
-            "Utilization",
-            "gpu-usage"
-        ]
-        for key in keys {
-            if let val = stats[key] {
-                if let num = val as? NSNumber {
-                    let d = num.doubleValue
-                    return MetricFormat.normalizedGPUUtilization(rawValue: d, key: key)
-                } else if let str = val as? String, let d = Double(str) {
-                    return MetricFormat.normalizedGPUUtilization(rawValue: d, key: key)
-                }
-            }
-        }
-        return nil
-    }
 
     /// `kextUtil` is the last kext snapshot's GPU utilisation, captured on the
     /// monitor queue by the caller: the snapshot is queue state and this runs

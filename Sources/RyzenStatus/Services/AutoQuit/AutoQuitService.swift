@@ -845,14 +845,6 @@ final class AutoQuitService: ObservableObject {
         if minimizedWindows[pid]?.entries.isEmpty == true { minimizedWindows[pid] = nil }
     }
 
-    private func scheduleCloseRequestChecks(pid: pid_t) {
-        for delay in [0.35, 1.0] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                self?.checkWindows(pid: pid)
-            }
-        }
-    }
-
     private func closeButtonPID(at point: CGPoint, candidate: TrafficLightCandidate) -> pid_t? {
         guard candidate.pid != getpid(), observers[candidate.pid] != nil else { return nil }
         let element = elementAt(point: point)

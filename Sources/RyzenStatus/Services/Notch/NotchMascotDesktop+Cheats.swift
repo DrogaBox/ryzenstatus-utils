@@ -62,8 +62,7 @@ extension NotchMascotDesktop {
         cheat.fallsThrough = false
         body.position.y = area.maxY - figureSize
         body.velocity = CGVector(dx: body.velocity.dx * 0.3, dy: -160)
-        NotchMascotSound.play(.poof, pan: NotchMascotSoundMap.pan(screenX: body.position.x,
-                                                                across: NSScreen.screens.map(\.frame)))
+        sound(.poof, pan: NotchMascotSoundMap.pan(screenX: body.position.x, across: NSScreen.screens.map(\.frame)))
         return area
     }
 
@@ -191,7 +190,7 @@ extension NotchMascotDesktop {
                                                                             size: size, feet: feet)
             CATransaction.commit()
             stage.add(swell, forKey: "cheatBigHead")
-            NotchMascotSound.play(.boing, pan: soundPan)
+            sound(.boing, pan: soundPan)
         }
         after(length) { companion in
             guard CACurrentMediaTime() >= companion.cheat.bigHeadUntil - 0.05 else { return }
@@ -213,7 +212,7 @@ extension NotchMascotDesktop {
         stage.sublayerTransform = CATransform3DIdentity
         CATransaction.commit()
         stage.add(shrink, forKey: "cheatBigHead")
-        if isOut { NotchMascotSound.play(.pop, pan: soundPan) }
+        if isOut { sound(.pop, pan: soundPan) }
     }
 
     /// Where a sound it makes is heard.
@@ -222,7 +221,7 @@ extension NotchMascotDesktop {
     }
 
     /// A glow of `color` about its figure, or none.
-    private func setGlow(_ color: CGColor?) {
+    func setGlow(_ color: CGColor?) {
         guard let layer = host?.layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)

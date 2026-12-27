@@ -909,28 +909,4 @@ enum NowPlayingAutomation {
 
     // MARK: - Permission Check
 
-    /// Optional helper to check TCC automation permission state without prompting.
-    static func automationPermissionState(for bundleID: String) -> OSStatus {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-            return OSStatus(procNotFound)
-        }
-        var targetDesc = AEAddressDesc()
-        let appPath = url.path
-        let urlDesc = (appPath as NSString).fileSystemRepresentation
-        let status = AECreateDesc(
-            DescType(typeApplicationURL),
-            urlDesc,
-            strlen(urlDesc),
-            &targetDesc
-        )
-        guard status == noErr else { return OSStatus(status) }
-        defer { AEDisposeDesc(&targetDesc) }
-
-        return AEDeterminePermissionToAutomateTarget(
-            &targetDesc,
-            AEEventClass(kCoreEventClass),
-            AEEventID(kAEOpenApplication),
-            false
-        )
-    }
 }

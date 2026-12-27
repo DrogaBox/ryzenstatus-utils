@@ -107,14 +107,6 @@ final class ParakeetModelStore: ObservableObject {
 
     var totalBytes: Int64 { Manifest.totalBytes(of: files) }
 
-    /// Whether FluidAudio's cache holds every file at the right size, so an
-    /// install will most likely download nothing. Sizes only: cheap enough
-    /// for the settings page.
-    var canCloneFromFluidAudioCache: Bool {
-        guard let fluidAudioCache else { return false }
-        return Manifest.missing(files, in: fluidAudioCache, checksum: false).isEmpty
-    }
-
     // MARK: - State
 
     /// Reads the state from the disk: installed when every file is present

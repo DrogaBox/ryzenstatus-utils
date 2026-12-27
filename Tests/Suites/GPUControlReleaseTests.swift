@@ -5,7 +5,7 @@ import Foundation
 
 /// GPU control refuses the GPUSensors releases that panic (0.9.1 and 0.9.2)
 /// and anything it was not checked against, and says so where GPU control
-/// lives (batch 256, part 3).
+/// lives.
 enum GPUControlReleaseTests {
     static func run(_ suite: TestSuite) {
         releases(suite)

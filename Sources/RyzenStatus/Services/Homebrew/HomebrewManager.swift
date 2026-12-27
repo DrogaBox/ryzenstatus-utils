@@ -903,8 +903,6 @@ final class HomebrewManager: ObservableObject {
         }
     }
 
-    private static let maxLogLength = 512 * 1024
-
     private func appendLog(_ text: String) {
         if log.utf8.count + text.utf8.count <= HomebrewOperationOutput.byteLimit {
             log.append(text)

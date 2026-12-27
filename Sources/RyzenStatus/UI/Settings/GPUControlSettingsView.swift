@@ -197,7 +197,7 @@ extension GPUControlPageInput {
 }
 
 /// One sentence for the page about the last thing that happened, with the
-/// kext's own English text under it when there is one (plan 13).
+/// kext's own English text under it when there is one.
 struct GPUControlPageNote: Equatable {
     var sentence: String
     var kextText: String?
@@ -651,7 +651,7 @@ struct GPUControlPageContent: View {
         }
     }
 
-    // MARK: Remembering (plan 8)
+    // MARK: Remembering
 
     /// Its own section: it can be set while writing is still closed.
     /// "Toggles": its label says what turning it on does. The regular size,
@@ -712,7 +712,7 @@ struct GPUControlPageContent: View {
         }
     }
 
-    // MARK: Opening writing (plan 4)
+    // MARK: Opening writing
 
     private var armSection: some View {
         Section {

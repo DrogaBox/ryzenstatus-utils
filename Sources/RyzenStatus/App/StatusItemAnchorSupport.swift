@@ -45,9 +45,6 @@ enum StatusItemAnchorSupport {
     /// revealed on hover exactly while it is on screen and clickable.
     static let menuBarBand: CGFloat = 48
 
-    /// Breathing room kept between the panel and the edges of the usable area.
-    static let panelEdgeMargin: CGFloat = 8
-
     /// Whether a status item's reported window frame is worth anchoring to.
     /// A bar that hides itself parks its window out of the visible area, so
     /// the frame still exists but points nowhere, and a panel positioned
@@ -70,27 +67,6 @@ enum StatusItemAnchorSupport {
         guard let frame else { return true }
         if frame.width <= 0, frame.height <= 0 { return true }
         return frame.width > 0 && frame.height <= 0
-    }
-
-    /// Bound recovery even if the system immediately closes the panel again.
-    static let panelReopenCooldown: TimeInterval = 1
-
-    /// currentEvent can outlive its dispatch. Only a fresh click delivered to
-    /// this panel permits recovery; keys, other windows and old events do not.
-    static func shouldReopenPanel(closedByApp: Bool,
-                                  lastFrame: CGRect?,
-                                  panelWindowNumber: Int?,
-                                  event: NSEvent?,
-                                  secondsSinceLastReopen: TimeInterval,
-                                  uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        guard !closedByApp,
-              secondsSinceLastReopen > panelReopenCooldown,
-              let lastFrame, let panelWindowNumber, panelWindowNumber > 0,
-              let event, event.windowNumber == panelWindowNumber,
-              event.type == .leftMouseDown || event.type == .leftMouseUp
-                || event.type == .rightMouseDown || event.type == .rightMouseUp,
-              (0...0.25).contains(uptime - event.timestamp) else { return false }
-        return CGRect(origin: .zero, size: lastFrame.size).contains(event.locationInWindow)
     }
 
     /// Whether a click seen by the dismissal monitor belongs to the open panel.
@@ -161,32 +137,6 @@ enum StatusItemAnchorSupport {
         }
     }
 
-    /// Where an open panel belongs for a cached anchor: centered on the
-    /// anchor's horizontal middle with its top edge held, so content that
-    /// grows or shrinks (switching panel tabs) extends downward instead of
-    /// being placed again from a status item frame that may since have been
-    /// parked away. Kept inside the usable area with a margin.
-    static func pinnedPanelFrame(size: CGSize,
-                                 anchorMidX: CGFloat,
-                                 anchorTop: CGFloat,
-                                 visibleFrame: CGRect,
-                                 margin: CGFloat = panelEdgeMargin) -> CGRect {
-        let lowestMidX = visibleFrame.minX + size.width / 2 + margin
-        let highestMidX = visibleFrame.maxX - size.width / 2 - margin
-        let midX = lowestMidX <= highestMidX
-            ? min(max(anchorMidX, lowestMidX), highestMidX)
-            : visibleFrame.midX
-        // A screen too short to hold the panel keeps it at the top; the panel
-        // caps its own height, so the overflow only shows on odd layouts.
-        let lowestTop = visibleFrame.minY + size.height + margin
-        let top = lowestTop <= visibleFrame.maxY
-            ? min(max(anchorTop, lowestTop), visibleFrame.maxY)
-            : visibleFrame.maxY
-        return CGRect(x: (midX - size.width / 2).rounded(),
-                      y: (top - size.height).rounded(),
-                      width: size.width,
-                      height: size.height)
-    }
 }
 
 /// Why the menu bar panel closed. Only a plain dismissal hands activation back

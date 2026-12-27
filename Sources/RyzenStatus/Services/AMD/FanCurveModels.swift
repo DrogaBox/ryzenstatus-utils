@@ -92,12 +92,6 @@ struct FanSnapshot: Identifiable, Sendable, Hashable {
     var throttle: UInt8
     var isOverridden: Bool
 
-    @available(*, deprecated, renamed: "isOverridden")
-    var isOverrided: Bool {
-        get { isOverridden }
-        set { isOverridden = newValue }
-    }
-
     var pwmPercentage: Double {
         (Double(throttle) / 255.0) * 100.0
     }
@@ -228,27 +222,6 @@ struct FanCurveDefinition: Codable, Identifiable, Hashable, Sendable {
     }
 
     // MARK: - Pure Math & Mapping Helpers
-
-    /// Computes the next PWM level stepped smoothly according to ramp rate (%/s) and elapsed time (seconds).
-    static func stepPWM(current: Double, target: Double, rampPerSec: Double, dt: Double) -> Double {
-        guard dt > 0, rampPerSec > 0 else { return target }
-        let maxStep = rampPerSec * dt
-        let diff = target - current
-        if abs(diff) <= maxStep {
-            return target
-        }
-        return current + (diff > 0 ? maxStep : -maxStep)
-    }
-
-    /// Evaluates temperature with hysteresis against a reference anchor.
-    /// Updates anchor only when temperature delta reaches or exceeds threshold.
-    static func applyHysteresis(anchor: Double, raw: Double, threshold: Double) -> (effective: Double, newAnchor: Double) {
-        if threshold <= 0 || abs(raw - anchor) >= threshold {
-            return (effective: raw, newAnchor: raw)
-        } else {
-            return (effective: anchor, newAnchor: anchor)
-        }
-    }
 
     /// Compacts fan mapping indices when a curve at `deletedIndex` is removed:
     /// - Fans mapped to `deletedIndex` are set to `-1` (Auto mode)

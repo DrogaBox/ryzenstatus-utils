@@ -131,8 +131,7 @@ enum NotchMascotShop {
     static func bought(by style: NotchMascotStyle) -> Set<String> {
         inventories()[style.rawValue] ?? []
     }
-    /// The island's companion's own bought things, as it has always read.
-    static func ownedSet() -> Set<String> { bought(by: activeStyle()) }
+
     /// Everything `style` may wear that is bought with gold: bought or brought along.
     static func inventory(of style: NotchMascotStyle) -> Set<NotchMascotAccessory> {
         var items = Set(bought(by: style).compactMap(NotchMascotAccessory.init(rawValue:)))
@@ -181,12 +180,6 @@ enum NotchMascotShop {
         let owner = style ?? activeStyle()
         var all = inventories()
         all[owner.rawValue, default: []].insert(item.rawValue)
-        store(all)
-    }
-    /// Starts `style` over with only what it brought along; every figure with nil.
-    static func resetOwned(for style: NotchMascotStyle? = nil) {
-        var all = inventories()
-        if let style { all[style.rawValue] = nil } else { all = [:] }
         store(all)
     }
     private static func store(_ all: [String: Set<String>]) {

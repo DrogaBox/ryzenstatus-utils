@@ -3,8 +3,7 @@
 
 import Foundation
 
-/// The GFX maximum clock section of Settings > GPU control (plan 7.1,
-/// phase 4). MHz is written as each language's table already writes it.
+/// The GFX maximum clock section of Settings > GPU control. MHz is written as each language's table already writes it.
 struct GPUControlClockStrings {
     /// The section's header, and the slider's VoiceOver label.
     let section: String

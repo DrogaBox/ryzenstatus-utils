@@ -168,7 +168,7 @@ final class NetworkSampler {
             var offset = 0
             let headerSize = MemoryLayout<if_msghdr>.size
             while offset + headerSize <= length {
-                // BUG-04 fix: NET_RT_IFLIST2 buffer has no alignment guarantee.
+                // The NET_RT_IFLIST2 buffer has no alignment guarantee.
                 // assumingMemoryBound(to:) triggers EXC_BAD_ACCESS in optimized builds.
                 // loadUnaligned performs a byte-copy and is unconditionally safe.
                 let header = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr.self)

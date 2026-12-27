@@ -948,15 +948,6 @@ enum BrightnessSupport {
             || transportType == kAudioDeviceTransportTypeDisplayPort
     }
 
-    /// Whether macOS hands the output's volume to a monitor rather than leaving
-    /// it alone: only when the sound leaves through a display cable whose device
-    /// macOS cannot set the volume of. Any output macOS can set keeps its own
-    /// keys, so built-in speakers and headphones never change behaviour.
-    static func displayOwnsOutputVolume(transport: UInt32,
-                                        outputHasSettableVolume: Bool) -> Bool {
-        isDisplayAudioTransport(transport) && !outputHasSettableVolume
-    }
-
     /// A panel targets a physical connection. An output control also targets
     /// the CoreAudio device selected when the user operated it.
     struct SpeakerTarget: Equatable {

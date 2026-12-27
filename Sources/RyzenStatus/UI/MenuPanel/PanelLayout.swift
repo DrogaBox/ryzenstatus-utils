@@ -178,10 +178,6 @@ enum PanelLayout {
         return id != .brightness || defaults.bool(forKey: DefaultsKey.brightnessControlEnabled)
     }
 
-    static func setShown(_ shown: Bool, for id: PanelSectionID) {
-        defaults.set(shown, forKey: id.visibilityKey)
-    }
-
     static func isCollapsed(_ id: PanelSectionID) -> Bool {
         collapsedSet().contains(id.rawValue)
     }

@@ -7,15 +7,10 @@ import Foundation
 enum AppInfo {
     static let name = "RyzenStatus"
     static let copyright = "© 2026 RyzenStatus"
-    static let websiteURL = URL(string: "https://ryzenstatus.com")!
     static let repositoryURL = URL(string: "https://github.com/DrogaBox/ryzenstatus-utils")!
     /// PayPal page. The project stays free; donations and stars are how
     /// the community keeps it alive.
     static let donateURL = URL(string: "https://www.paypal.com/donate/?business=mrleisures@gmail.com")!
-    static let contactEmail = "mrleisures@gmail.com"
-    /// Where previews of upcoming features are posted between weekly releases.
-    /// Handle taken from the owner's GitHub profile (twitter_username).
-    static let communityHandle = "@ryzenstatus"
     static let communityURL = URL(string: "https://x.com/ryzenstatus")!
 
     /// The bundle version. The fallback only applies to the bare binary

@@ -11,7 +11,7 @@ struct GPUControlPageStrings {
     let stateSection: String
     let powerSection: String
     let detailsSection: String
-    // States (plan 7.4).
+    // States.
     let ready: String
     let closed: String
     let writingOff: String
@@ -98,7 +98,7 @@ struct GPUControlPageStrings {
     let channel: String
     // Panel row.
     let panelLabel: String
-    // Groups of the kext's codes (plan 13).
+    // Groups of the kext's codes.
     let notAllowed: String
     let busy: String
     let notReady: String
@@ -124,7 +124,7 @@ struct GPUControlPageStrings {
     let backToStartUp: String
     /// The way back was asked with nothing held: nothing to give back.
     let alreadyAtStartUp: String
-    // Why the arm button is not offered (plan 4), one per reason.
+    // Why the arm button is not offered, one per reason.
     let unsafeNotPlain: String
     let unsafeNotRoot: String
     let unsafeWritable: String

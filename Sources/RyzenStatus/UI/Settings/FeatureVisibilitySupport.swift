@@ -154,9 +154,6 @@ struct FeatureSettingsDestination: Hashable {
         notchLocation = location
     }
 
-    var hasValidSectionAnchor: Bool {
-        sectionAnchor == nil || sectionAnchor?.page == page
-    }
 }
 
 struct SettingsDestinationRequest: Equatable {
