@@ -1170,9 +1170,9 @@ void driversLimit() {
       size_t from = card.calls.size();
       check(c.od8(onlyVolt()) == Reply::Ok, "the other one is taken");
       auto w = writes(from);
-      check(w.size() >= 2 && isLimit(w[0]) && w[0].watts == low &&
-                !isLimit(w[1]),
-            "the limit, then the undervolt");
+      check(
+          w.size() >= 2 && isLimit(w[0]) && w[0].watts == low && !isLimit(w[1]),
+          "the limit, then the undervolt");
       wait(3000, &c);
       check(holdsBoth(c, low), "both are held");
     });
