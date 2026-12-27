@@ -35,7 +35,7 @@ enum GPUControlReleaseTests {
     }
 
     private static func refused(_ suite: TestSuite) {
-        for release in ["091", "092", "097", "01.", "010", "0103", "01000"] {
+        for release in ["091", "092", "097", "01.", "010", "0104", "01000"] {
             suite.expect(!GPUControlCurveRules.isChecked(build(release)),
                          "GPUSensors \(release) is refused")
             suite.expect(GPUControlCurveRules.isOutdated(build(release)),
