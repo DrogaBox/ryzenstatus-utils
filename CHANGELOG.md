@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.98.1] — 2026-12-27 — kexts 3.52.2
+
+The processor driver now tells the app its real version when it asks. It used to answer "6", a number that comes from Xcode, and if macOS didn't say which kext was loaded the app took that for a version newer than any other. The app doesn't accept that answer from the older kexts either.
+
+Nothing else changes in the kexts, so there is no hurry to update the ones on your EFI. With the older ones, Hardware Validation says that 3.52.2 is the version it expects.
+
 ## [1.98.0] — 2026-12-26 — kexts 3.52.1
 
 Monitors and TVs connected by HDMI or DisplayPort now have a volume. With the volume mixer on, the slider and the volume keys work on them, and nothing runs in the background while they are at full volume.
