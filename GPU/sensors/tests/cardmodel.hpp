@@ -102,6 +102,7 @@ struct Card {
   // Limits the driver sends by itself (driverSends): each holds the PowerPlay
   // lock a little longer than it takes, so the kext's next call waits.
   uint32_t driverLimits{0};
+  std::vector<uint64_t> higherMs;  // when the driver sent one above the held
   uint64_t lockedUntilMs{0};
   bool inCall{false};
   uint32_t duringW{0};   // sent once, without that lock, during the kext's own

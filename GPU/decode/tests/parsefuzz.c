@@ -1,17 +1,24 @@
-// parsefuzz: throws damaged and hand-built headers at the AV1 and VP9
-// parsers. It is meant for the sanitizer build: the first out-of-bounds
-// access, undefined shift or signed overflow stops the program. The seed and
-// the variant are printed by the sanitizer death callback (and by SIGABRT),
-// so the failing input can be reproduced.
+// parsefuzz: throws damaged and hand-built headers at every video parser here:
+// AV1, VP9, HEVC, MPEG-2, MPEG-4, VC-1 and JPEG. It is meant for the
+// sanitizer build: the first out-of-bounds access, undefined shift or signed
+// overflow stops the program. The seed and the variant are printed by the
+// sanitizer death callback (and by SIGABRT), so the failing input can be
+// reproduced.
 //
-// The streams are built here rather than read from tests/media: the parser
-// tests must still work without the downloads. The shapes are the ones that
-// reach furthest into av1parse.c and vp9parse.c: a reduced still-picture AV1
-// sequence and key frame, a non-reduced AV1 sequence and inter frame with
-// global motion, a VP9 key frame, every short prefix of those, and the size
-// and count fields at 0, max and max-1.
+// The AV1 and VP9 streams are built here rather than read from tests/media:
+// the parser tests must still work without the downloads. The shapes are the
+// ones that reach furthest into av1parse.c and vp9parse.c: a reduced
+// still-picture AV1 sequence and key frame, a non-reduced AV1 sequence and
+// inter frame with global motion, a VP9 key frame, every short prefix of
+// those, and the size and count fields at 0, max and max-1.
 //
-// usage: parsefuzz [variants-per-parser]   (default 5000, fixed seed)
+// With a media directory it also damages (bit flips, cuts, prefixes dropped,
+// repeats, joins, overwritten blocks, random bytes) the small valid streams
+// that tests/fuzzmedia.sh makes with ffmpeg in software, one per parser:
+// av1.ivf, vp9.ivf, hevc.265, mpeg2.m2v, mpeg4.m4v, vc1.adv, mjpeg.jpg.
+//
+// usage: parsefuzz [variants-per-parser] [media-directory]
+//        (default 5000, fixed seed)
 #include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -21,6 +28,11 @@
 #include <string.h>
 
 #include "av1parse.h"
+#include "hevcparse.h"
+#include "jpegprep.h"
+#include "mpeg2parse.h"
+#include "mpeg4parse.h"
+#include "vc1parse.h"
 #include "vp9parse.h"
 
 enum { kMaxBuf = 1 << 16, kDefaultVariants = 5000 };
@@ -30,6 +42,8 @@ static uint64_t rng_state;
 static const char* current_codec = "none";
 static unsigned current_variant;
 static unsigned av1_ok, av1_frames, vp9_ok, vp9_frames;
+static unsigned media_ok[8], media_calls[8];
+static const char* g_media_dir;
 
 static uint32_t rnd(void) {  // xorshift64*
   rng_state ^= rng_state >> 12;
@@ -520,13 +534,264 @@ static void fuzz_vp9(unsigned variants) {
   }
 }
 
+// ---- damaged copies of streams made by ffmpeg in software
+static int load_media(const char* name, uint8_t* out, size_t* size) {
+  if (!g_media_dir) return 0;
+  char path[1024];
+  if (snprintf(path, sizeof path, "%s/%s", g_media_dir, name) >=
+      (int)sizeof path)
+    return 0;
+  FILE* f = fopen(path, "rb");
+  if (!f) return 0;
+  *size = fread(out, 1, kMaxBuf, f);
+  fclose(f);
+  return *size > 0;
+}
+
+static size_t damage(const uint8_t* src, size_t n, uint8_t* out,
+                     unsigned which) {
+  if (n == 0) return 0;
+  size_t len = n, off = 0;
+  switch (which % 9) {
+    case 0:  // flip bits at random
+      if (n > kMaxBuf) n = kMaxBuf;
+      memcpy(out, src, n);
+      for (unsigned k = 0; k < 1 + which % 16; k++) {
+        size_t at = rnd() % n;
+        out[at] ^= (uint8_t)(1u << (rnd() % 8));
+      }
+      return n;
+    case 1:  // cut short
+      len = rnd() % (n + 1);
+      if (len > kMaxBuf) len = kMaxBuf;
+      memcpy(out, src, len);
+      return len;
+    case 2:  // drop a prefix
+      off = rnd() % n;
+      len = n - off;
+      if (len > kMaxBuf) len = kMaxBuf;
+      memcpy(out, src + off, len);
+      return len;
+    case 3:  // repeat
+      len = n > kMaxBuf / 2 ? kMaxBuf : n * 2;
+      memcpy(out, src, len < n ? len : n);
+      if (len > n) memcpy(out + n, src, len - n);
+      return len;
+    case 4: {  // join a prefix and a suffix
+      size_t a = rnd() % (n + 1), b = rnd() % (n + 1);
+      size_t an = a, bn = n - b;
+      if (an + bn > kMaxBuf) an = kMaxBuf - bn;
+      memcpy(out, src, an);
+      if (bn > kMaxBuf - an) bn = kMaxBuf - an;
+      memcpy(out + an, src + b, bn);
+      return an + bn;
+    }
+    case 5:  // overwrite a block
+      memcpy(out, src, n);
+      {
+        size_t at = rnd() % n, w = 1 + rnd() % 32;
+        if (at + w > n) w = n - at;
+        for (size_t k = 0; k < w; k++) out[at + k] = (uint8_t)rnd();
+      }
+      return n;
+    case 6:  // truncate and overwrite the tail
+      len = rnd() % (n + 1);
+      memcpy(out, src, len);
+      for (size_t k = len ? len - 1 : 0; k < len; k++) out[k] = (uint8_t)rnd();
+      return len;
+    case 7:  // the original with one byte damaged
+      memcpy(out, src, n);
+      out[rnd() % n] ^= (uint8_t)(1u << (rnd() % 8));
+      return n;
+    default:  // random bytes
+      len = rnd() % 512;
+      random_bytes(out, len);
+      return len;
+  }
+}
+
+typedef void (*MediaParseFn)(const uint8_t*, size_t);
+
+static int on_m2(void* ctx, Mpeg2Parser* p, const Mpeg2Picture* pic) {
+  (void)ctx;
+  (void)p;
+  (void)pic;
+  return 0;
+}
+static void parse_m2(const uint8_t* d, size_t n) {
+  Mpeg2Parser p;
+  mpeg2_parser_init(&p);
+  if (mpeg2_parse_chunk(&p, d, n, on_m2, NULL) == 0) media_ok[3]++;
+}
+static int on_m4(void* ctx, Mpeg4Parser* p, const Mpeg4Picture* pic) {
+  (void)ctx;
+  (void)p;
+  (void)pic;
+  return 0;
+}
+static void parse_m4(const uint8_t* d, size_t n) {
+  Mpeg4Parser p;
+  mpeg4_parser_init(&p);
+  if (mpeg4_parse_chunk(&p, d, n, on_m4, NULL) == 0) media_ok[4]++;
+}
+static int on_v1(void* ctx, Vc1Parser* p, const Vc1Picture* pic) {
+  (void)ctx;
+  (void)p;
+  (void)pic;
+  return 0;
+}
+static void parse_v1(const uint8_t* d, size_t n) {
+  Vc1Parser p;
+  vc1_parser_init(&p);
+  if (vc1_parse_chunk(&p, d, n, on_v1, NULL) == 0) media_ok[5]++;
+  vc1_parser_init(&p);
+  if (vc1_parse_struct_c(&p, d, n, 640, 480) == 0) {
+    media_ok[5]++;
+    if (vc1_parse_frame(&p, d, n, on_v1, NULL) == 0) media_ok[5]++;
+  }
+}
+static void parse_jpeg(const uint8_t* d, size_t n) {
+  uint8_t* out = NULL;
+  size_t outLen = 0;
+  JpegInfo info;
+  char why[128];
+  int r = jpeg_prepare(d, n, &out, &outLen, &info, why, sizeof why);
+  if (r == JPEG_OK) media_ok[6]++;
+  free(out);
+}
+static void parse_hevc(const uint8_t* d, size_t n) {
+  HEVCNal nals[1024];
+  static uint8_t arena[2 * kMaxBuf];
+  int count = hevc_split_nals(d, n, nals, 1024, arena, sizeof arena);
+  HEVCVps vps;
+  HEVCSps sps;
+  HEVCPps pps;
+  memset(&vps, 0, sizeof vps);
+  memset(&sps, 0, sizeof sps);
+  memset(&pps, 0, sizeof pps);
+  for (int i = 0; i < count; i++) {
+    HEVCNal* nal = &nals[i];
+    if (nal->nal_unit_type == HEVC_NAL_VPS) {
+      HEVCVps v;
+      memset(&v, 0, sizeof v);
+      if (hevc_parse_vps(nal, &v) == 0) {
+        vps = v;
+        media_ok[7]++;
+      }
+    } else if (nal->nal_unit_type == HEVC_NAL_SPS) {
+      HEVCSps sp;
+      memset(&sp, 0, sizeof sp);
+      if (hevc_parse_sps(nal, &vps, &sp) == 0) {
+        sps = sp;
+        media_ok[7]++;
+      }
+    } else if (nal->nal_unit_type == HEVC_NAL_PPS) {
+      HEVCPps pp;
+      memset(&pp, 0, sizeof pp);
+      if (hevc_parse_pps(nal, &sps, &pp) == 0) {
+        pps = pp;
+        media_ok[7]++;
+      }
+    } else if (nal->nal_unit_type < HEVC_NAL_VPS) {
+      HEVCSlice sl;
+      memset(&sl, 0, sizeof sl);
+      if (hevc_parse_slice(nal, &sps, &pps, NULL, 0, &sl) == 0) media_ok[7]++;
+    }
+  }
+  media_calls[7]++;
+}
+static void parse_av1_media(const uint8_t* d, size_t n) {
+  AV1Parser* p = calloc(1, sizeof(*p));
+  if (!p) abort();
+  av1_parser_init(p);
+  if (av1_parse_temporal_unit(p, d, n, on_av1, NULL) == 0) media_ok[0]++;
+  av1_parser_free(p);
+  free(p);
+  media_calls[0]++;
+}
+static void parse_vp9_media(const uint8_t* d, size_t n) {
+  VP9Parser* p = calloc(1, sizeof(*p));
+  if (!p) abort();
+  vp9_parser_init(p);
+  if (vp9_parse_chunk(p, d, n, on_vp9, NULL) == 0) media_ok[1]++;
+  vp9_parser_init(p);
+  if (vp9_parse_frame_header(p, d, n) == 0) media_ok[1]++;
+  free(p);
+  media_calls[1]++;
+}
+
+static size_t ivf_first_frame(const uint8_t* ivf, size_t n, uint8_t* out) {
+  if (n < 44 || memcmp(ivf, "DKIF", 4) != 0) return 0;
+  uint32_t sz = (uint32_t)ivf[32] | ((uint32_t)ivf[33] << 8) |
+                ((uint32_t)ivf[34] << 16) | ((uint32_t)ivf[35] << 24);
+  if (sz > n - 44 || sz > kMaxBuf) return 0;
+  memcpy(out, ivf + 44, sz);
+  return sz;
+}
+
+// A stream that is missing tests nothing, so it is a failure, not a skip.
+static void missing(const char* name) {
+  fprintf(stderr, "parsefuzz: %s/%s is missing or is not what it should be\n",
+          g_media_dir, name);
+  exit(1);
+}
+
+static void fuzz_media(unsigned variants) {
+  uint8_t seed[kMaxBuf], buf[kMaxBuf], ivf[kMaxBuf];
+  size_t n;
+  current_codec = "av1";
+  size_t fn =
+      load_media("av1.ivf", ivf, &n) ? ivf_first_frame(ivf, n, seed) : 0;
+  if (!fn) missing("av1.ivf");
+  for (unsigned i = 0; i < variants; i++) {
+    current_variant = i;
+    parse_av1_media(buf, damage(seed, fn, buf, i));
+  }
+  current_codec = "vp9";
+  fn = load_media("vp9.ivf", ivf, &n) ? ivf_first_frame(ivf, n, seed) : 0;
+  if (!fn) missing("vp9.ivf");
+  for (unsigned i = 0; i < variants; i++) {
+    current_variant = i;
+    parse_vp9_media(buf, damage(seed, fn, buf, i));
+  }
+  struct {
+    const char* name;
+    int slot;
+    int is_jpeg;
+  } t[] = {{"hevc.265", 7, 0},
+           {"mpeg2.m2v", 3, 0},
+           {"mpeg4.m4v", 4, 0},
+           {"vc1.adv", 5, 0},
+           {"mjpeg.jpg", 6, 1}};
+  for (size_t k = 0; k < sizeof t / sizeof t[0]; k++) {
+    current_codec = t[k].name;
+    if (!load_media(t[k].name, seed, &n)) missing(t[k].name);
+    for (unsigned i = 0; i < variants; i++) {
+      current_variant = i;
+      size_t len = damage(seed, n, buf, i);
+      if (t[k].is_jpeg)
+        parse_jpeg(buf, len);
+      else if (t[k].slot == 7)
+        parse_hevc(buf, len);
+      else if (t[k].slot == 3)
+        parse_m2(buf, len);
+      else if (t[k].slot == 4)
+        parse_m4(buf, len);
+      else if (t[k].slot == 5)
+        parse_v1(buf, len);
+    }
+  }
+}
+
 int main(int argc, char** argv) {
   unsigned variants = kDefaultVariants;
-  if (argc > 2) {
-    fprintf(stderr, "usage: parsefuzz [variants-per-parser]\n");
+  if (argc > 3) {
+    fprintf(stderr,
+            "usage: parsefuzz [variants-per-parser] [media-directory]\n");
     return 2;
   }
-  if (argc == 2) variants = (unsigned)strtoul(argv[1], NULL, 10);
+  if (argc >= 2) variants = (unsigned)strtoul(argv[1], NULL, 10);
+  if (argc == 3) g_media_dir = argv[2];
   if (!variants) return 2;
   install_reporting();
   rng_state = kSeed;
@@ -534,6 +799,19 @@ int main(int argc, char** argv) {
           (unsigned long long)kSeed, variants);
   fuzz_av1(variants);
   fuzz_vp9(variants);
+  if (g_media_dir) {
+    fuzz_media(variants);
+    fprintf(stderr,
+            "media variants=%u av1=%u vp9=%u hevc=%u/{calls=%u} mpeg2=%u "
+            "mpeg4=%u vc1=%u jpeg=%u\n",
+            variants, media_ok[0], media_ok[1], media_ok[7], media_calls[7],
+            media_ok[3], media_ok[4], media_ok[5], media_ok[6]);
+    for (int i = 0; i < 8; i++)
+      if (i != 2 && !media_ok[i]) {
+        fprintf(stderr, "parsefuzz: no variant of stream %d was parsed\n", i);
+        return 1;
+      }
+  }
   printf(
       "parsefuzz: seed=%016llx, %u AV1 and %u VP9 variants, no sanitizer "
       "finding (%u/%u AV1 parsed, %u/%u VP9 parsed, %u AV1 frames, %u VP9 "

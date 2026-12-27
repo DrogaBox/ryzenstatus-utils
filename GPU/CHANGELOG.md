@@ -1,5 +1,19 @@
 # Changelog
 
+## GPU sensors 0.10.3
+
+When the driver keeps sending a power limit above the one held with an undervolt, the undervolt stays now. 0.10.2 answered three times and then took both back, so the program lost what it had asked for. Nobody has seen a driver do that, and giving up was not what the program wanted. The kext now sends the held limit four times a second for as long as the driver goes on, and before any new change of the program. That is no load for the card and no endless loop.
+
+Tested against the model of the card, not on a card.
+
+## Decoders 0.3.18 and loader 1.1.7: damaged HEVC files
+
+The HEVC reader refuses more of what the standard forbids. Before, a damaged file could make it read two bytes past its own memory or work with numbers that no real film has. The readers of all seven formats were fed thousands of damaged copies of small films, under the compiler's memory checks.
+
+Uninstalling the GPU sensors leaves `/Library/PrivilegedHelperTools` alone, also when nothing is left in it. That folder belongs to macOS.
+
+The decoders changed, so the loader kext has to be installed with them.
+
 ## Decoders 0.3.17, loader 1.1.6 and encoding fix 1.5.9: macOS 15.8.4, 15.8.5, 14.8.10 and 26.7.5
 
 The package knows macOS 15.8.4 (24H326), 15.8.5 (24H350), 14.8.10 (23J643) and 26.7.5 (25G450). They were read from Apple's update files and nobody has run them on a card yet, so the lists say so.

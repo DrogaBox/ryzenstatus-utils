@@ -27,7 +27,9 @@
 #      which decoder VideoToolbox gives an MPEG-4 stream, ours (on a stand-in session)
 #      next to Apple's AppleMP4V (legacypick);
 #      the parsers survive damaged streams: libvpx's invalid files and thousands of copies
-#      damaged at random, under the address and undefined-behaviour sanitizers
+#      damaged at random, under the address and undefined-behaviour sanitizers; every parser
+#      (AV1, VP9, HEVC, MPEG-2, MPEG-4, VC-1, JPEG) is also fed damaged copies of small valid
+#      streams made with ffmpeg in software (tests/fuzzmedia.sh)
 #   5. the rule that picks AMD's accelerator; the wait for a decode command gives up on a
 #      command that never finishes (waittest, with a made-up driver); two plug-ins of one
 #      process: a session from before a sleep is seen by the other, which opens anyway, and
@@ -152,6 +154,14 @@ colors() { decode/build/tests/colortest > decode/build/tests/colortest.txt ||
   { cat decode/build/tests/colortest.txt; return 1; }; }
 check "the pictures' colour: stream and container colour, HDR metadata, attachments" colors
 check "5000 damaged AV1 and VP9 headers each are survived" decode/build/tests/parsefuzz 5000
+media=decode/build/tests/fuzzmedia rc=0
+made=$(zsh tests/fuzzmedia.sh $media 2>&1) || rc=$?
+if (( rc == 2 )); then
+  skip "damaged copies of a stream of every format" "$made"
+else
+  damaged_streams() { (( rc == 0 )) || { print -r -- $made; return 1; }; decode/build/tests/parsefuzz 5000 $media; }
+  check "5000 damaged copies of a stream of every format each are survived" damaged_streams
+fi
 plugins() {
   local c
   for c in av1 vp9 mpeg2 vc1 mpeg4; do

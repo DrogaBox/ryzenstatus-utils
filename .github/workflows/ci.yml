@@ -114,8 +114,8 @@ jobs:
     # Also when that job failed: only a clear 'yes' leaves this one out.
     if: ${{ !cancelled() && needs.changes.outputs.test != 'yes' }}
     runs-on: macos-26
-    # Unit tests and the gate take about half an hour together.
-    timeout-minutes: 45
+    # Unit tests and the gate take 36 to 45 minutes together, by the runner's speed.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
 

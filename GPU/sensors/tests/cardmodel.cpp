@@ -247,7 +247,7 @@ uint32_t Card::cwdde(void* self, const void* in, uint32_t inSize, void* out,
       if (insistsW != 0)
         sim::spawn("driver", [] {
           sim::sleepMs(10);
-          card.driverSends(card.insistsW);
+          if (card.insistsW != 0) card.driverSends(card.insistsW);
         });
       break;
     }
@@ -320,6 +320,7 @@ void Card::driverSends(uint32_t watts) {
   while (inCall) sim::sleepMs(1);
   if (asleep || stopping || ms() < readyAtMs) return;
   driverLimits++;
+  if (!od8Stock() && watts > mayHaveW()) higherMs.push_back(ms());
   driversW = wantsW = watts;
   driversAtMs = ms();
   lockedUntilMs = ms() + 5;
