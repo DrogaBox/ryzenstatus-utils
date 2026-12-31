@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.98.2] — 2026-12-31 — kexts 3.52.2
+
+When the disk fills up in the middle of a screen recording, the recording stops and you keep what was recorded until then. It used to go on counting and delete the file when you pressed Stop. A recording that is cut off by a crash can be opened in more cases too: a still screen, or an app that hadn't played anything yet, was enough to leave a file that nothing could read.
+
+Sound in a recording keeps its place after a gap, and it no longer plays at the wrong speed when you change the microphone or the output halfway. The recorder's editor used to show the dark tones too dark. The files you exported were always right.
+
+Ejecting an external hard disk now stops it as well. Its volumes went away and the disk kept spinning. This is only for disks on USB or FireWire, and never for one that has another volume in use.
+
+When two volumes are on the same disk, both show its speed. A file server that stops answering doesn't freeze the network speeds anymore.
+
+If the cleaner can't remove something, it says what stayed instead of showing a green tick.
+
+A microphone you muted stays muted when a call app opens it again, which could happen with AirPods and other headsets.
+
+The window switcher has the titles of the windows from the first time you open it after the app starts, it doesn't lose the windows of an app that says for a moment that it has none, and it tries a preview again when macOS fails to make it. No previews are made while the screen is locked.
+
+Clicks and previews in the Dock work with apps that run from a folder of their own updater, and a window snaps to the edge even with a see-through overlay in front of it.
+
+Apps that live only in the menu bar come back when you restart them; they used to quit and stay closed. The command bar counts them as open now, so you can quit or restart them from there.
+
+Snippets of several lines wait until their trigger is deleted, because some editors pasted first and then lost part of the text.
+
 ## [1.98.1] — 2026-12-27 — kexts 3.52.2
 
 The processor driver now tells the app its real version when it asks. It used to answer "6", a number that comes from Xcode, and if macOS didn't say which kext was loaded the app took that for a version newer than any other. The app doesn't accept that answer from the older kexts either.
