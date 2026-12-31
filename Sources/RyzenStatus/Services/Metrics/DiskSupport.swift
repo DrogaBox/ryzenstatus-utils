@@ -86,6 +86,49 @@ struct DiskReading: Equatable {
 enum DiskSupport {
     static let nvmeDataUnitBytes: UInt64 = 512_000
 
+    /// What a whole disk says of itself. Nil where it says nothing.
+    struct DriveMedia {
+        var isInternal: Bool?
+        var isRemovable: Bool?
+        var isEjectable: Bool?
+        /// The bus it hangs from, as Disk Arbitration names it.
+        var bus: String?
+    }
+
+    /// The drives to stop after their volumes were unmounted. Only one that
+    /// says it is external, and that the system does not eject by itself; one
+    /// in `held` still has a volume in use. The bus has to agree: a SATA disk
+    /// inside a PC can call itself external, and ejecting that one would take
+    /// it away until the next restart.
+    static func drivesToStop(_ drives: Set<String>, held: Set<String>, media: (String) -> DriveMedia?) -> [String] {
+        drives.subtracting(held).sorted().filter { drive in
+            guard let media = media(drive) else { return false }
+            return ["USB", "FireWire"].contains(media.bus) && media.isInternal == false
+                && media.isRemovable == false && media.isEjectable == false
+        }
+    }
+
+    /// APFS puts its volumes on a disk that it makes up, and unmounting the
+    /// drive does not reach them. The ones to unmount first are those where
+    /// only hidden volumes are left, such as a snapshot of Time Machine; one
+    /// with a volume somebody sees is left in use, and the drive refuses.
+    static func hiddenContainers(_ mounts: [(bsdName: String, isVisible: Bool)], of drive: String) -> [String] {
+        func wholes(visible: Bool) -> Set<String> {
+            Set(mounts.filter { $0.isVisible == visible }.compactMap { mount in
+                guard mount.bsdName.hasPrefix("disk") else { return nil }
+                return "disk" + mount.bsdName.dropFirst(4).prefix(while: \.isNumber)
+            })
+        }
+        return wholes(visible: false).subtracting(wholes(visible: true)).subtracting([drive]).sorted()
+    }
+
+    /// A refusal of Disk Arbitration that means the drive has no way to stop.
+    static func meansUnsupported(_ status: Int32) -> Bool {
+        // The second kind carries an error number of the system.
+        let code = UInt32(bitPattern: status)
+        return code == 0xF8DA_000C || code == 0xC000 | UInt32(ENOTSUP) || code == 0xC000 | UInt32(EOPNOTSUPP)
+    }
+
     /// Important-use capacity can add reclaimable space, but must never hide
     /// bytes already free on the volume. Keep a real zero distinct from a
     /// missing reading, and calculate physical usage from the raw free count.
