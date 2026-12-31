@@ -406,19 +406,27 @@ final class RecorderWriter {
             return .dropped
         }
         track.format = CMSampleBufferGetFormatDescription(placed)
-        track.end = time + CMSampleBufferGetDuration(interleaved)
+        let end = time + CMSampleBufferGetDuration(interleaved)
+        // A clock that steps back and forth must not add silence at each step.
+        track.end = writesM4A ? end : max(track.end, end)
         track.endsInSilence = false
         return .appended
     }
 
     // MARK: - Sources that rest
 
-    /// How long a track may stand still before it gets something, how long one
-    /// that never had anything, and how close to now it is brought. What was
-    /// captured longer ago than that has arrived.
-    static let restBeforeFilling = 3.0
+    /// How long a source of sound may stand still before it gets silence, how
+    /// long one that never had anything, and how close to now it is brought.
+    /// What was captured longer ago than that has arrived: sound that comes
+    /// even later would find its place taken.
+    static let restBeforeFilling = 5.0
     static let emptyBeforeFilling = 8.0
-    static let filledBehindNow = 1.0
+    static let filledBehindNow = 3.0
+
+    /// The same for the picture, just under the time between two indexes: one
+    /// frame for each is enough. The encoder of a card goes to sleep between
+    /// frames, and every one of these wakes it for nothing else.
+    static let pictureRestBeforeFilling = 9.0
 
     /// The file gets its next index only once every track has gone past it. An
     /// app that has not played yet, a microphone that did not start or a still
@@ -429,7 +437,7 @@ final class RecorderWriter {
         guard started, !failed, !writesM4A, writer.status == .writing else { return }
         let now = pauseClock.elapsed(at: wallClock)
         let end = CMTime(seconds: now - Self.filledBehindNow, preferredTimescale: 600_000_000)
-        if let videoInput, let lastVideoSample, now - lastVideoTime.seconds >= Self.restBeforeFilling,
+        if let videoInput, let lastVideoSample, now - lastVideoTime.seconds >= Self.pictureRestBeforeFilling,
            videoInput.isReadyForMoreMediaData, let again = RecorderSampleTiming.retimed(lastVideoSample, to: end) {
             if videoInput.append(again) { lastVideoTime = end } else { failed = true }
         }
@@ -673,7 +681,7 @@ final class RecorderWriter {
             // Cancelling would delete everything recorded until then.
             lastVideoSample = nil
             for input in [videoInput, systemAudio?.input, microphone?.input] { input?.markAsFinished() }
-            await writer.finishWriting()
+            if writer.status == .writing { await writer.finishWriting() }
             return false
         }
         // Every source has stopped. With the sound closed, the writer takes

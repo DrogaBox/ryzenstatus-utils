@@ -49,6 +49,7 @@ final class RecorderFeatureStrings: Sendable {
     let noSpaceTitle: String
     let noSpaceMessage: String
     let stoppedNoSpaceHUD: String
+    let stoppedWriteFailedHUD: String
     let shortcutLabel: String
     let editorTitle: String
     let saveVideoButton: String
@@ -200,6 +201,7 @@ final class RecorderFeatureStrings: Sendable {
         noSpaceTitle: String,
         noSpaceMessage: String,
         stoppedNoSpaceHUD: String,
+        stoppedWriteFailedHUD: String,
         shortcutLabel: String,
         editorTitle: String,
         saveVideoButton: String,
@@ -349,6 +351,7 @@ final class RecorderFeatureStrings: Sendable {
         self.noSpaceTitle = noSpaceTitle
         self.noSpaceMessage = noSpaceMessage
         self.stoppedNoSpaceHUD = stoppedNoSpaceHUD
+        self.stoppedWriteFailedHUD = stoppedWriteFailedHUD
         self.shortcutLabel = shortcutLabel
         self.editorTitle = editorTitle
         self.saveVideoButton = saveVideoButton
@@ -545,6 +548,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "Not Enough Space to Record",
         noSpaceMessage: "Free up some space on the disk and try again.",
         stoppedNoSpaceHUD: "Recording stopped, the disk is almost full",
+        stoppedWriteFailedHUD: "Recording stopped, its file can't be written anymore",
         shortcutLabel: "Shortcut",
         editorTitle: "Recording",
         saveVideoButton: "Save",
@@ -696,6 +700,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "Sem espaço para gravar",
         noSpaceMessage: "Libere espaço no disco e tente de novo.",
         stoppedNoSpaceHUD: "A gravação parou, o disco está quase cheio",
+        stoppedWriteFailedHUD: "A gravação parou, não dá mais para escrever no arquivo",
         shortcutLabel: "Atalho",
         editorTitle: "Gravação",
         saveVideoButton: "Salvar",
@@ -847,6 +852,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "Kayıt için yeterli alan yok",
         noSpaceMessage: "Diskte biraz yer açıp yeniden deneyin.",
         stoppedNoSpaceHUD: "Kayıt durduruldu, disk neredeyse dolu",
+        stoppedWriteFailedHUD: "Kayıt durduruldu, dosyasına artık yazılamıyor",
         shortcutLabel: "Kısayol",
         editorTitle: "Kayıt",
         saveVideoButton: "Kaydet",
@@ -998,6 +1004,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "Не хватает места для записи",
         noSpaceMessage: "Освободите место на диске и попробуйте снова.",
         stoppedNoSpaceHUD: "Запись остановлена, диск почти полон",
+        stoppedWriteFailedHUD: "Запись остановлена, в её файл больше нельзя писать",
         shortcutLabel: "Сочетание клавиш",
         editorTitle: "Запись",
         saveVideoButton: "Сохранить",
@@ -1149,6 +1156,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "No hay espacio suficiente para grabar",
         noSpaceMessage: "Libera espacio en el disco y vuelve a intentarlo.",
         stoppedNoSpaceHUD: "Grabación detenida, el disco está casi lleno",
+        stoppedWriteFailedHUD: "Grabación detenida, ya no se puede escribir su archivo",
         shortcutLabel: "Atajo",
         editorTitle: "Grabación",
         saveVideoButton: "Guardar",
@@ -1300,6 +1308,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "Nedostatok miesta na nahrávanie",
         noSpaceMessage: "Uvoľnite miesto na disku a skúste to znova.",
         stoppedNoSpaceHUD: "Nahrávanie zastavené, disk je takmer plný",
+        stoppedWriteFailedHUD: "Nahrávanie zastavené, do súboru sa už nedá zapisovať",
         shortcutLabel: "Skratka",
         editorTitle: "Nahrávka",
         saveVideoButton: "Uložiť",
@@ -1451,6 +1460,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "Zu wenig Speicherplatz für die Aufnahme",
         noSpaceMessage: "Gib Speicherplatz frei und versuche es erneut.",
         stoppedNoSpaceHUD: "Aufnahme gestoppt, der Speicher ist fast voll",
+        stoppedWriteFailedHUD: "Aufnahme gestoppt, in die Datei kann nicht mehr geschrieben werden",
         shortcutLabel: "Kurzbefehl",
         editorTitle: "Aufnahme",
         saveVideoButton: "Sichern",
@@ -1602,6 +1612,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "Espace insuffisant pour enregistrer",
         noSpaceMessage: "Libérez de l’espace sur le disque et réessayez.",
         stoppedNoSpaceHUD: "Enregistrement arrêté, le disque est presque plein",
+        stoppedWriteFailedHUD: "Enregistrement arrêté, impossible de continuer à écrire le fichier",
         shortcutLabel: "Raccourci",
         editorTitle: "Enregistrement",
         saveVideoButton: "Enregistrer",
@@ -1753,6 +1764,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "Spazio insufficiente per registrare",
         noSpaceMessage: "Libera spazio sul disco e riprova.",
         stoppedNoSpaceHUD: "Registrazione interrotta, il disco è quasi pieno",
+        stoppedWriteFailedHUD: "Registrazione interrotta, non è più possibile scrivere il file",
         shortcutLabel: "Abbreviazione",
         editorTitle: "Registrazione",
         saveVideoButton: "Salva",
@@ -1904,6 +1916,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "収録するための空き容量が足りません",
         noSpaceMessage: "ディスクの空き容量を増やしてから、もう一度お試しください。",
         stoppedNoSpaceHUD: "空き容量が少ないため収録を停止しました",
+        stoppedWriteFailedHUD: "ファイルに書き込めなくなったため収録を停止しました",
         shortcutLabel: "ショートカット",
         editorTitle: "画面収録",
         saveVideoButton: "保存",
@@ -2055,6 +2068,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "기록할 공간이 부족합니다",
         noSpaceMessage: "디스크 공간을 확보한 다음 다시 시도하세요.",
         stoppedNoSpaceHUD: "디스크가 거의 차서 기록을 중단했습니다",
+        stoppedWriteFailedHUD: "파일에 더 이상 쓸 수 없어 기록을 중단했습니다",
         shortcutLabel: "단축키",
         editorTitle: "화면 기록",
         saveVideoButton: "저장",
@@ -2206,6 +2220,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "空间不足，无法录制",
         noSpaceMessage: "请腾出一些磁盘空间后再试。",
         stoppedNoSpaceHUD: "录制已停止，磁盘快满了",
+        stoppedWriteFailedHUD: "录制已停止，文件无法继续写入",
         shortcutLabel: "快捷键",
         editorTitle: "屏幕录制",
         saveVideoButton: "存储",
@@ -2357,6 +2372,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "空間不足，無法錄製",
         noSpaceMessage: "請騰出一些磁碟空間後再試一次。",
         stoppedNoSpaceHUD: "已停止錄製，磁碟快滿了",
+        stoppedWriteFailedHUD: "已停止錄製，檔案無法繼續寫入",
         shortcutLabel: "快速鍵",
         editorTitle: "錄影",
         saveVideoButton: "儲存",
@@ -2508,6 +2524,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "儲存空間不足，無法錄製",
         noSpaceMessage: "請騰出一些磁碟空間，再試一次。",
         stoppedNoSpaceHUD: "錄製已停止，磁碟幾乎已滿",
+        stoppedWriteFailedHUD: "錄製已停止，檔案無法繼續寫入",
         shortcutLabel: "快速鍵",
         editorTitle: "錄影",
         saveVideoButton: "儲存",
@@ -2658,6 +2675,7 @@ extension RecorderFeatureStrings {
         noSpaceTitle: "Недостатньо місця для запису",
         noSpaceMessage: "Звільніть місце на диску та спробуйте знову.",
         stoppedNoSpaceHUD: "Запис зупинено, диск майже повний",
+        stoppedWriteFailedHUD: "Запис зупинено, у його файл більше не можна писати",
         shortcutLabel: "Клавіатурне скорочення",
         editorTitle: "Запис",
         saveVideoButton: "Зберегти",

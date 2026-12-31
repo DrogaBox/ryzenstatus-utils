@@ -76,7 +76,8 @@ enum RecorderRestingTracksTests {
                 let levels = try await RecorderFixtures.shownLevels(url)
                 if rest == .stillScreen {
                     let longest = zip(whole.times, whole.times.dropFirst()).map { $1 - $0 }.max() ?? .infinity
-                    suite.expect(longest <= 4, "\(rest): the picture is written again while it rests (\(longest) s)")
+                    // Once for each index of the file: the card is woken for every frame.
+                    suite.expect(longest > 7 && longest <= 10, "\(rest): the picture is written again while it rests (\(longest) s)")
                 }
                 let last = rest == .stillScreen ? 0 : seconds * rate - 1
                 suite.expect(abs((levels.last ?? 0) - RecorderFixtures.level(last)) <= 7, "\(rest): and its last picture")
@@ -161,15 +162,16 @@ enum RecorderRestingTracksTests {
     }
 
     private static func sound(_ suite: TestSuite) async throws {
-        let cases: [(name: String, tones: [Tone], filled: Bool)] = [
-            ("an app that plays late", [Tone(from: 12, to: 20, rate: 48_000)], true),
-            ("one that plays late at 44.1 kHz", [Tone(from: 12, to: 20, rate: 44_100)], true),
-            ("one that plays late at 96 kHz", [Tone(from: 12, to: 20, rate: 96_000)], true),
-            ("a headset that wakes late", [Tone(from: 12, to: 20, rate: 16_000, channels: 1)], true),
-            ("sound that stops and comes back", [Tone(from: 0, to: 3, rate: 48_000), Tone(from: 11, to: 20, rate: 48_000)], true),
-            ("a short stop", [Tone(from: 0, to: 9, rate: 44_100), Tone(from: 9.5, to: 20, rate: 44_100)], true),
-            ("another device in the middle", [Tone(from: 0, to: 9, rate: 48_000), Tone(from: 9.5, to: 20, rate: 44_100)], true),
-            ("a late start that nobody filled", [Tone(from: 5, to: 20, rate: 44_100)], false),
+        let cases: [(name: String, tones: [Tone], filled: Bool, late: Double)] = [
+            ("an app that plays late", [Tone(from: 12, to: 20, rate: 48_000)], true, 0),
+            ("one that plays late at 44.1 kHz", [Tone(from: 12, to: 20, rate: 44_100)], true, 0),
+            ("one that plays late at 96 kHz", [Tone(from: 12, to: 20, rate: 96_000)], true, 0),
+            ("a headset that wakes late", [Tone(from: 12, to: 20, rate: 16_000, channels: 1)], true, 0),
+            ("sound that stops and comes back", [Tone(from: 0, to: 3, rate: 48_000), Tone(from: 11, to: 20, rate: 48_000)], true, 0),
+            ("a short stop", [Tone(from: 0, to: 9, rate: 44_100), Tone(from: 9.5, to: 20, rate: 44_100)], true, 0),
+            ("another device in the middle", [Tone(from: 0, to: 9, rate: 48_000), Tone(from: 9.5, to: 20, rate: 44_100)], true, 0),
+            ("a late start that nobody filled", [Tone(from: 5, to: 20, rate: 44_100)], false, 0),
+            ("sound that reaches the recorder four seconds late", [Tone(from: 0, to: 20, rate: 48_000)], true, 4),
         ]
         try RecorderFixtures.requireSoftwareEncoder(.h264)
         try await RecorderFixtures.withFolder("recorder-sound-test") { folder in
@@ -180,10 +182,13 @@ enum RecorderRestingTracksTests {
                 for second in 0..<20 {
                     try await frame(second, at: Double(second), to: writer)
                     for tone in item.tones.indices {
-                        try await feed(item.tones[tone], until: Double(second + 1), from: &positions[tone], to: writer)
+                        try await feed(item.tones[tone], until: Double(second + 1) - item.late, from: &positions[tone], to: writer)
                     }
                     if item.filled { writer.fillRestingTracks(at: origin + Double(second + 1)) }
                     try await Task.sleep(nanoseconds: 5_000_000)
+                }
+                for tone in item.tones.indices where item.late > 0 {
+                    try await feed(item.tones[tone], until: 20, from: &positions[tone], to: writer)
                 }
                 let closed = await writer.finish(at: CMTime(seconds: origin + 20, preferredTimescale: 600))
                 suite.expect(closed && !writer.didFail, "\(item.name): the file is closed")

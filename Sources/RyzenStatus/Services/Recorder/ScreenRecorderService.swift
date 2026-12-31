@@ -402,6 +402,8 @@ final class ScreenRecorderService: ObservableObject {
     /// Set while the disk is being asked how much room is left, so a slow
     /// answer cannot pile the next second's question on top of it.
     private var isCheckingDisk = false
+    /// The recording whose disk had too little real room, and how many looks in a row.
+    private var tight: (take: UUID, looks: Int)?
 
     private var strings: RecorderFeatureStrings {
         FeatureStrings.recorder(L10n.shared.language)
@@ -827,15 +829,18 @@ final class ScreenRecorderService: ObservableObject {
         guard !isCheckingDisk, let asked = session?.take.id else { return }
         isCheckingDisk = true
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let low = RecorderSupport.shouldStopForDisk(
-                freeBytes: RecorderTakeStore.shared.freeBytes(),
-                physicalBytes: RecorderTakeStore.shared.physicalBytes())
+            let free = RecorderTakeStore.shared.freeBytes()
+            let isTight = RecorderSupport.isTight(physicalBytes: RecorderTakeStore.shared.physicalBytes())
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isCheckingDisk = false
                 // The answer belongs to the recording that asked for it: one
                 // that lands late says nothing about the one running now.
-                guard low, self.isRecording, self.session?.take.id == asked else { return }
+                guard self.isRecording, self.session?.take.id == asked else { return }
+                let before = self.tight.flatMap { $0.take == asked ? $0.looks : nil } ?? 0
+                self.tight = isTight ? (asked, before + 1) : nil
+                guard RecorderSupport.shouldStopForDisk(freeBytes: free, tightLooks: self.tight?.looks ?? 0)
+                else { return }
                 self.stop(reason: self.strings.stoppedNoSpaceHUD)
             }
         }
@@ -899,7 +904,7 @@ final class ScreenRecorderService: ObservableObject {
             // Said apart from the delivery: a reason would skip the editor.
             if session.finalizationFailure == .writerFailed {
                 NSSound.beep()
-                report(.writerFailed)
+                QuickToolHUD.show(icon: "record.circle", message: strings.stoppedWriteFailedHUD)
             }
             deliver(session.take, audioOnly: session.isAudioOnly, reason: reason ?? warning)
         } else {

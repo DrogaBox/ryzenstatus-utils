@@ -19,16 +19,18 @@ enum RecorderDiskSpaceTests {
 
         // Something else can fill the disk faster than purgeable files go.
         let estimate: Int64 = 3_000_000_000
-        suite.expect(RecorderSupport.shouldStopForDisk(freeBytes: estimate, physicalBytes: 0)
-                     && RecorderSupport.shouldStopForDisk(freeBytes: estimate, physicalBytes: 249_999_999)
-                     && !RecorderSupport.shouldStopForDisk(freeBytes: estimate, physicalBytes: 250_000_000),
+        suite.expect(RecorderSupport.isTight(physicalBytes: 0) && RecorderSupport.isTight(physicalBytes: 249_999_999)
+                     && !RecorderSupport.isTight(physicalBytes: 250_000_000)
+                     && RecorderSupport.shouldStopForDisk(freeBytes: estimate, tightLooks: 3),
                      "space that could be made does not keep a recording going on a disk without real room")
+        suite.expect(!RecorderSupport.shouldStopForDisk(freeBytes: estimate, tightLooks: 2),
+                     "one low reading while macOS clears files does not end a good recording")
         suite.expect(!RecorderSupport.canStart(freeBytes: estimate, physicalBytes: 499_999_999)
                      && RecorderSupport.canStart(freeBytes: estimate, physicalBytes: 500_000_000),
                      "one that would stop at once does not start")
-        suite.expect(!RecorderSupport.shouldStopForDisk(freeBytes: estimate, physicalBytes: nil)
+        suite.expect(!RecorderSupport.isTight(physicalBytes: nil)
                      && RecorderSupport.canStart(freeBytes: estimate, physicalBytes: nil)
-                     && RecorderSupport.shouldStopForDisk(freeBytes: 499_999_999, physicalBytes: estimate)
+                     && RecorderSupport.shouldStopForDisk(freeBytes: 499_999_999)
                      && !RecorderSupport.canStart(freeBytes: 1_999_999_999, physicalBytes: estimate),
                      "a disk that does not say leaves it to the estimate, which still counts")
 
