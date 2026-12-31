@@ -15003,6 +15003,7 @@ struct MetricsTests {
                 ("DockPreviewMenuTests", DockPreviewMenuTests.run),
                 ("ClosedWindowTests", ClosedWindowTests.run),
                 ("WindowPreviewCaptureTests", WindowPreviewCaptureTests.run),
+                ("DockRelocatedAppTests", DockRelocatedAppTests.run),
                 ("DisplayPowerTests", DisplayPowerTests.run),
                 ("FeatureListScrollTests", FeatureListScrollTests.run),
                 ("PointerExceptionTests", PointerExceptionTests.run),
