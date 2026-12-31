@@ -17,7 +17,8 @@ final class DiskSampler {
         var smart: DiskSMARTReading?
     }
 
-    private var previous: [String: (counters: DiskIOCounters, time: TimeInterval)] = [:]
+    typealias Activity = (readBytesPerSec: Double?, writeBytesPerSec: Double?, totalRead: UInt64?, totalWritten: UInt64?)
+    private var previous: [String: (counters: DiskIOCounters, time: TimeInterval, activity: Activity)] = [:]
     private var sessionTotals: [String: DiskIOCounters] = [:]
     private var metadataCache: [String: (metadata: DiskMetadata, updatedAt: TimeInterval, isFull: Bool)] = [:]
     private static let metadataRefreshInterval: TimeInterval = 30
@@ -87,9 +88,16 @@ final class DiskSampler {
         return nil
     }
 
-    private func ratesAndTotals(for diskID: String, counters: DiskIOCounters, now: TimeInterval)
-        -> (readBytesPerSec: Double?, writeBytesPerSec: Double?, totalRead: UInt64?, totalWritten: UInt64?) {
-        defer { previous[diskID] = (counters, now) }
+    /// Several volumes can sit on one disk and share its counter. The first of
+    /// a sample moves the baseline and the others get the same answer.
+    func ratesAndTotals(for diskID: String, counters: DiskIOCounters, now: TimeInterval) -> Activity {
+        if let same = previous[diskID], same.time == now { return same.activity }
+        let activity = activity(of: diskID, counters: counters, now: now)
+        previous[diskID] = (counters, now, activity)
+        return activity
+    }
+
+    private func activity(of diskID: String, counters: DiskIOCounters, now: TimeInterval) -> Activity {
         var totals = sessionTotals[diskID] ?? DiskIOCounters()
         guard let prev = previous[diskID], now > prev.time, now - prev.time <= Self.maxGap else {
             sessionTotals[diskID] = totals

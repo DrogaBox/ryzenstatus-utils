@@ -14923,6 +14923,7 @@ struct MetricsTests {
                 ("HardwareLayerTests", HardwareLayerTests.run),
                 ("BrandArtTests", BrandArtTests.run),
                 ("DashboardMetricsTests", DashboardMetricsTests.run),
+                ("DiskSamplerTests", DiskSamplerTests.run),
                 ("NotchMascotRuntimeTests", NotchMascotRuntimeTests.run),
                 ("LeakHistoryTests", LeakHistoryTests.run),
                 ("GPUSensorsTests", GPUSensorsTests.run),
