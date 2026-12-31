@@ -25,6 +25,21 @@ enum QuickLookSnapTests {
                      "a normal window is found as before")
         suite.expect(hit([window(30, 3, layer: 25)]) == nil, "menus and overlays are never placed")
 
+        func pressed(_ receiver: CGWindowID?, _ windows: [[String: Any]], own: pid_t = 1) -> CGWindowID? {
+            WindowServerSupport.windowCandidate(in: windows, at: CGPoint(x: 200, y: 110), receivingWindowID: receiver,
+                                                ownProcessID: own, pidIsEligible: { _ in true })?.windowID
+        }
+        let overlay = window(40, 4, layer: 0)
+        suite.expect(pressed(2, [overlay, behind]) == 2,
+                     "a drag through an overlay that lets clicks through places the window under it")
+        suite.expect(pressed(4, [overlay, behind]) == 4, "an overlay that takes the click is the window pressed")
+        suite.expect(pressed(nil, [overlay, behind]) == 4 && pressed(9, [overlay, behind]) == 4,
+                     "with no answer, or one that is not in the list, the frontmost window is used as before")
+        suite.expect(pressed(4, [overlay, behind], own: 40) == 2, "our own window is still looked through")
+        suite.expect(SourceText.service("WindowServerTrafficLightHitTest.swift")
+                        .contains("receivingWindowID: WindowServerSupport.receivingWindow(at: point)"),
+                     "the press asks macOS which window takes it")
+
         func candidate(floating: Bool) -> WindowServerWindowCandidate {
             WindowServerWindowCandidate(pid: 10, windowID: 1, frame: frame, isFloating: floating)
         }

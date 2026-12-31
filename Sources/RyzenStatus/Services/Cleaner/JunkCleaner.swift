@@ -79,6 +79,8 @@ final class JunkCleaner: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published var items: [Item] = []
+    /// What the last cleaning could not take away, in the order of the list.
+    @Published private(set) var failedItems: [Item] = []
     /// The category currently being scanned, for the progress line.
     @Published private(set) var scanningCategory: CleanerSupport.Category?
 
@@ -86,7 +88,7 @@ final class JunkCleaner: ObservableObject {
     /// Both run off the main thread. A test gives its own, so that it reads
     /// and moves nothing of the person's.
     typealias Search = (CleanerSupport.Category, () -> [Item])
-    typealias Remove = (_ chosen: [Item], _ escalate: Bool) -> (freed: Int64, failed: Int)
+    typealias Remove = (_ chosen: [Item], _ escalate: Bool) -> (freed: Int64, failed: [Item])
     private let searches: (_ screenshots: (folders: [URL], days: Int)?) -> [Search]
     private let remove: Remove
 
@@ -147,6 +149,7 @@ final class JunkCleaner: ObservableObject {
         scanCancellation = nil
         scanHost = nil
         items = []
+        failedItems = []
         scanningCategory = nil
         phase = .idle
     }
@@ -192,6 +195,7 @@ final class JunkCleaner: ObservableObject {
         let cancellation = CleanerSupport.ScanCancellation()
         scanCancellation = cancellation
         items = []
+        failedItems = []
         phase = .scanning
         let screenshots = attended ? Self.screenshotSearch() : nil
 
@@ -276,7 +280,8 @@ final class JunkCleaner: ObservableObject {
                 guard let self, self.scanToken == token, self.phase == .cleaning else { return }
                 self.items = []
                 self.doneMark = self.viewers.mark
-                self.phase = .done(freed: outcome.freed, failed: outcome.failed)
+                self.failedItems = outcome.failed
+                self.phase = .done(freed: outcome.freed, failed: outcome.failed.count)
             }
         }
     }
@@ -292,9 +297,9 @@ final class JunkCleaner: ObservableObject {
         var askFinder: ([URL]) -> Void = JunkCleaner.trashViaFinder
     }
 
-    static func remove(_ chosen: [Item], escalate: Bool, with tools: Tools = Tools()) -> (freed: Int64, failed: Int) {
+    static func remove(_ chosen: [Item], escalate: Bool, with tools: Tools = Tools()) -> (freed: Int64, failed: [Item]) {
         var freed: Int64 = 0
-        var failed = 0
+        var failed: Set<UUID> = []
         /// What the Trash refused of each find: the find itself, or what is
         /// left inside a folder that stays.
         var stubborn: [(item: Item, left: [URL])] = []
@@ -307,14 +312,14 @@ final class JunkCleaner: ObservableObject {
         // the very items this clean just made recoverable, which reads
         // as "nothing ever went to the Trash".
         for item in chosen where item.category == .trash {
-            if tools.emptyTrash() { freed += item.size } else { failed += 1 }
+            if tools.emptyTrash() { freed += item.size } else { failed.insert(item.id) }
         }
 
         // Emptying the Trash may have waited for Finder. Read ownership after it returns.
         let canRemove = tools.check(chosen)
         for item in chosen where item.category != .trash {
             guard canRemove(item), let urls = whatGoes(of: item.url, home: tools.home) else {
-                failed += 1
+                failed.insert(item.id)
                 continue
             }
             let left = urls.filter { url in
@@ -345,14 +350,14 @@ final class JunkCleaner: ObservableObject {
             if left.isEmpty {
                 freed += item.size
             } else {
-                failed += 1
+                failed.insert(item.id)
                 // A folder that stays may have lost part of what it held.
                 if tried != [item.url] {
                     freed += max(0, item.size - left.reduce(0) { $0 + directorySize(of: $1, fm: .default) })
                 }
             }
         }
-        return (freed, failed)
+        return (freed, chosen.filter { failed.contains($0.id) })
     }
 
     /// What a cleaning moves for a find: the find itself or, for a folder that

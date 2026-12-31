@@ -17,7 +17,8 @@ final class DiskSampler {
         var smart: DiskSMARTReading?
     }
 
-    private var previous: [String: (counters: DiskIOCounters, time: TimeInterval)] = [:]
+    typealias Activity = (readBytesPerSec: Double?, writeBytesPerSec: Double?, totalRead: UInt64?, totalWritten: UInt64?)
+    private var previous: [String: (counters: DiskIOCounters, time: TimeInterval, activity: Activity)] = [:]
     private var sessionTotals: [String: DiskIOCounters] = [:]
     private var metadataCache: [String: (metadata: DiskMetadata, updatedAt: TimeInterval, isFull: Bool)] = [:]
     private static let metadataRefreshInterval: TimeInterval = 30
@@ -87,9 +88,16 @@ final class DiskSampler {
         return nil
     }
 
-    private func ratesAndTotals(for diskID: String, counters: DiskIOCounters, now: TimeInterval)
-        -> (readBytesPerSec: Double?, writeBytesPerSec: Double?, totalRead: UInt64?, totalWritten: UInt64?) {
-        defer { previous[diskID] = (counters, now) }
+    /// Several volumes can sit on one disk and share its counter. The first of
+    /// a sample moves the baseline and the others get the same answer.
+    func ratesAndTotals(for diskID: String, counters: DiskIOCounters, now: TimeInterval) -> Activity {
+        if let same = previous[diskID], same.time == now { return same.activity }
+        let activity = activity(of: diskID, counters: counters, now: now)
+        previous[diskID] = (counters, now, activity)
+        return activity
+    }
+
+    private func activity(of diskID: String, counters: DiskIOCounters, now: TimeInterval) -> Activity {
         var totals = sessionTotals[diskID] ?? DiskIOCounters()
         guard let prev = previous[diskID], now > prev.time, now - prev.time <= Self.maxGap else {
             sessionTotals[diskID] = totals
@@ -154,6 +162,22 @@ final class DiskSampler {
         var fileSystemType: String?
     }
 
+    /// The visible volumes of this Mac, from the kernel's own table. Asking
+    /// Foundation for the volumes, or one of them for anything, can wait on a
+    /// server that stopped answering, and network speeds are read on this same
+    /// queue. Files shared from elsewhere are left out before that.
+    static func localMountPoints(_ mounts: [statfs]) -> [URL] {
+        mounts.compactMap { mount in
+            guard mount.f_flags & UInt32(MNT_LOCAL) != 0, mount.f_flags & UInt32(MNT_DONTBROWSE) == 0 else { return nil }
+            return withUnsafeBytes(of: mount.f_mntonname) { name in
+                name.baseAddress.map {
+                    URL(fileURLWithFileSystemRepresentation: $0.assumingMemoryBound(to: CChar.self),
+                        isDirectory: true, relativeTo: nil)
+                }
+            }
+        }
+    }
+
     private static func mountedVolumes() -> [MountedVolume] {
         let keys: Set<URLResourceKey> = [
             .volumeNameKey,
@@ -167,12 +191,7 @@ final class DiskSampler {
             .volumeIsLocalKey,
             .volumeUUIDStringKey,
         ]
-        guard let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys),
-                                                               options: [.skipHiddenVolumes]) else {
-            return []
-        }
-
-        return urls.compactMap { url in
+        return localMountPoints(NetworkVolume.mountTable()).compactMap { url in
             guard let values = try? url.resourceValues(forKeys: keys),
                   values.volumeIsLocal != false,
                   let total = positiveUInt(values.volumeTotalCapacity),

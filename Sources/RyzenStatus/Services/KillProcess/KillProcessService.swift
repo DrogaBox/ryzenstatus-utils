@@ -77,8 +77,8 @@ final class KillProcessService: ObservableObject {
     private var lastRefresh: TimeInterval = 0
     private let cacheFreshSeconds: TimeInterval = 3
 
-    private var restartObserver: NSObjectProtocol?
-    private var pendingRestartPID: pid_t?
+    private var restartObserver: NSKeyValueObservation?
+    private var pendingRestartApp: NSRunningApplication?
     private var pendingRestartURL: URL?
 
     private init() {
@@ -352,22 +352,19 @@ final class KillProcessService: ObservableObject {
         !entry.isProtected && entry.bundleURL != nil && entry.startedAt != nil
     }
 
-    /// Terminates the app, waits for the real termination notification (not
-    /// a fixed delay), then relaunches it - the same sequence
+    /// Terminates the app, waits until it has really quit (not a fixed
+    /// delay), then relaunches it - the same sequence
     /// `CommandBarService.restart` uses for its own restart row.
     func restart(_ entry: KillProcessEntry) {
         guard !entry.isProtected,
               let url = entry.bundleURL,
-              let target = Self.target(for: entry) else { return }
+              let target = Self.target(for: entry),
+              let app = NSRunningApplication(processIdentifier: entry.pid) else { return }
         cancelPendingRestart()
-        pendingRestartPID = entry.pid
+        pendingRestartApp = app
         pendingRestartURL = url
-        restartObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didTerminateApplicationNotification,
-            object: nil, queue: .main
-        ) { [weak self] note in
-            guard let terminated = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  terminated.processIdentifier == self?.pendingRestartPID else { return }
+        restartObserver = app.observeQuit { [weak self] in
+            guard self?.pendingRestartApp == app else { return }
             self?.completeRestart()
         }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -380,7 +377,7 @@ final class KillProcessService: ObservableObject {
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
-            guard self?.pendingRestartPID == entry.pid else { return }
+            guard self?.pendingRestartApp == app else { return }
             self?.cancelPendingRestart()
         }
     }
@@ -397,11 +394,9 @@ final class KillProcessService: ObservableObject {
     }
 
     private func cancelPendingRestart() {
-        if let restartObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(restartObserver)
-        }
+        restartObserver?.invalidate()
         restartObserver = nil
-        pendingRestartPID = nil
+        pendingRestartApp = nil
         pendingRestartURL = nil
     }
 

@@ -486,7 +486,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
         case 8: {
             arguments->scalarOutputCount = 0;
 
-            uint32_t requiredSize = sizeof(xStringify(MODULE_VERSION));
+            const uint32_t requiredSize = static_cast<uint32_t>(strlen(provider->driverVersion)) + 1;
             uint32_t maxLen = arguments->structureOutputSize;
             if (maxLen < requiredSize) return kIOReturnBadArgument;
             arguments->structureOutputSize = requiredSize;
@@ -495,11 +495,7 @@ IOReturn AMDRyzenCPUPMUserClient::externalMethod(uint32_t selector, IOExternalMe
                 return kIOReturnBadArgument;
             }
 
-            char *dataOut = (char*) arguments->structureOutput;
-            uint32_t copyLen = (maxLen < requiredSize) ? maxLen : requiredSize;
-            for (uint32_t i = 0; i < copyLen; i++) {
-                dataOut[i] = xStringify(MODULE_VERSION)[i];
-            }
+            memcpy(arguments->structureOutput, provider->driverVersion, requiredSize);
 
             break;
         }

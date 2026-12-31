@@ -23,8 +23,11 @@ enum DockTileResolver {
     static func application(forTileAt index: Int,
                             in items: [AXUIElement],
                             bundlePath: String) -> NSRunningApplication? {
+        guard items.indices.contains(index) else { return nil }
         let instances = runningInstances(bundlePath: bundlePath)
-        guard let first = instances.first, items.indices.contains(index) else { return nil }
+        guard let first = instances.first else {
+            return relocatedInstance(bundlePath: bundlePath, items: { items })
+        }
         let tile = items[index]
         // The case virtually every click takes, and the one that runs inside the
         // click tap's Accessibility budget: a single instance needs no ordinal,
@@ -58,7 +61,10 @@ enum DockTileResolver {
         guard let url = readURL(tile).url else { return .unknown }
         let bundlePath = url.standardizedFileURL.path
         let instances = runningInstances(bundlePath: bundlePath)
-        guard let first = instances.first else { return .unknown }
+        guard let first = instances.first else {
+            return relocatedInstance(bundlePath: bundlePath, items: { dockItems(holding: tile) })
+                .map { .instance($0) } ?? .unknown
+        }
         guard instances.count > 1 else {
             return soleInstanceIsBehind(tile, bundlePath: bundlePath, items: { dockItems(holding: tile) })
                 ? .instance(first) : .unpaired
@@ -104,10 +110,32 @@ enum DockTileResolver {
     }
 
     private static func runningInstances(bundlePath: String) -> [NSRunningApplication] {
+        regularApplications().filter { $0.bundleURL?.standardizedFileURL.path == bundlePath }
+    }
+
+    private static func regularApplications() -> [NSRunningApplication] {
         NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && !$0.isTerminated
-                && $0.bundleURL?.standardizedFileURL.path == bundlePath
         }
+    }
+
+    /// The app a tile's bundle only launches from somewhere else. Folders and
+    /// files in the Dock are never opened to look for an identifier: macOS
+    /// could ask for permission to read them.
+    private static func relocatedInstance(bundlePath: String,
+                                          items: () -> [AXUIElement]?) -> NSRunningApplication? {
+        let bundle = URL(fileURLWithPath: bundlePath)
+        guard bundle.pathExtension.lowercased() == "app" else { return nil }
+        return DockClickSupport.relocatedApp(
+            tilePath: bundlePath,
+            tileIdentifier: { Bundle(url: bundle)?.bundleIdentifier },
+            running: regularApplications(),
+            identifier: { $0.bundleIdentifier },
+            path: { $0.bundleURL?.standardizedFileURL.path },
+            tilePaths: {
+                guard let reads = items()?.map(readURL), reads.allSatisfy(\.answered) else { return nil }
+                return reads.compactMap { $0.url?.standardizedFileURL.path }
+            })
     }
 
     /// The tiles of one bundle in Dock order, and whether every item in the

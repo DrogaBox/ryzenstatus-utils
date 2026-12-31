@@ -289,8 +289,8 @@ final class CommandBarService: ObservableObject {
     /// The system only shows its Accessibility prompt once; after that a
     /// refusal is a beep, the pattern the other quick tools follow.
     var promptedForAccessibility = false
-    var restartObserver: NSObjectProtocol?
-    var restartPID: pid_t?
+    var restartObserver: NSKeyValueObservation?
+    var restartApp: NSRunningApplication?
     var restartURL: URL?
 
     private init() {

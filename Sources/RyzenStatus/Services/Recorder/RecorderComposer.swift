@@ -336,6 +336,9 @@ final class RecorderComposer {
     /// there is nothing drawn on it: answering with it after a failure would
     /// hand back a file missing the areas kept unreadable, and everything else
     /// the person put on the picture.
+    ///
+    /// `forDisplay` is for a composition that a player shows. An export leaves
+    /// it out: its reader converts the frames to the colours of the file.
     static func videoComposition(track: AVAssetTrack,
                                  asset: AVAsset,
                                  duration: CMTime,
@@ -343,7 +346,8 @@ final class RecorderComposer {
                                  composer: RecorderComposer?,
                                  sourceSize: CGSize,
                                  outputSize: CGSize,
-                                 playbackSpeed: Double = 1) async -> AVMutableVideoComposition? {
+                                 playbackSpeed: Double = 1,
+                                 forDisplay: Bool = false) async -> AVMutableVideoComposition? {
         if let composer {
             // Not AVFoundation's Core Image handler: with a moving pointer it
             // compiled new GPU programs frame after frame and kept them for as
@@ -374,6 +378,7 @@ final class RecorderComposer {
                                                timescale: CMTimeScale(max(1, frameRate)))
             composition.renderSize = composer.canvasSize
             composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
+            if forDisplay { markAsScreenColours(composition) }
             return composition
         }
         let naturalSize = (try? await track.load(.naturalSize)) ?? sourceSize
@@ -384,6 +389,15 @@ final class RecorderComposer {
                                 outputSize: outputSize,
                                 frameRate: frameRate,
                                 duration: duration)
+    }
+
+    /// The compositor draws sRGB. A player that is not told so takes the
+    /// frames for Rec. 709 and shows the dark tones too dark.
+    static func markAsScreenColours(_ composition: AVMutableVideoComposition) {
+        composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+        // AVFoundation has its own name for this value only since macOS 15.
+        composition.colorTransferFunction = kCVImageBufferTransferFunction_sRGB as String
+        composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
     }
 
     static func plainComposition(track: AVAssetTrack,

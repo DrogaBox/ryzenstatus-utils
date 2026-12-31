@@ -274,6 +274,7 @@ final class QuickTogglesService: ObservableObject {
                 return
             }
             var failures = 0
+            let drives = DiskProtectionService.drives(under: volumes)
             for url in volumes {
                 do {
                     try NSWorkspace.shared.unmountAndEjectDevice(at: url)
@@ -285,6 +286,9 @@ final class QuickTogglesService: ObservableObject {
                     if Self.isMounted(url) { failures += 1 }
                 }
             }
+            // One that refuses to stop has no volume left and can be unplugged,
+            // so saying that it was not ejected would be wrong.
+            _ = DiskProtectionService.stopDrives(drives)
             self.finishRun(.ejectDisks, state: failures == 0 ? nil : .failed)
         }
     }

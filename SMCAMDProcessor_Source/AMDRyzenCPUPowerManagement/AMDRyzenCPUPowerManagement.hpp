@@ -150,7 +150,8 @@ class AMDRyzenCPUPowerManagement : public IOService {
 
 public:
 
-    char kMODULE_VERSION[12]{};
+    /// This kext's version, from its personality. MODULE_VERSION is Xcode's module number in this target, "6".
+    char driverVersion[16]{};
 
     /**
      *  MSRs supported by AMD 17h/19h/1Ah CPU from:

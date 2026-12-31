@@ -134,8 +134,10 @@ extension CommandBarService {
     /// redo on every open, which is the only way the live dot tells the truth.
     func rebuildRunningEntries(index: Bool = true, apps: Bool = true) {
         let bar = FeatureStrings.commandBar(L10n.shared.language)
-        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-        quitEntries = CommandBarCatalog.quitEntries(running, bar: bar)
+        let running = Self.openApplications(NSWorkspace.shared.runningApplications)
+        // Apps of the menu bar get the live dot but no row to quit them:
+        // background helpers run the same way and would bury the real apps.
+        quitEntries = CommandBarCatalog.quitEntries(running.filter { $0.activationPolicy == .regular }, bar: bar)
         if apps {
             let bundleIDs = Set(running.compactMap(\.bundleIdentifier))
             let paths = Set(running.compactMap { $0.bundleURL?.standardizedFileURL.path })

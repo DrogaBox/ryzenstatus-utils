@@ -1634,7 +1634,11 @@ final class MicMuteService: ObservableObject {
                 outcome.applied = true
                 continue
             }
-            if silenced {
+            let switchReopened = MicMuteSupport.isSwitchReopened(
+                captureSilenced: silenced,
+                muteSwitch: silenced ? readMuteSwitch(of: device.id, channelCount: readInputChannelCount(of: device.id),
+                                                      read: read).value : nil)
+            if silenced && !switchReopened {
                 // A correcting Set may read zero twice before its delayed
                 // rebound. Keep the burst history across those quiet reads.
                 let recent = previousRetries.compactMapValues { $0.observingZero(now: now) }
@@ -1752,7 +1756,8 @@ final class MicMuteService: ObservableObject {
             for (key, attempt) in submitted {
                 if verifiedControls[key] == nil { _ = verify(device.id, attempt.address) }
                 let reason: MicMuteSupport.Retry.Reason
-                if verifiedControls[key] != true && !quiet {
+                if MicMuteSupport.isUnconfirmed(tookValue: verifiedControls[key] == true, captureSilenced: quiet,
+                                                switchReopened: switchReopened) {
                     reason = .unconfirmed
                 } else if attempt.correctedSmallGain {
                     reason = .smallRebound

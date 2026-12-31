@@ -65,15 +65,29 @@ final class RecorderTakeStore: @unchecked Sendable {
     /// recording the folder is not there: the closest one above it is asked. A
     /// path that cannot be used never answers with the space of another disk.
     func freeBytes() -> Int64 {
-        guard var directory = root, directory.isFileURL else { return 0 }
+        guard let directory = existingDirectory() else { return 0 }
+        return freeBytes(at: directory)
+    }
+
+    /// What is free on that disk right now, without purgeable files. Nil when
+    /// it cannot be read.
+    func physicalBytes() -> Int64? {
+        guard var probe = existingDirectory() else { return nil }
+        probe.removeAllCachedResourceValues()
+        return (try? probe.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity)
+            .map(Int64.init)
+    }
+
+    private func existingDirectory() -> URL? {
+        guard var directory = root, directory.isFileURL else { return nil }
         var info = stat()
         while lstat(directory.path, &info) != 0 {
-            guard errno == ENOENT, directory.path != "/" else { return 0 }
+            guard errno == ENOENT, directory.path != "/" else { return nil }
             directory.deleteLastPathComponent()
         }
         // The folder of the app may be a link to another disk.
-        guard stat(directory.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return 0 }
-        return freeBytes(at: directory.resolvingSymlinksInPath())
+        guard stat(directory.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
+        return directory.resolvingSymlinksInPath()
     }
 
     private func freeBytes(at url: URL) -> Int64 {
@@ -248,6 +262,16 @@ final class RecorderTakeStore: @unchecked Sendable {
             try? manager.removeItem(at: take.folder)
             if let descriptor = audioLeases.removeValue(forKey: take.id) { close(descriptor) }
         }
+    }
+
+    /// Whether a recording whose file could not be closed still holds picture.
+    /// The writer leaves an index behind every ten seconds, so a failed write
+    /// costs the end of the recording and not everything before it.
+    func holdsReadableVideo(_ take: Take) async -> Bool {
+        guard owns(take),
+              let track = try? await AVURLAsset(url: take.videoURL).loadTracks(withMediaType: .video).first,
+              let range = try? await track.load(.timeRange) else { return false }
+        return range.duration.isNumeric && range.duration > .zero
     }
 
     /// Turns a finished take into the file the person keeps. The take stays

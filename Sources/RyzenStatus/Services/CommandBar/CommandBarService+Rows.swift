@@ -187,8 +187,9 @@ extension CommandBarService {
         // macOS can return false while the app goes on to hide, and opening
         // it on that answer would bring it straight back. Launcher-style apps
         // can misreport isActive, so the workspace's frontmost app is the
-        // tiebreaker, as for the Dock.
+        // tiebreaker, as for the Dock. An app of the menu bar keeps opening.
         if !isVisible, let app = installedApp(for: entry), let running = runningApplication(for: app),
+           running.activationPolicy == .regular,
            CommandBarRowShortcuts.hidesAppInFront(
                isFrontmost: running.isActive
                    || NSWorkspace.shared.frontmostApplication?.processIdentifier == running.processIdentifier,

@@ -63,6 +63,20 @@ enum MicMuteSupport {
         !owned && captureSilenced
     }
 
+    /// The mute switch of an app in a call can open again and leave the gain
+    /// at zero. Some headsets, AirPods for one, are heard like that, so a
+    /// microphone this app muted needs its switch closed again.
+    static func isSwitchReopened(captureSilenced: Bool, muteSwitch: UInt32?) -> Bool {
+        captureSilenced && muteSwitch == 0
+    }
+
+    /// Whether a control that did not take its value is tried again later, at
+    /// its own pace. A reopened switch counts even with the gain at zero: one
+    /// that never closes must not be written on every notice.
+    static func isUnconfirmed(tookValue: Bool, captureSilenced: Bool, switchReopened: Bool) -> Bool {
+        !tookValue && (!captureSilenced || switchReopened)
+    }
+
     struct InputControls {
         enum Gain { case unavailable, unreadable, silent, audible }
         let gain: Gain

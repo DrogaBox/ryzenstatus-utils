@@ -13,6 +13,9 @@ final class TransientPaste {
     static let shared = TransientPaste()
 
     private static let restoreDelay: TimeInterval = 0.5
+    /// What an app gets to take in the keys that came before: the ones being
+    /// let go of, or the backspaces that removed a snippet's trigger.
+    static let settleDelay: TimeInterval = 0.06
 
     private var pendingRestore: (snapshot: [NSPasteboardItem], changeCount: Int)?
     private var restoreWork: DispatchWorkItem?
@@ -159,7 +162,7 @@ final class TransientPaste {
         let held = CGEventSource.flagsState(.combinedSessionState)
             .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
         if held.isEmpty || attempt >= 100 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay) {
                 // A copy made while waiting belongs to the user, not this
                 // operation. Do not paste it or delete a snippet's trigger.
                 // Read on the shared lane: pboard can block even for its count.
@@ -188,9 +191,11 @@ final class TransientPaste {
         }
     }
 
-    private static func postPasteShortcut(prepare: (() -> Bool)?, willPost: (() -> Void)?,
-                                          didPost: (() -> Void)?, didFail: (() -> Void)?,
-                                          completion: @escaping () -> Void) {
+    /// `post` stands in for the real one in the tests.
+    static func postPasteShortcut(prepare: (() -> Bool)?, willPost: (() -> Void)?,
+                                  didPost: (() -> Void)?, didFail: (() -> Void)?,
+                                  post: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
+                                  completion: @escaping () -> Void) {
         // The key that is ⌘V on the current keyboard. The QWERTY V key is
         // another shortcut on some: ⌘K on Dvorak, ⌘C on Turkish F.
         let paste = GlobalShortcut.pasteKeyCode
@@ -207,15 +212,26 @@ final class TransientPaste {
         }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
+        // Both keys were made before the trigger's backspaces went out. With
+        // that older time an app can take the paste for the earlier key.
+        func postNow(_ event: CGEvent) {
+            event.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+            post(event)
+        }
+        func send() {
+            willPost?()
+            postNow(keyDown)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                postNow(keyUp)
+                didPost?()
+                completion()
+            }
+        }
+        guard let prepare else { send(); return }
         // A cancelled snippet must restore the clipboard without sending
         // either the shortcut or a fallback key to another app.
-        guard prepare?() != false else { completion(); return }
-        willPost?()
-        keyDown.post(tap: .cghidEventTap)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-            keyUp.post(tap: .cghidEventTap)
-            didPost?()
-            completion()
-        }
+        guard prepare() else { completion(); return }
+        // The backspaces were just posted; the app deletes the trigger first.
+        DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay, execute: send)
     }
 }

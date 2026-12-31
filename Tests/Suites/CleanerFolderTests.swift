@@ -115,7 +115,7 @@ enum CleanerFolderTests {
         suite.expect(rows.map(\.url.path) == [mac.url(reports).path], "the crash reports are one row (\(rows.count))")
         guard let row = rows.first else { return }
         let outcome = JunkCleaner.remove([row], escalate: false, with: mac.tools)
-        suite.expect(outcome.freed == row.size && outcome.failed == 0 && row.size > 0,
+        suite.expect(outcome.freed == row.size && outcome.failed.isEmpty && row.size > 0,
                      "all that the row offered was cleaned (\(outcome))")
         suite.expect(mac.trashed == ["App-1.ips", "Folder", ".hidden", "App-0.ips"],
                      "what is inside goes to the Trash (\(mac.trashed.sorted()))")
@@ -137,9 +137,23 @@ enum CleanerFolderTests {
         let left = Int64((try? alone.url(reports + "/b.ips")
             .resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
         let outcome = JunkCleaner.remove([row], escalate: false, with: alone.tools)
-        suite.expect(left > 0 && outcome.failed == 1 && outcome.freed == row.size - left,
+        suite.expect(left > 0 && outcome.failed == [row] && outcome.freed == row.size - left,
                      "a report that stays is told, and only the rest counts as freed (\(outcome))")
         suite.expect(alone.asked.isEmpty && alone.exists(reports + "/b.ips"), "and nobody is asked")
+
+        // Every one that stays is told, whatever stopped it, in the order of the list.
+        let several = try Mac()
+        for name in ["one.log", "two.log", "three.log"] { try several.put(name) }
+        several.refused = ["three.log"]
+        let gone = several.item("two.log")
+        let list = [several.item("three.log"), several.item("one.log"), gone, several.item("Bin", .trash)]
+        try FileManager.default.removeItem(at: gone.url)
+        let mixed = JunkCleaner.remove(list, escalate: false, with: several.tools)
+        suite.expect(mixed.failed == [list[0], gone, list[3]] && mixed.freed == 40_000,
+                     "a refused find, a changed one and the Trash are all named (\(mixed))")
+        let page = SourceText.file("UI/Cleaner/CleanerView.swift").components(separatedBy: "func doneState(").last ?? ""
+        suite.expect(page.contains("doneSymbol(hasLeftovers: failed > 0)") && page.contains("UninstallFailureNote(names:"),
+                     "the last page shows no tick over what stayed, and says what it was")
 
         // Someone there: Finder gets the reports, never the folder nor a link.
         let mac = try Mac()
@@ -152,7 +166,7 @@ enum CleanerFolderTests {
         let second = JunkCleaner.remove([mac.item(reports)], escalate: true, with: mac.tools)
         suite.expect(mac.asked.map(\.path) == [mac.url(reports + "/b.ips").path],
                      "Finder is asked for what is left inside (\(mac.asked.map(\.lastPathComponent)))")
-        suite.expect(mac.exists(reports) && mac.exists("Elsewhere/kept.txt") && second.failed == 1,
+        suite.expect(mac.exists(reports) && mac.exists("Elsewhere/kept.txt") && second.failed.count == 1,
                      "the folder stands, and a link does not lead anywhere else")
 
         // The service may take a report away while the others go.
@@ -161,7 +175,7 @@ enum CleanerFolderTests {
         try busy.put(reports + "/b.ips")
         busy.beforeMove = { try? FileManager.default.removeItem(at: $0) }
         let third = JunkCleaner.remove([busy.item(reports)], escalate: true, with: busy.tools)
-        suite.expect(third.failed == 0 && third.freed == 40_000 && busy.asked.isEmpty,
+        suite.expect(third.failed.isEmpty && third.freed == 40_000 && busy.asked.isEmpty,
                      "what is gone by itself is no failure, nor a question for Finder (\(third))")
 
         // A folder that cannot be read is told and left to nobody.
@@ -171,7 +185,7 @@ enum CleanerFolderTests {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: closed.url(reports).path)
         let fourth = JunkCleaner.remove([closedRow], escalate: true, with: closed.tools)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: closed.url(reports).path)
-        suite.expect(fourth.failed == 1 && fourth.freed == 0 && closed.asked.isEmpty && closed.exists(reports),
+        suite.expect(fourth.failed == [closedRow] && fourth.freed == 0 && closed.asked.isEmpty && closed.exists(reports),
                      "one that cannot be read is not handed to Finder whole")
     }
 
@@ -220,7 +234,7 @@ enum CleanerFolderTests {
         suite.expect(Set(scanned.map(\.url.path)) == Set((stay + go + ["Logs/single.log"]).map { mac.url($0).path }),
                      "all of them are offered (\(scanned.count))")
         let outcome = JunkCleaner.remove(scanned, escalate: false, with: mac.tools)
-        suite.expect(outcome.failed == 0 && outcome.freed == scanned.reduce(0) { $0 + $1.size },
+        suite.expect(outcome.failed.isEmpty && outcome.freed == scanned.reduce(0) { $0 + $1.size },
                      "and all of them are cleaned (\(outcome))")
         for path in stay {
             suite.expect(mac.exists(path) && (try? FileManager.default.contentsOfDirectory(atPath: mac.url(path).path)) == [],
@@ -232,7 +246,8 @@ enum CleanerFolderTests {
         for path in ["Logs", "Caches", "Fonts", "Logs/DiagnosticReports/Retired", "Application Support/CrashReporter",
                      "Saved Application State", "LaunchAgents"] {
             try mac.put(path + "/x")
-            suite.expect(JunkCleaner.remove([mac.item(path)], escalate: true, with: mac.tools) == (0, 1)
+            let refused = JunkCleaner.remove([mac.item(path)], escalate: true, with: mac.tools)
+            suite.expect(refused.freed == 0 && refused.failed.map(\.url.path) == [mac.url(path).path]
                          && mac.exists(path + "/x") && mac.asked.isEmpty, "\(path) is never cleaned as such")
         }
         // The same names below the Library of the whole Mac.
@@ -248,7 +263,7 @@ enum CleanerFolderTests {
         try mac.put(simulator + "/dyld/file")
         let developer = JunkCleaner.scanDeveloperJunk(home: mac.home.path, xcodeRunning: false)
         let done = JunkCleaner.remove(developer, escalate: false, with: mac.tools)
-        suite.expect(developer.count == 1 && done.failed == 0 && mac.exists(simulator) && !mac.exists(simulator + "/dyld"),
+        suite.expect(developer.count == 1 && done.failed.isEmpty && mac.exists(simulator) && !mac.exists(simulator + "/dyld"),
                      "the caches of the simulators are emptied in place")
     }
 

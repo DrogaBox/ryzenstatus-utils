@@ -960,6 +960,13 @@ enum WindowEnumerator {
             // A sibling in that list says nothing about this window's existence.
             let hiddenSpaceSurfaceIsWitnessed = isOnHiddenSpace(CGWindowID(windowID))
             let witness = axSnapshot?.witness(for: CGWindowID(windowID))
+            let omitted = SwitcherSupport.omittedWindow(
+                listIsEmpty: axWindow == nil && axSnapshot?.listIsEmpty == true
+                    && axSnapshot?.rejectedWindowIDs.contains(CGWindowID(windowID)) == false,
+                appNamesAWindow: axSnapshot?.ordered.isEmpty == false,
+                isOnScreen: isOnScreen,
+                hasMinimizedTag: { SpaceWindowBridge.minimizedState(of: CGWindowID(windowID)) },
+                isChildWindow: { SpaceWindowBridge.parentWindowID(of: CGWindowID(windowID)) != nil })
             // With no Accessibility witness, the owner was too busy to answer
             // or is shutting down. That used to wave every one of its surfaces
             // through, closed windows included, so the window
@@ -974,7 +981,8 @@ enum WindowEnumerator {
                         isOrderedIn: hiddenSpaceSurfaceIsWitnessed && !isConfirmedHiddenAppWindow
                             ? isWindowOrderedIn(CGWindowID(windowID)) : nil,
                         allowsUnverifiedHiddenSpace: axSnapshot?.ordered.isEmpty == true
-                            || isOnFullscreenSpace(CGWindowID(windowID)))
+                            || isOnFullscreenSpace(CGWindowID(windowID)),
+                        isOmittedWindow: omitted != .none)
                 },
                 isExcludedFromWindowCycle: {
                     isExcludedFromWindowCycle(CGWindowID(windowID))
@@ -989,7 +997,7 @@ enum WindowEnumerator {
                                  y: (boundsDict["Y"] as? NSNumber)?.doubleValue ?? 0,
                                  width: (boundsDict["Width"] as? NSNumber)?.doubleValue ?? 0,
                                  height: (boundsDict["Height"] as? NSNumber)?.doubleValue ?? 0)
-            let isMinimized = axWindow?.isMinimized ?? false
+            let isMinimized = axWindow?.isMinimized ?? (omitted == .minimized)
             // Some apps keep listing a closed window as minimized. Only a
             // minimized window is in the Dock, so the window server's own
             // tag has the last word. The AX-only pass below must not
@@ -1043,9 +1051,11 @@ enum WindowEnumerator {
             // and untitled by WindowServer; if Accessibility confirms the same
             // window id, keep it switchable and fall back to the app name.
             // Windows the window server places on a hidden Space are equally
-            // real even when untitled (their titles need Screen Recording).
+            // real even when untitled (their titles need Screen Recording),
+            // and so are the ones it holds minimized in the Dock.
             if !isOnScreen && displayTitle.isEmpty && axWindow == nil
-                && !hiddenSpaceSurfaceIsWitnessed && !isConfirmedHiddenAppWindow { continue }
+                && !hiddenSpaceSurfaceIsWitnessed && !isConfirmedHiddenAppWindow
+                && omitted != .minimized { continue }
 
             // The app answered without describing this surface, so no overlay
             // verdict covers it. Whether it leaves is decided after the walk,
@@ -1288,6 +1298,8 @@ enum WindowEnumerator {
         /// Set when a timed-out window has no window server id, so every
         /// surface of the app counts as timed out.
         var everyWindowUnanswered = false
+        /// The app answered, without an error, that it has no window.
+        var listIsEmpty = false
 
         func witness(for id: CGWindowID) -> SwitcherSupport.AccessibilityWitness {
             SwitcherSupport.accessibilityWitness(isDescribed: byID[id] != nil,
@@ -1655,6 +1667,7 @@ enum WindowEnumerator {
         if readsWatermarkControls {
             answer.appNamedWindowIDs = Set(appNamedWindows.compactMap(AXWindowResolver.windowID(for:)))
         }
+        answer.listIsEmpty = windowsResult == .success && axWindowList?.isEmpty == true
         // An app that answers with zero user-facing windows normally vetoes
         // its CG surfaces as stale ghosts. Windows that timed out escape that
         // veto one by one, and the rest keep it.

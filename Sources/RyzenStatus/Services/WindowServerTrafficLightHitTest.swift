@@ -9,10 +9,12 @@ import Foundation
 /// about its Accessibility tree. This keeps ordinary mouse clicks away from
 /// cross-process waits while still pinning a later drag to the same window.
 enum WindowServerWindowHitTest {
+    /// Main thread only, as asking which window receives the click is.
     static func candidate(at point: CGPoint,
                           pidIsEligible: (pid_t) -> Bool = { _ in true }) -> WindowServerWindowCandidate? {
         WindowServerSupport.windowCandidate(in: WindowServerSupport.onScreenWindowInfo(),
                                             at: point,
+                                            receivingWindowID: WindowServerSupport.receivingWindow(at: point),
                                             ownProcessID: getpid(),
                                             pidIsEligible: pidIsEligible)
     }

@@ -1516,16 +1516,38 @@ enum SwitcherSupport {
         windowServerTitle.isEmpty && !isDescribedByAccessibility && accessibilityGranted && isOnHiddenSpace
     }
 
+    /// A window an app left out of an empty window list.
+    enum OmittedWindow { case none, visible, minimized }
+
+    /// Whether something outside the list proves a surface to be a real window
+    /// when its app answered, without an error, that it has none. Finder does
+    /// so with windows in sight. A visible surface needs the app itself to name
+    /// a main or focused window, which shows its list to be wrong. One out of
+    /// sight needs the Dock's minimized tag, which a closed window never has.
+    /// A child window, such as a popover, is never one. The window server is
+    /// asked only when the list is empty.
+    static func omittedWindow(listIsEmpty: Bool,
+                              appNamesAWindow: Bool,
+                              isOnScreen: Bool,
+                              hasMinimizedTag: () -> Bool?,
+                              isChildWindow: () -> Bool) -> OmittedWindow {
+        guard listIsEmpty, isOnScreen ? appNamesAWindow : hasMinimizedTag() == true,
+              !isChildWindow() else { return .none }
+        return isOnScreen ? .visible : .minimized
+    }
+
     /// A partial Accessibility list cannot veto windows on another desktop.
     /// Still reject unmatched visible surfaces and helpers excluded from cycling.
+    /// A window proven real beside an empty list stays.
     static func keepsUnmatchedWindow(isOnHiddenSpace: Bool,
                                      isConfirmedHiddenAppWindow: Bool,
                                      isExcludedFromWindowCycle: Bool,
                                      isOrderedIn: Bool?,
-                                     allowsUnverifiedHiddenSpace: Bool) -> Bool {
+                                     allowsUnverifiedHiddenSpace: Bool,
+                                     isOmittedWindow: Bool = false) -> Bool {
         guard !isExcludedFromWindowCycle else { return false }
         // Hiding an app orders its windows out without closing them.
-        if isConfirmedHiddenAppWindow { return true }
+        if isConfirmedHiddenAppWindow || isOmittedWindow { return true }
         guard isOnHiddenSpace else { return false }
         // Preserve the earlier empty-Accessibility and fullscreen exceptions:
         // ordering out can also mean minimized, not closed. Only broaden that

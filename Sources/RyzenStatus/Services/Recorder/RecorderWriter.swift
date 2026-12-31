@@ -75,19 +75,32 @@ final class RecorderWriter {
     }
 
     private let writer: AVAssetWriter
+    /// One source of sound in the file, and how far it has got.
+    private final class SoundTrack {
+        let input: AVAssetWriterInput
+        var interleaver: AVAudioConverter?
+        /// The format of everything handed to the input. The input keeps its
+        /// first one and plays sound in any other at the wrong speed.
+        var format: CMFormatDescription?
+        var matcher: AVAudioConverter?
+        var end: CMTime = .zero
+        /// The end was silence put there for want of sound.
+        var endsInSilence = false
+
+        init(_ input: AVAssetWriterInput) { self.input = input }
+    }
+
     private let videoInput: AVAssetWriterInput?
-    private let systemAudioInput: AVAssetWriterInput?
-    private let microphoneInput: AVAssetWriterInput?
+    private let systemAudio: SoundTrack?
+    private let microphone: SoundTrack?
     private let pauseClock: RecorderPauseClock
-    private var systemAudioConverter: AVAudioConverter?
-    private var microphoneConverter: AVAudioConverter?
     private let writesM4A: Bool
-    private var m4aAudioEnd: CMTime = .zero
 
     private var lastVideoSample: CMSampleBuffer?
     private var lastVideoTime: CMTime = .zero
     private var started = false
     private var failed = false
+    private var reportedFailure = false
     private var loggedInvalidAudio = false
 
     /// Frames actually written, so a recording that produced nothing can be
@@ -99,11 +112,35 @@ final class RecorderWriter {
 
     var didFail: Bool { failed || loggedInvalidAudio || writer.status == .failed }
 
+    /// Called once, on the writer queue, when the file stops taking media.
+    /// Nothing captured after that reaches the disk. Set before `start()`.
+    var onFailure: ((RecorderFailure) -> Void)?
+
+    /// Why the file stopped taking media, if it did.
+    var failure: RecorderFailure? {
+        guard failed || writer.status == .failed else { return nil }
+        return Self.isOutOfSpace(writer.error) ? .diskFull : .writerFailed
+    }
+
+    /// AVFoundation names a full disk itself or wraps the system's own error.
+    static func isOutOfSpace(_ error: Error?) -> Bool {
+        var next = error as NSError?
+        while let error = next {
+            switch error.domain {
+            case AVFoundationErrorDomain where error.code == AVError.Code.diskFull.rawValue: return true
+            case NSPOSIXErrorDomain where error.code == Int(ENOSPC): return true
+            case NSOSStatusErrorDomain where error.code == Int(ENOSPC) || error.code == Int(dskFulErr): return true
+            default: next = error.userInfo[NSUnderlyingErrorKey] as? NSError
+            }
+        }
+        return false
+    }
+
     var hasRequiredMedia: Bool {
         if videoInput != nil { return videoFrameCount > 0 }
-        return (systemAudioInput == nil || systemAudioBufferCount > 0)
-            && (microphoneInput == nil || microphoneBufferCount > 0)
-            && (systemAudioInput != nil || microphoneInput != nil)
+        return (systemAudio == nil || systemAudioBufferCount > 0)
+            && (microphone == nil || microphoneBufferCount > 0)
+            && (systemAudio != nil || microphone != nil)
     }
 
     var hasAnyMedia: Bool {
@@ -180,8 +217,8 @@ final class RecorderWriter {
         self.writer = writer
         self.writesM4A = writesM4A
         self.videoInput = videoInput
-        self.systemAudioInput = systemAudioInput
-        self.microphoneInput = microphoneInput
+        systemAudio = systemAudioInput.map(SoundTrack.init)
+        microphone = microphoneInput.map(SoundTrack.init)
         self.pauseClock = pauseClock
     }
 
@@ -291,6 +328,22 @@ final class RecorderWriter {
     @discardableResult
     func append(_ sampleBuffer: CMSampleBuffer,
                 kind: RecorderCaptureEngine.Kind) -> AppendOutcome {
+        let outcome = write(sampleBuffer, kind: kind)
+        reportFailure()
+        return outcome
+    }
+
+    /// The file can also fail between two samples, and a still and silent
+    /// screen brings no next one: the session asks once a second as well.
+    func reportFailure() {
+        guard !reportedFailure, let failure else { return }
+        reportedFailure = true
+        Self.log.error("The recording's file failed: \(String(describing: self.writer.error), privacy: .public)")
+        onFailure?(failure)
+    }
+
+    private func write(_ sampleBuffer: CMSampleBuffer,
+                       kind: RecorderCaptureEngine.Kind) -> AppendOutcome {
         guard !failed else { return .dropped }
         let presentation = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         guard presentation.isValid else { return .dropped }
@@ -306,7 +359,11 @@ final class RecorderWriter {
         case .video:
             // Hold the first captured image over startup latency. Keep the
             // shared origin and every later timestamp so audio stays aligned.
-            let videoTime: CMTime = videoFrameCount == 0 ? .zero : shifted
+            var videoTime: CMTime = videoFrameCount == 0 ? .zero : shifted
+            // A frame can arrive after the still one that stood in for it.
+            if videoFrameCount > 0, videoTime <= lastVideoTime {
+                videoTime = lastVideoTime + CMTime(value: 1, timescale: 600)
+            }
             guard let videoInput else { return .dropped }
             guard videoInput.isReadyForMoreMediaData else { return .notReady }
             guard let retimed = RecorderSampleTiming.retimed(sampleBuffer, to: videoTime)
@@ -321,61 +378,164 @@ final class RecorderWriter {
                 return .dropped
             }
         case .systemAudio:
-            guard let systemAudioInput else { return .dropped }
-            guard systemAudioInput.isReadyForMoreMediaData else { return .notReady }
-            guard
-                  let interleaved = Self.interleavedAudioSample(sampleBuffer, converter: &systemAudioConverter),
-                  let retimed = audioSample(interleaved, at: shifted)
-            else {
-                reportInvalidAudio(kind)
-                return .dropped
-            }
-            guard systemAudioInput.append(retimed) else {
-                failed = true
-                return .dropped
-            }
-            if writesM4A { m4aAudioEnd = shifted + CMSampleBufferGetDuration(interleaved) }
-            systemAudioBufferCount += 1
-            return .appended
+            let outcome = append(sampleBuffer, kind, to: systemAudio, at: shifted)
+            if outcome == .appended { systemAudioBufferCount += 1 }
+            return outcome
         case .microphone:
-            guard let microphoneInput else { return .dropped }
-            guard microphoneInput.isReadyForMoreMediaData else { return .notReady }
-            guard
-                  let interleaved = Self.interleavedAudioSample(sampleBuffer, converter: &microphoneConverter),
-                  let retimed = audioSample(interleaved, at: shifted)
-            else {
-                reportInvalidAudio(kind)
-                return .dropped
-            }
-            guard microphoneInput.append(retimed) else {
-                failed = true
-                return .dropped
-            }
-            if writesM4A { m4aAudioEnd = shifted + CMSampleBufferGetDuration(interleaved) }
-            microphoneBufferCount += 1
-            return .appended
+            let outcome = append(sampleBuffer, kind, to: microphone, at: shifted)
+            if outcome == .appended { microphoneBufferCount += 1 }
+            return outcome
         }
     }
 
-    /// AVFoundation's M4A writer joins AAC samples across timestamp gaps.
-    /// Supply the missing frames explicitly. The pause clock has already
-    /// removed paused time before this method runs.
-    private func audioSample(_ sample: CMSampleBuffer, at time: CMTime) -> CMSampleBuffer? {
-        guard writesM4A, time > m4aAudioEnd else {
+    private func append(_ sampleBuffer: CMSampleBuffer, _ kind: RecorderCaptureEngine.Kind,
+                        to track: SoundTrack?, at time: CMTime) -> AppendOutcome {
+        guard let track else { return .dropped }
+        guard track.input.isReadyForMoreMediaData else { return .notReady }
+        // Silence already stands in this place.
+        if track.endsInSilence, time < track.end { return .dropped }
+        guard let interleaved = Self.interleavedAudioSample(sampleBuffer, converter: &track.interleaver),
+              let matched = Self.sample(interleaved, matching: track.format, converter: &track.matcher),
+              let placed = audioSample(matched, at: time, after: track.end)
+        else {
+            reportInvalidAudio(kind)
+            return .dropped
+        }
+        guard track.input.append(placed) else {
+            failed = true
+            return .dropped
+        }
+        track.format = CMSampleBufferGetFormatDescription(placed)
+        let end = time + CMSampleBufferGetDuration(interleaved)
+        // A clock that steps back and forth must not add silence at each step.
+        track.end = writesM4A ? end : max(track.end, end)
+        track.endsInSilence = false
+        return .appended
+    }
+
+    // MARK: - Sources that rest
+
+    /// How long a source of sound may stand still before it gets silence, how
+    /// long one that never had anything, and how close to now it is brought.
+    /// What was captured longer ago than that has arrived: sound that comes
+    /// even later would find its place taken.
+    static let restBeforeFilling = 5.0
+    static let emptyBeforeFilling = 8.0
+    static let filledBehindNow = 3.0
+
+    /// How far a picture written again is from the one before, just under the
+    /// time between two indexes: one frame for each is enough. The encoder of a
+    /// card goes to sleep between frames, and every one of these wakes it for
+    /// nothing else. The session looks once a second, so it can be one more.
+    static let pictureRestBeforeFilling = 8.0
+
+    /// The file gets its next index only once every track has gone past it. An
+    /// app that has not played yet, a microphone that did not start or a still
+    /// screen kept the whole recording without one, and it could not be opened
+    /// if it was cut off. The session calls this once a second: a resting
+    /// picture is written again and a resting source of sound gets silence.
+    func fillRestingTracks(at wallClock: Double) {
+        guard started, !failed, !writesM4A, writer.status == .writing else { return }
+        let now = pauseClock.elapsed(at: wallClock)
+        let end = CMTime(seconds: now - Self.filledBehindNow, preferredTimescale: 600_000_000)
+        if let videoInput, let lastVideoSample, (end - lastVideoTime).seconds >= Self.pictureRestBeforeFilling,
+           videoInput.isReadyForMoreMediaData, let again = RecorderSampleTiming.retimed(lastVideoSample, to: end) {
+            if videoInput.append(again) { lastVideoTime = end } else { failed = true }
+        }
+        for track in [systemAudio, microphone].compactMap({ $0 }) where !failed {
+            let rest = track.format == nil ? Self.emptyBeforeFilling : Self.restBeforeFilling
+            guard now - track.end.seconds >= rest, track.input.isReadyForMoreMediaData,
+                  let format = track.format ?? Self.silenceFormat,
+                  let silence = Self.silence(from: track.end, to: end, format: format, before: nil) else { continue }
+            guard track.input.append(silence) else { failed = true; return }
+            track.format = format
+            track.end = end
+            track.endsInSilence = true
+        }
+    }
+
+    /// What the tap and the stream deliver on most Macs.
+    private static let silenceFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
+                                                     channels: 2, interleaved: true)?.formatDescription
+
+    /// Interleaved sound in the format its track started with.
+    static func sample(_ sample: CMSampleBuffer, matching format: CMFormatDescription?,
+                       converter: inout AVAudioConverter?) -> CMSampleBuffer? {
+        guard let format, let own = CMSampleBufferGetFormatDescription(sample),
+              !CMFormatDescriptionEqual(own, otherFormatDescription: format) else { return sample }
+        guard let source = pcmFormat(own), let target = pcmFormat(format),
+              let count = AVAudioFrameCount(exactly: CMSampleBufferGetNumSamples(sample)), count > 0,
+              let input = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: count) else { return nil }
+        if converter?.inputFormat != source || converter?.outputFormat != target {
+            converter = AVAudioConverter(from: source, to: target)
+            // Every buffer gives all it can at once, none is held for the next.
+            converter?.primeMethod = .none
+            if source.channelCount == 1 {
+                converter?.channelMap = Array(repeating: 0, count: Int(target.channelCount))
+            } else if source.channelCount > target.channelCount {
+                converter?.downmix = true
+            }
+        }
+        let capacity = (Double(count) * target.sampleRate / source.sampleRate).rounded(.up) + 64
+        guard let converter, let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: AVAudioFrameCount(capacity))
+        else { return nil }
+        input.frameLength = count
+        guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(count),
+            into: input.mutableAudioBufferList) == noErr else { return nil }
+        var given = false
+        var error: NSError?
+        let status = converter.convert(to: output, error: &error) { _, state in
+            guard !given else { state.pointee = .noDataNow; return nil }
+            given = true
+            state.pointee = .haveData
+            return input
+        }
+        guard status != .error, output.frameLength > 0 else { return nil }
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: CMTimeScale(target.sampleRate)),
+            presentationTimeStamp: CMSampleBufferGetPresentationTimeStamp(sample), decodeTimeStamp: .invalid)
+        var result: CMSampleBuffer?
+        guard CMSampleBufferCreate(allocator: kCFAllocatorDefault, dataBuffer: nil, dataReady: false,
+            makeDataReadyCallback: nil, refcon: nil, formatDescription: format,
+            sampleCount: Int(output.frameLength), sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+            sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &result) == noErr,
+            let result,
+            CMSampleBufferSetDataBufferFromAudioBufferList(result, blockBufferAllocator: kCFAllocatorDefault,
+                blockBufferMemoryAllocator: kCFAllocatorDefault, flags: 0, bufferList: output.audioBufferList) == noErr,
+            CMSampleBufferSetDataReady(result) == noErr else { return nil }
+        return result
+    }
+
+    /// A gap in the sound of a movie counts from here. Anything shorter is the
+    /// jitter of the capture's clock.
+    static let shortestGap = CMTime(value: 50, timescale: 1_000)
+
+    /// AVFoundation joins AAC samples across timestamp gaps, in a movie from
+    /// the first sample on and in an M4A from the start of the file. Supply
+    /// the missing frames explicitly. The pause clock has already removed
+    /// paused time before this method runs.
+    private func audioSample(_ sample: CMSampleBuffer, at time: CMTime, after end: CMTime) -> CMSampleBuffer? {
+        guard writesM4A ? time > end : end > .zero && time - end > Self.shortestGap,
+              let format = CMSampleBufferGetFormatDescription(sample) else {
             return RecorderSampleTiming.retimed(sample, to: time)
         }
-        guard let format = CMSampleBufferGetFormatDescription(sample),
-              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
+        return Self.silence(from: end, to: time, format: format, before: sample)
+    }
+
+    /// Silence from `start` to `time`, in one buffer with the sound that
+    /// follows it.
+    private static func silence(from start: CMTime, to time: CMTime, format: CMFormatDescription,
+                                before sample: CMSampleBuffer?) -> CMSampleBuffer? {
+        guard let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
               let sampleRate = CMTimeScale(exactly: asbd.mSampleRate), sampleRate > 0 else { return nil }
-        let gap = CMTimeConvertScale(time - m4aAudioEnd, timescale: sampleRate, method: .roundTowardZero)
-        guard gap.value > 0 else { return RecorderSampleTiming.retimed(sample, to: time) }
-        guard let source = CMSampleBufferGetDataBuffer(sample), let frames = Int(exactly: gap.value)
-        else { return nil }
+        let gap = CMTimeConvertScale(time - start, timescale: sampleRate, method: .roundTowardZero)
+        guard gap.value > 0 else { return sample.flatMap { RecorderSampleTiming.retimed($0, to: time) } }
+        let source = sample.flatMap(CMSampleBufferGetDataBuffer)
+        guard sample == nil || source != nil, let frames = Int(exactly: gap.value) else { return nil }
         let bytesPerFrame = Int(asbd.mBytesPerFrame)
-        let sampleCount = CMSampleBufferGetNumSamples(sample)
+        let sampleCount = sample.map(CMSampleBufferGetNumSamples) ?? 0
         let (sourceBytes, sourceOverflow) = sampleCount.multipliedReportingOverflow(by: bytesPerFrame)
         let (frameCount, countOverflow) = frames.addingReportingOverflow(sampleCount)
-        guard !sourceOverflow, !countOverflow, sourceBytes == CMBlockBufferGetDataLength(source)
+        guard !sourceOverflow, !countOverflow, sourceBytes == source.map(CMBlockBufferGetDataLength) ?? 0
         else { return nil }
 
         // Reuse a one-second zero block across the prefix so a late source
@@ -400,8 +560,10 @@ final class RecorderWriter {
                 offsetToData: 0, dataLength: count * bytesPerFrame, flags: 0) == noErr else { return nil }
             remaining -= count
         }
-        guard CMBlockBufferAppendBufferReference(joined, targetBBuf: source,
-            offsetToData: 0, dataLength: sourceBytes, flags: 0) == noErr else { return nil }
+        if let source {
+            guard CMBlockBufferAppendBufferReference(joined, targetBBuf: source,
+                offsetToData: 0, dataLength: sourceBytes, flags: 0) == noErr else { return nil }
+        }
         var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: sampleRate),
             presentationTimeStamp: time - gap, decodeTimeStamp: .invalid)
         var frameSize = bytesPerFrame
@@ -419,6 +581,20 @@ final class RecorderWriter {
         Self.log.error("Dropping invalid or unsupported recorder audio from \(String(describing: kind), privacy: .public)")
     }
 
+    /// Some devices omit speaker labels for their discrete input channels.
+    /// AVAudioFormat requires a layout above stereo; preserve their order.
+    private static func pcmFormat(_ description: CMFormatDescription) -> AVAudioFormat? {
+        guard var asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee else { return nil }
+        let layout = CMAudioFormatDescriptionGetChannelLayout(description, sizeOut: nil)
+            .map { AVAudioChannelLayout(layout: $0) }
+            ?? AVAudioChannelLayout(layoutTag: asbd.mChannelsPerFrame == 1
+                ? kAudioChannelLayoutTag_Mono
+                : asbd.mChannelsPerFrame == 2 ? kAudioChannelLayoutTag_Stereo
+                    : kAudioChannelLayoutTag_DiscreteInOrder | asbd.mChannelsPerFrame)
+        guard let layout else { return nil }
+        return AVAudioFormat(streamDescription: &asbd, channelLayout: layout)
+    }
+
     /// Give the encoder consistent Float32 PCM, including integer and mono
     /// inputs. Preserve the device's timing, sample rate and channel layout.
     static func interleavedAudioSample(_ sample: CMSampleBuffer,
@@ -426,7 +602,7 @@ final class RecorderWriter {
         let sampleCount = CMSampleBufferGetNumSamples(sample)
         guard CMSampleBufferDataIsReady(sample),
               let description = CMSampleBufferGetFormatDescription(sample),
-              var asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
               asbd.mFormatID == kAudioFormatLinearPCM,
               asbd.mSampleRate.isFinite, asbd.mSampleRate > 0,
               asbd.mChannelsPerFrame > 0, asbd.mBytesPerFrame > 0,
@@ -445,16 +621,7 @@ final class RecorderWriter {
                 }
         }
         guard valid == true else { return nil }
-        // Some devices omit speaker labels for their discrete input channels.
-        // AVAudioFormat requires a layout above stereo; preserve their order.
-        let sourceLayout = CMAudioFormatDescriptionGetChannelLayout(description, sizeOut: nil)
-            .map { AVAudioChannelLayout(layout: $0) }
-            ?? AVAudioChannelLayout(layoutTag: asbd.mChannelsPerFrame == 1
-                ? kAudioChannelLayoutTag_Mono
-                : asbd.mChannelsPerFrame == 2 ? kAudioChannelLayoutTag_Stereo
-                    : kAudioChannelLayoutTag_DiscreteInOrder | asbd.mChannelsPerFrame)
-        guard let sourceLayout,
-              let sourceFormat = AVAudioFormat(streamDescription: &asbd, channelLayout: sourceLayout)
+        guard let sourceFormat = pcmFormat(description), let sourceLayout = sourceFormat.channelLayout
         else { return nil }
         if sourceFormat.commonFormat == .pcmFormatFloat32, !planar { return sample }
         if converter?.inputFormat != sourceFormat {
@@ -506,14 +673,22 @@ final class RecorderWriter {
                     return $0.append($1) ? .appended : .dropped
                 }) async -> Bool {
         guard writer.status == .writing else { return false }
-        guard started, !failed, hasAnyMedia else {
+        guard started, hasAnyMedia else {
             writer.cancelWriting()
+            return false
+        }
+        guard !failed else {
+            // A refused sample can come before the writer's own failure.
+            // Cancelling would delete everything recorded until then.
+            lastVideoSample = nil
+            for input in [videoInput, systemAudio?.input, microphone?.input] { input?.markAsFinished() }
+            if writer.status == .writing { await writer.finishWriting() }
             return false
         }
         // Every source has stopped. With the sound closed, the writer takes
         // the rest of the picture without waiting for more of it.
-        systemAudioInput?.markAsFinished()
-        microphoneInput?.markAsFinished()
+        systemAudio?.input.markAsFinished()
+        microphone?.input.markAsFinished()
         if let lastVideoSample, let videoInput {
             self.lastVideoSample = nil
             let end = CMTime(

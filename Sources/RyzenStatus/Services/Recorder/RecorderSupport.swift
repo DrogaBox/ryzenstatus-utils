@@ -850,12 +850,30 @@ enum RecorderSupport {
     static let minimumFreeBytesToStart: Int64 = 2_000_000_000
     static let minimumFreeBytesToContinue: Int64 = 500_000_000
 
-    static func canStart(freeBytes: Int64) -> Bool {
-        freeBytes >= minimumFreeBytesToStart
+    /// Room that is there right now, without what macOS could still give back.
+    /// The writer needs real blocks: when something else fills the disk faster
+    /// than purgeable files go, the estimate above still promises gigabytes at
+    /// the moment a write fails.
+    static let minimumPhysicalBytesToStart: Int64 = 500_000_000
+    static let minimumPhysicalBytesToContinue: Int64 = 250_000_000
+
+    /// How many looks in a row, one a second, find too little real room before
+    /// the recording stops: macOS may be clearing purgeable files just then.
+    static let tightLooksToStop = 3
+
+    /// Nil `physicalBytes` is a disk that does not say, and leaves the answer
+    /// to the estimate.
+    static func canStart(freeBytes: Int64, physicalBytes: Int64? = nil) -> Bool {
+        if let physicalBytes, physicalBytes < minimumPhysicalBytesToStart { return false }
+        return freeBytes >= minimumFreeBytesToStart
     }
 
-    static func shouldStopForDisk(freeBytes: Int64) -> Bool {
-        freeBytes < minimumFreeBytesToContinue
+    static func isTight(physicalBytes: Int64?) -> Bool {
+        physicalBytes.map { $0 < minimumPhysicalBytesToContinue } ?? false
+    }
+
+    static func shouldStopForDisk(freeBytes: Int64, tightLooks: Int = 0) -> Bool {
+        freeBytes < minimumFreeBytesToContinue || tightLooks >= tightLooksToStop
     }
 
 }

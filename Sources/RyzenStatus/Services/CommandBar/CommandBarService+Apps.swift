@@ -11,10 +11,16 @@ extension CommandBarService {
         return KillProcessService.shared.entries.first { $0.pid == pid }
     }
 
+    /// Every app a person can have open, those of the menu bar included. One
+    /// app can run twice, with a Dock icon and without; the one with the icon
+    /// comes first, so it is the one a lookup finds.
+    static func openApplications(_ running: [NSRunningApplication]) -> [NSRunningApplication] {
+        let live = running.filter { !$0.isTerminated }
+        return live.filter { $0.activationPolicy == .regular } + live.filter { $0.activationPolicy == .accessory }
+    }
+
     func runningApplication(for app: InstalledApps.InstalledApp) -> NSRunningApplication? {
-        let running = NSWorkspace.shared.runningApplications.filter {
-            $0.activationPolicy == .regular && !$0.isTerminated
-        }
+        let running = Self.openApplications(NSWorkspace.shared.runningApplications)
         let path = app.url.resolvingSymlinksInPath().standardizedFileURL.path
         if let exact = running.first(where: {
             $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path == path
@@ -45,20 +51,15 @@ extension CommandBarService {
         hide()
         cancelPendingRestart()
         let pid = app.processIdentifier
-        restartPID = pid
+        restartApp = app
         restartURL = url
-        let center = NSWorkspace.shared.notificationCenter
-        restartObserver = center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
-                                             object: nil,
-                                             queue: .main) { [weak self] note in
-            guard let terminated = note.userInfo?[NSWorkspace.applicationUserInfoKey]
-                    as? NSRunningApplication,
-                  terminated.processIdentifier == self?.restartPID else { return }
+        restartObserver = app.observeQuit { [weak self] in
+            guard self?.restartApp == app else { return }
             self?.completeRestart()
         }
         app.activate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-            guard self?.restartPID == pid,
+            guard self?.restartApp == app,
                   let running = NSRunningApplication(processIdentifier: pid),
                   !running.isTerminated, running.terminate() else {
                 self?.cancelPendingRestart()
@@ -67,7 +68,7 @@ extension CommandBarService {
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
-            guard self?.restartPID == pid else { return }
+            guard self?.restartApp == app else { return }
             self?.cancelPendingRestart()
         }
     }
@@ -88,11 +89,9 @@ extension CommandBarService {
     }
 
     func cancelPendingRestart() {
-        if let restartObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(restartObserver)
-        }
+        restartObserver?.invalidate()
         restartObserver = nil
-        restartPID = nil
+        restartApp = nil
         restartURL = nil
     }
 
