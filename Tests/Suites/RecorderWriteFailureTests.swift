@@ -32,7 +32,7 @@ enum RecorderWriteFailureTests {
     /// its source.
     private static func wiring(_ suite: TestSuite) {
         let service = SourceText.service("Recorder/ScreenRecorderService.swift")
-        suite.expect(service.contains("writer.onFailure = {") && service.contains("session.checkFile()"),
+        suite.expect(service.contains("writer.onFailure = {") && service.contains("session.tendFile(at: now)"),
                      "the session hears of a failed file, also with a still and silent screen")
         suite.expect(service.contains("await RecorderTakeStore.shared.holdsReadableVideo(take)"),
                      "a video that could not be closed is looked at before it is deleted")

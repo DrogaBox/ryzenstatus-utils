@@ -238,9 +238,13 @@ private final class RecorderSession: NSObject, RecorderCaptureEngineDelegate, @u
             ownProcess: ProcessInfo.processInfo.processIdentifier)
     }
 
-    /// Notices a file that failed while no new sample arrives.
-    func checkFile() {
-        writerQueue.async { [writer] in writer.reportFailure() }
+    /// Once a second: keeps an interrupted file readable while a source rests,
+    /// and notices one that failed while no new sample arrives.
+    func tendFile(at time: CFTimeInterval) {
+        writerQueue.async { [writer] in
+            writer.fillRestingTracks(at: time)
+            writer.reportFailure()
+        }
     }
 
     var isPaused: Bool { pauseClock.isPaused }
@@ -792,10 +796,11 @@ final class ScreenRecorderService: ObservableObject {
 
     private func tickElapsed() {
         guard isRecording, let session else { return }
-        elapsedSeconds = Int(session.elapsed(at: CACurrentMediaTime()))
+        let now = CACurrentMediaTime()
+        elapsedSeconds = Int(session.elapsed(at: now))
         indicator?.update(elapsed: RecorderSupport.elapsedLabel(seconds: elapsedSeconds))
         checkDiskSpace()
-        session.checkFile()
+        session.tendFile(at: now)
     }
 
     func togglePause() {
