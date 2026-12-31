@@ -556,8 +556,12 @@ final class SwitcherWindowInventory {
         }
         queue.async { [weak self] in
             guard !isCancelled() else { return }
+            // At launch the published permission is still false until its first
+            // check answers. A list read then has no Accessibility answers and
+            // would stay for the session, so a missing permission is asked for
+            // here, where waiting costs the main thread nothing.
             let snapshot = WindowEnumerator.Snapshot(
-                accessibilityGranted: appKitSnapshot.accessibilityGranted,
+                accessibilityGranted: appKitSnapshot.accessibilityGranted || AXIsProcessTrusted(),
                 runningApps: WindowEnumerator.runningApplications(),
                 ownWindowTitles: appKitSnapshot.ownWindowTitles,
                 screenFrames: appKitSnapshot.screenFrames,

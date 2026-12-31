@@ -16,6 +16,7 @@ enum SwitcherWindowRulesTests {
         testStaleMinimizedClaim(suite)
         testLayoutAreaWindows(suite)
         testOverlays(suite)
+        testFirstScan(suite)
         testHiddenWindowSearch(suite)
         testLeavingDuringTheSearch(suite)
     }
@@ -114,6 +115,12 @@ enum SwitcherWindowRulesTests {
                      "a watermark leaves when its app has a real window, and a lone surface stays")
         suite.expect(Support.overlaysBesideAnotherWindow([10, 11], windows: windows).isEmpty,
                      "two overlays do not count as each other's window")
+    }
+
+    private static func testFirstScan(_ suite: TestSuite) {
+        suite.expect(SourceText.service("Switcher/SwitcherWindowInventory.swift")
+                        .contains("accessibilityGranted: appKitSnapshot.accessibilityGranted || AXIsProcessTrusted()"),
+                     "the first list does not take a permission nobody checked yet for a missing one")
     }
 
     // MARK: - Reaching a window on another desktop
