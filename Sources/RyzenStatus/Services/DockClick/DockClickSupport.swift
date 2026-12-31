@@ -474,12 +474,19 @@ enum DockClickSupport {
     /// belongs to that tile. `tilePaths` reads the whole Dock list, nil when
     /// part of it did not answer, so only a tile with exactly one such app
     /// running pays for it.
-    static func relocatedApp<App>(tileIdentifier: String?,
+    ///
+    /// The identifier comes from the disk, in the middle of a click. It is read
+    /// only when an app with the file name of the tile runs from elsewhere, so
+    /// that opening an app on a disk that sleeps holds up no click.
+    static func relocatedApp<App>(tilePath: String,
+                                  tileIdentifier: () -> String?,
                                   running: [App],
                                   identifier: (App) -> String?,
                                   path: (App) -> String?,
                                   tilePaths: () -> [String]?) -> App? {
-        guard let tileIdentifier else { return nil }
+        let name = (tilePath as NSString).lastPathComponent
+        guard running.contains(where: { (path($0) as NSString?)?.lastPathComponent == name }),
+              let tileIdentifier = tileIdentifier() else { return nil }
         let matches = running.filter { identifier($0) == tileIdentifier }
         guard matches.count == 1, let app = matches.first, let appPath = path(app),
               let tilePaths = tilePaths(), !tilePaths.contains(appPath)

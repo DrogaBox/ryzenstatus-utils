@@ -127,7 +127,8 @@ enum DockTileResolver {
         let bundle = URL(fileURLWithPath: bundlePath)
         guard bundle.pathExtension.lowercased() == "app" else { return nil }
         return DockClickSupport.relocatedApp(
-            tileIdentifier: Bundle(url: bundle)?.bundleIdentifier,
+            tilePath: bundlePath,
+            tileIdentifier: { Bundle(url: bundle)?.bundleIdentifier },
             running: regularApplications(),
             identifier: { $0.bundleIdentifier },
             path: { $0.bundleURL?.standardizedFileURL.path },
