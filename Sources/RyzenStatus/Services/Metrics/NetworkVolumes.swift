@@ -46,18 +46,22 @@ struct NetworkVolume: Identifiable, Equatable {
         availableBytes = availableBlocks.multipliedReportingOverflow(by: blockSize).overflow ? 0 : availableBlocks &* blockSize
     }
 
-    /// The network volumes mounted now. Uses the kernel's cached figures
-    /// (MNT_NOWAIT), so a server that stopped answering cannot stall it.
-    static func mounted() -> [NetworkVolume] {
+    /// Everything mounted now. Uses the kernel's cached figures (MNT_NOWAIT),
+    /// so a server that stopped answering cannot stall it.
+    static func mountTable() -> [statfs] {
         let count = getfsstat(nil, 0, MNT_NOWAIT)
         guard count > 0 else { return [] }
         // `statfs` names both the struct and a function, so the array is
         // spelled out and filled in place by the kernel.
-        let entries = Array<statfs>(unsafeUninitializedCapacity: Int(count)) { buffer, initialized in
+        return Array<statfs>(unsafeUninitializedCapacity: Int(count)) { buffer, initialized in
             let filled = getfsstat(buffer.baseAddress, Int32(buffer.count * MemoryLayout<statfs>.stride), MNT_NOWAIT)
             initialized = max(0, min(Int(filled), buffer.count))
         }
-        return entries.compactMap { entry in
+    }
+
+    /// The network volumes mounted now.
+    static func mounted() -> [NetworkVolume] {
+        mountTable().compactMap { entry in
             var entry = entry
             return NetworkVolume(fileSystem: string(&entry.f_fstypename),
                                  mountPoint: string(&entry.f_mntonname),

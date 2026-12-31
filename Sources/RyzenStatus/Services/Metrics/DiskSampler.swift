@@ -162,6 +162,22 @@ final class DiskSampler {
         var fileSystemType: String?
     }
 
+    /// The visible volumes of this Mac, from the kernel's own table. Asking
+    /// Foundation for the volumes, or one of them for anything, can wait on a
+    /// server that stopped answering, and network speeds are read on this same
+    /// queue. Files shared from elsewhere are left out before that.
+    static func localMountPoints(_ mounts: [statfs]) -> [URL] {
+        mounts.compactMap { mount in
+            guard mount.f_flags & UInt32(MNT_LOCAL) != 0, mount.f_flags & UInt32(MNT_DONTBROWSE) == 0 else { return nil }
+            return withUnsafeBytes(of: mount.f_mntonname) { name in
+                name.baseAddress.map {
+                    URL(fileURLWithFileSystemRepresentation: $0.assumingMemoryBound(to: CChar.self),
+                        isDirectory: true, relativeTo: nil)
+                }
+            }
+        }
+    }
+
     private static func mountedVolumes() -> [MountedVolume] {
         let keys: Set<URLResourceKey> = [
             .volumeNameKey,
@@ -175,12 +191,7 @@ final class DiskSampler {
             .volumeIsLocalKey,
             .volumeUUIDStringKey,
         ]
-        guard let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys),
-                                                               options: [.skipHiddenVolumes]) else {
-            return []
-        }
-
-        return urls.compactMap { url in
+        return localMountPoints(NetworkVolume.mountTable()).compactMap { url in
             guard let values = try? url.resourceValues(forKeys: keys),
                   values.volumeIsLocal != false,
                   let total = positiveUInt(values.volumeTotalCapacity),

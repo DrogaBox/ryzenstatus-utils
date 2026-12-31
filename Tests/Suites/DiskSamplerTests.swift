@@ -8,6 +8,7 @@ import Foundation
 enum DiskSamplerTests {
     static func run(_ suite: TestSuite) {
         sharedCounter(suite)
+        mounts(suite)
     }
 
     private static func sharedCounter(_ suite: TestSuite) {
@@ -28,5 +29,25 @@ enum DiskSamplerTests {
                      "the next sample starts from this one")
         let late = ask("disk0", 900, 900, at: 60)
         suite.expect(late.readBytesPerSec == nil && late.totalRead == 50, "a long pause still gives no speed")
+    }
+
+    private static func mounts(_ suite: TestSuite) {
+        func mount(_ path: String, _ flags: Int32) -> statfs {
+            var entry = statfs()
+            entry.f_flags = UInt32(bitPattern: flags)
+            withUnsafeMutableBytes(of: &entry.f_mntonname) { $0.copyBytes(from: path.utf8) }
+            return entry
+        }
+        let found = DiskSampler.localMountPoints([
+            mount("/", MNT_LOCAL | MNT_ROOTFS | MNT_RDONLY), mount("/System/Volumes/Data", MNT_LOCAL | MNT_DONTBROWSE),
+            mount("/Volumes/Remote", MNT_NOSUID), mount("/Volumes/Дыск #2 100%", MNT_LOCAL),
+        ]).map(\.path)
+        suite.expect(found == ["/", "/Volumes/Дыск #2 100%"],
+                     "a share or a hidden volume is left out before anything is asked of it (\(found))")
+        suite.expect(DiskSampler.localMountPoints(NetworkVolume.mountTable()).contains { $0.path == "/" },
+                     "the startup volume of this Mac is found")
+        let source = SourceText.service("Metrics/DiskSampler.swift")
+        suite.expect(!source.isEmpty && !source.contains("mountedVolumeURLs"),
+                     "the monitor never asks Foundation for the list, which can wait on a server")
     }
 }
