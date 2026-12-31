@@ -8,6 +8,7 @@ import Foundation
 /// for the microphones it muted and can still tell apart.
 enum MicMuteReleaseTests {
     static func run(_ suite: TestSuite) {
+        reopenedSwitch(suite)
         typealias Device = MicMuteService.InputDevice
         typealias Inventory = MicMuteService.InputInventory
         typealias Discovery = MicMuteService.ReleaseDiscovery
@@ -63,5 +64,33 @@ enum MicMuteReleaseTests {
                         && MicMuteService.releaseWarning(manual: false, exhausted: true, failed: true) == .restoreExhausted
                         && MicMuteService.releaseWarning(manual: true, exhausted: true, failed: true) == .manualRestore,
                      "a real failure is still told, the one that needs the person first")
+    }
+
+    /// An app in a call opens its own switch and leaves the gain at zero.
+    private static func reopenedSwitch(_ suite: TestSuite) {
+        suite.expect(MicMuteSupport.isSwitchReopened(captureSilenced: true, muteSwitch: 0),
+                     "a gain at zero does not hide an open switch")
+        suite.expect(!MicMuteSupport.isSwitchReopened(captureSilenced: true, muteSwitch: 1)
+                     && !MicMuteSupport.isSwitchReopened(captureSilenced: true, muteSwitch: nil),
+                     "a closed switch, or a microphone without one, is left as it is")
+        suite.expect(!MicMuteSupport.isSwitchReopened(captureSilenced: false, muteSwitch: 0),
+                     "one that is heard is muted in the usual way")
+        suite.expect(MicMuteSupport.isUnconfirmed(tookValue: false, captureSilenced: true, switchReopened: true),
+                     "a switch that does not close waits before the next try")
+        suite.expect(!MicMuteSupport.isUnconfirmed(tookValue: true, captureSilenced: true, switchReopened: true)
+                     && !MicMuteSupport.isUnconfirmed(tookValue: false, captureSilenced: true, switchReopened: false)
+                     && MicMuteSupport.isUnconfirmed(tookValue: false, captureSilenced: false, switchReopened: false),
+                     "and the other controls are judged as before")
+        var writes = 0, now = 0.0
+        var retry: MicMuteSupport.Retry?
+        for _ in 0..<20 {
+            now += 0.01
+            if retry?.defers(0, idle: false, now: now) == true { continue }
+            writes += 1
+            retry = MicMuteSupport.Retry(reason: .unconfirmed, smallGain: false, idleVirtual: false, previous: retry, now: now)
+        }
+        suite.expect(writes <= 3, "twenty notices in a row write it three times at most (\(writes))")
+        let sweep = SourceText.service("QuickTools/MicMuteService.swift")
+        suite.expect(sweep.contains("if silenced && !switchReopened {"), "the sweep does not pass over a reopened switch")
     }
 }
