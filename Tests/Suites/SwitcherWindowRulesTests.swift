@@ -16,6 +16,7 @@ enum SwitcherWindowRulesTests {
         testStaleMinimizedClaim(suite)
         testLayoutAreaWindows(suite)
         testOverlays(suite)
+        testOmittedWindows(suite)
         testFirstScan(suite)
         testHiddenWindowSearch(suite)
         testLeavingDuringTheSearch(suite)
@@ -115,6 +116,44 @@ enum SwitcherWindowRulesTests {
                      "a watermark leaves when its app has a real window, and a lone surface stays")
         suite.expect(Support.overlaysBesideAnotherWindow([10, 11], windows: windows).isEmpty,
                      "two overlays do not count as each other's window")
+    }
+
+    /// Finder can answer that it has no window while its windows are in sight.
+    private static func testOmittedWindows(_ suite: TestSuite) {
+        func omitted(empty: Bool = true, named: Bool = false, onScreen: Bool,
+                     tagged: Bool? = nil, child: Bool = false) -> Support.OmittedWindow {
+            Support.omittedWindow(listIsEmpty: empty, appNamesAWindow: named, isOnScreen: onScreen,
+                                  hasMinimizedTag: { tagged }, isChildWindow: { child })
+        }
+        suite.expect(omitted(named: true, onScreen: true) == .visible,
+                     "an empty list beside a focused window does not hide the app's other window")
+        suite.expect(omitted(onScreen: true) == .none, "with no window named the empty list is believed")
+        suite.expect(omitted(onScreen: false, tagged: true) == .minimized, "a window in the Dock is a real one")
+        suite.expect(omitted(named: true, onScreen: false, tagged: false) == .none
+                     && omitted(named: true, onScreen: false, tagged: nil) == .none,
+                     "a closed window does not come back")
+        suite.expect(omitted(named: true, onScreen: true, child: true) == .none
+                     && omitted(onScreen: false, tagged: true, child: true) == .none,
+                     "a popover is not a window of its own")
+        var asked = 0
+        _ = Support.omittedWindow(listIsEmpty: false, appNamesAWindow: true, isOnScreen: false,
+                                  hasMinimizedTag: { asked += 1; return true },
+                                  isChildWindow: { asked += 1; return false })
+        suite.expect(asked == 0 && omitted(empty: false, named: true, onScreen: true) == .none,
+                     "a list that names a window is believed and costs no question")
+
+        func keeps(_ isOmitted: Bool, excluded: Bool = false) -> Bool {
+            Support.keepsUnmatchedWindow(isOnHiddenSpace: false, isConfirmedHiddenAppWindow: false,
+                                         isExcludedFromWindowCycle: excluded, isOrderedIn: nil,
+                                         allowsUnverifiedHiddenSpace: false, isOmittedWindow: isOmitted)
+        }
+        suite.expect(keeps(true) && !keeps(false) && !keeps(true, excluded: true),
+                     "such a window is listed, unless macOS keeps it out of the window cycle")
+        let source = SourceText.service("Switcher/WindowEnumerator.swift")
+        suite.expect(source.contains("isOmittedWindow: omitted != .none")
+                     && source.contains("axWindow?.isMinimized ?? (omitted == .minimized)")
+                     && source.contains("answer.listIsEmpty = windowsResult == .success && axWindowList?.isEmpty == true"),
+                     "the window list asks it, and only for an empty answer without an error")
     }
 
     private static func testFirstScan(_ suite: TestSuite) {
