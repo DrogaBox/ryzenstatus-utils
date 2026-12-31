@@ -938,21 +938,23 @@ struct CleanerView: View {
     private func doneState(freed: Int64, failed: Int) -> some View {
         VStack(spacing: 16) {
             Spacer(minLength: compact ? 20 : 0)
-            Image(systemName: "checkmark.circle.fill")
+            Image(systemName: UninstallerSupport.doneSymbol(hasLeftovers: failed > 0))
                 .font(.system(size: compact ? 40 : 54))
-                .foregroundStyle(.green)
+                .foregroundStyle(failed > 0 ? .orange : .green)
             Text(l10n.s.uninstallerDoneTitle).font(.system(size: compact ? 17 : 20, weight: .bold))
             Text(String(format: l10n.s.uninstallerFreedFormat, Self.byteString(freed)))
                 .font(.system(size: 13)).foregroundStyle(.secondary)
-            Text(l10n.s.cleanerDoneNote)
-                .font(.caption).foregroundStyle(.tertiary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 340)
-            if failed > 0 {
-                Text(l10n.s.uninstallerSomeFailed)
-                    .font(.caption).foregroundStyle(.orange)
+            if freed > 0 {
+                Text(l10n.s.cleanerDoneNote)
+                    .font(.caption).foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 40)
+                    .frame(maxWidth: 340)
+            }
+            if failed > 0 {
+                let left = cleaner.failedItems
+                UninstallFailureNote(names: left.map { $0.category == .trash ? l10n.s.cleanerCatTrash : $0.name },
+                                     paths: left.map(\.url.path), compact: compact)
+                    .frame(maxWidth: 360)
             }
             Button(l10n.s.cleanerAgain) { cleaner.reset() }
                 .controlSize(.large)

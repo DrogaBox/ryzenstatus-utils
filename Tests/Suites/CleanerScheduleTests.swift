@@ -34,7 +34,7 @@ enum CleanerScheduleTests {
                         link.desk?.removed.append(chosen.map(\.name))
                         if escalate { link.desk?.escalated = true }
                         let failed = link.desk?.failures ?? 0
-                        return (Int64(chosen.count - failed) * 10, failed)
+                        return (Int64(chosen.count - failed) * 10, Array(chosen.prefix(failed)))
                     }
                 })
             defaults = ScratchDefaults.make("cleaner-schedule-\(name)")
@@ -158,10 +158,12 @@ enum CleanerScheduleTests {
         failed.fire()
         suite.expect(failed.cleaner.phase == .done(freed: 10, failed: 1) && failed.isPutOff,
                      "failures of a cleaning by hand wait to be seen")
+        suite.expect(failed.cleaner.failedItems.map(\.name) == ["safe"], "with the name of what stayed")
         failed.cleaner.viewers.update(page, visible: true)
         failed.cleaner.viewers.update(page, visible: false)
         pass(failed)
         suite.expect(failed.passes == 2, "and once seen they do not stop the schedule for good")
+        suite.expect(failed.cleaner.failedItems.isEmpty, "nor are they named after another cleaning")
 
         let review = Desk("review", finds: standard)
         review.cleaner.scan(attended: true)
