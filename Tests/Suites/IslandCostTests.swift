@@ -333,6 +333,10 @@ enum IslandCostTests {
         suite.expect(body("func readStatusItemOverlap()")
                         .contains("if !inside, !statusItemOverlap {\n            stopStatusItemOverlapMonitoring()"),
                      "a full bar does not keep the window list timer running with the pointer away")
+        let space = SourceText.service("Notch/NotchMenuBarSpace.swift")
+        suite.expect(space.contains("[.optionOnScreenOnly, .excludeDesktopElements]")
+                     && !space.contains("CGWindowListCopyWindowInfo(.optionOnScreenOnly"),
+                     "the reads of the menu bar leave wallpapers and desktop icons out")
         suite.expect(body("func stopStatusItemOverlapMonitoring()").contains("syncStatusItemPointerMonitoring()"),
                      "nor the pointer followed")
         let following = body("func syncStatusItemPointerMonitoring()")
