@@ -88,6 +88,7 @@ final class RecorderWriter {
     private var lastVideoTime: CMTime = .zero
     private var started = false
     private var failed = false
+    private var reportedFailure = false
     private var loggedInvalidAudio = false
 
     /// Frames actually written, so a recording that produced nothing can be
@@ -98,6 +99,30 @@ final class RecorderWriter {
     private(set) var microphoneBufferCount = 0
 
     var didFail: Bool { failed || loggedInvalidAudio || writer.status == .failed }
+
+    /// Called once, on the writer queue, when the file stops taking media.
+    /// Nothing captured after that reaches the disk. Set before `start()`.
+    var onFailure: ((RecorderFailure) -> Void)?
+
+    /// Why the file stopped taking media, if it did.
+    var failure: RecorderFailure? {
+        guard failed || writer.status == .failed else { return nil }
+        return Self.isOutOfSpace(writer.error) ? .diskFull : .writerFailed
+    }
+
+    /// AVFoundation names a full disk itself or wraps the system's own error.
+    static func isOutOfSpace(_ error: Error?) -> Bool {
+        var next = error as NSError?
+        while let error = next {
+            switch error.domain {
+            case AVFoundationErrorDomain where error.code == AVError.Code.diskFull.rawValue: return true
+            case NSPOSIXErrorDomain where error.code == Int(ENOSPC): return true
+            case NSOSStatusErrorDomain where error.code == Int(ENOSPC) || error.code == Int(dskFulErr): return true
+            default: next = error.userInfo[NSUnderlyingErrorKey] as? NSError
+            }
+        }
+        return false
+    }
 
     var hasRequiredMedia: Bool {
         if videoInput != nil { return videoFrameCount > 0 }
@@ -291,6 +316,22 @@ final class RecorderWriter {
     @discardableResult
     func append(_ sampleBuffer: CMSampleBuffer,
                 kind: RecorderCaptureEngine.Kind) -> AppendOutcome {
+        let outcome = write(sampleBuffer, kind: kind)
+        reportFailure()
+        return outcome
+    }
+
+    /// The file can also fail between two samples, and a still and silent
+    /// screen brings no next one: the session asks once a second as well.
+    func reportFailure() {
+        guard !reportedFailure, let failure else { return }
+        reportedFailure = true
+        Self.log.error("The recording's file failed: \(String(describing: self.writer.error), privacy: .public)")
+        onFailure?(failure)
+    }
+
+    private func write(_ sampleBuffer: CMSampleBuffer,
+                       kind: RecorderCaptureEngine.Kind) -> AppendOutcome {
         guard !failed else { return .dropped }
         let presentation = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         guard presentation.isValid else { return .dropped }
@@ -506,8 +547,16 @@ final class RecorderWriter {
                     return $0.append($1) ? .appended : .dropped
                 }) async -> Bool {
         guard writer.status == .writing else { return false }
-        guard started, !failed, hasAnyMedia else {
+        guard started, hasAnyMedia else {
             writer.cancelWriting()
+            return false
+        }
+        guard !failed else {
+            // A refused sample can come before the writer's own failure.
+            // Cancelling would delete everything recorded until then.
+            lastVideoSample = nil
+            for input in [videoInput, systemAudioInput, microphoneInput] { input?.markAsFinished() }
+            await writer.finishWriting()
             return false
         }
         // Every source has stopped. With the sound closed, the writer takes

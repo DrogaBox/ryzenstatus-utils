@@ -15048,6 +15048,7 @@ struct MetricsTests {
                 ("RecorderEncodingTests", RecorderEncodingTests.run),
                 ("RecorderEndingTests", RecorderEndingTests.run),
                 ("RecorderDiskSpaceTests", RecorderDiskSpaceTests.run),
+                ("RecorderWriteFailureTests", RecorderWriteFailureTests.run),
                 ("RecorderCaptureRateTests", RecorderCaptureRateTests.run),
                 ("RecorderPresetTests", RecorderPresetTests.run),
                 ("CleanerDeveloperTests", CleanerDeveloperTests.run),
