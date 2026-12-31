@@ -423,10 +423,11 @@ final class RecorderWriter {
     static let emptyBeforeFilling = 8.0
     static let filledBehindNow = 3.0
 
-    /// The same for the picture, just under the time between two indexes: one
-    /// frame for each is enough. The encoder of a card goes to sleep between
-    /// frames, and every one of these wakes it for nothing else.
-    static let pictureRestBeforeFilling = 9.0
+    /// How far a picture written again is from the one before, just under the
+    /// time between two indexes: one frame for each is enough. The encoder of a
+    /// card goes to sleep between frames, and every one of these wakes it for
+    /// nothing else. The session looks once a second, so it can be one more.
+    static let pictureRestBeforeFilling = 8.0
 
     /// The file gets its next index only once every track has gone past it. An
     /// app that has not played yet, a microphone that did not start or a still
@@ -437,7 +438,7 @@ final class RecorderWriter {
         guard started, !failed, !writesM4A, writer.status == .writing else { return }
         let now = pauseClock.elapsed(at: wallClock)
         let end = CMTime(seconds: now - Self.filledBehindNow, preferredTimescale: 600_000_000)
-        if let videoInput, let lastVideoSample, now - lastVideoTime.seconds >= Self.pictureRestBeforeFilling,
+        if let videoInput, let lastVideoSample, (end - lastVideoTime).seconds >= Self.pictureRestBeforeFilling,
            videoInput.isReadyForMoreMediaData, let again = RecorderSampleTiming.retimed(lastVideoSample, to: end) {
             if videoInput.append(again) { lastVideoTime = end } else { failed = true }
         }
