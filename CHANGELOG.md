@@ -22,6 +22,10 @@ Apps that live only in the menu bar come back when you restart them; they used t
 
 Snippets of several lines wait until their trigger is deleted, because some editors pasted first and then lost part of the text.
 
+The island reads the temperatures and the graphics card every second while it is open. It used to do it every five and every ten. And if the file you pick as the sound of an alarm has no sound in it, the app tells you instead of dropping it without a word.
+
+The GPU package brings GPUSensors 0.10.3, the AV1 and VP9 decoders 0.3.18 and their loader 1.1.7. If Apple's driver keeps asking for more power than the limit you hold together with an undervolt, the undervolt stays now; I tested that against a model of the card, because I never saw a driver do it. A damaged HEVC file can no longer make the decoder read past its own memory. If you use the decoders, install the loader with them.
+
 ## [1.98.1] — 2026-12-27 — kexts 3.52.2
 
 The processor driver now tells the app its real version when it asks. It used to answer "6", a number that comes from Xcode, and if macOS didn't say which kext was loaded the app took that for a version newer than any other. The app doesn't accept that answer from the older kexts either.
