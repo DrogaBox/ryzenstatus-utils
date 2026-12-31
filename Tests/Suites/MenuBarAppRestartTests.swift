@@ -47,6 +47,16 @@ enum MenuBarAppRestartTests {
                          && !source.contains("didTerminateApplicationNotification"),
                          "\(path) does not wait for a notification that never comes")
         }
+
+        let quit = App(.accessory, gone: true), menuBar = App(.accessory), regular = App(.regular), agent = App(.prohibited)
+        let open = CommandBarService.openApplications([quit, menuBar, agent, regular])
+        suite.expect(open.count == 2 && open[0] === regular && open[1] === menuBar,
+                     "the bar counts apps of the menu bar as open, after the ones with a Dock icon")
+        let bar = SourceText.type("Services/CommandBar/CommandBarService.swift")
+        suite.expect(bar.contains("quitEntries(running.filter { $0.activationPolicy == .regular }, bar: bar)"),
+                     "helpers get no row to quit them")
+        suite.expect(bar.contains("running.activationPolicy == .regular,\n           CommandBarRowShortcuts.hidesAppInFront("),
+                     "and the shortcut of a menu bar app still opens it")
     }
 
     private static func turn() {

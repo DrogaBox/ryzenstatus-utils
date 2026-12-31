@@ -11,10 +11,16 @@ extension CommandBarService {
         return KillProcessService.shared.entries.first { $0.pid == pid }
     }
 
+    /// Every app a person can have open, those of the menu bar included. One
+    /// app can run twice, with a Dock icon and without; the one with the icon
+    /// comes first, so it is the one a lookup finds.
+    static func openApplications(_ running: [NSRunningApplication]) -> [NSRunningApplication] {
+        let live = running.filter { !$0.isTerminated }
+        return live.filter { $0.activationPolicy == .regular } + live.filter { $0.activationPolicy == .accessory }
+    }
+
     func runningApplication(for app: InstalledApps.InstalledApp) -> NSRunningApplication? {
-        let running = NSWorkspace.shared.runningApplications.filter {
-            $0.activationPolicy == .regular && !$0.isTerminated
-        }
+        let running = Self.openApplications(NSWorkspace.shared.runningApplications)
         let path = app.url.resolvingSymlinksInPath().standardizedFileURL.path
         if let exact = running.first(where: {
             $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path == path
