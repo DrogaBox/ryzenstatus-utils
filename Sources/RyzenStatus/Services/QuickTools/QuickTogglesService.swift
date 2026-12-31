@@ -286,7 +286,9 @@ final class QuickTogglesService: ObservableObject {
                     if Self.isMounted(url) { failures += 1 }
                 }
             }
-            if DiskProtectionService.stopDrives(drives) != nil { failures += 1 }
+            // One that refuses to stop has no volume left and can be unplugged,
+            // so saying that it was not ejected would be wrong.
+            _ = DiskProtectionService.stopDrives(drives)
             self.finishRun(.ejectDisks, state: failures == 0 ? nil : .failed)
         }
     }
