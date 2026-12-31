@@ -14941,6 +14941,7 @@ struct MetricsTests {
                 ("MixerVolumeKeyTests", MixerVolumeKeyTests.run),
                 ("SoftwareOutputVolumeTests", SoftwareOutputVolumeTests.run),
                 ("FramebufferDDCTests", FramebufferDDCTests.run),
+                ("AgentLoginFoldersTests", AgentLoginFoldersTests.run),
                 ("MicMuteReleaseTests", MicMuteReleaseTests.run),
                 ("MixerRecoveryTests", MixerRecoveryTests.run),
                 ("AirPlayLaneTests", AirPlayLaneTests.run),

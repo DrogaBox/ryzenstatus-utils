@@ -90,7 +90,12 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
     func name(defaultName: String) -> String {
         guard !isDefault else { return defaultName }
         let name = URL(fileURLWithPath: directory).lastPathComponent
-        return String((name.hasPrefix(".claude-") ? String(name.dropFirst(8)) : name).prefix(80))
+        return String((Self.isNamedFolder(name) ? String(name.dropFirst(8)) : name).prefix(80))
+    }
+
+    /// `.claude-work` or `.claude_work`: people use both.
+    private static func isNamedFolder(_ name: String) -> Bool {
+        name.hasPrefix(".claude-") || name.hasPrefix(".claude_")
     }
 
     /// Common profile locations only; arbitrary folders are chosen explicitly.
@@ -98,7 +103,7 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
         // URL enumeration can resolve a symlink in the home path. Preserve
         // its spelling: Claude keys its sign-in to the config directory.
         let names = (try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []
-        let candidates = names.filter { $0 == ".claude" || $0.hasPrefix(".claude-") }
+        let candidates = names.filter { $0 == ".claude" || isNamedFolder($0) }
             .map { home.appending(path: $0, directoryHint: .isDirectory) }
             + [home.appending(path: ".config/claude")]
         return candidates.sorted { $0.path < $1.path }.prefix(32).map { Self(directory: $0.path) }
